@@ -1,8 +1,10 @@
 #include "OutputStageComponent.h"
+#include "SignalPath.h"
 
 #include "JuceSkinAdapter.h"
 #include "app/PlayerViewState.h"
 #include "audio/SpatialMonitor.h"
+#include "audio/SpatialUpmixer.h"
 #include <cmath>
 
 juce::String OutputStageComponent::deviceFormat (const PlayerViewState& state)
@@ -12,27 +14,85 @@ juce::String OutputStageComponent::deviceFormat (const PlayerViewState& state)
     if (state.audioSampleRate > 0.0)
         result << juce::String (state.audioSampleRate / 1000.0, 3).trimCharactersAtEnd ("0").trimCharactersAtEnd (".")
                << juce::String::fromUTF8 (" kHz · ");
-    return result + outputLayoutDisplayName (state.outputLayout);
+    return result + outputLayoutDisplayName (state.deviceOutputLayout);
 }
 
-juce::String OutputStageComponent::renderingDescription (const PlayerViewState& state, const Spatial::Monitor& monitor,
-                                                        const Spatial::Parameters& spatial)
+OutputStageComponent::Rendering OutputStageComponent::rendering (
+    const PlayerViewState& state, const Spatial::Monitor& monitor, const Spatial::Parameters& spatial)
 {
-    if (! state.isPlaying) return {};
+    if (state.systemPlaybackActive) return {};
+    return rendering (state.monitorMode, state.outputLayout, state.isPlaying && ! state.loading, monitor, spatial);
+}
 
-    // Stereo sources use the panner. The headphone mixer reports the actual
-    // rendering path for surround and object streams, including fallback.
-    if (monitor.input == Spatial::Input::stereo)
+namespace
+{
+juce::String monitorName (MonitorMode mode, OutputLayout mix, bool monitorBypassed)
+{
+    if (! monitorBypassed || mode == MonitorMode::speakers)
+        return mode == MonitorMode::before ? juce::String ("Moonwake HRTF") : monitorModeDisplayName (mode);
+    juce::String result = SignalPath::monitorBypassText;
+    if (getChannelCount (mix) > 2) result += juce::String::fromUTF8 (" · Stereo downmix");
+    return result;
+}
+}
+
+OutputStageComponent::Rendering OutputStageComponent::rendering (
+    MonitorMode mode, OutputLayout mix, bool playing, const Spatial::Monitor& monitor, const Spatial::Parameters& spatial)
+{
+    Rendering result { {}, monitorName (mode, mix, spatial.monitorBypassed),
+                       isPostMonitor (mode) && ! spatial.monitorBypassed };
+    if (! playing) return result;
+
+    const auto stereo = monitor.input == Spatial::Input::stereo;
+    const auto panning = monitor.input != Spatial::Input::none
+                       && Spatial::canPanSource (monitor.input, spatial.effectiveMode (mode))
+                       && mix != OutputLayout::mono && mix != OutputLayout::dualMono;
+    if (panning)
+        result.transform = spatial.mode == Spatial::Mode::point ? "Point pan" : "Pair pan";
+    else if (! spatial.bypassed && spatial.upmix && spatial.upmixAmount > 0
+             && Spatial::canUpmix (monitor, mix))
+        result.transform = "Upmix";
+
+    if (spatial.fieldActive() && monitor.input != Spatial::Input::none && monitor.input != Spatial::Input::mono
+        && mix != OutputLayout::mono && mix != OutputLayout::dualMono)
+        result.transform = result.transform.isEmpty() ? "Soundfield" : "Upmix + Soundfield";
+
+    if (mode != MonitorMode::before || spatial.monitorBypassed) return result;
+    // Only the decoder-backed paths can fall back from native voices to a speaker bed.
+    if (monitor.input == Spatial::Input::mono && panning)
+        result.monitor = "Point HRTF";
+    else if (stereo)
+        result.monitor = panning ? "Panner HRTF" : "Virtual pair HRTF";
+    else if (! monitor.binaural)
     {
-        if (state.outputLayout == OutputLayout::stereo && spatial.headphones && spatial.mode != Spatial::Mode::direct)
-            return "HRTF";
-        if (Spatial::movable (spatial.mode) && state.outputLayout != OutputLayout::mono
-            && state.outputLayout != OutputLayout::dualMono)
-            return "Panning";
+        result.monitor = "Stereo fallback";
+        return result;
     }
-    else if (monitor.binaural)
-        return monitor.native ? juce::String ("Native HRTF") : outputLayoutDisplayName (monitor.layout) + " HRTF";
-    return {};
+    else if (monitor.native)
+        result.monitor = "Native HRTF";
+    else
+    {
+        result.monitor = outputLayoutDisplayName (monitor.layout) + " HRTF";
+        if (monitor.input == Spatial::Input::objects && spatial.renderer != Spatial::Renderer::speakers)
+        {
+            using Fallback = ObjectAudio::NativeFallback;
+            if (monitor.fallback == Fallback::isf) result.monitor += " (ISF fallback)";
+            if (monitor.fallback == Fallback::unsupportedControls) result.monitor += " (fallback)";
+            if (monitor.fallback == Fallback::noDynamicObjects) result.monitor += " (bed)";
+        }
+    }
+    result.binaural = true;
+    return result;
+}
+
+juce::String OutputStageComponent::monitorDescription (const PlayerViewState& state, bool monitorBypassed)
+{
+    const auto mix = outputLayoutDisplayName (state.outputLayout) + " mix";
+    const auto arrow = juce::String::fromUTF8 (" → ");
+    const auto name = monitorName (state.monitorMode, state.outputLayout, monitorBypassed);
+    if (state.monitorMode == MonitorMode::before) return name + arrow + mix;
+    if (state.monitorMode == MonitorMode::speakers || monitorBypassed) return mix + arrow + name;
+    return mix + arrow + name + arrow + outputLayoutDisplayName (state.deviceOutputLayout);
 }
 
 void OutputStageComponent::setState (
@@ -132,7 +192,7 @@ void OutputStageComponent::paint (juce::Graphics& graphics)
         if (path == "meter.interrupted") return SkinExpressionValue (readings.measurementInterrupted);
         if (path == "meter.status") return SkinExpressionValue (juce::String (
             readings.measurementInterrupted ? "Measurement restarted after a processing gap"
-                                            : readings.available ? juce::String::fromUTF8 ("Post effects / output gain · ") + juce::String (readings.measuredSeconds, 1) + " s" : juce::String ("Waiting for audio")));
+                                            : readings.available ? juce::String::fromUTF8 ("Master mix · ") + juce::String (readings.measuredSeconds, 1) + " s" : juce::String ("Waiting for audio")));
         const auto number = [] (double value) { return SkinExpressionValue (std::isfinite (value) ? value : -100.0); };
         const auto text = [] (double value) { return SkinExpressionValue (
             std::isfinite (value) ? juce::String (value, 1) : juce::String ("--")); };

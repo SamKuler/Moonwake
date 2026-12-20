@@ -111,8 +111,7 @@ struct ConsoleInspectorComponent::Controls
         add.setTitle ("Add insert");
         dock.setTitle ("Open Effects");
         rackViewport.setTitle ("Channel inserts");
-        expand.setTitle ("Expand or collapse channel inspector");
-        expand.setTooltip ("Expand or collapse the channel inspector");
+        JuceSkinAdapter::setButtonMark (filterType, JuceSkinAdapter::ButtonMark::menu);
         expand.onClick = [this]
         {
             player.setConsoleInspectorExpanded (!player.getConsoleState().inspectorExpanded);
@@ -321,14 +320,18 @@ struct ConsoleInspectorComponent::Controls
         const auto width = consoleChannelWidth (*c, view.outputLayout);
         const auto format = width == 1 ? "Mono" : width == 2 ? "Stereo" : outputLayoutDisplayName (view.outputLayout);
         const auto name = c->kind == ConsoleChannelKind::speaker ? juce::AudioChannelSet::getChannelTypeName (c->speaker) : c->name;
-        const auto role = c->kind != ConsoleChannelKind::virtualBus ? "Output"
+        const auto role = c->kind == ConsoleChannelKind::speaker ? "Speaker"
+                        : c->kind == ConsoleChannelKind::master ? "Mix"
                         : c->role == ConsoleBusRole::aux ? "Aux" : "Group";
         const auto separator = juce::String::fromUTF8 ("  ·  ");
         title.setText (role + separator + name + separator + format, juce::dontSendNotification);
         title.setTooltip (title.getText());
         stripTab.setToggleState (page == InspectorTab::strip, juce::dontSendNotification);
         insertsTab.setToggleState (page == InspectorTab::inserts, juce::dontSendNotification);
-        expand.setButtonText (juce::String::fromUTF8 (expanded ? "▾" : "▸"));
+        expand.setTitle (expanded ? "Hide channel inspector" : "Show channel inspector");
+        expand.setTooltip (expand.getTitle());
+        JuceSkinAdapter::setButtonMark (expand, expanded ? JuceSkinAdapter::ButtonMark::hideInspector
+                                                        : JuceSkinAdapter::ButtonMark::showInspector);
         pre.setValue (c->trimDb, replaceDraft);
         polarity.setToggleState (c->polarityInverted, juce::dontSendNotification);
         const auto& eq = c->equalizer;
@@ -346,7 +349,7 @@ struct ConsoleInspectorComponent::Controls
         pre.setAccent (neutralAccent);
         gain.setEnabled (b.usesGain());
         gain.setAlpha (b.usesGain() ? 1.0f : 0.5f);
-        filterType.setButtonText (EqControls::typeName (b.type) + juce::String::fromUTF8 ("  ▾"));
+        filterType.setButtonText (EqControls::typeName (b.type));
         filterType.setTooltip ("Change filter type for band " + juce::String (band + 1));
         for (size_t i = 0; i < bands.size(); ++i)
         {

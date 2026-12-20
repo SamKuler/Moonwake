@@ -1,4 +1,6 @@
 #include "PlayerController.h"
+#include "app/ProductPaths.h"
+#include "audio/HrtfProfile.h"
 #include "plugins/PluginControlScope.h"
 #include "state/ConsoleSerialization.h"
 
@@ -7,6 +9,101 @@
 namespace
 {
 const char* operationPending = "Wait for the effect chain operation to finish.";
+const char* pathMissing = "This saved path is no longer available.";
+
+juce::Result checkPathName (const std::vector<SpatialPathPreset>& paths, const juce::String& name,
+                            const juce::String& exceptId)
+{
+    if (! SpatialPathPreset::validName (name)) return juce::Result::fail ("Enter a path name of 1 to 256 characters.");
+    if (std::ranges::any_of (paths, [&] (const auto& path)
+            { return path.id != exceptId && path.name.equalsIgnoreCase (name); }))
+        return juce::Result::fail ("A path with this name already exists.");
+    return juce::Result::ok();
+}
+}
+
+juce::String PlayerController::currentSpatialPathPresetId (Spatial::MotionTarget selected) const
+{
+    const auto settings = selected.read (getSpatialSettings());
+    const SpatialPathPreset* match = nullptr;
+    for (const auto& path : spatialPathPresets)
+        if (path.matches (settings))
+        {
+            if (path.id == lastSpatialPathId) return path.id;
+            if (match == nullptr) match = &path;
+        }
+    return match ? match->id : juce::String {};
+}
+
+juce::Result PlayerController::saveSpatialPathPreset (const juce::String& name, const juce::String& overwriteId, Spatial::MotionTarget selected)
+{
+    const auto settings = selected.read (getSpatialSettings());
+    if (settings.pathSize < 2) return juce::Result::fail ("Draw a path with at least two points first.");
+    const auto trimmed = name.trim();
+    if (auto result = checkPathName (spatialPathPresets, trimmed, overwriteId); result.failed()) return result;
+    auto target = std::ranges::find (spatialPathPresets, overwriteId, &SpatialPathPreset::id);
+    if (overwriteId.isEmpty())
+    {
+        if (spatialPathPresets.size() >= SpatialPathPreset::maximumPresets)
+            return juce::Result::fail ("The path library is full.");
+        spatialPathPresets.emplace_back().id = juce::Uuid().toString();
+        target = std::prev (spatialPathPresets.end());
+    }
+    else if (target == spatialPathPresets.end()) return juce::Result::fail (pathMissing);
+    target->name = trimmed;
+    target->period = settings.period;
+    target->points.assign (settings.path.begin(), settings.path.begin() + settings.pathSize);
+    lastSpatialPathId = target->id;
+    ++stateRevision;
+    return juce::Result::ok();
+}
+
+juce::Result PlayerController::renameSpatialPathPreset (const juce::String& id, const juce::String& name)
+{
+    const auto path = std::ranges::find (spatialPathPresets, id, &SpatialPathPreset::id);
+    if (path == spatialPathPresets.end()) return juce::Result::fail (pathMissing);
+    const auto trimmed = name.trim();
+    if (auto result = checkPathName (spatialPathPresets, trimmed, id); result.failed()) return result;
+    path->name = trimmed;
+    ++stateRevision;
+    return juce::Result::ok();
+}
+
+juce::Result PlayerController::deleteSpatialPathPreset (const juce::String& id)
+{
+    const auto path = std::ranges::find (spatialPathPresets, id, &SpatialPathPreset::id);
+    if (path == spatialPathPresets.end()) return juce::Result::fail (pathMissing);
+    if (id == lastSpatialPathId) lastSpatialPathId.clear();
+    spatialPathPresets.erase (path);
+    ++stateRevision;
+    return juce::Result::ok();
+}
+
+juce::Result PlayerController::applySpatialPathPreset (const juce::String& id, Spatial::MotionTarget selected)
+{
+    const auto path = std::ranges::find (spatialPathPresets, id, &SpatialPathPreset::id);
+    if (path == spatialPathPresets.end()) return juce::Result::fail (pathMissing);
+    auto settings = getSpatialSettings();
+    lastSpatialPathId = id;
+    auto track = selected.read (settings);
+    if ((Spatial::movable (settings.mode) || settings.mode == Spatial::Mode::soundfield)
+        && track.motion == Spatial::Motion::custom && path->matches (track))
+        return juce::Result::ok();
+
+    const auto seconds = spatialPositionSeconds();
+    Spatial::changeMotion (track, Spatial::Motion::still, seconds);
+    if (settings.mode != Spatial::Mode::soundfield)
+    {
+        if (! Spatial::movable (settings.mode)) settings.mode = Spatial::Mode::point;
+        settings.upmix = false;
+    }
+    track.period = path->period;
+    track.pathSize = static_cast<int> (path->points.size());
+    std::copy (path->points.begin(), path->points.end(), track.path.begin());
+    Spatial::changeMotion (track, Spatial::Motion::custom, seconds);
+    selected.write (settings, track);
+    setSpatialSettings (std::move (settings));
+    return juce::Result::ok();
 }
 
 bool PlayerController::isEffectPresetModified() const
@@ -27,7 +124,7 @@ ListeningOutputConfiguration PlayerController::captureListeningOutput() const
     const auto device = audioEngine.getDeviceSettings();
     return { device.currentDeviceIdentifier, device.currentDevice, audioEngine.getOutputLayout(),
              device.currentSampleRate, device.currentBufferSize, device.outputRouting,
-             getOutputChannelMix(), audioEngine.getOutputCalibration(), device.followsSystemDefault };
+             getOutputChannelMix(), audioEngine.getOutputCalibration(), device.followsSystemDefault, getMonitorMode() };
 }
 
 PlayerController::PresetRevision PlayerController::capturePresetRevision() const
@@ -105,6 +202,8 @@ juce::Result PlayerController::savePreset (PresetKind kind, const juce::String& 
         preset.name = name;
         preset.updatedAtMs = juce::jmax (now, preset.createdAtMs);
         preset.output = captureListeningOutput();
+        preset.context = ListeningContext { getOutputPolicy(), getSpatialSettings(), getSourceEffects() };
+        preset.context->spatial.hrtf.reset();
         preset.chain = snapshot.findChannel ("master")->inserts;
         preset.console = std::move (snapshot);
         savedId = preset.id;
@@ -147,6 +246,8 @@ juce::Result PlayerController::deletePreset (PresetKind kind, const juce::String
     {
         auto& active = kind == PresetKind::effectChain ? activeEffectPresetId : activeListeningPresetId;
         if (active == id) active.clear();
+        if (kind == PresetKind::listening && std::erase_if (audioDevicePreferences.profiles,
+                [&] (const auto& profile) { return profile.presetId == id; })) ++stateRevision;
     }
     return saved;
 }
@@ -193,6 +294,9 @@ struct PlayerController::PendingPresetApply
     ConsoleState candidate;
     std::vector<RestoreSlot> slots;
     std::optional<ListeningOutputConfiguration> output;
+    std::optional<ListeningContext> context;
+    std::optional<DeviceProfile> profile;
+    bool followDefault = false;
     std::vector<juce::PluginDescription> descriptions;
     std::vector<AudioEngine::PreparedEffect> prepared;
     uint64_t generation = 0, effectRevision = 0, parameterRevision = 0, outputRevision = 0, deviceRevision = 0;
@@ -203,8 +307,17 @@ struct PlayerController::PendingPresetApply
 juce::Result PlayerController::applyPreset (PresetKind kind, const juce::String& id,
                                            PluginInsertionCallback completed, std::function<void()> beforeCommit)
 {
+    return startPresetApply (kind, id, std::move (completed), std::move (beforeCommit), {}, false);
+}
+
+juce::Result PlayerController::startPresetApply (PresetKind kind, const juce::String& id,
+    PluginInsertionCallback completed, std::function<void()> beforeCommit, std::optional<DeviceProfile> profile,
+    bool followDefault)
+{
     if (restoringEffects || publishingInserts) return juce::Result::fail (operationPending);
     auto pending = std::make_shared<PendingPresetApply>();
+    pending->profile = std::move (profile);
+    pending->followDefault = followDefault;
     pending->kind = kind;
     pending->id = id;
     if (kind == PresetKind::effectChain)
@@ -223,6 +336,26 @@ juce::Result PlayerController::applyPreset (PresetKind kind, const juce::String&
             ? ConsoleSerialization::migrateLegacy (preset->output.channelMix, preset->chain, preset->output.layout)
             : preset->console;
         pending->output = preset->output;
+        pending->context = preset->context;
+        if (pending->profile)
+        {
+            pending->output->followsSystemDefault = false;
+            for (const auto& name : audioEngine.getDeviceSettings().devices)
+                if (audioEngine.outputIdentifierFor (name) == pending->profile->identifier)
+                {
+                    pending->output->deviceName = name;
+                    break;
+                }
+        }
+        if (pending->context)
+        {
+            auto& settings = pending->context->spatial;
+            if (settings.hrtfId.isNotEmpty() && ! settings.hrtf)
+                if (auto result = Spatial::HrtfProfile::restore (ProductPaths::applicationDataRoot(), settings); result.failed())
+                    return result;
+            if (pending->context->policy.mode != SampleRateMode::fixed)
+                pending->output->sampleRate = 0;
+        }
         anchorConsoleRoutes (pending->candidate, preset->output.layout);
     }
     const auto layout = toAudioChannelSet (pending->output ? pending->output->layout : audioEngine.getOutputLayout());
@@ -334,15 +467,21 @@ void PlayerController::prepareNextPresetEffect (std::shared_ptr<PendingPresetApp
                     if (pending->output) capturedPluginStateRevision = revision;
                     if (pending->output)
                     {
+                        if (pending->profile)
+                        {
+                            audioEngine.restoreOutputDevicePreference (pending->followDefault);
+                            setVolume (pending->profile->volume);
+                        }
+                        if (pending->context)
+                        {
+                            installPolicy (pending->context->policy);
+                            setSpatialSettings (pending->context->spatial);
+                            setSourceEffects (pending->context->source);
+                        }
+                        if (pending->profile) setHeadTrackingEnabled (pending->profile->trackHead);
                         preferredOutputLayout = audioEngine.getOutputLayout();
                         rememberAudioDeviceSettings();
-                        const auto device = audioEngine.getDeviceSettings();
-                        auto& routes = audioDevicePreferences.outputRoutes;
-                        const auto found = std::find_if (routes.begin(), routes.end(), [&] (const auto& route)
-                            { return route.deviceIdentifier == device.currentDeviceIdentifier && route.layout == preferredOutputLayout; });
-                        AudioOutputRoute route { device.currentDeviceIdentifier, preferredOutputLayout, device.outputRouting };
-                        if (found == routes.end()) routes.push_back (std::move (route));
-                        else *found = std::move (route);
+                        rememberOutputRouting();
                         ++outputConfigurationRevision;
                     }
                     ++stateRevision;

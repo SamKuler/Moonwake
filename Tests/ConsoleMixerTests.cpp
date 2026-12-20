@@ -1,10 +1,20 @@
 #include "ui/MainComponent.h"
 #include "ui/NativeWindowAppearance.h"
 #include "ui/ConsoleKnob.h"
+#include "ui/ObjectInspector.h"
+#include "ui/SpatialControls.h"
+#include "ui/SignalPath.h"
 #include "ui/ConsoleStripComponent.h"
 #include "app/ProductPaths.h"
+#include "audio/AppleSpatialMixer.h"
 #include "plugins/PluginScanProcess.h"
 #include "fixtures/LibraryAudioBackend.h"
+#include "fixtures/SystemAudioFeed.h"
+#include "fixtures/TestComponentPeer.h"
+#include "fixtures/TestProfile.h"
+#if MOONWAKE_OBJECT_AUDIO
+#include "fixtures/ObjectAudioProgramme.h"
+#endif
 
 namespace
 {
@@ -20,13 +30,22 @@ public:
 class ConsoleMixerTests final : public juce::UnitTest
 {
   public:
-    ConsoleMixerTests () : UnitTest ("ConsoleMixer", "ui")
+    enum class Case { mixer, objectSeek, presentation, mixPlacement, navigation };
+    explicit ConsoleMixerTests (Case testCase = Case::mixer)
+        : UnitTest (testCase == Case::navigation ? "Player page transitions" : testCase == Case::mixPlacement ? "Studio mix placement"
+                    : testCase == Case::mixer ? "ConsoleMixer" : testCase == Case::presentation ? "Studio audio presentation"
+                    : "Spatial object seek", "ui"), which (testCase)
     {
     }
 
     void runTest () override
     {
-        beginTest ("Studio mounts the console and inspector, tracks channel selection and keeps Master pinned");
+        beginTest (which == Case::navigation ? "Only a change of destination starts a page fade"
+                  : which == Case::mixPlacement ? "Changing headphone placement applies once and restores the previous multichannel mix"
+                  : which == Case::presentation ? "Choose an audio stream and decode path without replacing the song"
+                  : which == Case::objectSeek ? "A prepared seek preserves the selected object, view and edits"
+                                            : "Studio mounts the console and inspector, tracks channel selection and keeps Master pinned");
+        auto isolated = ProductPaths::isolatedProfile();
         const auto profile = ProductPaths::applicationDataRoot ();
         expect (profile.createDirectory ().wasOk ());
         juce::XmlElement desktop ("DesktopPreferences");
@@ -63,8 +82,68 @@ class ConsoleMixerTests final : public juce::UnitTest
             return predicate ();
         };
         expect (wait ([&] { return main.restoreStatus != MainComponent::RestoreStatus::loading; }));
+        if (which == Case::navigation)
+        {
+            checkNavigation (main);
+            return;
+        }
         main.setWorkspaceMode (WorkspaceMode::studio);
         auto& player = main.controller;
+        if (which == Case::mixPlacement)
+        {
+            const auto mix = OutputLayout::nineOneSix;
+            expect (player.setMixAndMonitor (mix, MonitorMode::binaural).isEmpty());
+            if (! wait ([&] { return player.getOutputLayout() == mix; })) { expect (false); return; }
+            for (const auto theme : { AppearanceMode::dark, AppearanceMode::light })
+            {
+                main.setSize (1040, 700);
+                main.appearanceModeBox.setSelectedId (static_cast<int> (theme) + 1, juce::sendNotificationSync);
+                main.finishPresentationAnimations();
+                expect (main.activeLayoutState.darkAppearance == (theme == AppearanceMode::dark));
+                main.appliedSkinSession->animations().setReduceMotionEnabled (true);
+                main.monitoringBox.setSelectedId (static_cast<int> (MonitorMode::before) + 1, juce::sendNotificationSync);
+                expect (juce::Component::getCurrentlyModalComponent() == nullptr);
+                expect (wait ([&] { return player.getMonitorMode() == MonitorMode::before
+                                          && player.getOutputLayout() == OutputLayout::stereo; }));
+                expectEquals (main.outputLayoutBox.getSelectedId(), static_cast<int> (OutputLayout::stereo) + 1);
+                main.monitoringBox.setSelectedId (static_cast<int> (MonitorMode::binaural) + 1, juce::sendNotificationSync);
+                expect (juce::Component::getCurrentlyModalComponent() == nullptr);
+                expect (wait ([&] { return player.getOutputLayout() == mix; }));
+                expect (player.getMonitorMode() == MonitorMode::binaural && player.getOutputLayout() == mix);
+                expectEquals (main.monitoringBox.getSelectedId(), static_cast<int> (MonitorMode::binaural) + 1);
+                expectEquals (main.outputLayoutBox.getSelectedId(), static_cast<int> (mix) + 1);
+            }
+            return;
+        }
+        const auto output = juce::SystemStats::getEnvironmentVariable ("MOONWAKE_CONSOLE_SNAPSHOTS", {});
+        const auto saveImage = [&] (const juce::String& relativeName)
+        {
+            if (main.appliedSkinSession)
+            {
+                auto& animations = main.appliedSkinSession->animations();
+                animations.setReduceMotionEnabled (true);
+                animations.cancelAll();
+            }
+            if (output.isEmpty()) return;
+            const auto file = juce::File (output).getChildFile (relativeName);
+            expect (file.getParentDirectory().createDirectory().wasOk());
+            auto imageStream = file.createOutputStream();
+            expect (imageStream && imageStream->setPosition (0) && imageStream->truncate().wasOk());
+            if (imageStream)
+                expect (juce::PNGImageFormat().writeImageToStream (main.createComponentSnapshot (main.getLocalBounds()), *imageStream));
+        };
+       #if MOONWAKE_OBJECT_AUDIO && MOONWAKE_OOA_HAS_916
+        if (which == Case::presentation)
+        {
+            checkPresentation (main, *audio, wait, saveImage);
+            return;
+        }
+        if (which == Case::objectSeek)
+        {
+            checkObjectSeek (main, *audio, wait, saveImage);
+            return;
+        }
+       #endif
         const auto findStrip = [&] (auto& self, juce::Component& root,
                                     const juce::String& id) -> ConsoleStripComponent*
         {
@@ -96,6 +175,13 @@ class ConsoleMixerTests final : public juce::UnitTest
             const auto previousCopy = main.copyStatusText;
             juce::StringArray copies;
             main.copyStatusText = [&] (const juce::String& text) { copies.add (text); };
+            const auto attachmentsBeforeReport = audio->callbackAttachments;
+            main.copyAudioDiagnostics();
+            expect (copies.size() == 1 && copies[0].isNotEmpty()
+                    && ! copies[0].contains (audio->getCurrentDeviceState().name)
+                    && ! copies[0].contains (profile.getFullPathName()));
+            expectEquals (audio->callbackAttachments, attachmentsBeforeReport);
+            copies.clear();
             const auto clickNotice = [&] (juce::Component& target, int modifiers)
             {
                 const auto point = target.getLocalBounds().toFloat().getCentre();
@@ -108,6 +194,7 @@ class ConsoleMixerTests final : public juce::UnitTest
             };
             main.showStatus ("Export complete");
             expect (placed (main.statusLabel) && placed (main.statusActions));
+            const auto compact = main.getLocalArea (&main.statusLabel, main.statusLabel.getLocalBounds());
             clickNotice (main.statusLabel, juce::ModifierKeys::rightButtonModifier);
             expect (copies.isEmpty() && main.statusShowing);
             clickNotice (main.statusLabel, juce::ModifierKeys::leftButtonModifier);
@@ -117,8 +204,33 @@ class ConsoleMixerTests final : public juce::UnitTest
 
             main.setStatusError (StatusFeedback::ErrorSource::autoSave, "Save failed");
             const auto first = main.statusFeedback.error()->sequence;
-            const auto diagnostic = juce::String ("Playback failed\n") + juce::String::repeatedString ("Details ", 80);
+            const auto diagnostic = juce::String ("The selected recording could not be opened.\n"
+                "/Volumes/Music/Live Sessions/2026/December/Concert Hall/Multitrack Recordings/Alternate Takes/"
+                "DecemberConcertOrchestraRehearsalSurroundMixSecondMovementFullLengthTake03.flac\n"
+                "The external drive is offline. Reconnect it and try again, or locate the file in your library.");
             main.showStatus (diagnostic, true);
+            const auto expanded = main.getLocalArea (&main.statusLabel, main.statusLabel.getLocalBounds());
+            expect (expanded.getRight() == compact.getRight() && expanded.getY() == compact.getY()
+                    && expanded.getHeight() > compact.getHeight() && main.getLocalBounds().contains (expanded));
+            const auto top = main.statusLabel.displayText();
+            const auto time = juce::Time::getCurrentTime();
+            const auto point = main.statusLabel.getLocalBounds().toFloat().getCentre();
+            const juce::MouseEvent scroll (juce::Desktop::getInstance().getMainMouseSource(), point, {}, 0, 0, 0, 0, 0,
+                                           &main.statusLabel, &main.statusLabel, time, point, time, 1, false);
+            juce::MouseWheelDetails wheel {};
+            wheel.deltaY = -0.1f;
+            auto allLines = juce::StringArray::fromLines (top);
+            const auto remaining = main.statusLabel.lineCount() - allLines.size();
+            expect (remaining > 0);
+            for (int i = 0; i < remaining; ++i)
+            {
+                main.statusLabel.mouseWheelMove (scroll, wheel);
+                allLines.add (main.statusLabel.displayText().fromLastOccurrenceOf ("\n", false, false));
+            }
+            expectEquals (allLines.joinIntoString ({}).removeCharacters (" "), diagnostic.removeCharacters (" \n"));
+            wheel.deltaY = 1.f;
+            main.statusLabel.mouseWheelMove (scroll, wheel);
+            expectEquals (main.statusLabel.displayText(), top);
             expect (placed (main.statusActions));
             const auto actionArea = main.statusLabel.getLocalArea (&main.statusActions, main.statusActions.getLocalBounds());
             const auto textArea = main.statusLabel.getBorderSize().subtractedFrom (main.statusLabel.getLocalBounds());
@@ -139,9 +251,36 @@ class ConsoleMixerTests final : public juce::UnitTest
             expect (copies.size() == 2 && copies[1] == diagnostic && main.statusFeedback.message() == diagnostic);
             clickNotice (main.statusActions, juce::ModifierKeys::leftButtonModifier);
             expect (main.statusFeedback.error() && main.statusFeedback.error()->sequence == first);
+            expect (main.getLocalArea (&main.statusLabel, main.statusLabel.getLocalBounds()) == compact);
+            expect (main.getLocalArea (&main.statusActions, main.statusActions.getLocalBounds()).getCentreY() == compact.getCentreY());
             expect (copies.size() == 2 && main.statusLabel.getText() == main.statusFeedback.message());
             expectEquals (juce::Component::getNumCurrentlyModalComponents(), modals);
             main.copyStatusText = previousCopy;
+            const auto savedAppearance = player.getAppearanceMode();
+            const auto originalSize = main.getLocalBounds();
+            for (const auto width : { 1040, 1240 })
+            {
+                player.setAppearanceMode (width == 1040 ? AppearanceMode::light : AppearanceMode::dark);
+                main.setSize (width, width == 1040 ? 700 : 800);
+                main.resized();
+                main.finishPresentationAnimations();
+                const auto message = width == 1040
+                    ? juce::String::fromUTF8 ("无法打开所选的音频文件。请检查移动硬盘是否已连接，或重新选择文件所在的文件夹。\n/Volumes/Music/现场录音/2026/音乐会下半场/返场曲目.flac")
+                    : juce::String ("The selected output device is unavailable. Check the connection or choose another device in Settings.\nLast output: USB Audio Interface (48 kHz, 16 channels)");
+                main.showStatus (message, true);
+                const auto rendered = main.statusLabel.displayText();
+                expectEquals (rendered.removeCharacters (" \n"), message.removeCharacters (" \n"));
+                expect (main.statusLabel.lineCount() > 2);
+                if (output.isNotEmpty())
+                {
+                    expect (wait ([&] { return ! main.statusFade.isRunning(); }));
+                    saveImage ("notification-" + juce::String (width) + ".png");
+                    main.showStatus (diagnostic, true);
+                    saveImage ("notification-scroll-" + juce::String (width) + ".png");
+                }
+            }
+            player.setAppearanceMode (savedAppearance);
+            main.setSize (originalSize.getWidth(), originalSize.getHeight());
             main.statusFeedback = prior;
             main.updateStatus();
         }
@@ -164,7 +303,7 @@ class ConsoleMixerTests final : public juce::UnitTest
         expect (placed (*menu) && !placed (*input) && !placed (*insert) && !placed (*send));
         const auto revision = player.getStateRevision();
         main.consoleMixer.setDetailedRacks (true);
-        expect (placed (*input) && placed (*insert) && placed (*send));
+        expect (placed (*input) && placed (*insert) && placed (*send) && placed (*menu));
         expect (!insert->getBounds().intersects (send->getBounds()));
         main.consoleMixer.setDetailedRacks (false);
         expect (player.getStateRevision() == revision);
@@ -189,11 +328,11 @@ class ConsoleMixerTests final : public juce::UnitTest
         };
         for (auto layout : { OutputLayout::stereo, OutputLayout::fiveOne, OutputLayout::fiveOneTwo, OutputLayout::sevenOneTwo })
         {
+            const auto inspectorOpen = player.getConsoleState().inspectorExpanded;
             const auto change = player.setOutputLayout (layout);
             expect (change.isEmpty(), change);
             main.updateTransportState();
-            if (layout == OutputLayout::fiveOne)
-                expect (!player.getConsoleState().inspectorExpanded);
+            expect (player.getConsoleState().inspectorExpanded == inspectorOpen);
             for (int width : {1040, 1127, 1240})
             {
                 main.setSize (width, width == 1040 ? 700 : 800);
@@ -205,8 +344,8 @@ class ConsoleMixerTests final : public juce::UnitTest
                 {
                     expect (editor.getRight() <= bank.getX() && editor.getHeight() == bank.getHeight());
                     expect (faderArea (*left).getHeight() > bank.getHeight() / 2 - 10, "Fader travel: " + faderArea (*left).toString());
-                    auto* source = main.consoleMixer.findChildWithID ("console.sourceView");
-                    expect (source && placed (*source) && bank.contains (boundsInMain (*source)));
+                    auto* source = main.consoleViews.findChildWithID ("console.sourceView");
+                    expect (source && placed (*source) && boundsInMain (*source).getBottom() <= bank.getY());
                 }
                 else
                     expect (editor.getY() >= bank.getBottom());
@@ -287,6 +426,33 @@ class ConsoleMixerTests final : public juce::UnitTest
             gain->setText ("0", juce::sendNotificationSync);
         }
 
+        beginTest ("Changing mix layout keeps the Master column fixed when the bank starts scrolling");
+        for (const int width : { 1040, 1127, 1240 })
+        {
+            main.setSize (width, width == 1040 ? 700 : 800);
+            juce::Rectangle<int> column;
+            const auto inspectorOpen = player.getConsoleState().inspectorExpanded;
+            for (const auto layout : { OutputLayout::stereo, OutputLayout::sevenOneTwo, OutputLayout::sevenOneFour,
+                                       OutputLayout::nineOneFour, OutputLayout::sevenOneSix, OutputLayout::nineOneSix })
+            {
+                main.outputLayoutBox.setSelectedId (static_cast<int> (layout) + 1, juce::sendNotificationSync);
+                main.finishPresentationAnimations();
+                expect (player.getOutputLayout() == layout, player.getLastStatusMessage());
+                const auto bounds = boundsInMain (*master);
+                if (column.isEmpty()) column = bounds;
+                expect (player.getConsoleState().inspectorExpanded == inspectorOpen);
+                expect (bounds == column,
+                        juce::String (width) + " " + toString (layout) + " " + column.toString() + " -> " + bounds.toString());
+                const auto* viewport = left->findParentComponentOfClass<juce::Viewport>();
+                if (! viewport) { expect (false); return; }
+                const auto view = viewport->getViewArea();
+                for (auto* child : left->getParentComponent()->getChildren())
+                    if (child->isVisible() && view.intersects (child->getBounds()))
+                        expect (view.contains (child->getBounds()), toString (layout) + " cropped " + child->getBounds().toString());
+                if (width != 1127)
+                    saveImage ("mix-" + juce::String (width) + "-" + toString (layout) + ".png");
+            }
+        }
         beginTest ("Overflowing banks reveal the newly selected channel and leave Master fixed");
         expect (player.setOutputLayout (OutputLayout::nineOneSix).isEmpty());
         main.updateTransportState();
@@ -317,13 +483,13 @@ class ConsoleMixerTests final : public juce::UnitTest
 
         beginTest ("Spatial replaces the strip bank and inspector while keeping the mixer tabs and transport accessible");
         auto& room = main.speakerRoom;
-        auto* sourceButton = dynamic_cast<juce::Button*> (main.consoleMixer.findChildWithID ("console.sourceView"));
+        auto* sourceButton = dynamic_cast<juce::Button*> (main.consoleViews.findChildWithID ("console.sourceView"));
         auto* sourceControls = main.consoleMixer.findChildWithID ("console.source");
         expect (sourceButton && sourceControls);
         if (! sourceButton || ! sourceControls) return;
-        auto* inputButton = dynamic_cast<juce::Button*> (main.consoleMixer.findChildWithID ("console.input"));
-        auto* spatialButton = dynamic_cast<juce::Button*> (main.consoleMixer.findChildWithID ("console.spatial"));
-        auto* outputButton = dynamic_cast<juce::Button*> (main.consoleMixer.findChildWithID ("console.output"));
+        auto* inputButton = dynamic_cast<juce::Button*> (main.consoleViews.findChildWithID ("console.input"));
+        auto* spatialButton = dynamic_cast<juce::Button*> (main.consoleViews.findChildWithID ("console.spatial"));
+        auto* outputButton = dynamic_cast<juce::Button*> (main.consoleViews.findChildWithID ("console.output"));
         auto* inputs = left->getParentComponent()->findChildWithID ("console.inputs");
         expect (inputButton && spatialButton && outputButton && inputs);
         if (! inputButton || ! spatialButton || ! outputButton || ! inputs) return;
@@ -345,24 +511,24 @@ class ConsoleMixerTests final : public juce::UnitTest
                 previousRight = tab->getRight();
                 previousOrder = tab->getExplicitFocusOrder();
             }
+            expect (placed (main.addConsoleChannel) == (selected == outputButton));
+            expect (placed (main.consoleRacks) == (selected == outputButton));
+            expect (placed (main.outputLayoutBox) && placed (main.monitoringBox));
+            expect (hitCentre (main.outputLayoutBox) && hitCentre (main.monitoringBox));
+            if (selected == outputButton)
+            {
+                expect (hitCentre (main.addConsoleChannel) && hitCentre (main.consoleRacks));
+                expectEquals (boundsInMain (main.consoleRacks).getCentreY(), boundsInMain (*outputButton).getCentreY());
+            }
             const auto spatial = selected == spatialButton;
             const auto source = selected == sourceButton;
             expect (placed (room) == spatial && placed (*master) == ! spatial);
-            expect (placed (main.consoleInspector) == (! spatial && ! source));
+            expect (placed (main.consoleInspector) == (selected == outputButton));
             expect (placed (*sourceControls) == source);
             if (source)
             {
                 expect (! boundsInMain (*sourceControls).intersects (boundsInMain (*master)));
-                std::vector<juce::Rectangle<int>> controls;
-                for (auto* child : sourceControls->getChildren())
-                {
-                    if (! child->isVisible()) continue;
-                    const auto rect = child->getBounds();
-                    expect (! rect.isEmpty() && sourceControls->getLocalBounds().contains (rect), child->getTitle());
-                    for (const auto other : controls)
-                        expect (! rect.intersects (other), child->getTitle() + " " + rect.toString() + " meets " + other.toString());
-                    controls.push_back (rect);
-                }
+                checkSourceLayout (*sourceControls);
             }
             expect (placed (*inputs) == (selected == inputButton) && placed (*left) == (selected == outputButton));
             if (spatial)
@@ -397,19 +563,21 @@ class ConsoleMixerTests final : public juce::UnitTest
         expect (speakers && objects && combined);
         if (! speakers || ! objects || ! combined) return;
         expect (speakers->getToggleState() && ! room.showsObjects());
-        expect (room.keyPressed (juce::KeyPress ('4')) && room.editing());
+        expect (room.editing());
         auto* sidebar = dynamic_cast<juce::Viewport*> (room.findChildWithID ("spatial.viewport"));
         expect (sidebar && placed (*sidebar) && sidebar->getViewedComponent());
         if (! sidebar || ! sidebar->getViewedComponent()) return;
         auto* controls = sidebar->getViewedComponent()->findChildWithID ("spatial.controls");
         if (! controls) { expect (false); return; }
-        for (const auto* id : { "spatial.headphones", "spatial.virtualStereo", "spatial.speakerAngle",
+        auto* layoutChoice = &main.outputLayoutBox;
+        auto* monitorChoice = &main.monitoringBox;
+        for (const auto* id : { "spatial.monitor.before", "spatial.monitor.after", "spatial.speakerAngle",
                                 "spatial.recenter", "spatial.layout.nineOneSix" })
         {
             const auto* control = controls->findChildWithID (id);
             expect (control && ! control->isVisible(), id);
         }
-        expect (room.keyPressed (juce::KeyPress ('2')) && objects->getToggleState() && room.editing());
+        expect (! room.keyPressed (juce::KeyPress ('2')) && speakers->getToggleState() && room.editing());
         auto* editSpeakers = dynamic_cast<juce::Button*> (room.findChildWithID ("spatial.editSpeakers"));
         auto* setup = sidebar->getViewedComponent()->findChildWithID ("spatial.setup");
         if (! editSpeakers || ! setup) { expect (false); return; }
@@ -419,7 +587,7 @@ class ConsoleMixerTests final : public juce::UnitTest
             {
                 main.setSize (width, width == 1040 ? 700 : 800);
                 checkView (spatialButton);
-                int previousRight = outputButton->getRight(), previousFocus = 0;
+                int previousRight = 0, previousFocus = 0;
                 for (auto* button : room.getChildren())
                 {
                     if (! button->isVisible() || ! dynamic_cast<juce::Button*> (button)) continue;
@@ -430,19 +598,19 @@ class ConsoleMixerTests final : public juce::UnitTest
                     previousRight = button->getRight();
                     previousFocus = button->getExplicitFocusOrder();
                 }
-                expect (objects->getBounds().getCentreY() == combined->getBounds().getCentreY()
-                        && objects->getBounds().getCentreY() == speakers->getBounds().getCentreY());
+                expect (! objects->isVisible() && ! combined->isVisible() && ! speakers->isVisible());
             }
         };
         checkToolbar();
         editSpeakers->triggerClick();
-        expect (wait ([&] { return placed (*setup) && combined->getToggleState(); }));
+        expect (wait ([&] { return placed (*setup) && speakers->getToggleState(); }));
         checkToolbar();
         expect (! controls->isVisible());
         expect (room.keyPressed (juce::KeyPress (juce::KeyPress::escapeKey)));
-        expect (wait ([&] { return placed (*controls) && objects->getToggleState() && ! setup->isVisible(); }));
-        expect (room.keyPressed (juce::KeyPress ('4')) && ! room.editing() && room.showsObjects());
-        expect (room.keyPressed (juce::KeyPress ('1')) && speakers->getToggleState() && ! room.editing());
+        expect (wait ([&] { return placed (*controls) && speakers->getToggleState() && ! setup->isVisible(); }));
+        expect (room.keyPressed (juce::KeyPress ('4')) && ! room.editing() && ! room.showsObjects());
+        expect (hitCentre (*layoutChoice) && hitCentre (*monitorChoice));
+        expect (! room.keyPressed (juce::KeyPress ('1')) && ! room.editing());
         checkToolbar();
         beginTest ("Spatial view changes preserve the camera and Escape restores the output bank");
         const auto image = [&]
@@ -471,11 +639,8 @@ class ConsoleMixerTests final : public juce::UnitTest
         room.mouseUp (mouse (130, -45));
         expect (! matches (home));
         const auto turned = image();
-        objects->triggerClick();
-        expect (wait ([&] { return objects->getToggleState() && ! speakers->getToggleState(); }));
-        expect (room.showsObjects() && ! matches (turned));
-        expect (room.keyPressed (juce::KeyPress ('3')) && combined->getToggleState() && ! objects->getToggleState());
-        expect (room.keyPressed (juce::KeyPress ('1')) && ! room.showsObjects() && ! combined->getToggleState());
+        expect (! placed (*objects) && ! placed (*combined) && ! objects->isEnabled() && ! combined->isEnabled());
+        expect (! room.keyPressed (juce::KeyPress ('3')) && ! room.showsObjects());
         expect (matches (turned), "Changing spatial modes must preserve the camera");
         room.mouseDoubleClick (mouse (0, 0));
         expect (matches (home));
@@ -484,27 +649,28 @@ class ConsoleMixerTests final : public juce::UnitTest
         room.mouseWheelMove (mouse (0, 0), wheel);
         expect (! matches (home));
         expect (room.keyPressed (juce::KeyPress (juce::KeyPress::homeKey)) && matches (home));
-        expect (room.keyPressed (juce::KeyPress ('2')) && objects->getToggleState());
+        expect (! room.keyPressed (juce::KeyPress ('2')) && speakers->getToggleState());
         expect (room.keyPressed (juce::KeyPress (juce::KeyPress::escapeKey)));
         checkView (outputButton);
         expect (boundsInMain (*master) == masterPosition);
         expect (player.getStateRevision() == beforeOrbit);
         expectEquals (audio->callbackAttachments, attachments);
         selectView (spatialButton);
-        expect (objects->getToggleState() && room.showsObjects());
+        expect (speakers->getToggleState() && ! room.showsObjects());
+        const bool mixerInspectorOpen = player.getConsoleState().inspectorExpanded;
         selectView (inputButton);
         expect (player.setOutputLayout (OutputLayout::stereo).isEmpty());
         main.updateTransportState();
         beginTest ("The stereo Spatial tab opens the panner and routes edits without reattaching the device");
         checkView (inputButton);
         expect (! map->isVisible() && ! groups->isVisible());
-        const auto stereoConsole = boundsInMain (main.consoleMixer).getUnion (boundsInMain (main.consoleInspector));
+        const auto stereoConsole = boundsInMain (main.consoleMixer);
         selectView (spatialButton);
         expect (boundsInMain (main.consoleMixer) == stereoConsole && room.editing());
-        expect (! room.showsObjects() && ! objects->isVisible() && ! combined->isVisible());
+        expect (! room.showsObjects() && ! placed (*objects) && ! placed (*combined) && ! objects->isEnabled() && ! combined->isEnabled());
         expect (! room.keyPressed (juce::KeyPress ('2')));
         const auto original = player.getSpatialSettings();
-        const auto attached = audio->callbackAttachments;
+        const auto originalSetup = audio->setupChanges;
         const auto click = [&] (juce::Component& owner, const char* id)
         {
             auto* button = dynamic_cast<juce::Button*> (owner.findChildWithID (id));
@@ -512,13 +678,52 @@ class ConsoleMixerTests final : public juce::UnitTest
             expect (button && placed (*button) && button->isEnabled() && hitCentre (*button), id);
             if (button && button->isEnabled()) button->triggerClick();
         };
+        std::map<int, std::map<juce::String, juce::Rectangle<int>>> spatialAnchors;
         const auto checkControls = [&]
         {
             for (int width : { 1040, 1240 })
             {
                 main.setSize (width, width == 1040 ? 700 : 800);
                 checkView (spatialButton);
+                expect (hitCentre (*layoutChoice) && hitCentre (*monitorChoice));
+                expect (boundsInMain (*layoutChoice).getRight() <= boundsInMain (*monitorChoice).getX()
+                        && layoutChoice->getExplicitFocusOrder() < monitorChoice->getExplicitFocusOrder(),
+                        "Mix / Monitoring focus " + juce::String (layoutChoice->getExplicitFocusOrder()) + " / " + juce::String (monitorChoice->getExplicitFocusOrder()));
+                expect (! boundsInMain (*monitorChoice).intersects (boundsInMain (*sidebar)));
+                for (const auto* id : { "spatial.monitor.before", "spatial.monitor.direct", "spatial.monitor.after",
+                                       "spatial.direct", "spatial.source", "spatial.point", "spatial.pair",
+                                       "spatial.motion", "spatial.azimuth", "spatial.elevation", "spatial.distance",
+                                       "spatial.monitor.bypass", "spatial.recenter", "spatial.yaw", "spatial.pitch" })
+                {
+                    const auto* child = controls->findChildWithID (id);
+                    if (!child || !child->isVisible()) continue;
+                    const auto [it, added] = spatialAnchors[width].emplace (id, child->getBounds());
+                    if (!added) expect (it->second == child->getBounds(), juce::String (id) + " moved from "
+                                      + it->second.toString() + " to " + child->getBounds().toString());
+                }
+                const auto* first = controls->findChildWithID (room.monitorTab.getToggleState()
+                    ? "spatial.monitor.direct" : "spatial.direct");
+                if (first && placed (*first))
+                {
+                    auto headerRow = first->getBounds().withX (0).withWidth (controls->getWidth());
+                    const auto [it, added] = spatialAnchors[width].emplace ("sidebar first row", headerRow);
+                    if (! added) expect (it->second == headerRow, "The first row moved when switching Scene and Monitor");
+                }
+                // JUCE releases triggerClick's pressed appearance on the timer after its first paint.
                 room.createComponentSnapshot (room.getLocalBounds());
+                if (Spatial::movable (player.getSpatialSettings().mode) && output.isNotEmpty())
+                {
+                    expect (wait ([&]
+                    {
+                        for (auto* child : controls->getChildren())
+                            if (auto* button = dynamic_cast<juce::Button*> (child); button && button->isVisible() && button->isDown())
+                                return false;
+                        return true;
+                    }));
+                    saveImage (juce::String ("panner-") + (player.getMonitorMode() == MonitorMode::before ? "binaural-"
+                               : player.getSpatialSettings().mode == Spatial::Mode::pair ? "pair-" : "stereo-")
+                               + juce::String (width) + ".png");
+                }
                 for (const auto* child : controls->getChildren())
                 {
                     if (! child->isVisible()) continue;
@@ -528,20 +733,16 @@ class ConsoleMixerTests final : public juce::UnitTest
                 }
             }
         };
-        const auto outputChoices = [&] (bool visible)
+        const auto switchMonitor = [&] (MonitorMode mode)
         {
-            for (const auto* id : { "spatial.speakers", "spatial.headphones" })
-            {
-                auto* choice = controls->findChildWithID (id);
-                expect (choice && placed (*choice) == visible, id);
-            }
+            room.showMonitorControls();
+            click (*controls, mode == MonitorMode::before ? "spatial.monitor.before" : "spatial.monitor.direct");
+            expect (wait ([&] { return player.getMonitorMode() == mode; }), player.getLastStatusMessage());
+            main.updateTransportState();
+            expectEquals (monitorChoice->getSelectedId(), static_cast<int> (mode) + 1);
         };
         checkControls();
-        outputChoices (false);
-        click (*controls, "spatial.virtualStereo");
-        expect (wait ([&] { return player.getSpatialSettings().mode == Spatial::Mode::virtualStereo; }));
-        expect (player.getSpatialSettings().headphones);
-        outputChoices (false);
+        switchMonitor (MonitorMode::before);
         auto* angle = dynamic_cast<ConsoleKnob*> (controls->findChildWithID ("spatial.speakerAngle"));
         expect (angle && placed (*angle));
         if (! angle) return;
@@ -561,39 +762,350 @@ class ConsoleMixerTests final : public juce::UnitTest
         expectEquals (player.getSpatialSettings().speakerAngle, 45.f);
         const auto slots = player.getSpatialSettings().map (OutputLayout::stereo, true).slots;
         expect (! slots[0].moved && ! slots[1].moved && slots[0].input (0) == 1 && slots[1].input (1) == 0);
-        click (*controls, "spatial.direct");
-        expect (wait ([&] { return player.getSpatialSettings().mode == Spatial::Mode::direct; }));
-        expect (! angle->isVisible() && ! player.getSpatialSettings().headphones);
+        switchMonitor (MonitorMode::speakers);
+        room.showRenderingControls();
+        expect (! angle->isVisible());
         click (*controls, "spatial.source");
+        expect (wait ([&] { return player.getSpatialSettings().mode == Spatial::Mode::pair; }));
+        checkControls();
+        click (*controls, "spatial.point");
         expect (wait ([&] { return player.getSpatialSettings().mode == Spatial::Mode::point; }));
-        outputChoices (true);
         checkControls();
         click (*controls, "spatial.pair");
         expect (wait ([&] { return player.getSpatialSettings().mode == Spatial::Mode::pair; }));
-        click (*controls, "spatial.headphones");
-        expect (wait ([&] { return player.getSpatialSettings().headphones != original.headphones; }));
         checkControls();
-        expect (! editSpeakers->isVisible());
-        click (*controls, "spatial.speakers");
-        expect (wait ([&] { return ! player.getSpatialSettings().headphones && placed (*editSpeakers); }));
-        expect (player.getSpatialSettings().mode == Spatial::Mode::pair);
-        click (*controls, "spatial.headphones");
-        expect (wait ([&] { return player.getSpatialSettings().headphones; }));
-        expect (player.getSpatialSettings().mode == Spatial::Mode::pair);
+        beginTest ("Room hints stay next to the hovered point, clear of the Studio toolbar and meters");
+        {
+            TestUiRoot host;
+            host.setBounds (94, 53, 1240, 800);
+            host.addToDesktop (0);
+            host.setVisible (true);
+            host.addAndMakeVisible (main);
+            const auto previousTheme = player.getAppearanceMode();
+            for (int width : { 1040, 1240 })
+            {
+                player.setAppearanceMode (width == 1040 ? AppearanceMode::light : AppearanceMode::dark);
+                main.setSize (width, width == 1040 ? 700 : 800);
+                main.updateTransportState();
+                main.resized();
+                main.finishPresentationAnimations();
+                room.createComponentSnapshot (room.getLocalBounds());
+                if (! room.room) { expect (false, "No room projection"); break; }
+                const auto field = room.room->fieldBounds();
+                const auto visible = main.getLocalArea (&room, field);
+                const auto hover = [&] (juce::Point<int> pos)
+                {
+                    const auto delta = pos - room.getLocalBounds().getCentre();
+                    room.mouseMove (mouse (static_cast<float> (delta.x), static_cast<float> (delta.y)));
+                    return room.getTooltip();
+                };
+                main.skinAdapter.setTooltipTarget (&room, &main);
+                for (const auto point : { field.reduced (5).getTopLeft(), field.reduced (5).getBottomRight(),
+                                         field.getRelativePoint (.7f, .21f) })
+                {
+                    const auto hint = hover (point);
+                    if (hint.isEmpty()) { expect (false, "No hint inside the field"); continue; }
+                    const auto cursor = main.getLocalPoint (&room, point);
+                    main.tooltipWindow.displayTip (main.localPointToGlobal (cursor), hint);
+                    const auto tip = main.tooltipWindow.getBounds();
+                    expect (visible.contains (tip) && ! tip.contains (cursor), tip.toString() + " in " + visible.toString());
+                    expect (tip.expanded (24).contains (cursor), "The tip must stay by the pointer");
+                    if (point == field.getRelativePoint (.7f, .21f))
+                    {
+                        expect (tip.getBottom() < cursor.y, "Use the free space above the pointer, away from the room centre");
+                        saveImage ("panner-hover-" + juce::String (width) + ".png");
+                    }
+                    main.tooltipWindow.mouseMove (mouse (0, 0));
+                    expect (! main.tooltipWindow.isVisible(), "Moving on the canvas clears the old tip");
+                }
+                expect (hover ({ field.getCentreX(), room.scene.getBottom() - 2 }).isEmpty());
+                room.mouseExit (mouse (0, 0));
+                main.skinAdapter.setTooltipTarget (nullptr);
+            }
+            host.removeChildComponent (&main);
+            player.setAppearanceMode (previousTheme);
+            main.updateTransportState();
+            main.resized();
+            main.finishPresentationAnimations();
+        }
+        for (int width : { 1040, 1240 })
+        {
+            main.setSize (width, width == 1040 ? 700 : 800);
+            main.finishPresentationAnimations();
+            const auto toolbar = boundsInMain (main.consoleViews);
+            const auto scene = boundsInMain (room);
+            const auto field = room.scene;
+            const auto panel = boundsInMain (*sidebar);
+            main.setQueueOpen (true);
+            main.finishPresentationAnimations();
+            expect (boundsInMain (main.consoleViews) == toolbar);
+            expect (boundsInMain (room).getY() == scene.getY());
+            expect (! boundsInMain (room).intersects (boundsInMain (main.playlistTable)));
+            expect (hitCentre (*spatialButton) && hitCentre (*monitorChoice));
+            expect (room.scene.getWidth() >= field.getWidth() - 40 && room.scene.getY() == field.getY());
+            expect (room.editing() && hitCentre (room.expand));
+            saveImage ("spatial-queue-" + juce::String (width) + ".png");
+            main.setQueueOpen (false);
+            main.finishPresentationAnimations();
+            expect (boundsInMain (room) == scene && room.scene == field);
+            expect (placed (*sidebar) && boundsInMain (*sidebar) == panel);
+        }
+        if (output.isNotEmpty())
+        {
+            const auto previous = player.getSpatialSettings();
+            auto raised = previous;
+            raised.centre = { .5f, 44.f, 2.14f };
+            raised.width = 92.6f;
+            raised.rotation = -4.3f;
+            player.setSpatialSettings (raised);
+            const auto theme = player.getAppearanceMode();
+            player.setAppearanceMode (AppearanceMode::dark);
+            main.updateTransportState();
+            main.resized();
+            main.finishPresentationAnimations();
+            room.mouseDown (mouse (-230, -60));
+            room.mouseDrag (mouse (-173, 0));
+            room.mouseUp (mouse (-173, 0));
+            wheel.deltaY = 1.08f;
+            room.mouseWheelMove (mouse (-180, 0), wheel);
+            saveImage ("panner-zoom.png");
+            room.keyPressed (juce::KeyPress (juce::KeyPress::homeKey));
+            player.setAppearanceMode (theme);
+            player.setSpatialSettings (previous);
+            main.updateTransportState();
+            main.resized();
+            main.finishPresentationAnimations();
+        }
+        switchMonitor (MonitorMode::before);
+        checkControls();
+        expect (placed (*editSpeakers) && ! editSpeakers->isEnabled());
+        switchMonitor (MonitorMode::speakers);
+        expect (editSpeakers->isEnabled() && player.getSpatialSettings().mode == Spatial::Mode::pair);
+        switchMonitor (MonitorMode::before);
         expectEquals (player.getSpatialSettings().speakerAngle, 45.f);
+        const auto attached = audio->callbackAttachments;
+        const auto* monitorPower = controls->findChildWithID ("spatial.monitor.bypass");
+        if (! monitorPower) { expect (false); return; }
+        const auto monitorAction = monitorPower->getTitle();
+        const auto sceneAction = room.bypass.getTitle();
+        const auto monitorBounds = boundsInMain (*monitorPower);
+        click (*controls, "spatial.monitor.bypass");
+        expect (wait ([&] { return player.getSpatialSettings().monitorBypassed; }));
+        expect (! player.getSpatialSettings().bypassed && player.getSpatialSettings().mode == Spatial::Mode::pair);
+        expect (monitorPower->getTitle() != monitorAction && room.bypass.getTitle() == sceneAction);
+        expect (boundsInMain (*monitorPower) == monitorBounds);
+        saveImage ("monitor-bypass.png");
+        click (*controls, "spatial.monitor.bypass");
+        expect (wait ([&] { return ! player.getSpatialSettings().monitorBypassed; }));
+        expect (monitorPower->getTitle() == monitorAction && room.bypass.getTitle() == sceneAction);
+        room.showRenderingControls();
+        click (*controls, "spatial.direct");
+        expect (wait ([&] { return player.getSpatialSettings().mode == Spatial::Mode::direct; }));
+        click (*controls, "spatial.source");
+        expect (wait ([&] { return player.getSpatialSettings().mode == Spatial::Mode::pair; }));
+        expect (player.getMonitorMode() == MonitorMode::before);
+        auto* drawButton = dynamic_cast<juce::Button*> (controls->findChildWithID ("spatial.draw"));
+        if (! drawButton) { expect (false); return; }
+        const auto beforeDraw = player.getSpatialSettings();
         click (*controls, "spatial.draw");
-        expect (wait ([&] { return player.getSpatialSettings().motion == Spatial::Motion::custom; }));
+        expect (wait ([&] { return drawButton->getToggleState(); }));
+        expect (player.getSpatialSettings() == beforeDraw);
         room.mouseDown (mouse (-240, -40));
         room.mouseDrag (mouse (-135, -75));
         room.mouseDrag (mouse (0, 50));
         room.mouseUp (mouse (0, 50));
-        expect (player.getSpatialSettings().pathSize >= 3);
+        expect (player.getSpatialSettings().motion == Spatial::Motion::custom && player.getSpatialSettings().pathSize >= 3);
+        const auto beforeClear = Spatial::at (player.getSpatialSettings(), player.getCurrentPositionSeconds());
         click (*controls, "spatial.clear");
         expect (wait ([&] { return player.getSpatialSettings().pathSize == 0; }));
+        expect (player.getSpatialSettings().centre == beforeClear);
         expectEquals (audio->callbackAttachments, attached);
+        switchMonitor (MonitorMode::speakers);
+        room.showRenderingControls();
+        expectEquals (audio->setupChanges, originalSetup);
         player.setSpatialSettings (original);
+        beginTest ("System audio exposes Orbit, live paths and separate physical and virtual speaker maps");
+        {
+            SystemAudioFeed feed;
+            const auto theme = player.getAppearanceMode();
+            const auto savedSize = main.getLocalBounds();
+            const auto start = player.selectAudioInput (moonwake::live::systemAudioDeviceID);
+            if (start.isNotEmpty() || ! player.setPlaying (true)) { expect (false, player.getLastStatusMessage()); return; }
+            juce::AudioBuffer<float> live (2, 256);
+            feed.push (8);
+            const auto advance = [&] (int blocks)
+            {
+                for (int n = 0; n < blocks; ++n)
+                {
+                    feed.push();
+                    audio->render (live);
+                }
+                main.updateTransportState();
+                room.refreshMeters();
+            };
+            const auto picture = [&] (const juce::String& name)
+            {
+                if (output.isNotEmpty())
+                {
+                    // Release the synthetic click and dismiss the offline media provider notice.
+                    juce::MessageManager::getInstance()->runDispatchLoopUntil (190);
+                    if (main.statusFeedback.dismissCurrent()) main.updateStatus();
+                }
+                for (int width : { 1040, 1240 })
+                {
+                    player.setAppearanceMode (width == 1040 ? AppearanceMode::light : AppearanceMode::dark);
+                    main.setSize (width, width == 1040 ? 700 : 800);
+                    main.updateTransportState();
+                    main.resized();
+                    main.finishPresentationAnimations();
+                    if (! room.expanded()) checkView (spatialButton);
+                    expect (placed (*sidebar) == room.editing() && hitCentre (*editSpeakers));
+                    expect (hitCentre (room.bypass) && hitCentre (room.expand) && hitCentre (room.panner));
+                    saveImage ("live-" + name + "-" + juce::String (width) + ".png");
+                }
+            };
+            advance (24);
+            const auto dryLeft = live.getMagnitude (0, 0, 256);
+            const auto dryRight = live.getMagnitude (1, 0, 256);
+            expect (player.isSpatialSourceAvailable() && placed (*editSpeakers));
+            expectWithinAbsoluteError (main.consoleMixer.playbackSeconds(), 24. * 256 / 48000., 1.e-8);
+            expect (live.getMagnitude (0, 0, 256) > live.getMagnitude (1, 0, 256));
+            picture ("direct");
+            // Capture before the next meter tick can repair a stale projection.
+            const auto checkPage = [&] (juce::Component& owner, const char* id, bool positions)
+            {
+                auto* key = dynamic_cast<juce::Button*> (owner.findChildWithID (id));
+                if (! key || ! placed (*key) || ! key->isEnabled() || ! hitCentre (*key))
+                {
+                    expect (false, id);
+                    return;
+                }
+                key->onClick();
+                room.createComponentSnapshot (room.scene);
+                expect (placed (*setup) && leftAngle->isVisible() == positions, id);
+                expect (room.room.has_value() == positions && room.reset.isVisible() == positions,
+                        juce::String (id) + " must open with the matching projection on its first frame");
+            };
+            checkPage (*controls, "spatial.monitor.ports", false);
+            saveImage ("scene-ports-first-frame.png");
+            expect (room.keyPressed (juce::KeyPress (juce::KeyPress::escapeKey)));
+            expect (placed (*controls) && room.spatialTab.getToggleState());
+            room.showMonitorControls();
+            checkControls();
+            picture ("speaker-monitor");
+            checkPage (*controls, "spatial.monitor.ports", false);
+            auto* ports = setup->findChildWithID ("spatial.setup.ports");
+            expect (ports && placed (*ports));
+            picture ("ports");
+            expect (room.keyPressed (juce::KeyPress (juce::KeyPress::escapeKey)));
+            expect (wait ([&] { return placed (*controls) && room.monitorTab.getToggleState(); }));
+            click (room, "spatial.editSpeakers");
+            expect (wait ([&] { return placed (*leftAngle); }));
+            checkPage (*setup, "spatial.setup.ports", false);
+            checkPage (*setup, "spatial.setup.room", true);
+            leftAngle->setValue (-42.);
+            leftAngle->onChange (-42.);
+            expect (player.getSpatialSettings().map (OutputLayout::stereo, false).slots[0].moved);
+            picture ("physical");
+            click (room, "spatial.editSpeakers");
+            expect (wait ([&] { return placed (*controls); }));
+            switchMonitor (MonitorMode::before);
+            advance (16);
+            picture ("before-monitor");
+            expect (wait ([&] { return placed (*angle); }));
+            advance (16);
+            const auto beforePlacement = player.getSpatialSettings();
+            click (*controls, "spatial.position.right");
+            auto* right = dynamic_cast<juce::Button*> (setup->findChildWithID ("spatial.setup.speaker.1"));
+            if (! right) { expect (false, "Missing virtual right speaker"); return; }
+            expect (wait ([&] { return placed (*right) && right->getToggleState(); }));
+            expect (player.getSpatialSettings() == beforePlacement);
+            picture ("right-speaker");
+            click (room, "spatial.tab.monitor");
+            expect (wait ([&] { return placed (*angle); }));
+            click (*controls, "spatial.position.left");
+            expect (wait ([&] { return placed (*leftAngle) && ports && ! ports->isVisible() && ! right->getToggleState(); }));
+            leftAngle->setValue (-22.);
+            leftAngle->onChange (-22.);
+            const auto maps = player.getSpatialSettings();
+            expectWithinAbsoluteError (maps.map (OutputLayout::stereo, false).slots[0].position ({}).azimuth, -42.f, .01f);
+            expectWithinAbsoluteError (maps.map (OutputLayout::stereo, true).slots[0].position ({}).azimuth, -22.f, .01f);
+            picture ("virtual");
+            click (room, "spatial.editSpeakers");
+            expect (wait ([&] { return placed (*angle); }));
+            switchMonitor (MonitorMode::speakers);
+            room.showRenderingControls();
+            const auto liveAttachments = audio->callbackAttachments;
+            click (*controls, "spatial.source");
+            auto* motion = controls->findChildWithID ("spatial.motion");
+            if (! wait ([&] { return motion && placed (*motion); })) { expect (false, "Missing live motion controls"); return; }
+            click (*motion, "spatial.motion.orbit");
+            expect (wait ([&] { return player.getSpatialSettings().motion == Spatial::Motion::orbit; }));
+            const auto first = Spatial::at (player.getSpatialSettings(), main.consoleMixer.playbackSeconds());
+            advance (165);
+            expect (Spatial::at (player.getSpatialSettings(), main.consoleMixer.playbackSeconds()) != first,
+                    "Monitoring mode changes must preserve the live motion clock");
+            picture ("orbit");
+            const auto orbitSettings = player.getSpatialSettings();
+            expect (player.getMonitorMode() == MonitorMode::speakers && ! orbitSettings.bypassed);
+            click (room, "spatial.bypass");
+            expect (wait ([&] { return player.getSpatialSettings().bypassed; }));
+            advance (16);
+            expectWithinAbsoluteError (live.getMagnitude (0, 0, 256), dryLeft, .01f);
+            expectWithinAbsoluteError (live.getMagnitude (1, 0, 256), dryRight, .01f);
+            picture ("bypass");
+            click (room, "spatial.bypass");
+            expect (wait ([&] { return player.getSpatialSettings() == orbitSettings; }));
+            advance (28);
+            const auto compactWidth = room.scene.getWidth();
+            click (room, "spatial.expand");
+            expect (wait ([&] { return room.expanded() && room.scene.getWidth() > compactWidth; }));
+            expect (room.getParentComponent() == &main);
+            picture ("expanded-controls");
+            click (room, "master.panner");
+            expect (wait ([&] { return ! room.editing(); }));
+            picture ("expanded");
+            expect (main.keyPressed (juce::KeyPress (juce::KeyPress::escapeKey)));
+            expect (! room.expanded() && room.isVisible() && room.getParentComponent() == &main.consoleMixer);
+            expect (room.keyPressed (juce::KeyPress ('4')) && room.editing());
+            expect (player.getSpatialSettings() == orbitSettings);
+            click (*controls, "spatial.draw");
+            expect (wait ([&] { return drawButton->getToggleState(); }));
+            room.mouseDown (mouse (-175, -38));
+            room.mouseDrag (mouse (-100, -85));
+            room.mouseDrag (mouse (65, -108));
+            room.mouseDrag (mouse (170, -29));
+            room.mouseDrag (mouse (80, 41));
+            room.mouseUp (mouse (80, 41));
+            expect (player.getSpatialSettings().motion == Spatial::Motion::custom && player.getSpatialSettings().pathSize >= 4);
+            advance (65);
+            picture ("path");
+            click (*controls, "spatial.path.save");
+            auto* name = dynamic_cast<juce::TextEditor*> (controls->findChildWithID ("spatial.path.name"));
+            if (! name || ! wait ([&] { return placed (*name); })) { expect (false, "Missing path editor"); return; }
+            name->setText ("Night drive");
+            picture ("naming");
+            click (*controls, "spatial.path.save");
+            expect (wait ([&] { return player.currentSpatialPathPresetId().isNotEmpty(); }));
+            const auto storedPath = player.currentSpatialPathPresetId();
+            picture ("saved");
+            click (*controls, "spatial.clear");
+            expect (wait ([&] { return player.getSpatialSettings().pathSize == 0; }));
+            expect (player.applySpatialPathPreset (storedPath).wasOk());
+            advance (48);
+            expect (player.getSpatialSettings().motion == Spatial::Motion::custom && player.getSpatialSettings().pathSize >= 4);
+            expect (player.deleteSpatialPathPreset (storedPath).wasOk());
+            expectEquals (audio->callbackAttachments, liveAttachments);
+            expect (player.setPlaying (false));
+            expect (player.selectAudioInput ({}).isEmpty());
+            player.setSpatialSettings (original);
+            player.setAppearanceMode (theme);
+            main.setSize (savedSize.getWidth(), savedSize.getHeight());
+            main.updateTransportState();
+        }
         selectView (outputButton);
-        expect (player.getConsoleState().inspectorExpanded);
+        expect (player.getConsoleState().inspectorExpanded == mixerInspectorOpen,
+                "Switching the input, layout and Spatial tools preserves the Mixer inspector");
         beginTest ("Virtual buses share a bottom inspector and leave the speaker faders in place");
         const auto group = player.createVirtualChannel (ConsoleBusRole::group, ConsoleBusFormat::stereo, "Mix Bus");
         const auto aux = player.createVirtualChannel (ConsoleBusRole::aux, ConsoleBusFormat::stereo, "Plate");
@@ -615,26 +1127,10 @@ class ConsoleMixerTests final : public juce::UnitTest
         main.finishPresentationAnimations ();
         expect (main.consoleMixer.getHeight () > expanded);
         expectEquals (main.consoleInspector.getHeight (), 32);
+        saveImage ("inspector-collapsed.png");
         main.selectConsoleStrip ("speaker.L", true);
 
         beginTest ("Offscreen console renders actual PCM clipping, bypass, solo-safe and selectable docked effects");
-        const auto output = juce::SystemStats::getEnvironmentVariable ("MOONWAKE_CONSOLE_SNAPSHOTS", {});
-        const auto saveImage = [&] (const juce::String& relativeName)
-        {
-            if (main.appliedSkinSession)
-            {
-                auto& animations = main.appliedSkinSession->animations();
-                animations.setReduceMotionEnabled (true);
-                animations.cancelAll();
-            }
-            if (output.isEmpty()) return;
-            const auto file = juce::File (output).getChildFile (relativeName);
-            expect (file.getParentDirectory().createDirectory().wasOk());
-            auto imageStream = file.createOutputStream();
-            expect (imageStream && imageStream->setPosition (0) && imageStream->truncate().wasOk());
-            if (imageStream)
-                expect (juce::PNGImageFormat().writeImageToStream (main.createComponentSnapshot (main.getLocalBounds()), *imageStream));
-        };
         const auto capture = [&] (const juce::String& state)
         {
             const auto* view = placed (room) ? spatialButton : placed (*sourceControls) ? sourceButton
@@ -652,6 +1148,11 @@ class ConsoleMixerTests final : public juce::UnitTest
                     const auto envelope = boundsInMain (main.consoleMixer);
                     expect (main.getLocalBounds ().contains (envelope));
                     if (view != spatialButton) expectEquals (boundsInMain (*master).getRight(), envelope.getRight());
+                    if (view == spatialButton && placed (*objects))
+                    {
+                        expect (objects->getY() == editSpeakers->getY() && combined->getRight() <= editSpeakers->getX());
+                        expect (hitCentre (*objects) && hitCentre (*combined) && hitCentre (*editSpeakers));
+                    }
                     saveImage (juce::String (theme == AppearanceMode::dark ? "dark-" : "light-") +
                                juce::String (width) + "x" + juce::String (main.getHeight()) + "-" + state + ".png");
                 }
@@ -736,9 +1237,10 @@ class ConsoleMixerTests final : public juce::UnitTest
         beginTest ("Input meters keep the original PCM levels when an output clips and another is muted");
         const auto masterBounds = boundsInMain (*master);
         const auto beforeInputs = player.getStateRevision();
-        const auto beforeAttachments = audio->callbackAttachments;
+        auto beforeAttachments = audio->callbackAttachments;
         selectView (inputButton);
-        expect (boundsInMain (*master) == masterBounds && placed (meter));
+        expect (boundsInMain (*master).getRight() == masterBounds.getRight() && placed (meter));
+        expect (boundsInMain (*master).getHeight() >= masterBounds.getHeight());
         expect (meter.outputLayout() == OutputLayout::stereo);
         expectWithinAbsoluteError (frame.getMagnitude (1, 0, frame.getNumSamples()), 0.0f, 0.001f);
         // The output meter releases peaks from the mute ramp in audio time.
@@ -788,19 +1290,19 @@ class ConsoleMixerTests final : public juce::UnitTest
                 }
                 expect (! boundsInMain (main.sourceStatus).intersects (boundsInMain (main.sourceBypass)));
             };
-            const auto quickAdjust = [&] (juce::Component& anchor, double percent)
+            const auto adjustMenu = [&] (const juce::PopupMenu& options, double percent)
             {
-                auto options = main.sourceEffectsMenu (anchor);
                 juce::PopupMenu::MenuItemIterator item (options);
                 while (item.next())
                 {
                     if (auto* control = item.getItem().customComponent.get())
                     {
+                        auto* knob = dynamic_cast<ConsoleKnob*> (control->getChildComponent (0));
+                        if (! knob) continue;
                         int width = 0, height = 0;
                         control->getIdealSize (width, height);
                         control->setSize (width, height);
-                        auto* knob = dynamic_cast<ConsoleKnob*> (control->getChildComponent (0));
-                        auto* dial = knob ? dynamic_cast<juce::Slider*> (knob->getChildComponent (0)) : nullptr;
+                        auto* dial = dynamic_cast<juce::Slider*> (knob->getChildComponent (0));
                         expect (dial && dial->isEnabled() && ! dial->getBounds().isEmpty());
                         if (dial) dial->setValue (percent, juce::sendNotificationSync);
                         return;
@@ -808,7 +1310,75 @@ class ConsoleMixerTests final : public juce::UnitTest
                 }
                 expect (false, "Quick speed adjustment is missing");
             };
+            const auto quickAdjust = [&] (juce::Component& anchor, double percent)
+            {
+                adjustMenu (main.sourceEffectsMenu (anchor), percent);
+            };
             expect (! placed (main.sourceStatus) && ! placed (main.sourceBypass));
+            expect (! placed (*trim) && ! player.hasUsedSourceEffects());
+            capture ("source-music");
+           #if JUCE_MAC
+            {
+                using Action = ConsoleMixerComponent::VideoAction;
+                const auto key = main.currentVideoKey();
+                const auto linked = juce::File (MOONWAKE_SOURCE_DIR).getChildFile ("Tests/fixtures/ContainerTiming/movie.mkv");
+                auto* show = sourceControls->findChildWithID ("source.videoWindow");
+                if (! show) { expect (false, "Missing video toggle"); return; }
+                expect (! placed (*show));
+                expect (main.videoAssociations->set (key, linked, .5).wasOk());
+                main.consoleMixer.refreshSourceEffects();
+                expect (placed (*show) && ! placed (*trim));
+                expect (! placed (*sourceControls->findChildWithID ("source.videoLater")));
+                capture ("source-linked");
+                auto* timing = dynamic_cast<juce::Button*> (sourceControls->findChildWithID ("source.videoTiming"));
+                if (! timing) { expect (false, "Missing Sync button"); return; }
+                expect (placed (*timing) && hitCentre (*timing));
+                timing->triggerClick();
+                expect (wait ([&] { return placed (*sourceControls->findChildWithID ("source.videoLater")); }));
+                press ("source.videoLater");
+                auto association = main.videoAssociations->find (key);
+                expect (association && juce::exactlyEqual (association->offsetSeconds, .25));
+                press ("source.videoReset");
+                association = main.videoAssociations->find (key);
+                expect (association && association->file == linked && juce::exactlyEqual (association->offsetSeconds, 0.0));
+
+                // Exercise the window commands without creating a desktop peer.
+                const auto read = main.consoleMixer.sourceVideo;
+                const auto perform = main.consoleMixer.onVideoAction;
+                auto projected = read();
+                std::vector<Action> actions;
+                main.consoleMixer.sourceVideo = [&] { return projected; };
+                main.consoleMixer.onVideoAction = [&] (const auto& target, Action action)
+                {
+                    expect (target == key);
+                    actions.push_back (action);
+                };
+                auto* full = sourceControls->findChildWithID ("source.videoFullScreen");
+                if (! full) { expect (false); return; }
+                const auto videoButtons = show->getBounds().getUnion (full->getBounds());
+                const auto showTitle = show->getTitle();
+                const auto enterTitle = full->getTitle();
+                press ("source.videoWindow");
+                projected.visible = true;
+                main.consoleMixer.refreshSourceEffects();
+                expect (show->getTitle().isNotEmpty() && show->getTitle() != showTitle);
+                press ("source.videoFullScreen");
+                projected.fullScreen = true;
+                main.consoleMixer.refreshSourceEffects();
+                expect (full->getTitle().isNotEmpty() && full->getTitle() != enterTitle);
+                expect (show->getBounds().getUnion (full->getBounds()) == videoButtons);
+                checkSourceLayout (*sourceControls);
+                capture ("source-video-full");
+                press ("source.videoWindow");
+                expect (actions == std::vector<Action> { Action::show, Action::fullScreen, Action::hide });
+                main.consoleMixer.sourceVideo = read;
+                main.consoleMixer.onVideoAction = perform;
+                main.performVideoAction (key, Action::remove);
+                expect (! placed (*show) && ! placed (*trim) && ! main.associatedVideo && ! player.hasUsedSourceEffects());
+            }
+           #endif
+            press ("source.effectsDisclosure");
+            expect (placed (*trim) && ! player.hasUsedSourceEffects());
             press ("source.tape");
             adjust (-2.5);
             press ("source.vinyl");
@@ -820,6 +1390,48 @@ class ConsoleMixerTests final : public juce::UnitTest
             expect (player.hasUsedSourceEffects());
             expectWithinAbsoluteError (player.getPlaybackRate(), 1.404, .00001);
             capture ("vinyl-trim");
+            const auto settingsBeforeReset = player.getSourceEffects();
+            auto resetSpeed = main.signalResetMenu (main.deviceStatusLabel);
+            juce::PopupMenu::MenuItemIterator stage (resetSpeed);
+            while (stage.next())
+                if (stage.getItem().text == "Vinyl speed" && stage.getItem().action)
+                    stage.getItem().action();
+            expectWithinAbsoluteError (player.getPlaybackRate(), 1., .00001);
+            expect (! player.getSourceEffects().enabled && player.getSourceEffects().tape == settingsBeforeReset.tape);
+            main.applySourceEffects (settingsBeforeReset);
+            const auto selectSpeed = [&] (int selected, int next)
+            {
+                const auto options = main.sourceEffectsMenu (main.sourceStatus);
+                juce::PopupMenu::MenuItemIterator it (options);
+                std::vector<std::function<void()>> choices;
+                while (it.next())
+                {
+                    const auto& item = it.getItem();
+                    if (item.isSeparator) break;
+                    if (! item.action) continue;
+                    expect (item.isTicked == (static_cast<int> (choices.size()) == selected));
+                    choices.push_back (item.action);
+                }
+                expectEquals (static_cast<int> (choices.size()), 3);
+                if (choices.size() == 3) choices.at (static_cast<size_t> (next))();
+            };
+            selectSpeed (1, 0);
+            expectWithinAbsoluteError (player.getPlaybackRate(), 1., .00001);
+            const auto originalSpeedMenu = main.sourceEffectsMenu (main.sourceStatus);
+            juce::PopupMenu::MenuItemIterator settings (originalSpeedMenu);
+            while (settings.next())
+                if (auto& submenu = settings.getItem().subMenu)
+                {
+                    adjustMenu (*submenu, -4.);
+                    break;
+                }
+            expectWithinAbsoluteError (player.getSourceEffects().vinyl.pitch, -4.f, .001f);
+            expectWithinAbsoluteError (player.getPlaybackRate(), 1., .00001);
+            selectSpeed (0, 2);
+            expectWithinAbsoluteError (player.getPlaybackRate(), .975, .00001);
+            selectSpeed (2, 1);
+            expectWithinAbsoluteError (player.getPlaybackRate(), 1.296, .00001);
+            quickAdjust (main.sourceStatus, 4.);
             press ("source.lock");
             expect (! trim->isEnabled());
             expectWithinAbsoluteError (trim->getValue(), 0., .00001);
@@ -950,9 +1562,79 @@ class ConsoleMixerTests final : public juce::UnitTest
             selectView (inputButton);
         }
 
+        beginTest ("Studio resets target the initiating strip and clearing sends needs an explicit confirmation");
+        {
+            const auto initialSelection = player.getConsoleState().selectedChannelId;
+            const auto testAux = player.createVirtualChannel (ConsoleBusRole::aux, ConsoleBusFormat::stereo);
+            ConsoleSendState testSend;
+            testSend.targetChannelId = testAux;
+            expect (player.addChannelSend ("speaker.L", testSend).wasOk());
+            expect (player.setChannelPre ("speaker.L", -9, true).wasOk());
+            auto resetMenu = main.consoleMixer.channelResetMenu ("speaker.L");
+            player.selectConsoleChannel ("speaker.R");
+            const auto rightTrim = player.getConsoleState().findChannel ("speaker.R")->trimDb;
+            juce::PopupMenu::MenuItemIterator entry (resetMenu);
+            while (entry.next())
+            {
+                const auto& item = entry.getItem();
+                if (item.text == "Reset strip & EQ" && item.action) item.action();
+                if (item.text != "Reset routing" || ! item.subMenu) continue;
+                juce::PopupMenu::MenuItemIterator confirm (*item.subMenu);
+                expect (! item.action && item.subMenu->getNumItems() == 1);
+                expect (player.canResetChannel ("speaker.L", PlayerController::ChannelReset::routing));
+                if (confirm.next() && confirm.getItem().action) confirm.getItem().action();
+            }
+            expect (! player.canResetChannel ("speaker.L", PlayerController::ChannelReset::strip));
+            expect (! player.canResetChannel ("speaker.L", PlayerController::ChannelReset::routing));
+            expectEquals (player.getConsoleState().findChannel ("speaker.R")->trimDb, rightTrim);
+            expectEquals (player.getConsoleState().selectedChannelId, juce::String ("speaker.R"));
+            player.selectConsoleChannel (initialSelection);
+            expect (player.removeVirtualChannel (testAux).wasOk());
+            main.refreshConsole();
+        }
         beginTest ("Spatial keeps playback controls usable and Escape restores the input meters");
         selectView (spatialButton);
+        room.showRenderingControls();
+        const auto leftMix = *player.getConsoleState().findChannel ("speaker.L");
+        const auto rightMix = *player.getConsoleState().findChannel ("speaker.R");
+        for (auto* channel : { &leftMix, &rightMix })
+            expect (player.setChannelMix (channel->id, 0, false, false, false).wasOk());
+        const auto beforePair = player.getSpatialSettings();
+        const auto checkSourceRender = [&] (MonitorMode mode)
+        {
+            if (player.getMonitorMode() != mode) switchMonitor (mode);
+            const auto renderAttachments = audio->callbackAttachments;
+            for (int i = 0; i < 24; ++i)
+            {
+                audio->render (frame);
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (3);
+            }
+            // Measure the settled stereo mix after the previous solo and routing edits have faded.
+            player.resetOutputMeter();
+            audio->render (frame);
+            expect (frame.getMagnitude (0, 0, 256) > 0.f && frame.getMagnitude (1, 0, 256) > 0.f,
+                    "Both device ports must carry audio after a source render change");
+            expect (wait ([&]
+            {
+                const auto levels = player.getOutputMeterReadings();
+                return levels.samplePeak[0] > 0.f && levels.samplePeak[1] > 0.f;
+            }), "Master meters follow the new source render");
+            main.updateTransportState();
+            room.refreshMeters();
+            expect (player.getMonitorMode() == mode && player.getOutputLayout() == OutputLayout::stereo);
+            expectEquals (audio->callbackAttachments, renderAttachments);
+        };
+        checkSourceRender (MonitorMode::speakers);
         capture ("spatial");
+        checkSourceRender (MonitorMode::before);
+        capture ("virtual-pair");
+        switchMonitor (MonitorMode::speakers);
+        room.showRenderingControls();
+        beforeAttachments = audio->callbackAttachments;
+        player.setSpatialSettings (beforePair);
+        audio->render (frame);
+        main.updateTransportState();
+        room.refreshMeters();
         expect (player.isPlaying() && main.playPauseButton.isEnabled(), "Playback remains active");
         main.playPauseButton.triggerClick();
         expect (wait ([&] { return ! player.isPlaying(); }), "Pause in Spatial");
@@ -967,16 +1649,18 @@ class ConsoleMixerTests final : public juce::UnitTest
         const auto surroundFile = profile.getNonexistentChildFile ("Surround reference", ".wav");
         const juce::ScopeGuard clearSurround {[&] { surroundFile.deleteFile(); }};
         const auto surroundLayout = toAudioChannelSet (OutputLayout::fiveOneFour);
-        stream = surroundFile.createOutputStream();
-        writer = format.createWriterFor (stream, juce::AudioFormatWriterOptions().withChannelLayout (surroundLayout)
-                                                                           .withSampleRate (48000).withBitsPerSample (24));
-        expect (writer != nullptr);
-        if (! writer) return;
-        juce::AudioBuffer<float> surroundTone (surroundLayout.size(), tone.getNumSamples());
-        for (int ch = 0; ch < surroundTone.getNumChannels(); ++ch)
-            surroundTone.copyFrom (ch, 0, tone.getReadPointer (0), tone.getNumSamples(), 1.0f / static_cast<float> (ch + 1));
-        expect (writer->writeFromAudioSampleBuffer (surroundTone, 0, surroundTone.getNumSamples()));
-        writer.reset();
+        const auto writeMultichannel = [&] (const juce::File& file, const juce::AudioChannelSet& channels, float amplitudeScale)
+        {
+            std::unique_ptr<juce::OutputStream> out = file.createOutputStream();
+            auto wav = format.createWriterFor (out, juce::AudioFormatWriterOptions().withChannelLayout (channels)
+                                                                              .withSampleRate (48000).withBitsPerSample (24));
+            if (! wav) return false;
+            juce::AudioBuffer<float> signal (channels.size(), tone.getNumSamples());
+            for (int ch = 0; ch < signal.getNumChannels(); ++ch)
+                signal.copyFrom (ch, 0, tone.getReadPointer (0), tone.getNumSamples(), amplitudeScale / static_cast<float> (ch + 1));
+            return wav->writeFromAudioSampleBuffer (signal, 0, signal.getNumSamples());
+        };
+        expect (writeMultichannel (surroundFile, surroundLayout, 1.f));
         SourceEffects tapeSpeed;
         tapeSpeed.tape.speed = -4.f;
         tapeSpeed.toggle (SourceDeck::tape);
@@ -1000,11 +1684,363 @@ class ConsoleMixerTests final : public juce::UnitTest
                        0.85f / static_cast<float> (ch + 1));
         }
         capture ("source-surround");
+        beginTest ("Monitoring follows the selected stage across surround and stereo sources");
+        {
+            const auto saved = player.getSpatialSettings();
+            auto scene = saved;
+            scene.mode = Spatial::Mode::point;
+            player.setSpatialSettings (scene);
+            selectView (spatialButton);
+            switchMonitor (MonitorMode::before);
+            expect (player.getSpatialSettings().mode == Spatial::Mode::point);
+            expect (player.selectTrack (0));
+            expect (wait ([&]
+            {
+                audio->render (frame);
+                return player.spatialMonitor().input == Spatial::Input::stereo && player.getSourceMonitor().available;
+            }));
+            room.refreshMeters();
+            expect (player.getMonitorMode() == MonitorMode::before && ! editSpeakers->isEnabled()
+                    && placed (*controls->findChildWithID ("spatial.recenter")));
+            switchMonitor (MonitorMode::speakers);
+            room.showRenderingControls();
+            beforeAttachments = audio->callbackAttachments;
+            player.setSpatialSettings (saved);
+            expect (player.selectTrack (player.getPlaylist().size() - 1));
+            expect (wait ([&]
+            {
+                audio->render (frame);
+                return player.spatialMonitor().input == Spatial::Input::surround;
+            }));
+            selectView (inputButton);
+        }
         main.applySourceEffects ({});
         selectView (outputButton);
         expect (boundsInMain (*master) == masterBounds && placed (meter));
         expect (player.getConsoleState().selectedChannelId == "speaker.L");
         expectEquals (audio->callbackAttachments, beforeAttachments);
+
+        beginTest ("A 9.1.6 Master stays visible through stereo monitoring and exposes only the active listener controls");
+        {
+            const auto previous = player.getSpatialSettings();
+            const auto layout = meter.outputLayout();
+            const auto monitor = player.getMonitorMode();
+            const auto previousTrack = player.getPlaylist().getSelectedIndex();
+            const auto sixteen = profile.getNonexistentChildFile ("9.1.6 reference", ".wav");
+            const juce::ScopeGuard clearSixteen {[&] { sixteen.deleteFile(); }};
+            // WAVE cannot encode all 9.1.6 channel roles. Feed discrete planes in bus order.
+            expect (writeMultichannel (sixteen, juce::AudioChannelSet::discreteChannels (16), .5f));
+            player.addFiles ({sixteen});
+            expect (player.selectTrack (player.getPlaylist().size() - 1));
+            expect (player.setPlaying (true));
+            selectView (spatialButton);
+            const auto visible = [&] (const char* id)
+            {
+                auto* part = controls->findChildWithID (id);
+                expect (part != nullptr, id);
+                return part && placed (*part);
+            };
+            const auto checkSignal = [&]
+            {
+                for (int i = 0; i < 20; ++i)
+                {
+                    audio->render (frame);
+                    juce::MessageManager::getInstance()->runDispatchLoopUntil (3);
+                }
+                const auto source = player.getSourceMonitor();
+                const auto masterLevels = player.getOutputMeterReadings();
+                const auto ears = player.getMonitorPeaks();
+                juce::String diagnostic;
+                diagnostic << monitorModeDisplayName (player.getMonitorMode()) << " " << toString (player.getOutputLayout())
+                           << " at " << player.getCurrentPositionSeconds() << " s"
+                           << " source " << source.peaks[0] << ", " << source.peaks[1]
+                           << " strip " << player.getConsoleMeter ("speaker.L").peak
+                           << " master " << masterLevels.samplePeak[0] << ", " << masterLevels.samplePeak[1]
+                           << " monitor " << ears[0] << ", " << ears[1]
+                           << " ports " << frame.getMagnitude (0, 0, 256) << ", " << frame.getMagnitude (1, 0, 256)
+                           << " (" << player.getLastStatusMessage() << ")";
+                expect (source.peaks[0] > 0.f && masterLevels.samplePeak[0] > 0.f && ears[0] > 0.f && ears[1] > 0.f, diagnostic);
+            };
+            for (const auto mode : { MonitorMode::binaural, MonitorMode::apple })
+            {
+                if (mode == MonitorMode::apple && ! AppleSpatialMixer::available()) continue;
+                monitorChoice->setSelectedId (static_cast<int> (mode) + 1, juce::sendNotificationSync);
+                expect (player.getMonitorMode() == mode, player.getLastStatusMessage());
+                if (player.getOutputLayout() != OutputLayout::nineOneSix)
+                    layoutChoice->setSelectedId (static_cast<int> (OutputLayout::nineOneSix) + 1, juce::sendNotificationSync);
+                expect (player.getOutputLayout() == OutputLayout::nineOneSix, player.getLastStatusMessage());
+                expect (player.isPlaying(), "Changing the monitor or mix paused the transport");
+                checkSignal();
+                main.updateTransportState();
+                expect (player.getMonitorMode() == mode && meter.outputLayout() == OutputLayout::nineOneSix);
+                for (size_t i = 0; i < 16; ++i)
+                    expect (meter.samplePeak (i) > 0.f, "Silent Master channel " + juce::String (static_cast<int> (i)));
+                expect (player.getDeviceOutputLayout() == OutputLayout::stereo);
+                expectEquals (audio->getAudioDeviceSetup().outputChannels.countNumberOfSetBits(), 2);
+                expect (player.getSpatialSettings() == previous);
+                room.showMonitorControls();
+                expect (visible ("spatial.yaw") && visible ("spatial.pitch") && visible ("spatial.recenter"));
+                expect (visible ("spatial.monitor.after") && visible ("spatial.monitor.bypass"));
+                const bool moonwake = mode == MonitorMode::binaural;
+                expect (visible ("spatial.hrtf") == moonwake && visible ("spatial.room") == moonwake);
+                expect (placed (*editSpeakers) && editSpeakers->isEnabled() == moonwake);
+                checkControls();
+                capture ("monitor-916-" + monitorModeId (mode));
+                expect (visible ("spatial.monitor.placement") == moonwake);
+                if (moonwake)
+                {
+                    click (*controls, "spatial.monitor.placement");
+                    expect (wait ([&] { return placed (*setup) && placed (*leftAngle); }));
+                    auto* lastSpeaker = setup->findChildWithID ("spatial.setup.speaker.15");
+                    expect (lastSpeaker && placed (*lastSpeaker) && hitCentre (*lastSpeaker));
+                    capture ("placement-916");
+                    expect (room.keyPressed (juce::KeyPress (juce::KeyPress::escapeKey)));
+                    expect (room.monitorTab.getToggleState() && placed (*controls));
+                    expect (player.getMonitorMode() == mode && player.getSpatialSettings() == previous);
+                }
+                room.showRenderingControls();
+                capture ("spatial-916-" + monitorModeId (mode));
+            }
+            selectView (outputButton);
+            capture ("mixer-916");
+            selectView (spatialButton);
+           #if MOONWAKE_OBJECT_AUDIO && MOONWAKE_OOA_HAS_916
+            beginTest ("A moving JOC object can be selected, held, auditioned and returned to its timeline");
+            const auto movie = profile.getNonexistentChildFile ("Moving objects", ".ec3");
+            const juce::ScopeGuard clearMovie {[&] { movie.deleteFile(); }};
+            const auto programme = ObjectAudioFixture::movingProgramme();
+            juce::MemoryOutputStream moving;
+            for (int repeat = 0; repeat < 8; ++repeat) moving.write (programme.getData(), programme.getSize());
+            expect (movie.replaceWithData (moving.getData(), moving.getDataSize()));
+            player.addFiles ({ movie });
+            expect (player.selectTrack (player.getPlaylist().size() - 1));
+            expect (player.setPlaying (true));
+            const auto ready = wait ([&]
+            {
+                if (player.getViewState().loading) return false;
+                audio->render (frame);
+                const auto scene = player.getObjectScene();
+                return scene.editable && scene.points.size() >= 2;
+            });
+            expect (ready, "Moving JOC " + player.getLastStatusMessage());
+            if (ready)
+            {
+                for (int n = 0; n < 8; ++n) audio->render (frame);
+                main.updateTransportState();
+                room.refreshMeters();
+                expect (objects->isEnabled() && combined->isEnabled());
+                expect (room.keyPressed (juce::KeyPress ('2')) && objects->getToggleState());
+                auto* inspector = sidebar->getViewedComponent()->findChildWithID ("spatial.object");
+                expect (inspector && placed (*inspector));
+                capture ("objects-916");
+                if (inspector && placed (*inspector))
+                {
+                    const auto point = player.getObjectScene().points.front();
+                    const auto edited = [&] (auto condition)
+                    {
+                        const auto mix = player.getObjectMix();
+                        const auto* changed = mix.find (point.id);
+                        return changed && condition (*changed);
+                    };
+                    auto* list = dynamic_cast<juce::ListBox*> (inspector->findChildWithID ("spatial.object.list"));
+                    auto* firstRow = list ? list->getComponentForRowNumber (0) : nullptr;
+                    if (! firstRow) { expect (false, "Missing object controls"); return; }
+                    click (*firstRow, "spatial.object.solo");
+                    expect (wait ([&] { return edited ([] (auto& e) { return e.solo; }); }));
+                    room.createComponentSnapshot (room.getLocalBounds());
+                    if (room.room)
+                    {
+                        auto origin = room.room->project (SpatialRoom::objectPosition (point.x, point.y, point.z));
+                        const auto event = [&] (float x, float y, bool shift)
+                        {
+                            const auto now = juce::Time::getCurrentTime();
+                            return juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), origin.translated (x, y),
+                                juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier | (shift ? juce::ModifierKeys::shiftModifier : 0)),
+                                0, 0, 0, 0, 0, &room, &room, now, origin, now, 1, x * x + y * y > 0.f);
+                        };
+                        room.mouseDown (event (0, 0, false));
+                        room.mouseDrag (event (44, 12, false));
+                        room.mouseUp (event (44, 12, false));
+                        expect (edited ([&] (auto& e) { return e.solo && e.position && std::abs (point.x - e.position->x) > .01f; }));
+                        const auto firstDrag = player.getObjectMix();
+                        if (const auto* held = firstDrag.find (point.id); held && held->position)
+                        {
+                            room.createComponentSnapshot (room.getLocalBounds());
+                            const auto priorPosition = *held->position;
+                            origin = room.room->project (SpatialRoom::objectPosition (priorPosition.x, priorPosition.y, priorPosition.z));
+                            room.mouseDown (event (0, 0, true));
+                            room.mouseDrag (event (0, 65, true));
+                            room.mouseUp (event (0, 65, true));
+                            expect (edited ([&] (auto& e)
+                            {
+                                return e.position && e.position->z < priorPosition.z
+                                    && juce::approximatelyEqual (priorPosition.x, e.position->x)
+                                    && juce::approximatelyEqual (priorPosition.y, e.position->y);
+                            }), "A vertical drag preserves the fixed horizontal coordinates");
+                        }
+                    }
+                    for (int n = 0; n < 6; ++n) audio->render (frame);
+                    main.updateTransportState();
+                    capture ("object-held");
+                    click (*inspector, "spatial.object.follow");
+                    expect (wait ([&] { return edited ([] (auto& e) { return e.solo && ! e.position; }); }));
+                    click (*inspector, "spatial.object.reset");
+                    expect (wait ([&] { return ! player.getObjectMix().active(); }));
+                    if (auto* visibleRow = list->getComponentForRowNumber (0))
+                        click (*visibleRow, "spatial.object.mute");
+                    expect (wait ([&] { return edited ([] (auto& e) { return e.muted; }); }));
+                    click (*inspector, "spatial.object.resetAll");
+                    expect (wait ([&] { return ! player.getObjectMix().active(); }));
+                    expect (room.keyPressed (juce::KeyPress ('3')) && combined->getToggleState());
+                    capture ("combined-916");
+                    const auto scene = player.getSpatialSettings();
+                    room.showRenderingControls();
+                    click (*controls, "spatial.field");
+                    expect (wait ([&] { return player.getSpatialSettings().fieldActive(); }));
+                    auto field = player.getSpatialSettings();
+                    field.centre.azimuth = 35;
+                    player.setSpatialSettings (field);
+                    audio->render (frame);
+                    main.updateTransportState();
+                    room.refreshMeters();
+                    capture ("objects-field");
+                    player.setSpatialSettings (scene);
+                    room.refreshMeters();
+                    beginTest ("JOC renders native voices before the stereo console and restores the previous headphone mix");
+                    const auto after = player.getMonitorMode();
+                    const auto at = player.getCurrentPositionSeconds();
+                    expect (player.setMonitorMode (MonitorMode::before).isEmpty());
+                    expect (wait ([&] { return player.getMonitorMode() == MonitorMode::before; }), player.getLastStatusMessage());
+                    expect (player.isPlaying() && player.getOutputLayout() == OutputLayout::stereo);
+                    expectWithinAbsoluteError (player.getCurrentPositionSeconds(), at, .01);
+                    expect (wait ([&] { audio->render (frame); return player.spatialMonitor().native; }),
+                            player.getLastStatusMessage());
+                    main.updateTransportState();
+                    room.showMonitorControls();
+                    room.refreshMeters();
+                    expect (objects->getToggleState() && ! combined->getToggleState());
+                    const auto verifyOrder = [&] (bool before, bool corrected)
+                    {
+                        const auto* path = main.consoleViews.findChildWithID ("console.path");
+                        expect (path != nullptr);
+                        if (! path) return;
+                        const auto* mixStep = path->findChildWithID ("console.path.mixer");
+                        const auto* monitorStep = path->findChildWithID ("console.path.monitor");
+                        const auto* eqStep = path->findChildWithID ("console.path.correction");
+                        expect (mixStep && monitorStep && eqStep);
+                        if (! mixStep || ! monitorStep || ! eqStep) return;
+                        const auto* first = before ? monitorStep : mixStep;
+                        const auto* second = before ? mixStep : monitorStep;
+                        expect (first->isVisible() && second->isVisible() && first->getRight() <= second->getX());
+                        expect (first->getExplicitFocusOrder() < second->getExplicitFocusOrder());
+                        expect (eqStep->isVisible() == corrected);
+                        if (corrected) expect (second->getRight() <= eqStep->getX());
+                    };
+                    verifyOrder (true, false);
+                    capture ("before-native");
+                    const auto originalRender = player.getSpatialSettings();
+                    auto speakerRender = originalRender;
+                    speakerRender.renderer = Spatial::Renderer::speakers;
+                    speakerRender.layout = Spatial::Layout::sevenOne;
+                    player.setSpatialSettings (speakerRender);
+                    expect (wait ([&]
+                    {
+                        audio->render (frame);
+                        const auto current = player.spatialMonitor();
+                        return current.binaural && ! current.native && current.layout == OutputLayout::sevenOne;
+                    }));
+                    main.updateTransportState();
+                    room.refreshMeters();
+                    checkControls();
+                    capture ("monitor-speakers");
+                    room.showRenderingControls();
+                    expect (room.keyPressed (juce::KeyPress ('1')));
+                    capture ("scene-speakers");
+                    const auto content = room.scene;
+                    const auto tabBounds = room.spatialTab.getBounds();
+                    room.bypass.onClick();
+                    audio->render (frame);
+                    main.updateTransportState();
+                    room.refreshMeters();
+                    expect (player.getSpatialSettings().bypassed && ! player.getSpatialSettings().monitorBypassed);
+                    expect (player.spatialMonitor().binaural && player.spatialMonitor().layout == OutputLayout::sevenOne);
+                    expect (room.scene == content && room.spatialTab.getBounds() == tabBounds);
+                    const auto checkRoute = [&] (bool monitorOff)
+                    {
+                        const auto* path = main.consoleMixer.visibleSignalPath();
+                        expect (path && path->scene.bypassed && path->monitor.bypassed == monitorOff);
+                        if (! path) return;
+                        const auto* bar = main.consoleViews.findChildWithID ("console.path");
+                        if (! bar) { expect (false, "Missing Studio route"); return; }
+                        auto* sceneStep = dynamic_cast<juce::Button*> (bar->findChildWithID ("console.path.spatial"));
+                        auto* monitorStep = dynamic_cast<juce::Button*> (bar->findChildWithID ("console.path.monitor"));
+                        expect (sceneStep && monitorStep && hitCentre (*sceneStep) && hitCentre (*monitorStep)
+                                && sceneStep->getRight() < monitorStep->getX()
+                                && sceneStep->getButtonText() == path->scene.name
+                                && monitorStep->getButtonText() == path->monitor.name);
+                        expect (speakers->getToggleState() && ! combined->getToggleState());
+                    };
+                    checkRoute (false);
+                    verifyOrder (true, false);
+                    capture ("scene-bypassed");
+                    main.setSize (1040, 700);
+                    main.resized();
+                    main.finishPresentationAnimations();
+                    checkRoute (false);
+                    const auto* bar = main.consoleViews.findChildWithID ("console.path");
+                    auto* codec = bar ? bar->findChildWithID ("console.path.source") : nullptr;
+                    expect (codec && placed (*codec) && hitCentre (*codec), "A single bypass preserves the audio track shortcut");
+                    speakerRender.bypassed = speakerRender.monitorBypassed = true;
+                    player.setSpatialSettings (speakerRender);
+                    expect (wait ([&] { audio->render (frame); return ! player.spatialMonitor().binaural; }));
+                    main.updateTransportState();
+                    room.refreshMeters();
+                    checkRoute (true);
+                    expect (codec && placed (*codec) && hitCentre (*codec), "Both bypass controls retain the audio track shortcut");
+                    capture ("both-bypassed");
+                    player.setSpatialSettings (originalRender);
+                    expect (wait ([&] { audio->render (frame); return player.spatialMonitor().native; }));
+                    main.updateTransportState();
+                    room.refreshMeters();
+                    room.showMonitorControls();
+                    const auto originalEq = player.getHeadphoneEqualizer();
+                    auto headphoneEq = originalEq;
+                    headphoneEq.bands[1].gainDb = -3;
+                    expect (player.setHeadphoneEqualizer (headphoneEq).wasOk());
+                    main.updateTransportState();
+                    verifyOrder (true, true);
+                    capture ("before-eq");
+                    expect (player.setHeadphoneEqualizer (originalEq).wasOk());
+                    expect (room.keyPressed (juce::KeyPress ('3')));
+                    audio->render (frame);
+                    room.refreshMeters();
+                    expect (combined->getToggleState());
+                    capture ("before-reference");
+                    expect (room.keyPressed (juce::KeyPress ('2')) && objects->getToggleState());
+                    expect (player.setMonitorMode (after).isEmpty());
+                    expect (wait ([&] { return player.getMonitorMode() == after; }), player.getLastStatusMessage());
+                    expect (player.getOutputLayout() == OutputLayout::nineOneSix && player.isPlaying());
+                    audio->render (frame);
+                    main.updateTransportState();
+                    room.refreshMeters();
+                    expect (combined->getToggleState() && ! objects->getToggleState());
+                    verifyOrder (false, false);
+                    capture ("after-mix");
+                }
+            }
+            expect (player.selectTrack (previousTrack));
+            expect (wait ([&] { return ! player.getViewState().loading && ! player.hasObjectPresentation(); }));
+            room.refreshMeters();
+            expect (! objects->isEnabled() && ! combined->isEnabled() && ! room.showsObjects());
+           #endif
+            expect (player.setOutputLayout (layout).isEmpty());
+            expect (player.setMonitorMode (monitor).isEmpty());
+            for (auto* channel : { &leftMix, &rightMix })
+                expect (player.setChannelMix (channel->id, channel->faderDb, channel->muted, channel->solo, channel->soloSafe).wasOk());
+            expect (player.selectTrack (previousTrack));
+            main.updateTransportState();
+            selectView (outputButton);
+        }
         main.consoleInspector.onOpenEffects ();
         main.refreshConsole ();
         expect (placed (main.effectsChannel));
@@ -1036,6 +2072,22 @@ class ConsoleMixerTests final : public juce::UnitTest
         main.setSettingsSection (SettingsSection::calibration);
         expect (main.activeSkinLayoutEntry == SkinLayoutEntry::settings && placed (main.outputCalibration));
         capturePage ("calibration");
+        beginTest ("Headphone EQ edits and reset leave speaker calibration unchanged");
+        const auto roomCalibration = player.getOutputCalibration();
+        expect (player.setMonitorMode (MonitorMode::binaural).isEmpty());
+        main.updateTransportState();
+        OutputEqualizer headphone;
+        headphone.bands[0].gainDb = -2.5;
+        headphone.bands[2].gainDb = 2;
+        headphone.bands[3].gainDb = -3;
+        expect (main.outputCalibration.onHeadphoneChange (headphone).wasOk());
+        expect (player.getHeadphoneEqualizer() == headphone);
+        capturePage ("headphone-eq");
+        expect (main.resetMeterButton.isEnabled());
+        main.resetMeterButton.onClick();
+        expect (player.getHeadphoneEqualizer() == OutputEqualizer {} && player.getOutputCalibration() == roomCalibration);
+        expect (player.setMonitorMode (MonitorMode::speakers).isEmpty());
+        main.updateTransportState();
         player.setPlaying (false);
 
         beginTest ("Integrated title rows drag over headings and padding while controls retain their gestures");
@@ -1088,8 +2140,709 @@ class ConsoleMixerTests final : public juce::UnitTest
         for (auto* child : main.visualizerTools.getChildren())
             if (placed (*child))
                 expect (canDrag (boundsInMain (*child).getCentre()) == (dynamic_cast<juce::Label*> (child) != nullptr));
+        beginTest ("Freezing and resuming a page updates the action without moving the toolbar");
+        juce::ToggleButton* freeze = nullptr;
+        for (auto* child : main.visualizerTools.getChildren())
+            if (auto* toggle = dynamic_cast<juce::ToggleButton*> (child)) freeze = toggle;
+        expect (freeze && placed (*freeze) && hitCentre (*freeze));
+        if (freeze)
+        {
+            const auto before = freeze->getBounds();
+            const auto action = freeze->getTitle();
+            const auto tip = freeze->getTooltip();
+            freeze->triggerClick();
+            expect (wait ([&] { return freeze->getToggleState() && freeze->getTitle() != action; }));
+            expect (freeze->getBounds() == before && freeze->getTooltip() != tip);
+            saveImage ("visualizer-frozen.png");
+            freeze->triggerClick();
+            expect (wait ([&] { return ! freeze->getToggleState() && freeze->getTitle() == action; }));
+            expect (freeze->getBounds() == before && freeze->getTooltip() == tip);
+            saveImage ("visualizer-playing.png");
+        }
         main.musicLibraryPanel.showLibrary();
         checkHeader ("library.breadcrumb", "library.gridSearch");
+        saveImage ("library-actions.png");
+
+        beginTest ("Long mini-player notifications stay inside their slot and leave playback accessible");
+        main.setPlayerPresentation (PlayerPresentation::mini, { 0, 0, 420, 120 });
+        main.finishPresentationAnimations();
+        main.showStatus ("Could not access the library folder. Reconnect the external drive and try again.", true);
+        const auto noticeBounds = boundsInMain (main.statusLabel);
+        expect (placed (main.statusLabel) && main.getLocalBounds().contains (noticeBounds));
+        expect (noticeBounds.contains (boundsInMain (main.statusActions)));
+        expect (! noticeBounds.intersects (boundsInMain (main.playPauseButton)) && hitCentre (main.playPauseButton));
+        const auto miniLines = juce::StringArray::fromLines (main.statusLabel.displayText()).size();
+        expect (miniLines >= 2 && main.statusLabel.lineCount() > miniLines);
+        if (output.isNotEmpty())
+        {
+            expect (wait ([&] { return ! main.statusFade.isRunning(); }));
+            saveImage ("notification-mini.png");
+        }
     }
+  private:
+    Case which;
+
+    void checkNavigation (MainComponent& main)
+    {
+        TestUiRoot window;
+        window.addToDesktop (0);
+        window.setVisible (true);
+        window.addAndMakeVisible (main);
+        auto& host = main.skinLayoutHost;
+        auto& library = main.musicLibraryPanel;
+        const auto repeat = [&] (const juce::String& label, const auto& go)
+        {
+            go();
+            host.finishAnimations();
+            go();
+            expect (! host.isAnimationDriveActive(), label + " started a redundant transition");
+        };
+        const auto press = [&] (const char* id)
+        {
+            auto* button = dynamic_cast<juce::Button*> (main.skinBindings.find (id));
+            if (! button || ! button->onClick) { expect (false, id); return; }
+            button->onClick();
+        };
+        for (int width : { 1040, 1240 })
+        {
+            window.setSize (width, width == 1040 ? 700 : 800);
+            main.setBounds (window.getLocalBounds());
+            main.appliedSkinSession->animations().setReduceMotionEnabled (false);
+            repeat ("Library", [&] { library.showLibrary(); });
+            press ("library.browseAlbums");
+            expect (host.isAnimationDriveActive(), "A different Library category should still fade");
+            auto* search = dynamic_cast<juce::TextEditor*> (main.skinBindings.find ("library.gridSearch"));
+            if (! search) { expect (false); return; }
+            search->setText ("filter", false);
+            repeat ("Albums", [&] { press ("library.browseAlbums"); });
+            expectEquals (search->getText(), juce::String ("filter"));
+            for (const auto* id : { "library.browseArtists", "library.browseFolders", "library.browsePlaylists",
+                                    "library.browseSongs", "library.browseFavourites" })
+                repeat (id, [&] { press (id); });
+            library.goBack();
+            expect (host.isAnimationDriveActive() && main.controller.getLibraryCollectionId() == "all");
+            if (MusicSourceRuntime::available) repeat ("Online", [&] { main.showOnlineCatalogue(); });
+            repeat ("Now Playing", [&] { library.showPlayer(); });
+            repeat ("Studio", [&] { main.setWorkspaceMode (WorkspaceMode::studio); });
+            repeat ("Listening", [&] { main.setWorkspaceMode (WorkspaceMode::listening); });
+            for (auto& button : main.listeningViewButtons)
+                repeat (button.getButtonText(), [&] { button.onClick(); });
+            repeat ("Visualizer command", [&] { main.showVisualizer(); });
+            main.setListeningView (ListeningView::artwork);
+            host.finishAnimations();
+            const auto style = main.controller.getArtworkStyle();
+            auto presentation = main.controller.getArtworkPresentation();
+            presentation.threeDimensional = ! presentation.threeDimensional;
+            main.applyArtworkPresentation (style, presentation);
+            expect (host.isAnimationDriveActive(), "A new artwork presentation should still fade");
+            repeat ("Artwork dimension", [&] { main.applyArtworkPresentation (style, presentation); });
+            repeat ("Settings", [&] { main.settingsButton.onClick(); });
+            for (auto& button : main.settingsSectionButtons)
+                repeat (button.getButtonText(), [&] { button.onClick(); });
+            repeat ("Return from settings", [&] { library.showPlayer(); });
+            expect (! main.settingsDrawerOpen && library.page() == MusicLibraryPanel::Page::player);
+            repeat ("Effects", [&] { main.effectsButton.onClick(); });
+            repeat ("Return from effects", [&] { library.showPlayer(); });
+            expect (! main.effectsDrawerOpen);
+        }
+        window.removeChildComponent (&main);
+    }
+
+    void checkSourceLayout (const juce::Component& panel)
+    {
+        std::vector<juce::Rectangle<int>> controls;
+        for (auto* child : panel.getChildren())
+        {
+            if (! child->isVisible()) continue;
+            const auto rect = child->getBounds();
+            expect (! rect.isEmpty() && panel.getLocalBounds().contains (rect), child->getTitle());
+            for (const auto other : controls)
+                expect (! rect.intersects (other), child->getTitle() + " " + rect.toString() + " meets " + other.toString());
+            controls.push_back (rect);
+        }
+    }
+
+   #if MOONWAKE_OBJECT_AUDIO && MOONWAKE_OOA_HAS_916
+    void checkPresentation (MainComponent& main, LibraryAudioBackend& audio, auto wait, auto saveImage)
+    {
+        using Mode = ObjectAudio::DecodeMode;
+        auto& player = main.controller;
+        auto associations = std::move (main.videoAssociations);
+        main.setSize (1240, 800);
+        expect (player.setMonitorMode (MonitorMode::binaural).isEmpty());
+        expect (player.setOutputLayout (OutputLayout::nineOneSix).isEmpty());
+        const auto movie = juce::File (MOONWAKE_SOURCE_DIR).getChildFile ("Tests/fixtures/ContainerTiming/multitrack.mkv");
+        player.addFiles ({ movie });
+        if (! player.setPlaying (true)) { expect (false, player.getLastStatusMessage()); return; }
+        juce::AudioBuffer<float> pcm (2, 256);
+        const auto refresh = [&]
+        {
+            main.updateTransportState();
+            main.refreshConsole();
+            if (main.speakerRoom.isVisible()) main.speakerRoom.refreshMeters();
+            main.finishPresentationAnimations();
+        };
+        const auto ready = [&]
+        {
+            const bool loaded = wait ([&] { return ! player.getViewState().loading; });
+            refresh();
+            expect (loaded && player.getViewState().remotePlaybackError.isEmpty(), player.getLastStatusMessage());
+            return loaded && player.getAudioPresentation().selectedStream >= 0;
+        };
+        if (! ready()) { expect (false, player.getLastStatusMessage()); return; }
+        const auto original = player.getAudioPresentation();
+        expect (original.hasObjects && original.selectedStream == 2 && original.tracks.size() == 2);
+        const auto loadedId = player.getLoadedTrackId();
+       #if JUCE_MAC
+        // Consume automatic presentation for this occurrence before attaching the isolated store.
+        main.automaticVideoOccurrence = loadedId;
+        main.videoAssociations = std::move (associations);
+       #endif
+        const auto render = [&]
+        {
+            for (int i = 0; i < 28; ++i)
+            {
+                audio.render (pcm);
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (2);
+            }
+            refresh();
+        };
+        const auto find = [&] (auto& self, juce::Component& root, juce::StringRef id) -> juce::Component*
+        {
+            if (root.getComponentID() == id) return &root;
+            for (auto* child : root.getChildren())
+                if (auto* match = self (self, *child, id)) return match;
+            return nullptr;
+        };
+        const auto button = [&] (juce::StringRef name)
+        {
+            return dynamic_cast<juce::Button*> (find (find, main, name));
+        };
+        const auto click = [&] (const char* id)
+        {
+            auto* target = button (id);
+            if (! target) { expect (false, id); return; }
+            const auto centre = main.getLocalArea (target, target->getLocalBounds()).getCentre();
+            auto* hit = main.getComponentAt (centre);
+            expect (target->isEnabled() && (hit == target || (hit && target->isParentOf (hit))), id);
+            target->triggerClick();
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (75);
+            refresh();
+        };
+        const auto capture = [&] (juce::String name)
+        {
+            for (int width : {1040, 1240})
+            {
+                player.setAppearanceMode (width == 1040 ? AppearanceMode::light : AppearanceMode::dark);
+                main.setSize (width, width == 1040 ? 700 : 800);
+                main.resized();
+                refresh();
+                expect (main.getPeer() == nullptr);
+                if (main.consoleMixer.showingSource())
+                    checkSourceLayout (*main.consoleMixer.findChildWithID ("console.source"));
+                saveImage (name + "-" + juce::String (width) + ".png");
+            }
+        };
+
+        player.getInputVisualiser().setActive (true);
+        render();
+        const auto positionBeforeNavigation = player.getCurrentPositionSeconds();
+        const auto background = player.getSourceEffects();
+        click ("console.path.source");
+        expect (main.consoleMixer.showingSource());
+       #if JUCE_MAC
+        const auto key = main.currentVideoKey();
+        const auto embedded = main.currentVideoAssociation (key);
+        expect (embedded && embedded->embedded && embedded->file == movie);
+        expect (! button ("source.vinyl")->isVisible() && button ("source.power")->isVisible());
+        expect (button ("source.videoWindow")->isVisible() && button ("source.videoFullScreen")->isVisible());
+        expect (! button ("source.videoEarlier")->isVisible());
+        capture ("source-movie");
+        click ("source.videoTiming");
+        expect (! button ("source.videoReset")->isEnabled());
+        click ("source.videoEarlier");
+        const auto changed = main.videoAssociations->find (key);
+        expect (changed && changed->file == movie && juce::exactlyEqual (changed->offsetSeconds, .25));
+        capture ("source-folded");
+        click ("source.videoReset");
+        expect (! main.videoAssociations->find (key) && ! main.associatedVideo);
+        click ("source.videoTiming");
+        expect (! button ("source.videoLater")->isVisible());
+       #else
+        expect (! button ("source.vinyl")->isVisible() && button ("source.power")->isVisible());
+        capture ("source-folded");
+       #endif
+        click ("source.effectsDisclosure");
+        expect (button ("source.vinyl")->isVisible() && player.getSourceEffects() == background);
+        capture ("source");
+        expectWithinAbsoluteError (player.getCurrentPositionSeconds(), positionBeforeNavigation, .001);
+        expect (player.isPlaying() && player.getAudioPresentation() == original);
+        expect (player.getSourceMonitor().layout == OutputLayout::fiveZero);
+        expect (wait ([&] { return player.getInputVisualiser().snapshot().channelLabels.size() == 5; }));
+        player.getInputVisualiser().setActive (false);
+        click ("console.path.input");
+        expect (button ("console.input")->getToggleState());
+        capture ("input");
+        expect (find (find, main, "source.L") && ! find (find, main, "source.LFE"));
+        const auto bed = player.getObjectScene().bed;
+        expect (bed && bed->size() == 2);
+        expect (button ("input.objects") && ! button ("input.objects")->isEnabled());
+        click ("input.bed");
+        if (bed)
+            for (const auto& plane : *bed)
+            {
+                const auto id = "bed." + juce::AudioChannelSet::getAbbreviatedChannelTypeName (plane.speaker);
+                const auto* value = dynamic_cast<juce::Label*> (find (find, main, id));
+                if (! value) { expect (false, id); continue; }
+                expectWithinAbsoluteError (value->getText().getFloatValue(), juce::Decibels::gainToDecibels (plane.peak), .06f);
+            }
+        capture ("bed");
+        click ("console.sourceView");
+        const auto time = player.getCurrentPositionSeconds();
+        click ("source.channels");
+        if (! ready()) return;
+        expect (player.isPlaying() && ! player.hasObjectPresentation() && player.getAudioPresentation().hasObjects);
+        expectWithinAbsoluteError (player.getCurrentPositionSeconds(), time, .01);
+        render();
+        expect (player.getSourceMonitor().layout == OutputLayout::fiveZero);
+        expect (! player.getObjectScene().available);
+        expect (player.seekToSeconds (1.1) && ready());
+        expect (player.getAudioPresentation().selection.mode == Mode::channels && ! player.hasObjectPresentation());
+        click ("source.objects");
+        expect (ready() && player.hasObjectPresentation() && player.isPlaying());
+        expectWithinAbsoluteError (player.getCurrentPositionSeconds(), 1.1, .01);
+        render();
+        expect (player.setPlaying (false));
+        const auto pausedAt = player.getCurrentPositionSeconds();
+        const auto select = [&] (int index)
+        {
+            auto menu = main.consoleMixer.audioTrackMenu();
+            juce::PopupMenu::MenuItemIterator it (menu);
+            while (it.next())
+                if (--index == 0 && it.getItem().action)
+                {
+                    it.getItem().action();
+                    return ready();
+                }
+            return false;
+        };
+        expect (select (1));
+        expect (! player.isPlaying() && ! player.hasObjectPresentation() && player.getLoadedTrackId() == loadedId);
+        expectWithinAbsoluteError (player.getCurrentPositionSeconds(), pausedAt, .01);
+        expect (player.getAudioPresentation().selectedStream == 1 && player.getViewState().selectedTrackChannelCount == 2);
+        expect (player.setAudioPresentation ({ 1, Mode::objects }).failed());
+        expect (player.setAudioPresentation ({ 77, Mode::automatic }).failed());
+        expect (player.seekToSeconds (1.5) && ready() && player.getAudioPresentation().selectedStream == 1);
+        expect (player.setPlaying (true));
+        render();
+        expect (player.getSourceMonitor().layout == OutputLayout::stereo);
+        expect (! button ("source.auto")->isVisible() && ! button ("source.channels")->isVisible()
+                && ! button ("source.objects")->isVisible());
+        capture ("commentary");
+        click ("console.path.mixer");
+        expect (main.consoleMixer.showingMixer());
+        click ("console.path.spatial");
+        expect (main.speakerRoom.editing() && main.speakerRoom.isVisible());
+        const auto before = player.getSpatialSettings();
+        click ("spatial.upmix");
+        expect (player.getSpatialSettings().upmix);
+        render();
+        const auto channels = toAudioChannelSet (OutputLayout::nineOneSix);
+        const auto peak = [&] (juce::AudioChannelSet::ChannelType role)
+        {
+            return player.getOutputMeterReadings().samplePeak[static_cast<size_t> (channels.getChannelIndexForType (role))];
+        };
+        expect (peak (juce::AudioChannelSet::topRearLeft) > 0.f || peak (juce::AudioChannelSet::centre) > 0.f);
+        expect (player.getSourceMonitor().layout == OutputLayout::stereo);
+        const auto adjust = [&] (const char* id, double percent)
+        {
+            auto* knob = dynamic_cast<ConsoleKnob*> (find (find, main, id));
+            auto* dial = knob ? dynamic_cast<juce::Slider*> (knob->getChildComponent (0)) : nullptr;
+            if (! dial || ! knob->isVisible()) { expect (false, id); return; }
+            const auto centre = main.getLocalArea (dial, dial->getLocalBounds()).getCentre();
+            expect (main.getComponentAt (centre) == dial, id);
+            dial->setValue (percent, juce::sendNotificationSync);
+        };
+        adjust ("spatial.upmix.amount", 78.);
+        adjust ("spatial.upmix.center", 64.);
+        adjust ("spatial.upmix.ambience", 43.);
+        adjust ("spatial.upmix.surround", 86.);
+        adjust ("spatial.upmix.height", 55.);
+        render();
+        const auto tuned = player.getSpatialSettings();
+        expectWithinAbsoluteError (tuned.upmixAmount, .78f, .001f);
+        expectWithinAbsoluteError (tuned.upmixCenter, .64f, .001f);
+        expectWithinAbsoluteError (tuned.upmixAmbience, .43f, .001f);
+        expectWithinAbsoluteError (tuned.upmixSurround, .86f, .001f);
+        expectWithinAbsoluteError (tuned.upmixHeight, .55f, .001f);
+        capture ("upmix");
+        auto* levels = button ("spatial.masterMix");
+        if (! levels) { expect (false, "Missing Master disclosure"); return; }
+        expect (! levels->getToggleState());
+        click ("spatial.masterMix");
+        expect (levels->getToggleState() && player.getSpatialSettings() == tuned);
+        capture ("expanded");
+        click ("spatial.masterMix");
+        expect (! levels->getToggleState() && player.getSpatialSettings() == tuned);
+        click ("spatial.direct");
+        expect (! player.getSpatialSettings().upmix);
+        player.setSpatialSettings (before);
+        expect (select (2) && player.isPlaying() && player.hasObjectPresentation());
+        render();
+        expect (player.getSourceMonitor().layout == OutputLayout::fiveZero);
+        expect (button ("spatial.upmix")->isVisible() && ! button ("spatial.upmix")->isEnabled());
+        for (const auto layout : { OutputLayout::fiveOne, OutputLayout::sevenOne })
+        {
+            beginTest (toString (layout) + " feeds the original channels and upmixes to a 9.1.6 headphone mix");
+            const auto file = ProductPaths::applicationDataRoot().getNonexistentChildFile (toString (layout) + " surround", ".wav");
+            const juce::ScopeGuard cleanup {[&] { file.deleteFile(); }};
+            // WAVE names the rear pair BL/BR and the side pair SL/SR.
+            const auto source = layout == OutputLayout::sevenOne ? juce::AudioChannelSet::fromWaveChannelMask (0x63f)
+                                                                 : toAudioChannelSet (layout);
+            juce::AudioBuffer<float> signal (source.size(), 48000);
+            for (int ch = 0; ch < source.size(); ++ch)
+                for (int i = 0; i < signal.getNumSamples(); ++i)
+                    signal.setSample (ch, i, .15f * std::sin (juce::MathConstants<float>::twoPi
+                        * static_cast<float> (i * (300 + 83 * ch)) / 48000.f));
+            std::unique_ptr<juce::OutputStream> out = file.createOutputStream();
+            auto writer = juce::WavAudioFormat().createWriterFor (out, juce::AudioFormatWriterOptions()
+                .withChannelLayout (source).withSampleRate (48000).withBitsPerSample (24));
+            if (! writer || ! writer->writeFromAudioSampleBuffer (signal, 0, signal.getNumSamples()))
+            { expect (false, "Cannot author surround PCM"); return; }
+            writer.reset();
+            player.addFiles ({ file });
+            expect (player.selectTrack (player.getPlaylist().size() - 1));
+            expect (player.setPlaying (true));
+            render();
+            expect (player.getSourceMonitor().layout == layout);
+            click ("console.path.input");
+            expect (! button ("input.channels")->isVisible() && ! button ("input.objects")->isVisible());
+            const auto* lfe = find (find, main, "source.LFE");
+            const auto* side = find (find, main, layout == OutputLayout::fiveOne ? "source.Ls" : "source.Lss");
+            expect (lfe && side && lfe->getX() > side->getX(), "LFE follows the surround group");
+            if (layout == OutputLayout::fiveOne) capture ("surround-input");
+            click ("console.path.spatial");
+            expectWithinAbsoluteError (peak (juce::AudioChannelSet::topSideLeft), 0.f, 1.0e-6f);
+            click ("spatial.upmix");
+            render();
+            expect (player.getSpatialSettings().upmix && player.getSourceMonitor().layout == layout);
+            expect (! find (find, main, "spatial.upmix.center")->isVisible() && find (find, main, "spatial.upmix.height")->isVisible());
+            expect (peak (juce::AudioChannelSet::topSideLeft) > .001f && peak (juce::AudioChannelSet::topRearRight) > .001f);
+            expect (player.getMonitorPeaks()[0] > .001f && player.getMonitorPeaks()[1] > .001f);
+            if (layout == OutputLayout::fiveOne)
+            {
+                capture ("surround-upmix");
+                const auto expanded = player.getSpatialSettings();
+                click ("spatial.field");
+                auto field = player.getSpatialSettings();
+                expect (field.fieldActive() && field.upmix);
+                field.centre.azimuth = 28.f;
+                field.centre.elevation = 12.f;
+                player.setSpatialSettings (field);
+                render();
+                auto* controls = dynamic_cast<SpatialControls*> (find (find, main, "spatial.controls"));
+                expect (controls && controls->sourceBed() == OutputLayout::nineOneSix);
+                capture ("field-upmix");
+                click ("spatial.direct");
+                click ("spatial.motion.orbit");
+                render();
+                expect (player.getSpatialSettings().motion == Spatial::Motion::orbit);
+                expect (controls && controls->sourceBed() == layout);
+                capture ("field-orbit");
+                expect (player.setOutputLayout (layout).isEmpty());
+                render();
+                expect (player.getSpatialSettings().fieldActive() && ! button ("spatial.upmix")->isEnabled());
+                expect (player.getMonitorPeaks()[0] > .001f && player.getMonitorPeaks()[1] > .001f);
+                capture ("field-51");
+                if (controls)
+                {
+                    controls->selectSource (2);
+                    const Spatial::MotionTarget centreTarget { layout, 2 };
+                    expect (button ("spatial.motion.still")->getToggleState());
+                    adjust ("spatial.azimuth", -15.);
+                    click ("spatial.motion.pendulum");
+                    adjust ("spatial.period", 4.);
+                    render();
+                    const auto edited = player.getSpatialSettings();
+                    const auto local = centreTarget.read (edited);
+                    expectWithinAbsoluteError (local.centre.azimuth, -15.f, .01f);
+                    expectWithinAbsoluteError (local.period, 4.f, .01f);
+                    expect (local.motion == Spatial::Motion::pendulum && edited.motion == Spatial::Motion::orbit);
+                    expectWithinAbsoluteError (edited.period, field.period, .01f);
+                    expect (edited.virtualRooms == expanded.virtualRooms && edited.physical == expanded.physical);
+                    capture ("field-source");
+                    controls->selectSource (-1);
+                    expect (button ("spatial.motion.orbit")->getToggleState());
+                    controls->selectSource (2);
+                    expect (button ("spatial.motion.pendulum")->getToggleState());
+                    click ("spatial.reset");
+                    expect (player.getSpatialSettings().field (layout) == expanded.field (layout));
+                    expect (player.getSpatialSettings().motion == Spatial::Motion::orbit);
+
+                    beginTest ("Entire field resets all channel overrides in the active layout only");
+                    auto layered = edited;
+                    layered.offsetX = .4f;
+                    layered.offsetY = -.2f;
+                    layered.offsetZ = .3f;
+                    layered.rotation = 26.f;
+                    auto still = local;
+                    still.motion = Spatial::Motion::still;
+                    still.centre.azimuth = 46.f;
+                    layered.field (layout).set (0, still);
+                    layered.field (OutputLayout::nineOneSix).set (1, local);
+                    player.setSpatialSettings (layered);
+                    render();
+                    controls->selectSource (-1);
+                    const auto beforeReset = player.getSpatialSettings();
+                    expect (beforeReset.field (layout).find (0) && beforeReset.field (layout).find (2)
+                            && ! beforeReset.field (OutputLayout::nineOneSix).empty());
+                    click ("spatial.reset");
+                    render();
+                    const auto reset = player.getSpatialSettings();
+                    expect (reset.fieldActive() && reset.field (layout).empty());
+                    expect (reset.motion == Spatial::Motion::still && Spatial::FieldTransform (reset, 7.).identity());
+                    expect (reset.field (OutputLayout::nineOneSix) == beforeReset.field (OutputLayout::nineOneSix));
+                    expect (reset.virtualRooms == beforeReset.virtualRooms && reset.physical == beforeReset.physical);
+                    expect (controls->fieldSelection() == -1 && button ("spatial.motion.still")->getToggleState());
+                }
+                expect (player.setOutputLayout (OutputLayout::nineOneSix).isEmpty());
+                player.setSpatialSettings (expanded);
+                refresh();
+            }
+            click ("spatial.direct");
+            render();
+            expect (! player.getSpatialSettings().upmix);
+        }
+    }
+
+    void checkObjectSeek (MainComponent& main, LibraryAudioBackend& audio, auto wait, auto saveImage)
+    {
+        auto& player = main.controller;
+        auto& room = main.speakerRoom;
+        main.setSize (1240, 800);
+        expect (player.setMonitorMode (MonitorMode::binaural).isEmpty());
+        expect (player.setOutputLayout (OutputLayout::nineOneSix).isEmpty());
+        const auto movie = ProductPaths::applicationDataRoot().getNonexistentChildFile ("Moving objects", ".ec3");
+        const juce::ScopeGuard clearMovie {[&] { movie.deleteFile(); }};
+        const auto programme = ObjectAudioFixture::movingProgramme();
+        juce::MemoryOutputStream moving;
+        for (int repeat = 0; repeat < 8; ++repeat) moving.write (programme.getData(), programme.getSize());
+        expect (movie.replaceWithData (moving.getData(), moving.getDataSize()));
+        player.addFiles ({ movie });
+        expect (player.selectTrack (player.getPlaylist().size() - 1));
+        expect (player.setPlaying (true));
+        juce::AudioBuffer<float> frame (2, 256);
+        const auto update = [&]
+        {
+            main.updateTransportState();
+            room.refreshMeters();
+        };
+        const auto ready = [&]
+        {
+            if (player.getViewState().loading) return false;
+            audio.render (frame);
+            update();
+            auto scene = player.getObjectScene();
+            return scene.editable && scene.points.size() == 2;
+        };
+        if (! wait (ready)) { expect (false, player.getLastStatusMessage()); return; }
+        auto* input = dynamic_cast<juce::Button*> (main.consoleViews.findChildWithID ("console.input"));
+        if (! input) { expect (false); return; }
+        input->triggerClick();
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (80);
+        main.finishPresentationAnimations();
+        main.updateTransportState();
+        const auto findBank = [&] (auto& self, juce::Component& root) -> juce::Component*
+        {
+            if (auto* bank = root.findChildWithID ("console.inputs")) return bank;
+            for (auto* child : root.getChildren())
+                if (auto* bank = self (self, *child)) return bank;
+            return nullptr;
+        };
+        auto* bank = findBank (findBank, main.consoleMixer);
+        auto* objects = bank ? dynamic_cast<juce::Button*> (bank->findChildWithID ("input.objects")) : nullptr;
+        if (! objects || ! objects->isEnabled()) { expect (false, "Missing dynamic object meters"); return; }
+        objects->triggerClick();
+        expect (wait ([&] { return bank->findChildWithID ("object.1") && bank->findChildWithID ("object.2"); }));
+        main.finishPresentationAnimations();
+        for (const auto& point : player.getObjectScene().points)
+        {
+            const auto prefix = "object." + juce::String (point.ordinal + 1);
+            for (const auto& [axis, coordinate] : { std::pair { ".x", point.x }, { ".y", point.y }, { ".z", point.z } })
+            {
+                auto* number = dynamic_cast<juce::Label*> (bank->findChildWithID (prefix + axis));
+                if (! number) { expect (false, prefix + axis); continue; }
+                expectWithinAbsoluteError (number->getText().getFloatValue(), coordinate, .00051f);
+            }
+        }
+        saveImage ("input-objects.png");
+        auto* spatial = dynamic_cast<juce::Button*> (main.consoleViews.findChildWithID ("console.spatial"));
+        if (! spatial) { expect (false); return; }
+        spatial->triggerClick();
+        expect (wait ([&] { return room.isVisible(); }));
+        main.finishPresentationAnimations();
+        update();
+        expect (room.keyPressed (juce::KeyPress ('2')) && room.objects.getToggleState());
+        auto* viewport = dynamic_cast<juce::Viewport*> (room.findChildWithID ("spatial.viewport"));
+        auto* panel = viewport && viewport->getViewedComponent() ? viewport->getViewedComponent()->findChildWithID ("spatial.object") : nullptr;
+        auto* rows = panel ? dynamic_cast<juce::ListBox*> (panel->findChildWithID ("spatial.object.list")) : nullptr;
+        if (! rows || rows->getListBoxModel()->getNumRows() != 2 || ! panel->isVisible()) { expect (false, "Missing JOC rows"); return; }
+        expectEquals (rows->getSelectedRow(), 0);
+        const auto scene = player.getObjectScene();
+        const auto event = [&] (juce::Point<float> cursor)
+        {
+            const auto now = juce::Time::getCurrentTime();
+            return juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), cursor,
+                juce::ModifierKeys::leftButtonModifier, 0, 0, 0, 0, 0, &room, &room, now, cursor, now, 1, false);
+        };
+        room.createComponentSnapshot (room.getLocalBounds());
+        auto* inspector = dynamic_cast<ObjectInspector*> (panel);
+        if (! inspector || ! room.room) { expect (false, "Object map not ready"); return; }
+        const auto& secondPoint = scene.points.back();
+        const auto pointEvent = event (room.room->project (SpatialRoom::objectPosition (secondPoint.x, secondPoint.y, secondPoint.z)));
+        room.mouseMove (pointEvent);
+        expect (inspector->highlightedObject() == secondPoint.id && rows->getSelectedRow() == 0);
+        room.mouseDown (pointEvent);
+        room.mouseUp (pointEvent);
+        expectEquals (rows->getSelectedRow(), 1);
+        room.mouseExit (pointEvent);
+        expect (! inspector->highlightedObject());
+        rows->selectRow (0);
+        rows->selectRow (1);
+        const auto firstId = scene.points.front().id;
+        const auto id = scene.points.back().id;
+        auto* first = rows->getComponentForRowNumber (0);
+        auto* second = rows->getComponentForRowNumber (1);
+        if (! first || ! second) { expect (false, "Missing row controls"); return; }
+        const auto hit = [&] (juce::Component& target)
+        {
+            auto* part = main.getComponentAt (main.getLocalArea (&target, target.getLocalBounds()).getCentre());
+            return part == &target || (part && target.isParentOf (part));
+        };
+        const auto click = [&] (juce::Component& owner, const char* key)
+        {
+            auto* button = dynamic_cast<juce::Button*> (owner.findChildWithID (key));
+            expect (button && button->isVisible() && button->isEnabled() && hit (*button), key);
+            if (button) button->triggerClick();
+        };
+        click (*first, "spatial.object.mute");
+        auto* trim = second->findChildWithID ("spatial.object.trim");
+        auto* dial = trim ? dynamic_cast<juce::Slider*> (trim->getChildComponent (0)) : nullptr;
+        if (! dial || ! hit (*dial)) { expect (false, "Missing inline trim"); return; }
+        dial->setValue (-3.5, juce::sendNotificationSync);
+        const auto held = [&]
+        {
+            const auto mix = player.getObjectMix();
+            const auto* selected = mix.find (id);
+            const auto* other = mix.find (firstId);
+            return other && other->muted && ! other->solo && juce::exactlyEqual (other->gainDb, 0.f)
+                && selected && selected->solo && ! selected->muted && selected->position.has_value()
+                && juce::approximatelyEqual (selected->gainDb, -3.5f);
+        };
+        click (*second, "spatial.object.solo");
+        click (*panel, "spatial.object.fixed");
+        if (! wait (held)) { expect (false, "List edits must target the second source"); return; }
+        update();
+        const auto position = *player.getObjectMix().find (id)->position;
+        const auto checkSelection = [&]
+        {
+            update();
+            expect (room.objects.getToggleState() && room.objectList.getToggleState() && panel->isVisible());
+            expectEquals (rows->getSelectedRow(), 1);
+            expect (held(), player.getLastStatusMessage());
+        };
+        const auto snapshot = [&] (const char* name, AppearanceMode theme, int width, int height)
+        {
+            player.setAppearanceMode (theme);
+            main.setSize (width, height);
+            update();
+            main.resized();
+            main.finishPresentationAnimations();
+            expect (main.getPeer() == nullptr);
+            expect (rows->getHeight() >= 2 * rows->getRowHeight());
+            saveImage (name);
+        };
+        snapshot ("objects-before.png", AppearanceMode::dark, 1240, 800);
+        const double target = player.getLengthInSeconds() * .32;
+        expect (player.seekToSeconds (2.75));
+        checkSelection();
+        expect (player.seekToRatio (.32));
+        checkSelection();
+        if (! wait (ready)) { expect (false, player.getLastStatusMessage()); return; }
+        checkSelection();
+        expectWithinAbsoluteError (player.getObjectScene().positionSeconds, target, .05);
+        const auto restored = player.getObjectMix();
+        if (const auto* e = restored.find (id); e && e->position)
+            expect (juce::approximatelyEqual (e->position->x, position.x)
+                 && juce::approximatelyEqual (e->position->y, position.y)
+                 && juce::approximatelyEqual (e->position->z, position.z));
+        snapshot ("objects-after.png", AppearanceMode::dark, 1240, 800);
+        expect (room.keyPressed (juce::KeyPress ('3')) && room.combined.getToggleState());
+        expect (player.seekToSeconds (.16));
+        update();
+        expect (room.combined.getToggleState() && panel->isVisible());
+        expect (wait (ready), player.getLastStatusMessage());
+        expect (room.combined.getToggleState() && panel->isVisible() && rows->getSelectedRow() == 1 && held());
+        snapshot ("combined-after.png", AppearanceMode::light, 1040, 700);
+        room.createComponentSnapshot (room.getLocalBounds());
+        if (room.room)
+        {
+            const auto area = room.room->fieldBounds();
+            std::optional<juce::Point<float>> cabinet;
+            for (int y = area.getY(); y < area.getBottom() && ! cabinet; y += 4)
+                for (int x = area.getX(); x < area.getRight(); x += 4)
+                {
+                    const auto cursor = juce::Point<int> (x, y).toFloat();
+                    if (room.speakerAt (cursor) < 0 || room.objectAt (cursor)) continue;
+                    cabinet = cursor;
+                    break;
+                }
+            if (cabinet)
+            {
+                const int channel = room.speakerAt (*cabinet);
+                room.mouseDown (event (*cabinet));
+                room.mouseUp (event (*cabinet));
+                auto* setup = viewport->getViewedComponent()->findChildWithID ("spatial.setup");
+                auto* selected = setup ? dynamic_cast<juce::Button*> (setup->findChildWithID (
+                    "spatial.setup.speaker." + juce::String (channel))) : nullptr;
+                expect (setup && setup->isVisible() && selected && selected->getToggleState() && ! panel->isVisible());
+                expect (room.keyPressed (juce::KeyPress (juce::KeyPress::escapeKey)) && panel->isVisible());
+                expect (room.combined.getToggleState() && rows->getSelectedRow() == 1 && held());
+            }
+            else expect (false, "No selectable speaker in combined mode");
+        }
+       #if MOONWAKE_OOA_HAS_716_914
+        beginTest ("JOC mix changes preserve the selected object and its edits through headphone monitoring");
+        for (const auto layout : { OutputLayout::nineOneFour, OutputLayout::sevenOneSix })
+        {
+            const auto choice = static_cast<int> (layout) + 1;
+            main.outputLayoutBox.setSelectedId (choice, juce::sendNotificationSync);
+            if (! wait ([&] { return player.getOutputLayout() == layout; }))
+            { expect (false, player.getLastStatusMessage()); return; }
+            // No audio has been pulled for the new speaker set. A held peak
+            // would relabel the previous wide pair as top sides or vice versa.
+            const auto peaks = player.getViewState().outputPeakLevels;
+            expectEquals (*std::max_element (peaks.begin(), peaks.end()), 0.f, toString (layout));
+            if (! wait (ready)) { expect (false, player.getLastStatusMessage()); return; }
+            expect (player.getDeviceOutputLayout() == OutputLayout::stereo && player.isPlaying());
+            expectEquals (main.outputLayoutBox.getSelectedId(), choice);
+            expect (room.combined.getToggleState() && panel->isVisible() && rows->getSelectedRow() == 1 && held());
+            snapshot (layout == OutputLayout::nineOneFour ? "joc-914.png" : "joc-716.png", AppearanceMode::dark, 1240, 800);
+        }
+       #endif
+        expect (room.keyPressed (juce::KeyPress ('1')) && room.speakers.getToggleState());
+        expect (player.seekToSeconds (.75));
+        update();
+        expect (room.speakers.getToggleState() && ! panel->isVisible());
+        expect (wait (ready), player.getLastStatusMessage());
+        expect (room.speakers.getToggleState() && ! panel->isVisible() && held());
+    }
+   #endif
 };
 static ConsoleMixerTests consoleMixerTests;
+static ConsoleMixerTests navigationTests (ConsoleMixerTests::Case::navigation);
+static ConsoleMixerTests mixPlacementTests (ConsoleMixerTests::Case::mixPlacement);
+#if MOONWAKE_OBJECT_AUDIO && MOONWAKE_OOA_HAS_916
+static ConsoleMixerTests audioPresentationTests (ConsoleMixerTests::Case::presentation);
+static ConsoleMixerTests spatialObjectSeekTests (ConsoleMixerTests::Case::objectSeek);
+#endif

@@ -1,15 +1,47 @@
 #include "SpatialRoomView.h"
+#include "JuceSkinAdapter.h"
 
 #include <algorithm>
 #include <cmath>
-#include <limits>
 
 namespace SpatialRoom
 {
+Style mixerStyle (const JuceSkinAdapter& skin, const juce::Component& mixer, juce::TextButton& button)
+{
+    constexpr auto target = SkinRenderTarget::channelMixer;
+    const auto token = [&] (const char* id, juce::Colour fallback)
+    {
+        return skin.colourTokenFor (mixer, target, id, fallback);
+    };
+    const auto name = skin.slotTextStyleFor (mixer, target, "strip.name", {});
+    const auto gain = skin.slotTextStyleFor (mixer, target, "strip.gain", {});
+    const auto peak = skin.slotTextStyleFor (mixer, target, "strip.peak", {});
+    const auto action = skin.textStyleFor (button, SkinRenderTarget::textButton, {});
+    Style style;
+    style.ink = name ? name->colour : mixer.findColour (juce::Label::textColourId);
+    style.muted = peak ? peak->colour : style.ink.withMultipliedAlpha (.72f);
+    style.font = action ? action->font : button.getLookAndFeel().getTextButtonFont (button, button.getHeight());
+    style.heading = style.title = name ? name->font : style.font;
+    style.gain = gain ? gain->font : style.font;
+    style.peak = peak ? peak->font : style.font;
+    const bool light = style.ink.getPerceivedBrightness() < .5f;
+    style.well = token (light ? "colors.listening.strip.display" : "colors.studio.strip.display",
+                        token ("colors.console.ledWell", mixer.findColour (juce::ResizableWindow::backgroundColourId)));
+    style.surface = token (light ? "colors.listening.strip.surface" : "colors.studio.strip.surface",
+                           style.well.interpolatedWith (style.ink, .06f));
+    style.bed = token (light ? "colors.console.eqLightPeak2" : "colors.console.ledNominal", style.ink);
+    style.height = token (light ? "colors.console.eqLightPeak3" : "colors.console.meterHeight", style.ink);
+    style.bass = token (light ? "colors.console.eqLightPeak1" : "colors.console.ledWarn", style.ink);
+    style.hold = token (light ? "colors.listening.noticeAlert" : "colors.console.ledHold", style.bass);
+    style.clip = token (light ? "colors.console.eqLightLowShelf" : "colors.console.ledClip", style.bass);
+    return style;
+}
+
 namespace
 {
 using Point = juce::Point<float>;
 using Rect = juce::Rectangle<float>;
+constexpr float listenerDiameter = 32.f;
 
 juce::Path polygon (const View& view, std::initializer_list<Position> vertices)
 {
@@ -70,12 +102,13 @@ void drawDeck (juce::Graphics& g, const View& view, Deck deck, juce::Colour colo
 
 void drawListener (juce::Graphics& g, const View& view, const Style& style, bool interactive)
 {
+    const auto basePoint = view.reference();
     g.setColour (style.bed.withAlpha (0.17f));
     for (float radius : { compassRadius, 0.86f })
-        g.strokePath (ring (view, seat, radius), juce::PathStrokeType (1.0f));
+        g.strokePath (ring (view, basePoint, radius), juce::PathStrokeType (1.0f));
     if (interactive)
     {
-        // Keep the front reference on the floor, behind the cabinets and moving objects.
+        // Keep the front reference on the compass plane behind moving sources.
         for (int i = 0; i < 12; ++i)
         {
             const auto yaw = 30.f * static_cast<float> (i);
@@ -83,7 +116,7 @@ void drawListener (juce::Graphics& g, const View& view, const Style& style, bool
             g.drawLine ({ view.bearing (yaw, compassRadius), view.bearing (yaw, i % 3 == 0 ? .59f : .56f) }, 1.4f);
         }
         const auto front = Rect (16, 16).withCentre (view.bearing (0, .70f));
-        if (front.getCentre().getDistanceFrom (view.project (seat)) < 42) return;
+        if (front.getCentre().getDistanceFrom (view.project (basePoint)) < 42) return;
         g.setColour (style.well.withAlpha (.87f));
         g.fillEllipse (front);
         g.setFont (style.font);
@@ -91,19 +124,20 @@ void drawListener (juce::Graphics& g, const View& view, const Style& style, bool
         g.drawText ("F", front, juce::Justification::centred);
         return;
     }
-    const auto base = ring (view, seat, 0.16f);
+    const auto base = ring (view, basePoint, 0.16f);
     g.setColour (style.well);
     g.fillPath (base);
     g.setColour (style.ink.withAlpha (0.6f));
     g.strokePath (base, juce::PathStrokeType (1.4f));
     g.setColour (style.ink);
-    g.fillPath (polygon (view, {{0,floorY,-.12f}, {.075f,floorY,.083f}, {0,floorY,.047f}, {-.075f,floorY,.083f}}));
+    const auto y = basePoint.y;
+    g.fillPath (polygon (view, {{0,y,-.12f}, {.075f,y,.083f}, {0,y,.047f}, {-.075f,y,.083f}}));
 }
 
 void drawHeadphones (juce::Graphics& g, const View& view, const Style& style)
 {
-    const auto head = view.project (seat);
-    const auto disc = Rect (32, 32).withCentre (head);
+    const auto head = view.project (view.reference());
+    const auto disc = Rect (listenerDiameter, listenerDiameter).withCentre (head);
     g.setColour (style.well.interpolatedWith (style.bed, .08f));
     g.fillEllipse (disc);
     g.setColour (style.bed.interpolatedWith (style.ink, .35f));
@@ -119,6 +153,7 @@ void drawHeadphones (juce::Graphics& g, const View& view, const Style& style)
 
 constexpr Deck roomFloor { floorDeck.x, floorY, floorDeck.z, 0 };
 constexpr Deck roomCeiling { floorDeck.x, ceilingY, floorDeck.z, 0 };
+constexpr Deck pannerPlane { floorDeck.x, listener.y, floorDeck.z, 0 };
 
 void drawVolume (juce::Graphics& g, const View& view, const Style& style)
 {
@@ -226,12 +261,23 @@ void View::placeLabels()
     if (speakers.size() == 2)
     {
         // Anchor by channel even as the cabinets exchange depth during an orbit.
-        if (mode == Mode::combined)
+        if (usesSideColumns (mode, speakers.size()))
         {
-            const auto width = field.toFloat().getX() - area.getX();
+            const auto width = bounds.toFloat().getX() + meterInset - area.getX();
             for (auto& s : speakers)
-                s.tag = Rect (s.channel == 0 ? area.getX() : area.getRight() - width,
-                              std::clamp (s.box.getCentreY() - 14.5f, area.getY(), area.getBottom() - 29.f), width, 29);
+            {
+                const auto x = s.channel == 0 ? area.getX() : area.getRight() - width;
+                const float baseline = s.box.getCentreY() - 14.5f;
+                float y = baseline;
+                // Both cabinets can pass behind either meter when the camera orbits.
+                for (const auto& cabinet : speakers)
+                {
+                    const auto gap = std::max (cabinet.box.getX() - (x + width), x - cabinet.box.getRight());
+                    const auto t = std::clamp (1.f - gap / 64.f, 0.f, 1.f);
+                    y = std::min (y, std::lerp (baseline, cabinet.box.getY() - 36.f, t * t * (3 - 2 * t)));
+                }
+                s.tag = Rect (x, std::clamp (y, area.getY(), area.getBottom() - 29.f), width, 29);
+            }
             return;
         }
         const auto width = juce::GlyphArrangement::getStringWidth (font, juce::String::fromUTF8 ("R  +180.0°")) + 64.f;
@@ -250,68 +296,39 @@ void View::placeLabels()
             s.tag = Rect (centreX (s) - width * .5f, row - (s.channel == 0 ? lift : 0.f), width, 29.f);
         return;
     }
-    if (mode == Mode::combined)
+    // Keep the listening area clear. When a turn crowds one side, move the
+    // innermost labels to the opposite edge before stacking each column.
+    std::vector<PlacedSpeaker*> visible;
+    visible.reserve (speakers.size());
+    for (auto& s : speakers)
+        if (bounds.toFloat().intersects (s.box)) visible.push_back (&s);
+
+    constexpr float height = 29.f, gap = 6.f;
+    const int count = static_cast<int> (visible.size());
+    const int capacity = std::max ((count + 1) / 2, static_cast<int> ((area.getHeight() + gap) / (height + gap)));
+    const auto byX = [] (const PlacedSpeaker* s) { return s->box.getCentreX(); };
+    std::ranges::sort (visible, {}, byX);
+    const int onLeft = static_cast<int> (std::ranges::lower_bound (visible, area.getCentreX(), {}, byX) - visible.begin());
+    const auto split = static_cast<size_t> (std::clamp (onLeft, count - capacity, capacity));
+    const auto stack = [&] (std::span<PlacedSpeaker*> column, float x)
     {
-        // Reserve the whole moving field, so a passing object never chases a label.
-        std::vector<PlacedSpeaker*> column;
-        column.reserve (speakers.size());
-        for (bool left : { true, false })
+        std::ranges::sort (column, {}, [] (const PlacedSpeaker* s) { return s->box.getCentreY(); });
+        auto bottom = area.getBottom();
+        for (auto it = column.rbegin(); it != column.rend(); ++it)
         {
-            column.clear();
-            for (auto& s : speakers)
-                if (field.toFloat().intersects (s.box) && (s.box.getCentreX() < area.getCentreX()) == left)
-                    column.push_back (&s);
-            std::sort (column.begin(), column.end(), [] (const auto* a, const auto* b)
-                       { return a->box.getCentreY() < b->box.getCentreY(); });
-            const auto width = field.toFloat().getX() - area.getX();
-            const float x = left ? area.getX() : area.getRight() - width;
-            float y = area.getBottom();
-            for (auto it = column.rbegin(); it != column.rend(); ++it)
-            {
-                auto& s = **it;
-                s.tag = Rect (x, std::min (s.box.getCentreY() - 14.5f, y - 29), width, 29);
-                y = s.tag.getY() - 6;
-            }
-            y = area.getY();
-            for (auto* s : column)
-            {
-                s->tag.setY (std::max (s->tag.getY(), y));
-                y = s->tag.getBottom() + 6;
-            }
+            auto& s = **it;
+            s.tag = Rect (x, std::min (s.box.getCentreY() - height * .5f, bottom - height), meterInset - 10, height);
+            bottom = s.tag.getY() - gap;
         }
-        return;
-    }
-    for (auto it = speakers.rbegin(); it != speakers.rend(); ++it)
-    {
-        auto& s = *it;
-        if (! field.toFloat().intersects (s.box)) continue;
-        const auto middle = s.box.getCentre();
-        const auto width = juce::GlyphArrangement::getStringWidth (font, s.speaker.label) + 64.0f;
-        const Rect badge (width, 29);
-        const auto half = badge.getCentre();
-        // Each remaining pixel is a valid badge centre. Reserve nearer labels first.
-        juce::RectangleList<int> available (area.reduced (half.x, half.y).getLargestIntegerWithin());
-        for (const auto& other : speakers)
+        auto top = area.getY();
+        for (auto* s : column)
         {
-            available.subtract (other.box.expanded (half.x + 8, half.y + 8).getSmallestIntegerContainer());
-            if (! other.tag.isEmpty())
-                available.subtract (other.tag.expanded (half.x + 4, half.y + 4).getSmallestIntegerContainer());
+            s->tag.setY (std::max (s->tag.getY(), top));
+            top = s->tag.getBottom() + gap;
         }
-        auto& label = s.tag;
-        const auto anchor = middle.translated (middle.x < area.getCentreX() ? -3.0f : 3.0f, 0);
-        float best = std::numeric_limits<float>::max();
-        for (const auto& region : available)
-        {
-            const auto candidate = region.toFloat().getConstrainedPoint (middle);
-            const auto offset = candidate - anchor;
-            const auto cost = std::abs (offset.x) + 1.65f * std::abs (offset.y);
-            if (cost < best)
-            {
-                best = cost;
-                label = badge.withCentre (candidate);
-            }
-        }
-    }
+    };
+    stack (std::span (visible).first (split), area.getX());
+    stack (std::span (visible).subspan (split), bounds.toFloat().getRight() - meterInset);
 }
 
 Position View::viewPoint (Position p) const
@@ -331,16 +348,17 @@ juce::Point<float> View::project (Position world) const
 juce::Point<float> View::bearing (float yawDegrees, float radius) const
 {
     const auto p = Point().getPointOnCircumference (radius, juce::degreesToRadians (yawDegrees));
-    return project ({ p.x, floorY, p.y });
+    return project ({ p.x, reference().y, p.y });
 }
 
 float View::listenerYaw (Point cursor) const
 {
-    auto offset = cursor - project (seat);
+    const auto origin = reference();
+    auto offset = cursor - project (origin);
     // Perspective scales both coordinates of a ray from the seat equally
     // after foreshortening its depth axis. Undo only that axis for the angle.
-    const auto distance = 1 - depth (seat) / focalLength;
-    const auto tilt = planeTilt (floorY) / distance;
+    const auto distance = 1 - depth (origin) / focalLength;
+    const auto tilt = planeTilt (origin.y) / distance;
     // When the projected radius is below one pixel, drag in plan coordinates.
     if (std::abs (tilt) * compassRadius * scale / distance >= 1.f)
         offset.y /= tilt;
@@ -348,9 +366,9 @@ float View::listenerYaw (Point cursor) const
 }
 
 View::View (juce::Rectangle<int> area, PlotCamera pose, const juce::Font& face, std::span<const Speaker> inputs, Mode next)
-    : bounds (area), field (area), rotation (pose), camera (pose), font (face), mode (next)
+    : bounds (area), overlay (area), rotation (pose), camera (pose), font (face), mode (next)
 {
-    auto extent = outline (*this, floorDeck).getBounds();
+    auto extent = outline (*this, mode == Mode::panner ? pannerPlane : floorDeck).getBounds();
     for (const auto& input : inputs)
     {
         if (input.cabinet.kind == Cabinet::Kind::height)
@@ -366,15 +384,26 @@ View::View (juce::Rectangle<int> area, PlotCamera pose, const juce::Font& face, 
     auto content = region.reduced (region.getWidth() * .09f, region.getHeight() * .065f);
     if (mode != Mode::speakers)
     {
-        // Fit the volume once, even for stereo and layouts without ceiling speakers.
-        extent = extent.getUnion (outline (*this, roomCeiling).getBounds());
-        extent = extent.getUnion (outline (*this, roomFloor).getBounds());
-        constexpr int inset = 98;
-        if (mode == Mode::combined) field = bounds.reduced (inset, 0);
-        content = content.withSizeKeepingCentre (region.getWidth() - 2 * (inset + 14), content.getHeight());
+        if (mode == Mode::panner)
+        {
+            // The full source orbit extends one room unit above and below the ears.
+            for (const float height : { -1.f, 1.f })
+                extent = extent.getUnion (outline (*this, { 1, listener.y + height, 1, 0 }).getBounds());
+        }
+        else
+        {
+            extent = extent.getUnion (outline (*this, roomCeiling).getBounds());
+            extent = extent.getUnion (outline (*this, roomFloor).getBounds());
+        }
     }
-    scale = std::min (content.getWidth() / extent.getWidth(), content.getHeight() / extent.getHeight()) * camera.zoom;
+    if (usesSideColumns (mode, inputs.size()))
+        content = content.withSizeKeepingCentre (region.getWidth() - 2 * (meterInset + 14), content.getHeight());
+    scale = std::min (content.getWidth() / extent.getWidth(), content.getHeight() / extent.getHeight());
+    // Magnify about the listener so a side view cannot push the controls off screen.
+    const auto pivot = project (reference());
     centre = content.getCentre() - extent.getCentre() * scale;
+    centre += pivot * (1.f - camera.zoom);
+    scale *= camera.zoom;
 
     if (mode == Mode::objects) return;
     speakers.reserve (inputs.size());
@@ -386,6 +415,10 @@ View::View (juce::Rectangle<int> area, PlotCamera pose, const juce::Font& face, 
     }
     std::sort (speakers.begin(), speakers.end(), [] (const auto& a, const auto& b) { return a.depth < b.depth; });
     placeLabels();
+    // Leave the grid and objects visible behind the meters. Only the actual
+    // meter rectangles occlude the interactive overlays drawn afterwards.
+    for (const auto& s : speakers)
+        if (! s.tag.isEmpty()) overlay.subtract (s.tag.getSmallestIntegerContainer());
 }
 
 bool View::matches (juce::Rectangle<int> area, PlotCamera pose, const juce::Font& face, Mode next) const
@@ -409,8 +442,7 @@ void View::drawObjects (juce::Graphics& g, const Style& style, std::span<const O
     const float density = std::min (1.f, std::sqrt (12.f / static_cast<float> (objects.size())));
     for (const auto& object : objects)
     {
-        const auto hue = style.height.withRotatedHue (.33f + static_cast<float> (object.id % 256) * .2763932f);
-        const auto colour = style.well.contrasting (hue, .5f);
+        const auto colour = objectColour (style, object.id);
         const auto location = objectPosition (object.x, object.y, object.z);
         const auto current = project (location);
         const Position foot { location.x, floorY, location.z };
@@ -479,10 +511,8 @@ void View::draw (juce::Graphics& g, const Style& style, std::span<const Level> l
     g.reduceClipRegion (bounds);
     g.setColour (style.well);
     g.fillRect (bounds);
-    g.saveState();
-    g.reduceClipRegion (field);
-    if (mode != Mode::speakers) drawVolume (g, *this, style);
-    drawDeck (g, *this, mode == Mode::speakers ? floorDeck : roomFloor, style.bed);
+    if (mode == Mode::objects || mode == Mode::combined) drawVolume (g, *this, style);
+    drawDeck (g, *this, mode == Mode::panner ? pannerPlane : mode == Mode::speakers ? floorDeck : roomFloor, style.bed);
     drawListener (g, *this, style, interactiveListener);
 
     if (heights && mode != Mode::objects)
@@ -491,7 +521,7 @@ void View::draw (juce::Graphics& g, const Style& style, std::span<const Level> l
         {
             const auto& cabinet = s.speaker.cabinet;
             if (cabinet.kind != Cabinet::Kind::height) continue;
-            const Position foot { cabinet.centre.x, floorY, cabinet.centre.z };
+            const Position foot { cabinet.centre.x, reference().y, cabinet.centre.z };
             g.setColour (style.height.withAlpha (.35f));
             g.drawLine ({ project (cabinet.centre), project (foot) }, 1.0f);
             g.fillPath (ring (*this, foot, .033f));
@@ -512,15 +542,13 @@ void View::draw (juce::Graphics& g, const Style& style, std::span<const Level> l
     {
         if (s.tag.isEmpty()) continue;
         const auto middle = s.box.getCentre();
-        g.setColour (s.tint (style).withAlpha (mode == Mode::combined ? .35f : .55f));
+        g.setColour (s.tint (style).withAlpha (usesSideColumns (mode, speakers.size()) ? .35f : .55f));
         g.drawLine ({ middle, s.tag.getConstrainedPoint (middle) }, 1.0f);
     }
     for (const auto& s : speakers)
         s.drawCabinet (g, *this, style, levels[s.channel]);
     if (interactiveListener) drawHeadphones (g, *this, style);
     if (mode != Mode::speakers) drawObjects (g, style, objects);
-    g.restoreState();
-
     for (const auto& s : speakers)
     {
         const auto reading = levels[s.channel];

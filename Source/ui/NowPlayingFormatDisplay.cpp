@@ -1,6 +1,7 @@
 #include "ui/NowPlayingFormatDisplay.h"
 
 #include "audio/AudioFormatName.h"
+#include "app/PlayerViewState.h"
 
 namespace
 {
@@ -24,8 +25,26 @@ juce::String resolveDisplayFormat (const TrackItem& track)
 }
 } // namespace
 
-NowPlayingTechnicalPresentation buildTrackTechnicalPresentation (const TrackItem& track)
+juce::String playbackSpeedText (double ratio, int decimals)
 {
+    return juce::String (ratio, decimals).trimCharactersAtEnd ("0").trimCharactersAtEnd (".")
+        + juce::String::charToString (0xd7);
+}
+
+NowPlayingTechnicalPresentation buildTrackTechnicalPresentation (const TrackItem& track, const PlayerViewState* playback)
+{
+    if (playback && track.id == playback->selectedTrackId && playback->selectedTrackChannelCount > 0
+        && (playback->selectedTrackFormat != track.formatName || playback->selectedTrackChannelCount != track.channelCount
+            || ! juce::exactlyEqual (playback->selectedTrackSampleRate, track.sampleRate)))
+    {
+        TrackItem active;
+        active.file = track.file;
+        active.formatName = playback->selectedTrackFormat;
+        active.sampleRate = playback->selectedTrackSampleRate;
+        active.channelCount = playback->selectedTrackChannelCount;
+        active.bitDepth = playback->selectedTrackBitDepth;
+        return buildTrackTechnicalPresentation (active);
+    }
     const auto format = resolveDisplayFormat (track);
     const auto separator = juce::String::fromUTF8 (" \xc2\xb7 ");
 
@@ -47,6 +66,9 @@ NowPlayingTechnicalPresentation buildTrackTechnicalPresentation (const TrackItem
     auto tooltip = "Source audio: " + text;
     if (format == "E-AC-3 JOC")
         tooltip += "\nObject-based spatial audio (base channel layout shown)";
+
+    if (format == "TrueHD")
+        tooltip += "\nLossless channel playback. Atmos objects are unavailable.";
 
     return { text, tooltip };
 }

@@ -64,7 +64,9 @@ juce::String ConsoleKnob::displayText() const
     const auto value = dial.getValue();
     if (suffix == "Hz" && value >= 1000.0)
         return juce::String (value / 1000.0, 2) + " kHz";
-    return juce::String (value, decimals) + (suffix.isEmpty() ? juce::String() : " " + suffix);
+    const auto number = juce::String (value, decimals);
+    if (suffix.isEmpty() || suffix == "%" || suffix == juce::String::charToString (0xb0)) return number + suffix;
+    return number + " " + suffix;
 }
 
 void ConsoleKnob::updateReadout()
@@ -176,9 +178,22 @@ void ConsoleKnob::Dial::paint (juce::Graphics& g)
                                                   juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 }
 
+void ConsoleKnob::useInlineReadout()
+{
+    caption.setVisible (false);
+    dial.setScrollWheelEnabled (false);
+    resized();
+}
+
 void ConsoleKnob::resized()
 {
     auto area = getLocalBounds().reduced (0, 1);
+    if (readoutVisible && ! caption.isVisible())
+    {
+        dial.setBounds (area.removeFromLeft (area.getHeight()));
+        readout.setBounds (area.reduced (0, 2));
+        return;
+    }
     const auto centreCaption = [this] (juce::Rectangle<int> row)
     {
         // Centre the full label frame, including the renderer's text insets.

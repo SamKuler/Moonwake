@@ -2,6 +2,7 @@
 
 #include "ConsoleKnob.h"
 #include "audio/SpatialMotion.h"
+#include <optional>
 
 class PlayerController;
 class ConsoleMixerComponent;
@@ -11,18 +12,22 @@ namespace SpatialRoom { struct Style; }
 class SpatialSpeakerSetup final : public juce::Component
 {
 public:
+    enum class Page { positions, ports };
     SpatialSpeakerSetup (ConsoleMixerComponent&, PlayerController&, const SpatialRoom::Style&);
-    void sync (OutputLayout, bool headphones, bool fixedPair, bool opening);
+    void sync (OutputLayout, bool headphones, bool fixedPair, bool panning, Page, bool opening);
     [[nodiscard]] int minimumHeight() const;
     void resized() override;
     void paint (juce::Graphics&) override;
     void applySkin (JuceSkinAdapter&);
-    [[nodiscard]] std::array<juce::String, 2> stereoOutputs() const;
+    static Spatial::Position referencePosition (juce::AudioChannelSet::ChannelType, std::optional<float> pairAngle);
+    [[nodiscard]] juce::StringArray outputPorts() const;
     int selectedChannel() const { return selected; }
-    void select (int);
+    void select (int, bool focus = false);
+    std::function<void (Page)> onPageChange;
     std::function<void()> onChange;
 
 private:
+    void showPage (Page);
     void update();
     void publish (Spatial::Settings);
     void turn (bool horizontal, double);
@@ -34,12 +39,13 @@ private:
     const SpatialRoom::Style& style;
     PlayerController& controller;
     OutputLayout layout = OutputLayout::stereo;
-    bool ears = false, pair = false;
+    bool ears = false, pair = false, masterFeed = false, physicalPan = false;
     int selected = 0;
     juce::Array<juce::AudioChannelSet::ChannelType> channels;
     std::array<juce::TextButton, maximumOutputChannels> buttons;
     ConsoleKnob azimuth { "Azimuth", -180, 180, 0, ConsoleKnob::Scale::bipolar, juce::String::fromUTF8 ("°"), 1 };
     ConsoleKnob elevation { "Elevation", -90, 90, 0, ConsoleKnob::Scale::bipolar, juce::String::fromUTF8 ("°"), 1 };
+    juce::TextButton ports { "Output ports" }, angles { "Positions" };
     juce::TextButton routeButton, reset { "Reset position" }, defaults { "Reset layout" };
     juce::String error, device;
     uint64_t deviceRevision = 0;

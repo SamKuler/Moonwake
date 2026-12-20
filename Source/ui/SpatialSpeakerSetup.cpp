@@ -1,7 +1,10 @@
 #include "SpatialSpeakerSetup.h"
+#include "ConsoleActions.h"
+#include "ui/SkinMenu.h"
 #include "SpatialRoomView.h"
 #include "ConsoleMixerComponent.h"
 #include "JuceSkinAdapter.h"
+#include "SkinScrollViewport.h"
 #include "audio/SpatialHeadphones.h"
 
 namespace
@@ -42,12 +45,29 @@ SpatialSpeakerSetup::SpatialSpeakerSetup (ConsoleMixerComponent& owner, PlayerCo
         part.setComponentID ("spatial.setup." + id);
         part.setExplicitFocusOrder (order++);
     };
+    add (angles, "room");
+    add (ports, "ports");
+    for (auto* page : { &ports, &angles })
+    {
+        page->setTitle (page->getButtonText());
+        page->setRadioGroupId (2);
+        page->onClick = [this, page]
+        {
+            if (onPageChange) onPageChange (page == &angles ? Page::positions : Page::ports);
+        };
+    }
+    ports.setTooltip ("Assign each Master channel to a hardware output");
+    angles.setTooltip ("Match the physical speaker angles to the listening position");
     for (size_t i = 0; i < buttons.size(); ++i)
     {
         auto& button = buttons[i];
         add (button, "speaker." + juce::String (static_cast<int> (i)));
         button.setRadioGroupId (1);
-        button.onClick = [this, i] { select (static_cast<int> (i)); };
+        button.onClick = [this, i]
+        {
+            select (static_cast<int> (i));
+            if (ports.getToggleState()) chooseRoute();
+        };
     }
     add (azimuth, "azimuth");
     add (elevation, "elevation");
@@ -56,6 +76,7 @@ SpatialSpeakerSetup::SpatialSpeakerSetup (ConsoleMixerComponent& owner, PlayerCo
     add (defaults, "defaults");
     routeButton.setVisible (true);
     routeButton.setTitle ("Channel mapping");
+    JuceSkinAdapter::setButtonMark (routeButton, JuceSkinAdapter::ButtonMark::menu);
     routeButton.onClick = [this] { chooseRoute(); };
     azimuth.onChange = [this] (double value) { turn (true, value); };
     elevation.onChange = [this] (double value) { turn (false, value); };
@@ -78,18 +99,26 @@ SpatialSpeakerSetup::SpatialSpeakerSetup (ConsoleMixerComponent& owner, PlayerCo
     };
 }
 
-void SpatialSpeakerSetup::sync (OutputLayout target, bool headphones, bool fixedPair, bool opening)
+void SpatialSpeakerSetup::sync (OutputLayout target, bool headphones, bool fixedPair, bool panning, Page page, bool opening)
 {
     const auto revision = controller.getAudioDeviceConfigurationRevision();
-    if (! channels.isEmpty() && layout == target && ears == headphones && pair == fixedPair
-        && (ears || revision == deviceRevision))
+    const bool monitor = controller.getMonitorMode() == MonitorMode::binaural;
+    if (! channels.isEmpty() && layout == target && ears == headphones && pair == fixedPair && masterFeed == monitor
+        && physicalPan == panning)
     {
-        if (opening) { error.clear(); update(); }
+        if (opening || ports.getToggleState() != (page == Page::ports)) showPage (page);
+        else if (! ears && revision != deviceRevision)
+        {
+            deviceRevision = revision;
+            update();
+        }
         return;
     }
     layout = target;
     ears = headphones;
     pair = fixedPair;
+    masterFeed = monitor;
+    physicalPan = panning;
     deviceRevision = revision;
     channels = toAudioChannelSet (layout).getChannelTypes();
     for (int i = 0; i < maximumOutputChannels; ++i)
@@ -107,62 +136,108 @@ void SpatialSpeakerSetup::sync (OutputLayout target, bool headphones, bool fixed
                               : "Restore the standard angles and keep device port assignments");
     defaults.setButtonText (ears ? "Reset layout" : "Reset all angles");
     defaults.setTitle (defaults.getButtonText());
-    routeButton.setTooltip (ears ? "Choose the input channel feeding this virtual speaker"
+    routeButton.setTooltip (masterFeed ? "Choose the Master channel feeding this virtual speaker"
+                          : ears ? "Choose the input channel feeding this virtual speaker"
                                 : "Choose the hardware port for this speaker");
-    select (0);
-    resized();
+    selected = 0;
+    showPage (page);
 }
 
-void SpatialSpeakerSetup::select (int index)
+void SpatialSpeakerSetup::showPage (Page page)
+{
+    const bool positions = page == Page::positions;
+    ports.setVisible (! ears);
+    angles.setVisible (! ears);
+    ports.setToggleState (! ears && ! positions, juce::dontSendNotification);
+    angles.setToggleState (! ears && positions, juce::dontSendNotification);
+    routeButton.setVisible (ears);
+    defaults.setVisible (ears || positions);
+    select (selected);
+    resized();
+    repaint();
+}
+
+void SpatialSpeakerSetup::select (int index, bool focus)
 {
     if (! juce::isPositiveAndBelow (index, channels.size())) return;
     selected = index;
     error.clear();
-    buttons[static_cast<size_t> (selected)].setToggleState (true, juce::dontSendNotification);
+    auto& button = buttons[static_cast<size_t> (selected)];
+    button.setToggleState (true, juce::dontSendNotification);
+    if (focus)
+    {
+        SkinScrollViewport::revealInViewports (button);
+        if (button.isShowing() && button.getPeer()) button.grabKeyboardFocus();
+    }
     update();
     if (onChange) onChange();
+}
+
+Spatial::Position SpatialSpeakerSetup::referencePosition (Channel::ChannelType channel, std::optional<float> pairAngle)
+{
+    if (pairAngle) return { channel == Channel::left ? -*pairAngle : *pairAngle, 0 };
+    return Spatial::speakerPosition (channel);
 }
 
 Spatial::Position SpatialSpeakerSetup::direction (const Spatial::Settings& settings) const
 {
     const auto index = static_cast<size_t> (selected);
-    return settings.map (layout, ears).slots[index].position (pair ? Spatial::sources (settings, {})[index]
-                                                               : Spatial::speakerPosition (channels[selected]));
+    const auto standard = referencePosition (channels[selected], pair ? std::optional (settings.speakerAngle) : std::nullopt);
+    return settings.map (layout, ears).slots[index].position (standard);
 }
 
-std::array<juce::String, 2> SpatialSpeakerSetup::stereoOutputs() const
+juce::StringArray SpatialSpeakerSetup::outputPorts() const
 {
     const auto current = controller.getAudioDeviceSettings();
-    if (current.outputRouting.size() != 2) return {};
-    return { portName (current, current.outputRouting[0]), portName (current, current.outputRouting[1]) };
+    juce::StringArray result;
+    for (const int port : current.outputRouting) result.add (portName (current, port));
+    return result;
 }
 
 void SpatialSpeakerSetup::update()
 {
     const auto state = controller.getSpatialSettings();
-    const bool positional = channels[selected] != Channel::LFE;
+    const bool patching = ports.getToggleState();
+    const bool positional = ! patching && channels[selected] != Channel::LFE;
     for (auto* c : std::initializer_list<juce::Component*> { &azimuth, &elevation, &reset })
         c->setVisible (positional);
     const auto p = direction (state);
     azimuth.setValue (p.azimuth);
     elevation.setValue (p.elevation);
+    for (int i = 0; i < channels.size(); ++i)
+    {
+        auto& button = buttons[static_cast<size_t> (i)];
+        button.setEnabled (true);
+        JuceSkinAdapter::setButtonMark (button, patching ? JuceSkinAdapter::ButtonMark::menu
+                                                        : JuceSkinAdapter::ButtonMark::none);
+        button.setButtonText (shortName (channels[i]));
+        button.setTooltip (button.getTitle());
+    }
     juce::String label;
     if (ears)
     {
         const int input = state.map (layout, true).slots[static_cast<size_t> (selected)].input (selected);
         label = input < 0 ? "Muted" : channelLabel (channels[input]);
     }
-    else
+    else if (patching)
     {
         const auto current = controller.getAudioDeviceSettings();
         device = current.currentDeviceIdentifier;
-        if (current.outputRouting.size() == static_cast<size_t> (channels.size()))
-            label = portName (current, current.outputRouting[static_cast<size_t> (selected)]);
+        const bool available = current.outputRouting.size() == static_cast<size_t> (channels.size());
+        for (int i = 0; i < channels.size(); ++i)
+        {
+            const auto index = static_cast<size_t> (i);
+            auto& button = buttons[index];
+            const auto port = available ? portName (current, current.outputRouting[index]) : juce::String ("Unavailable");
+            button.setButtonText (port);
+            button.setTooltip (button.getTitle() + juce::String::fromUTF8 (" → ") + port);
+            button.setEnabled (available);
+        }
     }
     routeButton.setEnabled (label.isNotEmpty());
-    routeButton.setTitle (shortName (channels[selected]) + (ears ? " input channel" : " output port"));
+    routeButton.setTitle (shortName (channels[selected]) + (masterFeed ? " Master channel" : ears ? " input channel" : " output port"));
     routeButton.setDescription (label);
-    routeButton.setButtonText (label.isEmpty() ? juce::String ("Output unavailable") : label + juce::String::fromUTF8 ("  ▾"));
+    routeButton.setButtonText (label.isEmpty() ? juce::String ("Output unavailable") : label);
     repaint();
 }
 
@@ -186,7 +261,6 @@ void SpatialSpeakerSetup::turn (bool horizontal, double value)
 void SpatialSpeakerSetup::chooseRoute()
 {
     juce::PopupMenu menu;
-    menu.setLookAndFeel (&routeButton.getLookAndFeel());
     if (ears)
     {
         const auto state = controller.getSpatialSettings();
@@ -206,12 +280,13 @@ void SpatialSpeakerSetup::chooseRoute()
         for (int i = 0; i < current.availableOutputChannels; ++i)
             menu.addItem (i + 2, portName (current, i), true, port == i);
     }
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&routeButton).withMinimumWidth (routeButton.getWidth()),
+    auto& anchor = ears ? routeButton : buttons[static_cast<size_t> (selected)];
+    SkinMenu::show (std::move (menu), juce::PopupMenu::Options().withTargetComponent (&anchor).withMinimumWidth (anchor.getWidth()),
         [safe = juce::Component::SafePointer<SpatialSpeakerSetup> (this), i = selected, target = layout,
          virtualBus = ears, revision = deviceRevision] (int choice)
     {
         if (choice && safe && safe->isShowing() && safe->layout == target && safe->selected == i
-            && safe->ears == virtualBus && safe->deviceRevision == revision)
+            && safe->ears == virtualBus && (virtualBus || safe->ports.getToggleState()) && safe->deviceRevision == revision)
             safe->route (choice - 2);
     });
 }
@@ -226,18 +301,18 @@ void SpatialSpeakerSetup::route (int input)
         return publish (state);
     }
     auto current = controller.getAudioDeviceSettings();
-    auto& ports = current.outputRouting;
+    auto& assignments = current.outputRouting;
     if (current.currentDeviceIdentifier != device || current.outputRouting.size() != static_cast<size_t> (channels.size())
         || deviceRevision != controller.getAudioDeviceConfigurationRevision())
         error = "Output changed. Select the port again.";
     else
     {
-        auto& before = ports[static_cast<size_t> (selected)];
-        if (const auto used = std::find (ports.begin(), ports.end(), input); input >= 0 && used != ports.end())
+        auto& before = assignments[static_cast<size_t> (selected)];
+        if (const auto used = std::find (assignments.begin(), assignments.end(), input); input >= 0 && used != assignments.end())
             std::swap (*used, before);
         else
             before = input;
-        error = controller.setOutputRouting (ports);
+        error = controller.setOutputRouting (assignments);
         deviceRevision = controller.getAudioDeviceConfigurationRevision();
     }
     update();
@@ -247,10 +322,14 @@ void SpatialSpeakerSetup::route (int input)
 void SpatialSpeakerSetup::applySkin (JuceSkinAdapter& skin)
 {
     constexpr auto target = SkinRenderTarget::channelMixer;
+    for (auto* page : { &ports, &angles })
+        skin.applySlotStyle (*page, mixer, target, "master.speakers", "strip.action");
     for (auto& key : buttons)
         skin.applySlotStyle (key, mixer, target, "master.speakers", "strip.action");
-    for (auto* key : { &routeButton, &reset, &defaults })
-        skin.applySlotStyle (*key, mixer, target, "strip.action");
+    skin.applySlotStyle (routeButton, mixer, target, "strip.action");
+    skin.applySlotStyle (defaults, mixer, target, "strip.route", "strip.action");
+    const ConsoleActions::Toolbar actions (skin, mixer, style.ink.getPerceivedBrightness() < .5f);
+    actions.apply (reset, "reload", "strip.action", "reset");
     constexpr auto surface = SkinRenderTarget::surface;
     for (auto* knob : { &azimuth, &elevation })
     {
@@ -261,33 +340,61 @@ void SpatialSpeakerSetup::applySkin (JuceSkinAdapter& skin)
 
 int SpatialSpeakerSetup::minimumHeight() const
 {
+    if (ports.getToggleState()) return 156 + channels.size() * 36;
     return 294 + ((channels.size() + 3) / 4) * 30;
 }
 
 void SpatialSpeakerSetup::resized()
 {
     if (channels.isEmpty() || getLocalBounds().isEmpty()) return;
-    auto area = getLocalBounds().reduced (12, 8);
-    heading = area.removeFromTop (28);
+    auto area = SpatialRoom::InspectorLayout::content (getLocalBounds());
+    heading = SpatialRoom::InspectorLayout::row (area);
+    if (! ears)
+    {
+        auto pages = SpatialRoom::InspectorLayout::row (area);
+        angles.setBounds (pages.removeFromLeft (pages.getWidth() / 2));
+        ports.setBounds (pages);
+    }
+    if (ports.getToggleState())
+    {
+        area.removeFromTop (10);
+        for (int i = 0; i < channels.size(); ++i)
+            buttons[static_cast<size_t> (i)].setBounds (area.removeFromTop (36).withTrimmedLeft (heading.getWidth() / 3).reduced (0, 3));
+        area.removeFromTop (6);
+        footer = area.removeFromTop (46);
+        return;
+    }
     const int columns = juce::jmin (4, channels.size());
     const int height = juce::jlimit (30, 43, getHeight() / 15);
     area.removeFromTop (6);
     for (int i = 0; i < channels.size(); ++i)
     {
-        const int start = area.getWidth() * (i % columns) / columns;
-        const int end = area.getWidth() * (i % columns + 1) / columns;
-        buttons[static_cast<size_t> (i)].setBounds (area.getX() + start + 2, area.getY() + i / columns * height,
-                                                   end - start - 4, height - 5);
+        const int pitch = area.getWidth() + SpatialRoom::InspectorLayout::gap;
+        const int start = pitch * (i % columns) / columns;
+        const int end = pitch * (i % columns + 1) / columns;
+        buttons[static_cast<size_t> (i)].setBounds (area.getX() + start, area.getY() + i / columns * height,
+                                                   end - start - SpatialRoom::InspectorLayout::gap, height - 5);
     }
     area.removeFromTop (height * ((channels.size() + columns - 1) / columns) + 8);
-    detail = area.removeFromTop (24);
+    detail = area.removeFromTop (28);
     footer = area.removeFromBottom (40);
     auto actions = area.removeFromBottom (height);
-    reset.setBounds (actions.removeFromLeft (actions.getWidth() / 2).reduced (3, 1));
-    defaults.setBounds (actions.reduced (3, 1));
+    if (isIconOnlyAction (reset))
+    {
+        reset.setBounds (detail.removeFromRight (32));
+        defaults.setBounds (actions.removeFromRight (128).reduced (0, 1));
+    }
+    else
+    {
+        reset.setBounds (actions.removeFromLeft (actions.getWidth() / 2).reduced (3, 1));
+        defaults.setBounds (actions.reduced (3, 1));
+    }
     area.removeFromBottom (8);
-    routeButton.setBounds (area.removeFromBottom (height));
-    routeHeading = area.removeFromBottom (26);
+    if (ears)
+    {
+        routeButton.setBounds (area.removeFromBottom (height));
+        routeHeading = area.removeFromBottom (26);
+    }
     speakerArea = area.withSizeKeepingCentre (area.getWidth(), juce::jmin (140, area.getHeight()));
     auto knobs = speakerArea;
     azimuth.setBounds (knobs.removeFromLeft (knobs.getWidth() / 2));
@@ -299,12 +406,28 @@ void SpatialSpeakerSetup::paint (juce::Graphics& g)
     if (channels.isEmpty()) return;
     g.setColour (style.ink);
     g.setFont (style.title);
-    g.drawText (ears ? "Virtual speakers" : "Speaker outputs", heading, juce::Justification::centredLeft);
+    g.drawText (ears ? "Virtual speakers" : "Physical speakers", heading, juce::Justification::centredLeft);
     g.setFont (style.font);
     g.setColour (style.muted);
     g.drawText (outputLayoutDisplayName (layout), heading, juce::Justification::centredRight);
     g.setColour (style.ink);
     g.setFont (style.heading);
+    if (ports.getToggleState())
+    {
+        for (int i = 0; i < channels.size(); ++i)
+        {
+            const auto row = buttons[static_cast<size_t> (i)].getBounds();
+            const auto name = Channel::getChannelTypeName (channels[i]);
+            const auto label = row.withLeft (heading.getX()).withRight (row.getX() - SpatialRoom::InspectorLayout::gap);
+            g.drawText (juce::GlyphArrangement::getStringWidthInt (style.heading, name) <= label.getWidth() ? name : shortName (channels[i]),
+                        label, juce::Justification::centredLeft);
+        }
+        g.setFont (style.font);
+        g.setColour (error.isEmpty() ? style.muted : style.clip);
+        g.drawFittedText (error.isNotEmpty() ? error : "Occupied ports swap channels.",
+                          footer, juce::Justification::centredLeft, 2, 1.0f);
+        return;
+    }
     g.drawText (channelLabel (channels[selected]), detail, juce::Justification::centredLeft);
     if (! azimuth.isVisible())
     {
@@ -313,10 +436,13 @@ void SpatialSpeakerSetup::paint (juce::Graphics& g)
     }
     g.setColour (style.ink);
     const auto channel = shortName (channels[selected]);
-    g.drawText (ears ? "Input channel for " + channel : "Output port for " + channel, routeHeading, juce::Justification::centredLeft);
+    if (ears)
+        g.drawText ((masterFeed ? "Master channel for " : "Input channel for ") + channel,
+                    routeHeading, juce::Justification::centredLeft);
     g.setFont (style.font);
     g.setColour (error.isEmpty() ? style.muted : style.clip);
-    g.drawFittedText (error.isNotEmpty() ? error : ears ? "Assigning an input already in use swaps the two speakers."
-                    : "Port changes affect all playback. Occupied ports swap assignments.",
+    g.drawFittedText (ears ? "Headphone rendering only"
+                    : physicalPan ? "Match the angles to your physical speakers."
+                                  : "Angles affect panning only. Ports stay fixed.",
                       footer, juce::Justification::centredLeft, 2, 1.0f);
 }

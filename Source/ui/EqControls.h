@@ -1,6 +1,7 @@
 #pragma once
 
 #include "audio/OutputCalibration.h"
+#include "ui/SkinMenu.h"
 #include "skin/SkinComponentBindings.h"
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -27,11 +28,10 @@ inline juce::String abbreviation (OutputEqType type) { return filters[static_cas
 inline void showTypeMenu (juce::TextButton& anchor, OutputEqType current, std::function<void (OutputEqType)> onChoice)
 {
     juce::PopupMenu menu;
-    menu.setLookAndFeel (&anchor.getLookAndFeel());
     for (const auto& filter : filters)
         menu.addItem (filter.name, true, filter.type == current,
                       [onChoice, type = filter.type] { onChoice (type); });
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&anchor));
+    SkinMenu::show (std::move (menu), juce::PopupMenu::Options().withTargetComponent (&anchor));
 }
 
 inline void setPower (juce::TextButton& button, bool active)

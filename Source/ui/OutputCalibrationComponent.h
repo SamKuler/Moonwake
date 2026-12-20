@@ -13,6 +13,7 @@ public:
     ~OutputCalibrationComponent() override;
     void setState (OutputLayout, const std::vector<OutputChannelCalibration>&, CalibrationTestSignal,
                    double outputSampleRate = 48000.0);
+    void setHeadphoneState (const OutputEqualizer&, double outputSampleRate);
     bool selectSpeaker (juce::AudioChannelSet::ChannelType);
     [[nodiscard]] juce::AudioChannelSet::ChannelType getSelectedSpeaker() const { return selectedChannel(); }
     [[nodiscard]] bool hasActiveProcessing (juce::AudioChannelSet::ChannelType) const;
@@ -20,12 +21,14 @@ public:
     void resized() override;
     void paint (juce::Graphics&) override;
     std::function<juce::Result (const OutputChannelCalibration&)> onChange;
+    std::function<juce::Result (const OutputEqualizer&)> onHeadphoneChange;
     std::function<void (juce::AudioChannelSet::ChannelType)> onSpeakerChanged;
     // Only an explicit Start sets starting; successful callbacks return the accepted configuration.
     std::function<juce::Result (CalibrationTestSignal&, bool starting)> onTestChange;
 
 private:
     bool selectChannel();
+    void updateCalibrationMode();
     void refreshChannel();
     bool commitCalibration();
     void selectEqBand();
@@ -36,6 +39,8 @@ private:
     void refreshEqBand (const OutputEqualizer&);
     void refreshEqBypass (const OutputEqualizer&);
     bool applyCalibration (const OutputChannelCalibration&);
+    bool applyEqualizer (const OutputEqualizer&);
+    [[nodiscard]] OutputEqualizer selectedEqualizer() const;
     [[nodiscard]] OutputChannelCalibration selectedCalibration() const;
     bool commitTestParameters (bool starting = false);
     void toggleTest();
@@ -88,6 +93,7 @@ private:
     double sampleRate = 48000.0;
     juce::AudioChannelSet channels;
     std::vector<OutputChannelCalibration> settings;
+    std::optional<OutputEqualizer> headphoneEq;
     CalibrationTestSignal testSignal;
     CalibrationTestSignal::Kind acceptedSignalKind = CalibrationTestSignal::Kind::pinkNoise;
     float acceptedLevelDbFS = -30.0f;

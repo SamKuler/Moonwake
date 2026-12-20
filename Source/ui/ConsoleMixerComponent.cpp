@@ -1,84 +1,180 @@
 #include "ConsoleMixerComponent.h"
+#include "ConsoleActions.h"
+#include "ui/SkinMenu.h"
 #include "ConsoleLayout.h"
 #include "ConsoleKnob.h"
 #include "EqControls.h"
 #include "ConsoleStripComponent.h"
 #include "SpeakerRoomComponent.h"
 #include "JuceSkinAdapter.h"
+#include "NowPlayingFormatDisplay.h"
+#include "ResetMenu.h"
+#include "SignalPath.h"
+#include "audio/AudioPresentation.h"
+#include "skin/PlayerComponentCatalog.h"
+#include "audio/SpatialHeadphones.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <optional>
+#include <ranges>
+#include <span>
 
 namespace
 {
 constexpr auto mixerTarget = SkinRenderTarget::channelMixer;
+
+juce::String audioTrackName (const ObjectAudio::AudioTrack& track, int number)
+{
+    juce::StringArray parts { "Track " + juce::String (number), track.title, track.language, track.codec };
+    if (track.channels > 0) parts.add (juce::String (track.channels) + " ch");
+    parts.removeEmptyStrings();
+    return parts.joinIntoString (juce::String::fromUTF8 (" · "));
+}
 }
 
 class ConsoleMixerComponent::InputBank final : public juce::Component
 {
+    enum class View { channels, bed, objects };
+    enum class Role { front, surround, height, bass };
+    using Set = juce::AudioChannelSet;
+
 public:
+    static constexpr int tabsWidth = ConsoleLayout::tabWidth;
+
     explicit InputBank (ConsoleMixerComponent& mixer) : owner (mixer)
     {
         setComponentID ("console.inputs");
         setTitle ("Read-only input levels");
+        int order = 0;
+        const auto tab = [&] (juce::TextButton& button, View view, const char* id, const char* title)
+        {
+            button.setComponentID (id);
+            button.setTitle (title);
+            button.setTooltip (title);
+            button.setExplicitFocusOrder (++order);
+            button.setRadioGroupId (1);
+            button.onClick = [this, view]
+            {
+                selected = view;
+                owner.viewport.setViewPosition (0, 0);
+                owner.refreshInputs();
+            };
+            addChildComponent (button);
+        };
+        tab (channelTab, View::channels, "input.channels", "Source channels before output mixing");
+        tab (bedTab, View::bed, "input.bed", "Fixed speaker signals before object rendering");
+        tab (objectTab, View::objects, "input.objects", "Source levels and positions before object rendering");
+        caption.setComponentID ("input.caption");
         caption.setJustificationType (juce::Justification::centred);
         addAndMakeVisible (caption);
     }
 
     void applySkin (JuceSkinAdapter& skin)
     {
+        for (auto* tab : { &channelTab, &bedTab, &objectTab })
+            skin.applySlotStyle (*tab, owner, mixerTarget, "strip.action");
+        style = SpatialRoom::mixerStyle (skin, owner, channelTab);
         skin.applySlotStyle (caption, owner, mixerTarget, "strip.peak");
         for (const auto& ch : channels)
         {
             skin.applySlotStyle (ch->name, owner, mixerTarget, "strip.name");
             skin.applySlotStyle (ch->peak, owner, mixerTarget, "strip.gain");
+            if (ch->object)
+                for (auto& axis : ch->object->axes)
+                    skin.applySlotStyle (axis, owner, mixerTarget, "strip.gain");
         }
     }
 
-    void update (const SourceMonitorReadings& next, bool reference)
+    void update (const SourceMonitorReadings& next, bool objectPlayback)
     {
-        if (next.available != readings.available || next.layout != readings.layout
-            || next.discreteChannels != readings.discreteChannels || reference != isReference)
+        const auto scene = objectPlayback ? owner.objectScene() : ObjectAudio::Scene {};
+        std::span<const ObjectAudio::BedSignal> bed;
+        std::span<const ObjectAudio::ObjectSignal> objects;
+        if (scene.bed) bed = *scene.bed;
+        if (scene.signals) objects = *scene.signals;
+        if (! objectPlayback) selected = View::channels;
+        const bool tabsChanged = objectPlayback != channelTab.isVisible();
+        const std::array counts {
+            ! next.available ? 0 : next.discreteChannels > 0 ? next.discreteChannels : getChannelCount (next.layout),
+            static_cast<int> (bed.size()), static_cast<int> (objects.size())
+        };
+        if (tabsChanged || counts != tabCounts)
         {
-            isReference = reference;
-            channels.clear();
-            const auto description = next.discreteChannels > 0 ? juce::String (next.discreteChannels) + " ch"
-                : next.layout == OutputLayout::mono ? juce::String ("Mono") : outputLayoutDisplayName (next.layout);
-            caption.setText (next.available ? description + (reference ? " JOC reference" : " peaks")
-                                                            + juce::String::fromUTF8 (" · dBFS · Read only")
-                                            : "Waiting for input", juce::dontSendNotification);
-            caption.setTooltip (reference ? "Read-only peaks of the JOC speaker reference mix"
-                                          : "Read-only source peaks before output mixing");
-            if (next.available)
+            tabCounts = counts;
+            const auto tab = [objectPlayback] (juce::TextButton& button, const char* name, int count)
             {
-                using Set = juce::AudioChannelSet;
+                button.setButtonText (name + juce::String (count));
+                button.setEnabled (count > 0);
+                button.setVisible (objectPlayback);
+            };
+            tab (channelTab, "Channels  ", counts[0]);
+            tab (bedTab, "Bed  ", counts[1]);
+            tab (objectTab, "Objects  ", counts[2]);
+        }
+        channelTab.setToggleState (selected == View::channels, juce::dontSendNotification);
+        bedTab.setToggleState (selected == View::bed, juce::dontSendNotification);
+        objectTab.setToggleState (selected == View::objects, juce::dontSendNotification);
+
+        const auto sameRails = [&]
+        {
+            if (displayed != selected || tabsChanged) return false;
+            if (selected == View::bed)
+                return std::ranges::equal (bed, channels, [] (const auto& s, const auto& c) { return s.speaker == c->speaker; });
+            if (selected == View::objects)
+                return std::ranges::equal (objects, channels, [] (const auto& s, const auto& c)
+                    { return s.ordinal == c->object->ordinal && s.id == c->object->id; });
+            return next.available == readings.available && next.layout == readings.layout
+                && next.discreteChannels == readings.discreteChannels;
+        };
+        if (! sameRails())
+        {
+            displayed = selected;
+            speakers.clearQuick();
+            channels.clear();
+            juce::String description;
+            if (selected == View::objects)
+            {
+                for (const auto& signal : objects) addObject (signal);
+                description = objects.empty() ? "Object levels unavailable" : "Source positions";
+            }
+            else if (selected == View::bed)
+            {
+                for (const auto& signal : bed) addSpeaker (signal.speaker, false);
+                description = bed.empty() ? "Bed levels unavailable" : "Fixed speakers";
+            }
+            else if (next.available)
+            {
                 const auto set = next.discreteChannels > 0 ? Set::discreteChannels (next.discreteChannels)
                                                            : toAudioChannelSet (next.layout);
-                for (const auto type : set.getChannelTypes())
-                {
-                    auto& ch = *channels.emplace_back (std::make_unique<Channel>());
-                    const auto full = Set::getChannelTypeName (type);
-                    const auto shortName = type == Set::LFE ? juce::String ("LFE") : Set::getAbbreviatedChannelTypeName (type);
-                    ch.key = "source." + shortName;
-                    ch.name.setText (next.discreteChannels > 0 ? "CH " + shortName : shortName, juce::dontSendNotification);
-                    ch.name.setTitle (full);
-                    ch.name.setTooltip (full);
-                    ch.peak.setComponentID (ch.key);
-                    ch.peak.setTitle (full + " input peak in dBFS");
-                    for (auto* label : { &ch.name, &ch.peak })
-                    {
-                        label->setJustificationType (juce::Justification::centred);
-                        addAndMakeVisible (label);
-                    }
-                }
+                for (const auto type : set.getChannelTypes()) addSpeaker (type, next.discreteChannels > 0);
+                description = next.discreteChannels > 0 ? juce::String (next.discreteChannels) + " ch"
+                    : next.layout == OutputLayout::mono ? juce::String ("Mono") : outputLayoutDisplayName (next.layout);
+                if (objectPlayback) description += " base";
+                else if (next.discreteChannels == 0)
+                    description += juce::String::fromUTF8 (" · ") + juce::String (counts[0]) + " ch";
             }
+            else description = "Waiting for input";
+            // Keep the channels in buffer order. Only their screen positions follow speaker roles.
+            std::ranges::stable_sort (speakers, {}, &Channel::role);
+            if (! channels.empty())
+                description += juce::String::fromUTF8 (selected == View::objects ? " · Read only" : " · dBFS · Read only");
+            caption.setText (description, juce::dontSendNotification);
             if (auto* skin = dynamic_cast<JuceSkinAdapter*> (&getLookAndFeel())) applySkin (*skin);
             owner.resized();
             resized();
             repaint();
         }
         readings = next;
+        const bool silent = selected != View::channels && ! owner.controller.isPlaying();
         for (size_t i = 0; i < channels.size(); ++i)
         {
             auto& ch = *channels[i];
-            const auto db = juce::Decibels::gainToDecibels (readings.peaks[i], -60.0f);
+            if (ch.object) ch.object->updatePosition (scene.points);
+            const float peak = silent ? 0.0f : selected == View::channels ? readings.peaks[i]
+                             : selected == View::bed ? bed[i].peak : objects[i].peak;
+            const auto db = juce::Decibels::gainToDecibels (peak, -60.0f);
             if (juce::exactlyEqual (ch.db, db)) continue;
             ch.db = db;
             ch.peak.setText (db <= -60.0f ? juce::String::fromUTF8 ("−∞") : juce::String (db, 1),
@@ -87,77 +183,276 @@ public:
         }
     }
 
-    int requiredWidth (int height) const
+    int requiredWidth (int width, int height) const
     {
-        const int count = static_cast<int> (channels.size());
-        const auto maxRows = juce::jmax (1, (height - captionHeight) / 96);
-        return ((count + maxRows - 1) / maxRows) * minRail;
+        const int bodyHeight = height - headerHeight - (stackCaption (width) ? captionHeight : 0);
+        if (selected == View::objects)
+            return objectColumns (bodyHeight) * minListWidth;
+        const int split = speakerSplit (width, bodyHeight);
+        return juce::jmax (split, speakers.size() - split) * minRail;
     }
 
     void resized() override
     {
         auto body = getLocalBounds();
-        caption.setBounds (channels.empty() ? body : body.removeFromTop (captionHeight));
-        if (channels.empty()) return;
-        const int count = static_cast<int> (channels.size());
-        const int capacity = juce::jmax (1, getWidth() / minRail);
-        const int rows = (count + capacity - 1) / capacity;
-        const int columns = (count + rows - 1) / rows;
-        for (int i = 0; i < count; ++i)
+        auto header = body.removeFromTop (headerHeight).reduced (0, 3);
+        if (channelTab.isVisible())
         {
-            auto& ch = *channels[static_cast<size_t> (i)];
-            const int row = i / columns, col = i % columns;
-            const int x = col * body.getWidth() / columns, y = row * body.getHeight() / rows;
-            ch.rail = { x, body.getY() + y, (col + 1) * body.getWidth() / columns - x - 1,
-                        (row + 1) * body.getHeight() / rows - y - 1 };
-            auto area = ch.rail;
-            ch.name.setBounds (area.removeFromTop (26));
-            ch.peak.setBounds (area.removeFromBottom (24));
-            const auto width = juce::jlimit (8, 22, area.getWidth() / 6);
-            const auto content = area.withSizeKeepingCentre (juce::jmin (width + 44, area.getWidth() - 6),
-                                                              juce::jmax (0, area.getHeight() - 14));
-            ch.meter = content.withWidth (width);
-            ch.ticks = content.withLeft (ch.meter.getRight());
+            auto tabs = header.removeFromLeft (tabsWidth);
+            channelTab.setBounds (tabs.removeFromLeft (tabs.getWidth() * 3 / 8));
+            bedTab.setBounds (tabs.removeFromLeft (tabs.getWidth() * 2 / 5));
+            objectTab.setBounds (tabs);
+            if (stackCaption (getWidth())) header = body.removeFromTop (captionHeight);
         }
+        caption.setBounds (channels.empty() ? body : header);
+        if (channels.empty() || body.isEmpty()) return;
+        if (selected == View::objects) layoutObjects (body);
+        else layoutSpeakers (body);
     }
 
     void paint (juce::Graphics& g) override
     {
         auto* skin = dynamic_cast<JuceSkinAdapter*> (&getLookAndFeel());
         if (! skin) return;
-        const auto style = skin->slotTextStyleFor (owner, mixerTarget, "strip.name", {});
         for (const auto& ch : channels)
         {
+            if (g.clipRegionIntersects (ch->heading)) drawHeading (g, *ch);
             if (! g.clipRegionIntersects (ch->rail)) continue;
             SkinRenderContext ctx;
             ctx.bounds = ctx.contentBounds = ch->rail.toFloat();
             skin->drawCustomSlot (g, owner, mixerTarget, "strip.surface", SkinRenderTarget::surface, ctx, ch->key);
+            ctx.normalisedValue = ConsoleStripComponent::meterRange().convertTo0to1 (ch->db);
+            if (ch->object)
+            {
+                const auto colour = SpatialRoom::objectColour (style, ch->object->id);
+                g.setColour (colour);
+                g.fillEllipse (ch->object->dot.toFloat());
+                g.setColour (style.ink.withMultipliedAlpha (.12f));
+                g.fillRect (ch->meter);
+                g.setColour (ch->db > 0 ? style.clip : colour);
+                g.fillRect (ch->meter.withWidth (juce::roundToInt (ch->meter.getWidth() * ctx.normalisedValue)));
+                continue;
+            }
             if (ch->meter.isEmpty()) continue;
-            ConsoleStripComponent::drawMeterScale (g, ch->meter, ch->ticks, style ? style->font : ch->name.getFont(),
-                style ? style->colour : findColour (juce::Label::textColourId), ch->rail.getWidth() < 90, false);
+            ConsoleStripComponent::drawMeterScale (g, ch->meter, ch->ticks, style.title, style.ink,
+                                                   ch->rail.getWidth() < 90, false);
             juce::Graphics::ScopedSaveState local (g);
             g.reduceClipRegion (ch->meter);
             g.setOrigin (ch->meter.getPosition());
             ctx.bounds = ctx.contentBounds = ch->meter.withZeroOrigin().toFloat();
-            ctx.normalisedValue = ConsoleStripComponent::meterRange().convertTo0to1 (ch->db);
             skin->drawCustomSlot (g, owner, mixerTarget, "strip.meter", SkinRenderTarget::progressBar, ctx, ch->key);
         }
     }
 
 private:
+    using Rect = juce::Rectangle<int>;
+
+    struct Object
+    {
+        uint64_t id;
+        uint32_t ordinal;
+        Rect dot;
+        std::array<juce::Label, 3> axes;
+        std::array<std::optional<int>, 3> values;
+
+        void updatePosition (std::span<const ObjectAudio::Point> points)
+        {
+            const auto point = std::ranges::find (points, id, &ObjectAudio::Point::id);
+            std::array<std::optional<int>, 3> next;
+            if (point != points.end())
+                next = { juce::roundToInt (point->x * 1000), juce::roundToInt (point->y * 1000),
+                         juce::roundToInt (point->z * 1000) };
+            for (size_t i = 0; i < axes.size(); ++i)
+            {
+                if (values[i] == next[i]) continue;
+                values[i] = next[i];
+                axes[i].setText (next[i] ? juce::String (*next[i] * .001, 3) : juce::String::fromUTF8 ("—"),
+                                 juce::dontSendNotification);
+            }
+        }
+    };
+
     struct Channel
     {
         juce::String key;
         juce::Label name, peak;
-        juce::Rectangle<int> rail, meter, ticks;
+        Rect rail, meter, ticks, heading;
+        Set::ChannelType speaker = Set::unknown;
+        Role role = Role::front;
+        std::unique_ptr<Object> object;
         float db = -61.0f;
     };
-    static constexpr int captionHeight = 24, minRail = 52;
+
+    bool stackCaption (int width) const { return channelTab.isVisible() && width < tabsWidth + captionWidth; }
+
+    int speakerSplit (int width, int bodyHeight) const
+    {
+        const int count = speakers.size();
+        if (width >= count * minRail || bodyHeight < 2 * minRowHeight) return count;
+        int split = count;
+        for (int i = 1; i < count; ++i)
+            if (speakers[i - 1]->role != speakers[i]->role && std::abs (2 * i - count) < std::abs (2 * split - count))
+                split = i;
+        return split == count ? (count + 1) / 2 : split;
+    }
+
+    void layoutSpeakers (Rect body)
+    {
+        const int count = speakers.size();
+        const int split = speakerSplit (body.getWidth(), body.getHeight());
+        const int rows = split < count ? 2 : 1;
+        const int width = juce::jmin (maxRail, body.getWidth() / juce::jmax (split, count - split));
+        const bool showRoles = speakers.getFirst()->role != speakers.getLast()->role;
+        const int rowHeight = juce::jmin (body.getHeight() / rows, maxRowHeight);
+        body = body.withSizeKeepingCentre (body.getWidth(), rows * rowHeight);
+        for (int row = 0; row < rows; ++row)
+        {
+            const int start = row == 0 ? 0 : split, end = row == 0 ? split : count;
+            auto area = body.removeFromTop (rowHeight).withSizeKeepingCentre ((end - start) * width, rowHeight);
+            auto heading = area.removeFromTop (showRoles ? captionHeight : 0);
+            for (int i = start; i < end;)
+            {
+                const int first = i;
+                const auto role = speakers[first]->role;
+                while (i < end && speakers[i]->role == role) ++i;
+                const int groupWidth = (i - first) * width;
+                auto group = area.removeFromLeft (groupWidth).reduced (ConsoleLayout::rackPadding, 0);
+                for (int j = first; j < i; ++j)
+                {
+                    auto& ch = *speakers[j];
+                    ch.heading = j == first ? heading.removeFromLeft (groupWidth) : Rect {};
+                    ch.rail = group.removeFromLeft (group.getWidth() / (i - j)).withTrimmedRight (1);
+                    auto rail = ch.rail;
+                    ch.name.setBounds (rail.removeFromTop (ConsoleLayout::compactHeader));
+                    ch.peak.setBounds (rail.removeFromBottom (captionHeight));
+                    const int meter = juce::jlimit (10, 18, rail.getWidth() / 5);
+                    const auto content = rail.withSizeKeepingCentre (juce::jmin (meter + 42, rail.getWidth() - 4),
+                                                                    juce::jmax (0, rail.getHeight() - 14));
+                    ch.meter = content.withWidth (meter);
+                    ch.ticks = content.withLeft (ch.meter.getRight());
+                }
+            }
+        }
+    }
+
+    int objectColumns (int bodyHeight) const
+    {
+        const int rows = juce::jmax (1, (bodyHeight - captionHeight - owner.viewport.getScrollBarThickness()) / minObjectHeight);
+        return (static_cast<int> (channels.size()) + rows - 1) / rows;
+    }
+
+    void layoutObjects (Rect body)
+    {
+        const int count = static_cast<int> (channels.size());
+        const int columns = objectColumns (body.getHeight());
+        const int rows = (count + columns - 1) / columns;
+        const int width = juce::jmin (body.getWidth() / columns, maxListWidth);
+        body = body.withSizeKeepingCentre (width * columns, body.getHeight());
+        const int rowHeight = juce::jmin (48, (body.getHeight() - captionHeight) / rows);
+        const int axisWidth = juce::jlimit (48, 80, width / 8);
+        for (int i = 0; i < count; ++i)
+        {
+            auto& ch = *channels[static_cast<size_t> (i)];
+            auto area = body.withX (body.getX() + (i / rows) * width).withWidth (width).reduced (ConsoleLayout::rackPadding, 0);
+            const auto heading = area.removeFromTop (captionHeight);
+            ch.heading = i % rows == 0 ? heading : Rect {};
+            area.removeFromTop ((i % rows) * rowHeight);
+            ch.rail = area.removeFromTop (rowHeight).withTrimmedBottom (1);
+            auto line = ch.rail.reduced (2 * ConsoleLayout::rackPadding, 0);
+            ch.object->dot = line.removeFromLeft (16).withSizeKeepingCentre (8, 8);
+            ch.name.setBounds (line.removeFromLeft (40));
+            for (auto& axis : std::views::reverse (ch.object->axes))
+                axis.setBounds (line.removeFromRight (axisWidth));
+            ch.peak.setBounds (line.removeFromRight (60));
+            ch.meter = line.withSizeKeepingCentre (line.getWidth() - 8, 7);
+        }
+    }
+
+    void drawHeading (juce::Graphics& g, const Channel& ch) const
+    {
+        g.setFont (style.peak);
+        g.setColour (style.muted);
+        if (ch.object)
+        {
+            const auto label = [&] (const char* name, Rect column)
+            {
+                g.drawText (name, column.withY (ch.heading.getY()).withHeight (ch.heading.getHeight()),
+                            juce::Justification::centred);
+            };
+            label ("Object", ch.name.getBounds().withLeft (ch.object->dot.getX()));
+            label ("Peak", ch.meter);
+            label ("dBFS", ch.peak.getBounds());
+            for (size_t i = 0; i < axisNames.size(); ++i)
+                label (axisNames[i], ch.object->axes[i].getBounds());
+            return;
+        }
+        constexpr const char* titles[] { "Front", "Surround", "Height", "LFE" };
+        g.drawFittedText (titles[static_cast<size_t> (ch.role)], ch.heading, juce::Justification::centred, 1);
+    }
+
+    Channel& addRail (const juce::String& key, const juce::String& name, const juce::String& full)
+    {
+        auto& ch = *channels.emplace_back (std::make_unique<Channel>());
+        ch.key = key;
+        ch.name.setText (name, juce::dontSendNotification);
+        ch.name.setTitle (full);
+        ch.name.setTooltip (full);
+        ch.peak.setComponentID (key);
+        ch.peak.setTitle (full + " input peak in dBFS");
+        for (auto* label : { &ch.name, &ch.peak })
+        {
+            label->setJustificationType (juce::Justification::centred);
+            addAndMakeVisible (label);
+        }
+        return ch;
+    }
+
+    void addSpeaker (Set::ChannelType type, bool discrete)
+    {
+        const auto name = type == Set::LFE ? juce::String ("LFE") : Set::getAbbreviatedChannelTypeName (type);
+        const bool bed = selected == View::bed;
+        auto& ch = addRail ((bed ? "bed." : "source.") + name, discrete ? "CH " + name : name,
+                            (bed ? "Bed " : "") + Set::getChannelTypeName (type));
+        ch.speaker = type;
+        const auto direction = Spatial::speakerPosition (type);
+        ch.role = type == Set::LFE ? Role::bass : direction.elevation > 0 ? Role::height
+                : std::abs (direction.azimuth) >= 90 ? Role::surround : Role::front;
+        speakers.add (&ch);
+    }
+
+    void addObject (const ObjectAudio::ObjectSignal& signal)
+    {
+        const auto number = juce::String (signal.ordinal + 1);
+        auto& ch = addRail ("object." + number, number, "Object " + number);
+        ch.object = std::make_unique<Object>();
+        ch.object->id = signal.id;
+        ch.object->ordinal = signal.ordinal;
+        for (size_t i = 0; i < axisNames.size(); ++i)
+        {
+            auto& axis = ch.object->axes[i];
+            axis.setComponentID (ch.key + "." + juce::String (axisNames[i]).toLowerCase());
+            axis.setTitle (ch.name.getTitle() + " source " + axisNames[i]);
+            axis.setTooltip (axisHints[i]);
+            axis.setText (juce::String::fromUTF8 ("—"), juce::dontSendNotification);
+            axis.setJustificationType (juce::Justification::centred);
+            addAndMakeVisible (axis);
+        }
+    }
+
+    static constexpr std::array axisNames { "X", "Y", "Z" };
+    static constexpr std::array axisHints { "Left (0) to right (1)", "Front (0) to back (1)", "Height relative to ear level (0)" };
+    static constexpr int headerHeight = 34, captionHeight = 24, captionWidth = 224;
+    static constexpr int minRail = 60, maxRail = 112, minRowHeight = 152, maxRowHeight = 448;
+    static constexpr int minObjectHeight = 22, minListWidth = 360, maxListWidth = 720;
     ConsoleMixerComponent& owner;
+    SpatialRoom::Style style;
+    juce::TextButton channelTab { "Channels" }, bedTab { "Bed" }, objectTab { "Objects" };
     juce::Label caption { {}, "Waiting for input" };
+    std::array<int, 3> tabCounts {};
     std::vector<std::unique_ptr<Channel>> channels;
+    juce::Array<Channel*> speakers;
     SourceMonitorReadings readings;
-    bool isReference = false;
+    View selected = View::channels, displayed = View::channels;
 };
 
 namespace
@@ -186,20 +481,11 @@ void drawSourceDeck (juce::Graphics& g, juce::Rectangle<float> area, bool vinyl,
     {
         disc (124, 110, 102, faint);
         ring (124, 110, 102, ink, 1.6f);
-        for (int i = 0; i < 96; ++i)
-        {
-            const auto angle = juce::MathConstants<float>::twoPi * static_cast<float> (i) / 96.f;
-            const juce::Point<float> centre { 124, 110 };
-            g.setColour (i % 8 == 0 ? ink : secondary);
-            g.drawLine ({ centre.getPointOnCircumference (i % 8 == 0 ? 95.f : 98.f, angle),
-                          centre.getPointOnCircumference (100.f, angle) }, 1.f);
-        }
-        for (int r = 38; r < 93; r += 3)
-            ring (124, 110, static_cast<float> (r), r == 92 || r == 65 || r == 47 ? secondary : faint, 1.f);
+        for (int r = 42; r < 100; r += 8)
+            ring (124, 110, static_cast<float> (r), secondary, 1.f);
         disc (124, 110, 32, accent.withMultipliedAlpha (.16f));
         ring (124, 110, 32, accent);
-        ring (124, 110, 27, accent.withMultipliedAlpha (.5f));
-        disc (124, 110, 3, accent);
+        disc (124, 110, 4, accent);
         ring (255, 54, 19, secondary);
         ring (255, 54, 14, ink, 1.8f);
         disc (255, 54, 4, accent);
@@ -259,6 +545,8 @@ void drawSourceDeck (juce::Graphics& g, juce::Rectangle<float> area, bool vinyl,
 
 class ConsoleMixerComponent::SourcePanel final : public juce::Component
 {
+    using Mode = ObjectAudio::DecodeMode;
+
 public:
     explicit SourcePanel (ConsoleMixerComponent& mixer) : owner (mixer)
     {
@@ -272,21 +560,70 @@ public:
             item.setExplicitFocusOrder (++order);
             addAndMakeVisible (item);
         };
-        add (power, "source.power", "Enable source effects");
+        add (track, "source.track", "Select audio track");
+        JuceSkinAdapter::setButtonMark (track, JuceSkinAdapter::ButtonMark::menu);
+        track.onClick = [this]
+        {
+            SkinMenu::show (owner.audioTrackMenu(), juce::PopupMenu::Options().withTargetComponent (&track));
+        };
+        const auto addMode = [&] (juce::TextButton& button, Mode mode, const char* id, const char* title)
+        {
+            add (button, id, title);
+            button.setTooltip (title);
+            button.setRadioGroupId (1);
+            button.onClick = [this, mode]
+            {
+                auto choice = owner.controller.getAudioPresentation().selection;
+                if (choice.mode == mode) return;
+                choice.mode = mode;
+                owner.changed (owner.controller.setAudioPresentation (choice));
+            };
+        };
+        addMode (automatic, Mode::automatic, "source.auto", "Decode objects when available, otherwise use channels");
+        addMode (objects, Mode::objects, "source.objects", "Decode the JOC scene with its bed and dynamic objects");
+        addMode (channels, Mode::channels, "source.channels", "Play the channel mix, including the compatible mix on JOC tracks");
+        trackName.setComponentID ("source.trackName");
+        decodeStatus.setComponentID ("source.decodeStatus");
+        videoName.setComponentID ("source.videoName");
+        offset.setComponentID ("source.videoOffset");
+        add (videoWindow, "source.videoWindow", "Show video");
+        videoWindow.onClick = [this] { videoAction (video.visible ? VideoAction::hide : VideoAction::show); };
+        add (fullScreen, "source.videoFullScreen", "Full screen");
+        fullScreen.onClick = [this] { videoAction (VideoAction::fullScreen); };
+        add (timingButton, "source.videoTiming", "Adjust picture timing");
+        timingButton.setClickingTogglesState (true);
+        timingButton.onClick = [this] { resized(); repaint(); };
+        add (earlier, "source.videoEarlier", "Move video 250 ms earlier");
+        earlier.onClick = [this] { videoAction (VideoAction::earlier); };
+        add (later, "source.videoLater", "Move video 250 ms later");
+        later.onClick = [this] { videoAction (VideoAction::later); };
+        add (resetSync, "source.videoReset", "Reset video timing");
+        resetSync.onClick = [this] { videoAction (VideoAction::reset); };
+        for (auto* button : { &earlier, &later, &resetSync }) button->setTooltip (button->getTitle());
+        state.setComponentID ("source.effectsStatus");
+        add (power, "source.power", "Enable playback effects");
+        add (reset, "source.reset", "Restore normal speed");
+        add (disclosure, "source.effectsDisclosure", "Adjust playback mode");
+        disclosure.onClick = [this]
+        {
+            setExpanded (! expanded);
+            resized();
+            repaint();
+        };
         add (vinyl, "source.vinyl", "Select Vinyl");
         add (tape, "source.tape", "Select Tape");
         add (normal, "source.normal", "33 1/3 RPM");
         add (fast, "source.rpm", "45 RPM");
-        add (lock, "source.lock", "Lock to the selected RPM");
+        add (lock, "source.lock", "Bypass pitch trim");
         add (trim, "source.trim", "Adjust speed");
-        add (reset, "source.reset", "Restore normal speed");
-        for (auto* item : { &state, &speed, &caption })
+        for (auto* item : { &trackName, &decodeStatus, &videoName, &offset, &state, &speed, &caption })
         {
             item->setJustificationType (juce::Justification::centred);
             addAndMakeVisible (item);
         }
         reset.setTooltip ("Reset this deck to normal playback speed");
-        lock.setTooltip ("Lock to the selected RPM. Unlock to restore the saved trim.");
+        disclosure.setTooltip ("Show or hide the controls while keeping playback settings unchanged");
+        lock.setTooltip ("Use the exact base RPM. Turn off to restore the saved pitch trim.");
         power.onClick = [this] { change ([] (auto& fx) { fx.toggle (fx.selected); }); };
         vinyl.onClick = [this] { change ([] (auto& fx) { fx.selected = SourceDeck::vinyl; }); };
         tape.onClick = [this] { change ([] (auto& fx) { fx.selected = SourceDeck::tape; }); };
@@ -303,12 +640,20 @@ public:
 
     void applySkin (JuceSkinAdapter& skin)
     {
-        for (auto* b : { &power, &reset })
+        const ConsoleActions::Toolbar actions (skin, owner, ! owner.controller.isDarkAppearance());
+        actions.apply (videoWindow, "preview");
+        actions.apply (fullScreen, "fullscreen");
+        actions.apply (resetSync, "reload", "strip.route", "reset");
+        actions.apply (reset, "reload", "strip.route", "reset");
+        actions.apply (disclosure, "settings", "strip.route");
+        for (auto* b : { &power, &timingButton })
             skin.applySlotStyle (*b, owner, mixerTarget, "strip.route", "strip.action");
-        for (auto* b : { &vinyl, &tape, &normal, &fast, &lock })
+        for (auto* b : { &track, &automatic, &objects, &channels, &earlier, &later,
+                         &vinyl, &tape, &normal, &fast, &lock })
             skin.applySlotStyle (*b, owner, mixerTarget, "strip.action");
-        skin.applySlotStyle (state, owner, mixerTarget, "strip.gain");
-        for (auto* label : { &speed, &caption })
+        for (auto* label : { &trackName, &videoName, &offset, &state })
+            skin.applySlotStyle (*label, owner, mixerTarget, "strip.gain");
+        for (auto* label : { &decodeStatus, &speed, &caption })
             skin.applySlotStyle (*label, owner, mixerTarget, "strip.peak");
         trim.applySkin (owner, mixerTarget, {}, {}, {});
         const bool dark = owner.controller.isDarkAppearance();
@@ -318,33 +663,48 @@ public:
         repaint();
     }
 
+    void setArtwork (const juce::String& title, const juce::Image& image)
+    {
+        sourceName = title;
+        cover = image;
+        repaint();
+    }
+
     void refresh()
     {
         const auto fx = owner.controller.getSourceEffects();
         const bool supported = owner.controller.supportsSourceEffects();
-        if (last && *last == fx && isEnabled() == supported) return;
+        const bool active = supported && fx.enabled;
+        if (isVisible() && owner.isVisible())
+        {
+            refreshPresentation();
+            if (owner.sourceVideo) refreshVideo (owner.sourceVideo());
+        }
+        if (last && *last == fx && power.isEnabled() == supported) return;
         last = fx;
-        setEnabled (supported);
+        for (auto* button : { &power, &vinyl, &tape, &normal, &fast, &lock, &reset })
+            button->setEnabled (supported);
         const bool record = fx.selected == SourceDeck::vinyl;
         const bool locked = record && fx.vinyl.locked;
-        const bool active = supported && fx.enabled;
+        const juce::String deck = record ? "Vinyl" : "Tape";
         EqControls::setPower (power, active);
-        power.setTitle ((active ? "Bypass " : "Enable ") + juce::String (record ? "Vinyl" : "Tape"));
-        power.setTooltip (power.getTitle() + " before channel processing");
-        state.setText (! supported ? "Unavailable" : active ? "Active" : "Bypassed", juce::dontSendNotification);
+        power.setTitle ((active ? "Bypass " : "Enable ") + deck + " playback effects");
+        power.setTooltip (supported ? power.getTitle() : juce::String ("Available for decoded playback"));
+        const auto speedText = playbackSpeedText (supported ? fx.playbackRate() : 1., 3);
+        state.setText (! supported ? juce::String ("Unavailable")
+                      : active ? deck + juce::String::fromUTF8 (" · ") + speedText : juce::String::fromUTF8 ("Original · 1×"),
+                       juce::dontSendNotification);
         vinyl.setToggleState (record, juce::dontSendNotification);
         tape.setToggleState (! record, juce::dontSendNotification);
         normal.setToggleState (! fx.vinyl.fast, juce::dontSendNotification);
         fast.setToggleState (fx.vinyl.fast, juce::dontSendNotification);
         lock.setToggleState (locked, juce::dontSendNotification);
-        for (auto* item : { &normal, &fast, &lock }) item->setVisible (record);
-        trim.setEnabled (! locked);
+        trim.setEnabled (supported && ! locked);
         const auto percent = locked ? 0.f : fx.trim (fx.selected);
         trim.setValue (percent);
         caption.setText (record ? "Pitch trim" : "Tape speed", juce::dontSendNotification);
-        amount = locked ? juce::String ("Locked") : juce::String (percent > 0 ? "+" : "")
-                      + juce::String (percent, 2) + "%";
-        multiplier = juce::String (supported ? fx.playbackRate() : 1., 3) + juce::String::charToString (0xd7);
+        amount = juce::String (percent > 0 ? "+" : "") + juce::String (percent, 2) + "%";
+        multiplier = speedText;
         caption.setTitle (caption.getText() + " " + amount);
         speed.setTitle ("Playback speed " + multiplier);
         speed.setText (supported ? "Playback speed" : "Available for decoded playback", juce::dontSendNotification);
@@ -355,40 +715,133 @@ public:
     void resized() override
     {
         if (getLocalBounds().isEmpty()) return;
-        auto area = getLocalBounds();
-        const bool small = getHeight() < 320;
-        const int margin = juce::jlimit (4, 20, getWidth() / 30);
-        auto header = area.removeFromTop (small ? 36 : 56).reduced (margin, 0);
-        divider = area.getY();
-        header = header.withSizeKeepingCentre (header.getWidth(), 30);
-        const int selectorWidth = juce::jmin (84, (header.getWidth() - 30) / 4);
-        power.setBounds (header.removeFromLeft (30));
-        reset.setBounds (header.removeFromRight (juce::jmin (92, header.getWidth() / 3)));
-        state.setVisible (getWidth() >= 400);
-        if (state.isVisible()) state.setBounds (header.removeFromLeft (78));
-        auto select = header.withSizeKeepingCentre (selectorWidth * 2, 30);
-        if (state.isVisible()) select.setCentre (getWidth() / 2, select.getCentreY());
-        vinyl.setBounds (select.removeFromLeft (selectorWidth).withTrimmedRight (1));
-        tape.setBounds (select);
-        const int width = juce::jmin (760, area.getWidth());
-        area = area.withSizeKeepingCentre (width, juce::jmin (320, area.getHeight()));
-        const bool wide = width >= 520;
-        auto illustration = wide ? area.removeFromLeft (width / 2) : juce::Rectangle<int>();
-        auto opts = area.removeFromTop (small ? 28 : 34);
-        auto options = opts.withSizeKeepingCentre (juce::jmin (258, opts.getWidth() - 6), opts.getHeight());
-        normal.setBounds (options.removeFromLeft (options.getWidth() / 3).withTrimmedRight (1));
+        const int inset = juce::jlimit (8, 24, getWidth() / 30);
+        auto area = getLocalBounds().reduced (inset, 0);
+        area = area.withSizeKeepingCentre (juce::jmin (area.getWidth(), 688), area.getHeight());
+        const bool hasVideo = video.key.isNotEmpty();
+        const bool narrow = area.getWidth() < 510;
+        const bool timing = hasVideo && timingButton.getToggleState();
+        // Plan for all available controls once. Disclosure only reveals content below its trigger.
+        const int rows = 1 + (track.isVisible() ? 1 : 0) + (automatic.isVisible() ? 1 : 0) + (hasVideo ? 2 : 0);
+        const int editorHeight = narrow ? 158 : 152;
+        const int freeHeight = getHeight() - editorHeight;
+        const int intro = track.isVisible() ? 0 : juce::jlimit (48, 116, freeHeight / (rows + 1));
+        const int sectionHeight = juce::jlimit (24, 72, (freeHeight - intro) / rows);
+        const int spare = freeHeight - intro - rows * sectionHeight;
+        area.removeFromTop (juce::jmax (0, spare / 3));
+        const bool stacked = narrow && sectionHeight >= 48;
+        const int controlHeight = juce::jlimit (22, 32, sectionHeight - (stacked ? 26 : 6));
+        const auto section = [&] (juce::Rectangle<int>& title)
+        {
+            auto row = area.removeFromTop (sectionHeight);
+            if (stacked) title = row.removeFromTop (24);
+            else title = row.removeFromLeft (narrow ? 0 : juce::jmin (176, row.getWidth() / 4));
+            return row.withSizeKeepingCentre (row.getWidth(), controlHeight);
+        };
+
+        if (track.isVisible())
+            track.setBounds (section (trackTitle));
+        else
+        {
+            auto identity = area.removeFromTop (intro);
+            const int size = juce::jlimit (32, 80, intro - 28);
+            artworkBounds = identity.removeFromLeft (size).withSizeKeepingCentre (size, size);
+            identity.removeFromLeft (16);
+            identity = identity.withSizeKeepingCentre (identity.getWidth(), juce::jmin (intro, 54));
+            trackTitle = identity.removeFromTop (identity.getHeight() - 22);
+            const auto font = trackName.getFont();
+            trackName.setBounds (identity.removeFromLeft (juce::GlyphArrangement::getStringWidthInt (font, trackName.getText()) + 8));
+        }
+        if (automatic.isVisible())
+        {
+            auto row = section (decodingTitle);
+            const int statusWidth = juce::jmin (170, row.getWidth() * 2 / 5);
+            decodeStatus.setBounds (stacked ? decodingTitle.removeFromRight (statusWidth)
+                                            : row.removeFromRight (statusWidth));
+            automatic.setBounds (row.removeFromLeft (row.getWidth() / 4));
+            objects.setBounds (row.removeFromLeft (row.getWidth() * 6 / 13));
+            channels.setBounds (row);
+        }
+
+        for (auto* button : { &videoWindow, &fullScreen, &timingButton }) button->setVisible (hasVideo);
+        for (auto* button : { &earlier, &later, &resetSync }) button->setVisible (timing);
+        if (! hasVideo) videoName.setVisible (false);
+        offset.setVisible (timing);
+        if (hasVideo)
+        {
+            auto window = section (videoTitle);
+            timingButton.setBounds (window.removeFromRight (juce::jmin (124, window.getWidth() / 3)));
+            const int showWidth = ConsoleActions::width (videoWindow, 108);
+            const int fullWidth = ConsoleActions::width (fullScreen, 132);
+            auto actions = window.removeFromLeft (juce::jmin (showWidth + fullWidth + 4, window.getWidth()));
+            videoWindow.setBounds (actions.removeFromLeft ((actions.getWidth() - 4) * showWidth / (showWidth + fullWidth)));
+            actions.removeFromLeft (4);
+            fullScreen.setBounds (actions);
+            const auto name = stacked ? videoTitle.removeFromRight (videoTitle.getWidth() - 112)
+                                      : window.withTrimmedLeft (8);
+            videoName.setVisible (name.getWidth() >= 84);
+            videoName.setBounds (name);
+        }
+
+        if (timing)
+        {
+            auto controls = section (syncTitle);
+            resetSync.setBounds (controls.removeFromRight (juce::jmin (ConsoleActions::width (resetSync, 96), controls.getWidth() / 4)));
+            const int stepWidth = juce::jmin (122, controls.getWidth() / 3);
+            earlier.setBounds (controls.removeFromLeft (stepWidth));
+            offset.setBounds (controls.removeFromLeft (juce::jmin (122, controls.getWidth() - stepWidth)));
+            later.setBounds (controls.removeFromLeft (stepWidth));
+        }
+
+        auto effects = section (effectsTitle);
+        power.setBounds (effects.removeFromLeft (controlHeight));
+        disclosure.setBounds (effects.removeFromRight (juce::jmin (ConsoleActions::width (disclosure, 104), effects.getWidth() / 2)));
+        const bool resetInHeader = ! narrow || isIconOnlyAction (reset);
+        if (expanded && resetInHeader)
+        {
+            effects.removeFromRight (4);
+            reset.setBounds (effects.removeFromRight (ConsoleActions::width (reset, 96)));
+        }
+        state.setBounds (effects.removeFromLeft (118));
+
+        for (auto* button : { &vinyl, &tape, &reset }) button->setVisible (expanded);
+        for (auto* button : { &normal, &fast, &lock }) button->setVisible (expanded && vinyl.getToggleState());
+        trim.setVisible (expanded);
+        const bool captions = expanded && area.getHeight() >= (narrow ? 160 : 112);
+        speed.setVisible (captions);
+        caption.setVisible (captions);
+        if (! expanded) return;
+
+        if (area.getHeight() >= 170) area.removeFromBottom (12);
+        area = area.withSizeKeepingCentre (juce::jmin (640, area.getWidth()), juce::jmin (240, area.getHeight()));
+        auto row = area.removeFromTop (controlHeight);
+        if (! resetInHeader) reset.setBounds (row.removeFromRight (94));
+        auto decks = narrow ? row : row.removeFromLeft (row.getWidth() / 2);
+        decks = decks.withSizeKeepingCentre (juce::jmin (182, decks.getWidth()), controlHeight);
+        vinyl.setBounds (decks.removeFromLeft (decks.getWidth() / 2));
+        tape.setBounds (decks);
+        if (narrow)
+        {
+            area.removeFromTop (4);
+            row = area.removeFromTop (controlHeight);
+        }
+        auto options = row.withSizeKeepingCentre (juce::jmin (282, row.getWidth()), controlHeight);
+        normal.setBounds (options.removeFromLeft (options.getWidth() / 3));
         fast.setBounds (options.removeFromLeft (options.getWidth() / 2));
-        lock.setBounds (options.withTrimmedLeft (6));
-        auto readings = area.removeFromBottom (small ? 36 : 62);
-        if (! wide) illustration = readings.removeFromLeft (readings.getWidth() / 2);
-        const int captionHeight = small ? 14 : 20;
-        caption.setBounds (readings.removeFromBottom (captionHeight));
-        speed.setBounds (illustration.removeFromBottom (captionHeight));
-        amountBounds = readings;
-        ratio = illustration.removeFromBottom (readings.getHeight());
-        drawing = illustration.reduced (margin, 15).toFloat();
-        const int diameter = juce::jlimit (0, 166, area.getHeight() - (small ? 2 : 32));
+        lock.setBounds (options.withTrimmedLeft (8));
+
+        const int readoutHeight = captions ? juce::jmin (54, area.getHeight() / 2) : juce::jmin (20, area.getHeight() / 2);
+        amountBounds = area.removeFromBottom (readoutHeight);
+        ratio = amountBounds.removeFromLeft (amountBounds.getWidth() / 2);
+        if (captions)
+        {
+            speed.setBounds (ratio.removeFromBottom (20));
+            caption.setBounds (amountBounds.removeFromBottom (20));
+        }
+        auto illustration = area.removeFromLeft (area.getWidth() / 2);
+        const int diameter = juce::jmin (116, area.getWidth(), area.getHeight());
         trim.setBounds (area.withSizeKeepingCentre (diameter, diameter));
+        drawing = illustration.withSizeKeepingCentre (illustration.getWidth(), diameter * 4 / 5).toFloat();
     }
 
     void paint (juce::Graphics& g) override
@@ -400,31 +853,51 @@ public:
         skin->drawCustomSlot (g, owner, mixerTarget, "strip.surface", SkinRenderTarget::surface, ctx, "source");
         const auto text = skin->slotTextStyleFor (owner, mixerTarget, "strip.name", ctx);
         const auto ink = text ? text->colour : findColour (juce::Label::textColourId);
-        g.setColour (ink.withMultipliedAlpha (.1f));
-        g.drawHorizontalLine (divider, 0, static_cast<float> (getWidth()));
-        if (drawing.getWidth() > 0 && drawing.getHeight() > 0)
-            drawSourceDeck (g, drawing, last->selected == SourceDeck::vinyl, ink.withMultipliedAlpha (.82f),
-                            last->enabled && isEnabled() ? accent : ink.withMultipliedAlpha (.5f));
         const auto type = text ? text->font : state.getFont();
-        if (trim.getHeight() >= 132)
+        g.setFont (type);
+        const auto section = [&] (juce::Rectangle<int> title, const char* name)
         {
-            const auto centre = trim.getBounds().toFloat().getCentre();
-            const auto radius = static_cast<float> (trim.getHeight()) * .4f;
-            g.setFont (type.withHeight (type.getHeight() * .82f));
-            for (int step = -8; step <= 8; ++step)
+            if (title != trackTitle)
             {
-                const float angle = juce::MathConstants<float>::pi * .75f * static_cast<float> (step) / 8.f;
-                const bool major = step % 4 == 0;
-                g.setColour (ink.withMultipliedAlpha (major ? .58f : .25f));
-                g.drawLine ({ centre.getPointOnCircumference (radius, angle),
-                              centre.getPointOnCircumference (radius + (major ? 6 : 3), angle) }, 1.f);
-                if (! major) continue;
-                const auto point = centre.getPointOnCircumference (radius + 17, angle);
-                const auto label = juce::String (step > 0 ? "+" : "") + juce::String (step);
-                g.drawText (label, juce::Rectangle<float> (22, 14).withCentre (point), juce::Justification::centred);
+                g.setColour (ink.withMultipliedAlpha (.1f));
+                g.drawHorizontalLine (title.getY(), static_cast<float> (title.getX()),
+                                      static_cast<float> (getWidth() - title.getX()));
             }
+            g.setColour (ink);
+            g.drawText (name, title, juce::Justification::centredLeft);
+        };
+        if (track.isVisible())
+            section (trackTitle, "Audio track");
+        else
+        {
+            const auto square = artworkBounds.toFloat();
+            if (cover.isValid())
+                g.drawImage (cover, square, juce::RectanglePlacement::centred | juce::RectanglePlacement::fillDestination);
+            else if (const auto icon = PlayerComponentCatalog::fallbackIconPath ("song"))
+            {
+                g.setColour (ink.withMultipliedAlpha (.055f));
+                g.fillRoundedRectangle (square, 4.f);
+                g.setColour (ink.withMultipliedAlpha (.55f));
+                const auto scale = square.getWidth() / 48.f;
+                g.strokePath (*icon, juce::PathStrokeType (1.45f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded),
+                              juce::AffineTransform::scale (scale).translated (square.getX() + scale * 12, square.getY() + scale * 12));
+            }
+            g.setColour (ink);
+            g.setFont (type.withHeight (juce::jmin (type.getHeight() * 1.6f, static_cast<float> (trackTitle.getHeight()))));
+            g.drawText (sourceName.isNotEmpty() ? sourceName : "Audio source", trackTitle, juce::Justification::centredLeft);
+            g.setFont (type);
         }
-        g.setFont (type.withHeight (juce::jmin (type.getHeight() * 2.f, static_cast<float> (ratio.getHeight()) * .78f)));
+        if (automatic.isVisible()) section (decodingTitle, "Decoding");
+        if (video.key.isNotEmpty())
+        {
+            section (videoTitle, video.embedded ? "Movie" : "Linked video");
+            if (timingButton.getToggleState()) section (syncTitle, "Video timing");
+        }
+        section (effectsTitle, "Playback mode");
+        if (! expanded) return;
+        drawSourceDeck (g, drawing, last->selected == SourceDeck::vinyl, ink.withMultipliedAlpha (.82f),
+                        last->enabled && power.isEnabled() ? accent : ink.withMultipliedAlpha (.5f));
+        g.setFont (type.withHeight (juce::jmin (type.getHeight() * 1.4f, static_cast<float> (ratio.getHeight()) * .82f)));
         g.setColour (ink);
         g.drawText (multiplier, ratio, juce::Justification::centred);
         g.setColour (ink.withMultipliedAlpha (trim.isEnabled() ? 1.f : .6f));
@@ -432,6 +905,108 @@ public:
     }
 
 private:
+    void setExpanded (bool show)
+    {
+        expanded = show;
+        disclosure.setButtonText (show ? "Done" : "Adjust");
+        disclosure.setTitle (show ? "Close playback mode controls" : "Adjust playback mode");
+        disclosure.setToggleState (show, juce::dontSendNotification);
+        disclosure.setTooltip (disclosure.getTitle());
+    }
+
+    void videoAction (VideoAction action)
+    {
+        if (owner.onVideoAction) owner.onVideoAction (video.key, action);
+    }
+
+    void refreshVideo (SourceVideo next)
+    {
+        if (video == next) return;
+        if (next.key != video.key) timingButton.setToggleState (false, juce::dontSendNotification);
+        video = std::move (next);
+        videoName.setText (video.name, juce::dontSendNotification);
+        videoName.setTitle (video.name);
+        videoName.setTooltip (video.name);
+        videoWindow.setButtonText (video.visible ? "Hide video" : "Show video");
+        videoWindow.setToggleState (video.visible, juce::dontSendNotification);
+        setActionGlyph (fullScreen, video.fullScreen ? "exitFullscreen" : "fullscreen");
+        fullScreen.setButtonText (video.fullScreen ? "Exit full screen" : "Full screen");
+        for (auto* button : { &videoWindow, &fullScreen })
+        {
+            button->setTitle (button->getButtonText());
+            button->setTooltip (button->getTitle());
+        }
+        const auto ms = juce::roundToInt (video.offsetSeconds * 1000.0);
+        const auto text = juce::String (ms > 0 ? "+" : "") + juce::String (ms) + " ms";
+        timingButton.setButtonText (ms == 0 ? juce::String ("Sync") : "Sync  " + text);
+        timingButton.setTooltip (video.name + " / Video offset " + text);
+        offset.setText (text, juce::dontSendNotification);
+        offset.setTitle ("Video offset " + text);
+        offset.setTooltip ("Positive offsets move the picture earlier. Audio playback stays in place.");
+        resetSync.setEnabled (ms != 0);
+        resized();
+        repaint();
+    }
+
+    juce::String singleSourceName() const
+    {
+        auto& player = owner.controller;
+        if (player.isLiveInputSelected()) return "Live input";
+        if (player.isSystemPlaybackActive()) return "System Playback";
+        const auto& playlist = player.getPlaylist();
+        const auto loaded = player.getLoadedTrackId();
+        const auto* current = playlist.getSelectedTrack();
+        if (loaded.isNotEmpty() && (! current || current->id != loaded))
+            current = playlist.getTrack (playlist.indexOfId (loaded));
+        if (! current) return "No track loaded";
+        const auto format = buildTrackTechnicalPresentation (*current).text;
+        return format.isNotEmpty() ? format : current->title;
+    }
+
+    void refreshPresentation()
+    {
+        auto next = owner.controller.getAudioPresentation();
+        const bool available = next.hasObjects || ! next.tracks.empty();
+        const bool busy = available && owner.controller.getViewState().loading;
+        const bool active = available && owner.controller.hasObjectPresentation();
+        const auto fallback = available ? juce::String ("Current stream") : singleSourceName();
+        if (presentation == next && loading == busy && renderingObjects == active
+            && (available || trackName.getText() == fallback)) return;
+        presentation = std::move (next);
+        loading = busy;
+        renderingObjects = active;
+        const auto& info = *presentation;
+        const auto mode = info.selection.mode;
+        const auto stream = busy && info.selection.stream >= 0 ? info.selection.stream : info.selectedStream;
+        const auto current = std::ranges::find (info.tracks, stream, &ObjectAudio::AudioTrack::index);
+        const auto name = current == info.tracks.end() ? fallback
+            : audioTrackName (*current, 1 + static_cast<int> (current - info.tracks.begin()));
+        track.setVisible (info.tracks.size() > 1);
+        track.setButtonText (name);
+        track.setTitle ("Select audio track, " + name);
+        track.setTooltip (name);
+        track.setEnabled (! busy);
+        trackName.setVisible (! track.isVisible());
+        trackName.setText (name, juce::dontSendNotification);
+        trackName.setTitle ("Audio track, " + name);
+        trackName.setTooltip (name);
+        for (auto* button : { &automatic, &objects, &channels })
+        {
+            button->setVisible (info.hasObjects);
+            button->setEnabled (! busy);
+        }
+        automatic.setToggleState (mode == Mode::automatic, juce::dontSendNotification);
+        objects.setToggleState (mode == Mode::objects, juce::dontSendNotification);
+        channels.setToggleState (mode == Mode::channels, juce::dontSendNotification);
+        decodeStatus.setVisible (info.hasObjects);
+        decodeStatus.setText (busy ? juce::String::fromUTF8 ("Loading…") : active ? "JOC scene"
+            : "Compatible channels", juce::dontSendNotification);
+        decodeStatus.setTitle ("Current decoding, " + decodeStatus.getText());
+        decodeStatus.setTooltip (decodeStatus.getTitle());
+        resized();
+        repaint();
+    }
+
     void change (auto edit)
     {
         auto fx = owner.controller.getSourceEffects();
@@ -439,25 +1014,211 @@ private:
         if (owner.onSourceEffectsChange) owner.onSourceEffectsChange (fx);
     }
     ConsoleMixerComponent& owner;
+    juce::TextButton track, automatic { "Auto" }, objects { "Objects" }, channels { "Channels" };
+    juce::Label trackName, decodeStatus, videoName, offset;
+    SourceVideo video;
+    juce::TextButton videoWindow, fullScreen, timingButton, earlier { "Earlier" }, later { "Later" }, resetSync { "Reset" };
+    std::optional<ObjectAudio::Presentation> presentation;
+    bool loading = false, renderingObjects = false, expanded = false;
     juce::TextButton power, vinyl { "Vinyl" }, tape { "Tape" }, normal { juce::String::fromUTF8 ("33⅓ RPM") },
-                     fast { "45 RPM" }, lock { "Lock RPM" }, reset { "Reset speed" };
+                     fast { "45 RPM" }, lock { "Bypass trim" }, reset { "Reset speed" }, disclosure { "Adjust" };
     juce::Label state, speed, caption;
-    juce::String multiplier, amount;
+    juce::String multiplier, amount, sourceName;
+    juce::Image cover;
+    juce::Rectangle<int> artworkBounds;
     ConsoleKnob trim { "Speed trim", -8, 8, 0, ConsoleKnob::Scale::bipolar, "%", 2, false };
-    juce::Rectangle<int> amountBounds, ratio;
+    juce::Rectangle<int> trackTitle, decodingTitle, videoTitle, syncTitle, effectsTitle, amountBounds, ratio;
     juce::Rectangle<float> drawing;
     juce::Colour accent;
-    int divider = 0;
     std::optional<SourceEffects> last;
 };
+
+void ConsoleMixerComponent::setSourceArtwork (const juce::String& title, const juce::Image& image)
+{
+    sourcePanel->setArtwork (title, image);
+}
 
 void ConsoleMixerComponent::refreshSourceEffects()
 {
     sourcePanel->refresh();
 }
 
+// The route shares the Studio view bar. Opening a stage navigates without
+// changing the decoder, renderer, mix layout or playback position.
+class ConsoleMixerComponent::Route final : public juce::Component
+{
+    class Step final : public juce::TextButton
+    {
+    public:
+        void setCaption (const SignalPath::Caption& next, const juce::String& action)
+        {
+            caption = next;
+            const auto description = caption.name + (caption.detail.isEmpty() ? juce::String() : " / " + caption.detail);
+            setTitle (action + ", " + description);
+            setTooltip (description + "\n" + action);
+            repaint();
+        }
+
+        SignalPath::Caption caption;
+    };
+
+public:
+    explicit Route (ConsoleMixerComponent& mixer) : owner (mixer)
+    {
+        setComponentID ("console.path");
+        setTitle ("Signal path");
+        setInterceptsMouseClicks (false, true);
+        setFocusContainerType (FocusContainerType::keyboardFocusContainer);
+        setExplicitFocusOrder (5);
+        const auto add = [this] (juce::TextButton& button, const char* id, std::function<void()> action)
+        {
+            button.setComponentID (getComponentID() + "." + id);
+            button.onClick = std::move (action);
+            button.setMouseCursor (juce::MouseCursor::PointingHandCursor);
+            addChildComponent (button);
+        };
+        add (source, "source", [this] { owner.showBank (Bank::source); });
+        add (input, "input", [this] { owner.showBank (Bank::input); });
+        add (scene, "spatial", [this] { openSpatial (false); });
+        add (mix, "mixer", [this] { owner.showBank (Bank::output); });
+        add (monitor, "monitor", [this] { openSpatial (true); });
+        add (correction, "correction", [this] { if (owner.onOpenCalibration) owner.onOpenCalibration(); });
+        add (device, "device", [this] { if (owner.onDevice) owner.onDevice(); });
+        add (details, "details", [this] { if (owner.onSignalPath) owner.onSignalPath (details); });
+        details.setButtonText ("Signal Path");
+        details.setTitle ("Open signal path details");
+        details.setTooltip (details.getTitle());
+    }
+
+    void applySkin (JuceSkinAdapter& skin)
+    {
+        for (auto* child : getChildren())
+            skin.applySlotStyle (*child, owner, mixerTarget, "strip.route", "view.tab");
+        style = SpatialRoom::mixerStyle (skin, owner, source);
+        resized();
+    }
+
+    void sync (const SignalPath::Overview& next)
+    {
+        if (path == next) return;
+        path = next;
+        source.setCaption (path.source, "Audio track and decoding");
+        input.setCaption (path.input, "Inspect input levels");
+        scene.setCaption (path.scene, "Open Scene");
+        mix.setCaption (path.mix, "Open the mixer and Master inserts");
+        monitor.setCaption (path.monitor, "Open Monitor");
+        correction.setCaption (path.correction, "Edit output correction");
+        device.setCaption (path.device, "Audio settings");
+        steps[3] = path.beforeMix ? &monitor : &mix;
+        steps[4] = path.beforeMix ? &mix : &monitor;
+        int order = 0;
+        for (auto* step : steps) step->setExplicitFocusOrder (++order);
+        resized();
+    }
+
+    const SignalPath::Overview* visiblePath() const noexcept
+    {
+        return monitor.isVisible() ? &path : nullptr;
+    }
+
+    void resized() override
+    {
+        // Measure first: a caption update (for example, a changing object count)
+        // must not move the live buttons through an intermediate wide layout.
+        struct Slot { juce::String text; juce::Rectangle<int> bounds; };
+        std::array<Slot, 7> slots;
+        const auto measure = [&] (bool compact, const juce::String& sourceName)
+        {
+            int extent = 0;
+            for (size_t i = 0; i < steps.size(); ++i)
+            {
+                const auto* step = steps[i];
+                const auto& caption = step->caption;
+                auto& slot = slots[i];
+                slot.text = step == &source ? sourceName : compact && caption.compact ? *caption.compact : caption.name;
+                if (step == &device && path.mix.name.isNotEmpty()) slot.text.clear();
+                if (slot.text.isEmpty()) continue;
+                if (extent > 0) extent += step == &input ? 6 : compact ? 12 : 16;
+                const auto width = juce::GlyphArrangement::getStringWidthInt (style.font, slot.text) + (compact ? 8 : 12);
+                slot.bounds = { extent, 0, width, getHeight() };
+                extent += width;
+            }
+            return extent;
+        };
+        auto extent = measure (false, path.source.name);
+        if (extent > getWidth()) extent = measure (true, path.source.name);
+        if (extent > getWidth() && path.source.compact) extent = measure (true, *path.source.compact);
+        if (extent > getWidth() && path.input.name.isNotEmpty()) extent = measure (true, {});
+        const bool folded = extent == 0 || extent > getWidth();
+        details.setVisible (folded && getWidth() >= 90);
+        details.setBounds (getLocalBounds().removeFromLeft (96));
+        for (size_t i = 0; i < steps.size(); ++i)
+        {
+            auto& step = *steps[i];
+            const auto& slot = slots[i];
+            const bool visible = ! folded && slot.text.isNotEmpty();
+            step.setVisible (visible);
+            if (visible)
+            {
+                step.setButtonText (slot.text);
+                step.setBounds (slot.bounds);
+            }
+        }
+        repaint();
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        g.setColour (style.muted.withMultipliedAlpha (.72f));
+        const float y = static_cast<float> (getHeight()) * .5f;
+        int right = -1;
+        for (const auto* step : steps)
+        {
+            if (! step->isVisible()) continue;
+            if (right >= 0)
+            {
+                const auto x = static_cast<float> (step->getX() + right) * .5f;
+                if (step == &input)
+                    g.fillEllipse (x - 1, y - 1, 2, 2);
+                else
+                {
+                    g.drawLine (x - 5, y, x + 5, y, 1.1f);
+                    g.drawLine (x + 1, y - 3.5f, x + 5, y, 1.1f);
+                    g.drawLine (x + 1, y + 3.5f, x + 5, y, 1.1f);
+                }
+            }
+            right = step->getRight();
+        }
+    }
+
+private:
+    void openSpatial (bool monitoring)
+    {
+        if (! owner.room) return;
+        if (! owner.room->isVisible()) owner.spatialView.onClick();
+        if (monitoring) owner.room->showMonitorControls();
+        else owner.room->showRenderingControls();
+    }
+    ConsoleMixerComponent& owner;
+    Step source, input, scene, mix, monitor, correction, device;
+    juce::TextButton details;
+    std::array<Step*, 7> steps { &source, &input, &scene, &mix, &monitor, &correction, &device };
+    SignalPath::Overview path;
+    SpatialRoom::Style style;
+};
+
+const SignalPath::Overview* ConsoleMixerComponent::visibleSignalPath() const noexcept
+{
+    return viewBar && viewBar->isVisible() ? route->visiblePath() : nullptr;
+}
+
+void ConsoleMixerComponent::updateSignalPath (const SignalPath::Overview& path)
+{
+    if (viewBar) route->sync (path);
+}
+
 ConsoleMixerComponent::ConsoleMixerComponent (PlayerController& player)
-    : controller (player), inputs (std::make_unique<InputBank> (*this)),
+    : controller (player), route (std::make_unique<Route> (*this)), inputs (std::make_unique<InputBank> (*this)),
       sourcePanel (std::make_unique<SourcePanel> (*this))
 {
     setTitle ("Mixing console");
@@ -471,10 +1232,10 @@ ConsoleMixerComponent::ConsoleMixerComponent (PlayerController& player)
         button.setRadioGroupId (1);
         button.setClickingTogglesState (true);
     };
-    addViewButton (sourceView, "console.sourceView", 1, "Adjust playback speed before channel processing");
+    addViewButton (sourceView, "console.sourceView", 1, "Audio track, decoding, video timing and playback speed");
     addViewButton (inputView, "console.input", 2, "Show read-only source peaks before output mixing");
-    addViewButton (spatialView, "console.spatial", 3, "Position sources and speakers, and configure headphone rendering");
-    addViewButton (outputView, "console.output", 4, "Edit output channels and buses");
+    addViewButton (spatialView, "console.spatial", 3, "Position sources and inspect speakers and objects");
+    addViewButton (outputView, "console.output", 4, "Mix channels, groups and auxiliary buses");
     sourceView.onClick = [this] { showBank (Bank::source); };
     inputView.onClick = [this] { showBank (Bank::input); };
     outputView.onClick = [this] { showBank (Bank::output); };
@@ -502,7 +1263,7 @@ ConsoleMixerComponent::ConsoleMixerComponent (PlayerController& player)
         button.setComponentID (groups ? "master.groups" : "master.map");
         button.setTitle (title);
         button.setTooltip (title + (groups ? ". Ear-level speakers first, then heights and LFE."
-                                         : ". Front at the far edge, height speakers above the floor."));
+                                         : ". Front at the top. Inner speakers are overhead. Bars show channel names."));
         button.setRadioGroupId (1);
         button.setClickingTogglesState (true);
         button.onClick = [this, groups] { grouped = groups; refreshMasterView(); };
@@ -538,13 +1299,14 @@ void ConsoleMixerComponent::refresh (OutputLayout next, double sampleRate)
 {
     layout = next;
     rate = sampleRate > 0 ? sampleRate : 48000;
-    outputCaption.setText (juce::String::fromUTF8 ("Final output · ") + outputLayoutDisplayName (layout),
+    outputCaption.setText (juce::String::fromUTF8 ("Master mix · ") + outputLayoutDisplayName (layout),
                            juce::dontSendNotification);
     if (auto* skin = dynamic_cast<JuceSkinAdapter*> (&getLookAndFeel()))
     {
         for (auto* tab : { &sourceView, &inputView, &spatialView, &outputView })
             skin->applySlotStyle (*tab, *this, mixerTarget, "view.tab", "strip.action");
         skin->applySlotStyle (outputCaption, *this, mixerTarget, "strip.peak");
+        route->applySkin (*skin);
         inputs->applySkin (*skin);
         sourcePanel->applySkin (*skin);
     }
@@ -644,6 +1406,28 @@ bool ConsoleMixerComponent::showingSource() const noexcept
     return bankView == Bank::source && ! (room && room->isVisible());
 }
 
+bool ConsoleMixerComponent::showingMixer() const noexcept
+{
+    return bankView == Bank::output && ! (room && room->isVisible());
+}
+
+void ConsoleMixerComponent::setViewBar (juce::Component& host)
+{
+    // Older skins leave the view controls in the mixer itself.
+    auto* next = host.isVisible() ? &host : nullptr;
+    if (viewBar != next)
+    {
+        viewBar = next;
+        if (viewBar) viewBar->addAndMakeVisible (*route);
+        else if (auto* previous = route->getParentComponent()) previous->removeChildComponent (route.get());
+        if (room) room->resized();
+        auto& parent = viewBar ? *viewBar : static_cast<juce::Component&> (*this);
+        for (auto* tab : { &sourceView, &inputView, &spatialView, &outputView })
+            parent.addChildComponent (tab);
+    }
+    resized();
+}
+
 void ConsoleMixerComponent::updateView()
 {
     const bool spatial = room && room->isVisible();
@@ -652,6 +1436,7 @@ void ConsoleMixerComponent::updateView()
     spatialView.setToggleState (spatial, juce::dontSendNotification);
     outputView.setToggleState (! spatial && bankView == Bank::output, juce::dontSendNotification);
     sourcePanel->setVisible (showingSource());
+    if (showingSource()) refreshSourceEffects();
     viewport.setVisible (! spatial && ! showingSource());
     master->setVisible (! spatial);
     if (onViewChanged) onViewChanged();
@@ -678,14 +1463,12 @@ void ConsoleMixerComponent::showBank (Bank next)
 
 void ConsoleMixerComponent::refreshInputs()
 {
-    const auto readings = controller.getSourceMonitor();
-    inputs->update (readings, readings.available && controller.spatialMonitor().input == Spatial::Input::objects);
+    inputs->update (controller.getSourceMonitor(), controller.hasObjectPresentation());
 }
 
 void ConsoleMixerComponent::refreshMeters ()
 {
-    if (! master->isVisible()) return;
-    master->refreshMeter ();
+    if (master->isVisible()) master->refreshMeter ();
     if (! viewport.isVisible()) return;
     if (inputs->isVisible())
         refreshInputs();
@@ -697,20 +1480,24 @@ void ConsoleMixerComponent::refreshMeters ()
 void ConsoleMixerComponent::resized ()
 {
     const auto count = static_cast<int> (strips.size());
-    const bool compact = getTopLevelComponent()->getWidth() <= 1050;
     constexpr int gap = 1;
     constexpr int minStrip = 65, masterGap = 8;
-    const auto gaps = juce::jmax (0, count - 1) * gap;
-    const int required = count * minStrip + gaps;
-    // Keep the Master pinned. Reserve room for the full bank before showing a scrollbar.
+    // The inspector can move between the side and bottom when the mix changes.
+    // Size Master from the window; only the channel bank should absorb overflow.
     const int masterWidth = juce::jmin (getWidth() * 2 / 5,
-        juce::jlimit (168, compact ? 184 : 210, getWidth() - required - masterGap));
+        juce::jlimit (168, 210, getTopLevelComponent()->getWidth() / 6));
     auto area = getLocalBounds();
-    auto header = area.removeFromTop (ConsoleLayout::toolbarHeight).reduced (0, 2);
-    auto tabs = header.removeFromLeft (ConsoleLayout::tabWidth);
+    auto header = viewBar ? viewBar->getLocalBounds() : area.removeFromTop (ConsoleLayout::toolbarHeight).reduced (0, 2);
+    // Size the tabs from the host, independent of which route stages are active.
+    const auto tabsWidth = viewBar ? juce::jlimit (4 * 64, ConsoleLayout::tabWidth, header.getWidth() * 3 / 8)
+                                   : ConsoleLayout::tabWidth;
+    auto tabs = header.removeFromLeft (tabsWidth);
+    const auto tabHeight = juce::jmin (tabs.getHeight(), ConsoleLayout::toolbarHeight - 4);
+    tabs = tabs.withSizeKeepingCentre (tabs.getWidth(), tabHeight);
     const bool spatial = room && room->isVisible();
-    outputCaption.setVisible (! spatial && header.getWidth() >= 140);
-    outputCaption.setBounds (header.removeFromRight (masterWidth));
+    outputCaption.setVisible (! viewBar && ! spatial && header.getWidth() >= 140);
+    if (viewBar) route->setBounds (header.withTrimmedLeft (16));
+    else outputCaption.setBounds (header.removeFromRight (masterWidth));
     const int tabCount = spatialView.isVisible() ? 4 : 3;
     const int buttonWidth = tabs.getWidth() / tabCount;
     for (auto* tab : { &sourceView, &inputView, &spatialView, &outputView })
@@ -718,29 +1505,31 @@ void ConsoleMixerComponent::resized ()
             tab->setBounds (tabs.removeFromLeft (buttonWidth));
     if (spatial)
     {
-        room->setBounds (getLocalBounds());
+        if (! room->expanded()) room->setBounds (getLocalBounds());
         return;
     }
-    if (showingSource() && area.getWidth() - masterWidth - masterGap < 300)
-    {
-        master->setVisible (false);
-        outputCaption.setVisible (false);
-        sourcePanel->setBounds (area);
-        return;
-    }
-    master->setVisible (true);
-    auto masterArea = area.removeFromRight (masterWidth);
-    area.removeFromRight (masterGap);
+    const int minimum = showingSource() ? 300 : InputBank::tabsWidth;
+    const bool showMaster = showingMixer() || area.getWidth() - masterWidth - masterGap >= minimum;
+    master->setVisible (showMaster);
+    if (! showMaster) outputCaption.setVisible (false);
+    auto masterArea = area.removeFromRight (showMaster ? masterWidth : 0);
+    if (showMaster) area.removeFromRight (masterGap);
+    // Reserve the same scrollbar gutter at the foot of every strip.
+    const int height = juce::jmax (0, area.getHeight() - viewport.getScrollBarThickness());
+    if (showMaster) master->setBounds (masterArea.withHeight (height));
     if (showingSource())
     {
-        master->setBounds (masterArea);
-        sourcePanel->setBounds (area);
+        sourcePanel->setBounds (area.withHeight (height));
         return;
     }
     const int available = area.getWidth();
-    const int width = juce::jmax (available, inputs->isVisible() ? inputs->requiredWidth (area.getHeight()) : required);
-    const int height = juce::jmax (0, area.getHeight() - (width > area.getWidth() ? viewport.getScrollBarThickness() : 0));
-    master->setBounds (masterArea.withTrimmedBottom (required > available ? viewport.getScrollBarThickness() : 0));
+    // Spread the spare pixels across a whole page of strips. The first and
+    // last pages then both end at a channel boundary beside Master.
+    const int span = juce::jmax (available, minStrip) + gap;
+    const int columns = juce::jmax (1, juce::jmin (count, span / (minStrip + gap)));
+    const auto edge = [span, columns] (int index) { return index * span / columns; };
+    const int width = juce::jmax (available, inputs->isVisible() ? inputs->requiredWidth (available, area.getHeight())
+                                                               : edge (count) - gap);
     viewport.setBounds (area);
     bank.setSize (width, height);
     viewport.setWantsKeyboardFocus (inputs->isVisible() && width > available);
@@ -751,9 +1540,8 @@ void ConsoleMixerComponent::resized ()
     }
     for (int index = 0; index < count; ++index)
     {
-        const auto start = index * (width - gaps) / count;
-        const auto end = (index + 1) * (width - gaps) / count;
-        strips[static_cast<size_t> (index)]->setBounds (start + index * gap, 0, end - start, height);
+        const auto start = edge (index);
+        strips[static_cast<size_t> (index)]->setBounds (start, 0, edge (index + 1) - start - gap, height);
     }
     revealSelection();
 }
@@ -768,19 +1556,44 @@ void ConsoleMixerComponent::paint (juce::Graphics& g)
     }
 }
 
+juce::PopupMenu ConsoleMixerComponent::audioTrackMenu()
+{
+    juce::PopupMenu menu;
+    menu.setLookAndFeel (&getLookAndFeel());
+    const auto info = controller.getAudioPresentation();
+    const auto loaded = controller.getLoadedTrackId();
+    int number = 0;
+    for (const auto& stream : info.tracks)
+    {
+        auto name = audioTrackName (stream, ++number);
+        if (stream.isDefault) name += juce::String::fromUTF8 (" · Default");
+        menu.addItem (name, true, stream.index == info.selectedStream,
+            [safe = juce::Component::SafePointer<ConsoleMixerComponent> (this), loaded, index = stream.index]
+            {
+                if (! safe || safe->controller.getLoadedTrackId() != loaded) return;
+                const auto current = safe->controller.getAudioPresentation();
+                if (current.selectedStream == index) return;
+                auto choice = current.selection;
+                choice.stream = index;
+                if (choice.mode == ObjectAudio::DecodeMode::objects) choice.mode = ObjectAudio::DecodeMode::automatic;
+                safe->changed (safe->controller.setAudioPresentation (choice));
+            });
+    }
+    return menu;
+}
+
 void ConsoleMixerComponent::showAddMenu (juce::Component& anchor)
 {
     juce::PopupMenu menu;
-    menu.setLookAndFeel (&getLookAndFeel ());
     int n = 1;
     for (const auto* label : {"Group", "Aux"})
     {
         juce::PopupMenu formats;
-        for (const auto* format : {"Mono", "Stereo", "Output layout"})
+        for (const auto* format : {"Mono", "Stereo", "Follow mix layout"})
             formats.addItem (n++, format);
         menu.addSubMenu (label, formats);
     }
-    menu.showMenuAsync (juce::PopupMenu::Options ().withTargetComponent (&anchor),
+    SkinMenu::show (std::move (menu), juce::PopupMenu::Options ().withTargetComponent (&anchor),
                         [safe = juce::Component::SafePointer<ConsoleMixerComponent> (this)] (int choice)
                         {
                             if (!safe || choice < 1 || choice > 6)
@@ -794,7 +1607,6 @@ void ConsoleMixerComponent::showAddMenu (juce::Component& anchor)
                                 safe->changed (juce::Result::fail (safe->controller.getLastStatusMessage ()));
                             else
                             {
-                                safe->showBank (Bank::output);
                                 if (safe->onSelect)
                                     safe->onSelect (id, false);
                                 if (safe->onChanged)
@@ -812,12 +1624,42 @@ void ConsoleMixerComponent::setDetailedRacks (bool detailed)
     master->refresh();
 }
 
+juce::PopupMenu ConsoleMixerComponent::channelResetMenu (const ConsoleChannelId& id)
+{
+    using Part = PlayerController::ChannelReset;
+    juce::PopupMenu menu;
+    menu.setLookAndFeel (&getLookAndFeel());
+    const auto* channel = controller.getConsoleState().findChannel (id);
+    if (! channel) return menu;
+    const auto add = [&] (Part part, const juce::String& label, const juce::String& confirmation = {})
+    {
+        ResetMenu::add (menu, label, controller.canResetChannel (id, part),
+            [safe = juce::Component::SafePointer<ConsoleMixerComponent> (this), id, part,
+             revision = controller.getEffectChainRevision()]
+            {
+                if (! safe) return;
+                if (part == Part::inserts && revision != safe->controller.getEffectChainRevision())
+                {
+                    safe->changed (juce::Result::fail ("The plug-in chain changed. Review the inserts before clearing."));
+                    return;
+                }
+                safe->changed (safe->controller.resetChannel (id, part));
+            }, confirmation);
+    };
+    add (Part::strip, "Reset strip & EQ");
+    add (Part::equalizer, "Reset EQ only");
+    if (channel->kind != ConsoleChannelKind::master)
+        add (Part::routing, "Reset routing", "Route " + channel->name + " to Master and remove its sends");
+    const auto count = channel->inserts.size();
+    add (Part::inserts, "Clear inserts", "Remove " + juce::String (count)
+         + (count == 1 ? " plug-in from " : " plug-ins from ") + channel->name);
+    return menu;
+}
+
 void ConsoleMixerComponent::showRacksMenu (juce::Component& anchor)
 {
-    showBank (Bank::output);
     const auto& s = controller.getConsoleState ();
     juce::PopupMenu menu;
-    menu.setLookAndFeel (&getLookAndFeel ());
     menu.addItem (6, "Show all controls", true, detailedRacks);
     menu.addSeparator();
     const std::array<bool, 5> shown{s.showPreRack, s.showEqMiniRack, s.showInsertsRack, s.showSendsRack,
@@ -828,11 +1670,11 @@ void ConsoleMixerComponent::showRacksMenu (juce::Component& anchor)
         menu.addItem (index + 1, label, true, shown[static_cast<size_t> (index)]);
         ++index;
     }
-    menu.showMenuAsync (
+    SkinMenu::show (std::move (menu),
         juce::PopupMenu::Options ().withTargetComponent (&anchor),
         [safe = juce::Component::SafePointer<ConsoleMixerComponent> (this)] (int item)
         {
-            if (! safe || item == 0) return;
+            if (! safe || item <= 0) return;
             if (item == 6)
             {
                 safe->setDetailedRacks (! safe->detailedRacks);

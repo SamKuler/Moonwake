@@ -3,10 +3,21 @@
 #include "ui/JuceSkinAdapter.h"
 #include "skin/SkinComponentBindings.h"
 
+inline bool isIconOnlyAction (const juce::Button& button)
+{
+    return button.getProperties()[SkinComponentBindings::iconPresentationProperty].toString() == "only";
+}
+
+inline void setActionGlyph (juce::Button& button, const juce::String& glyph)
+{
+    if (button.getProperties().set (SkinComponentBindings::iconGlyphProperty, glyph))
+        button.repaint();
+}
+
 inline int sourceActionWidth (JuceSkinAdapter& skin, juce::Button& button, int height,
                               const juce::String& caption = {})
 {
-    if (button.getProperties().getWithDefault (SkinComponentBindings::iconPresentationProperty, {}).toString() == "only")
+    if (isIconOnlyAction (button))
         return juce::jmax (32, height);
     SkinRenderContext context;
     context.bounds = { 0, 0, 256.0f, static_cast<float> (height) };

@@ -100,6 +100,25 @@ public:
             return false;
         };
 
+        beginTest ("All 9.1.6 meters fit at the edges of the smallest Studio scene throughout a turn");
+        for (auto mode : { Mode::speakers, Mode::combined, Mode::panner })
+        {
+            for (int degrees = 0; degrees < 360; degrees += 15)
+            {
+                const View view ({ 526, 336 }, { juce::degreesToRadians (static_cast<float> (degrees)), home.pitch, 1.f },
+                                 style.font, speakers, mode);
+                std::array<int, 16> reachable {};
+                for (float x : { 50.f, 476.f })
+                    for (int y = 0; y < 336; ++y)
+                    {
+                        const auto id = view.speakerAt ({ x, static_cast<float> (y) });
+                        if (id >= 0) ++reachable.at (static_cast<size_t> (id));
+                    }
+                expect (std::ranges::all_of (reachable, [] (int pixels) { return pixels == 29; }),
+                        "Missing or clipped meter at " + juce::String (degrees) + " degrees");
+            }
+        }
+
         beginTest ("Objects and Combined share the entire stage across orbit and stereo output");
         for (const auto pose : { home, PlotCamera { 1.5f, .1f, 1 }, PlotCamera { .1f, -1.4f, 1 } })
         {
@@ -247,23 +266,152 @@ public:
         expect (differs (facingRight, scene (both, points), at (head.roundToInt())));
         const View zoomed ({ 704, 492 }, { juce::MathConstants<float>::halfPi, 0, 2.5f },
                            style.font, speakers, Mode::combined);
+        expect (zoomed.containsOverlayPoint (zoomed.project (seat)));
         settings.yaw = 0;
         const auto ahead = scene (zoomed, {});
         settings.yaw = 180;
         const auto behind = scene (zoomed, {});
-        expect (! zoomed.fieldBounds().contains (zoomed.bearing (0, compassRadius).roundToInt()));
-        expect (! differs (ahead, behind, area.withRight (zoomed.fieldBounds().getX())));
+        expect (differs (ahead, behind, zoomed.fieldBounds()));
         expect (! differs (ahead, behind, area.withLeft (zoomed.fieldBounds().getRight())));
 
-        beginTest ("Source height dragging leaves the listener untouched");
+        beginTest ("Zoomed room spans the side columns except at the actual meter badges");
+        const std::array stereoSpeakers { Speaker { directionalCabinet ({ -30, 0 }), "L" },
+                                          Speaker { directionalCabinet ({ 30, 0 }), "R" } };
+        const View wide ({ 704, 492 }, { -.5f, .68f, 2.5f }, style.font, stereoSpeakers, Mode::panner);
+        juce::Image grid (juce::Image::ARGB, area.getWidth(), area.getHeight(), true);
+        juce::Graphics gridGraphics (grid);
+        wide.draw (gridGraphics, style, std::span (levels).first (2), false);
+        for (const int x : { 54, 650 })
+        {
+            int visibleGrid = 0, protectedPixels = 0;
+            for (int y = 0; y < 492; ++y)
+            {
+                const juce::Point<float> cursor (static_cast<float> (x), static_cast<float> (y));
+                if (! wide.containsOverlayPoint (cursor))
+                    ++protectedPixels;
+                else if (grid.getPixelAt (x, y) != style.well)
+                    ++visibleGrid;
+            }
+            expect (visibleGrid > 40);
+            expect (protectedPixels >= 29 && protectedPixels <= 30);
+        }
+        expect (grid.getPixelAt (714, 250).isTransparent());
+
+        beginTest ("Stereo meter badges clear the near cabinet on both sides of the zoomed room");
+        for (const float yaw : { -1.14f, 1.14f })
+        {
+            const View close ({ 714, 500 }, { yaw, home.pitch, 1.91f }, style.font, stereoSpeakers, Mode::panner);
+            const auto point = close.project (stereoSpeakers[yaw < 0 ? 0u : 1u].cabinet.centre);
+            expect (close.fieldBounds().contains (point.roundToInt()));
+            expect (close.containsOverlayPoint (point));
+        }
+
+        beginTest ("Panner dots follow the ear-level speaker bearings across camera rotations");
         SpatialSourceOverlay source;
+        style.hold = juce::Colours::gold;
+        Spatial::Settings scenePair;
+        scenePair.mode = Spatial::Mode::pair;
+        for (auto pose : { home, PlotCamera { -.6f, 1.25f, .85f }, PlotCamera { 2.8f, -.6f, 1.1f } })
+        {
+            const View field (area, pose, style.font, {}, Mode::panner);
+            const auto centre = field.project ({ 0, listener.y, -.625f });
+            const auto headPosition = field.project (listener);
+            expect (listenerControl.mouseDown (headPosition, field, scenePair));
+            listenerControl.mouseDrag (field.project ({ 1, listener.y, 0 }), {}, field, scenePair);
+            expectWithinAbsoluteError (scenePair.yaw, 90.f, .001f);
+            juce::Image image (juce::Image::ARGB, area.getWidth(), area.getHeight(), true);
+            juce::Graphics g (image);
+            source.draw (g, field, style, scenePair, 0, false);
+            expect (image.getPixelAt (centre.roundToInt().x, centre.roundToInt().y) == style.hold);
+            for (int side : { -1, 1 })
+            {
+                const auto cabinet = directionalCabinet ({ static_cast<float> (side * 30), 0 }).centre;
+                const auto direction = field.project (cabinet) - headPosition;
+                const auto mark = field.project ({ static_cast<float> (side) * .3125f, listener.y,
+                                                  -.625f * std::sqrt (.75f) });
+                const auto offset = mark - headPosition;
+                expectWithinAbsoluteError (direction.x * offset.y - direction.y * offset.x, 0.f, .02f);
+                const auto pixel = mark.roundToInt();
+                expect (image.getPixelAt (pixel.x, pixel.y) == (side < 0 ? style.height : style.bed));
+                auto edit = scenePair;
+                expect (source.mouseDown (mark, {}, field, edit, 0, false));
+                const auto target = field.project ({ static_cast<float> (side) * .625f * std::sqrt (.5f),
+                                                    listener.y, -.625f * std::sqrt (.5f) });
+                expect (source.mouseDrag (target, {}, field, edit));
+                expectWithinAbsoluteError (edit.width, 90.f, .01f);
+            }
+        }
+
+        beginTest ("Drawing and dragging preserve signed elevation, bearing and distance from the listener");
+        for (auto pose : { home, PlotCamera { 2.2f, -.82f, .85f } })
+        {
+            const View field (area, pose, style.font, {}, Mode::panner);
+            for (float sign : { -1.f, 1.f })
+            {
+                Spatial::Settings point;
+                point.mode = Spatial::Mode::point;
+                point.centre = { 0, sign * 30, 1 };
+                const auto y = listener.y + sign * .3125f;
+                const auto start = field.project ({ 0, y, -.625f * std::sqrt (.75f) });
+                const auto end = field.project ({ .625f * std::sqrt (.75f), y, 0 });
+                expect (source.mouseDown (start, {}, field, point, 0, false));
+                expect (source.mouseDrag (end, {}, field, point));
+                expectWithinAbsoluteError (point.centre.azimuth, 90.f, .001f);
+                expectWithinAbsoluteError (point.centre.elevation, sign * 30, .001f);
+                expectWithinAbsoluteError (point.centre.distance, 1.f, .001f);
+            }
+        }
+
+        beginTest ("Dragging the rotated centre edits the original source without moving either speaker map");
+        {
+            const View field (area, home, style.font, {}, Mode::panner);
+            Spatial::Settings rotated;
+            rotated.mode = Spatial::Mode::soundfield;
+            rotated.centre.azimuth = 90;
+            const auto centre = field.project ({ .625f, listener.y, 0 });
+            expectEquals (source.grabChannel (centre, field, rotated, 0, OutputLayout::fiveOne, false), 2);
+            expect (source.mouseDrag (field.project ({ 0, listener.y, -.625f }), {}, field, rotated));
+            const auto edited = Spatial::MotionTarget { OutputLayout::fiveOne, 2 }.read (rotated).centre;
+            expectWithinAbsoluteError (edited.azimuth, -90.f, .001f);
+            expectWithinAbsoluteError (edited.distance, 1.f, .001f);
+            expect (rotated.physical == Spatial::SpeakerBank {} && rotated.virtualRooms == Spatial::SpeakerBank {});
+        }
+
+        beginTest ("A channel path is drawn and edited inside a moving field without changing the field path");
+        {
+            const View field (area, home, style.font, {}, Mode::panner);
+            Spatial::Settings state;
+            state.mode = Spatial::Mode::soundfield;
+            state.motion = Spatial::Motion::orbit;
+            state.period = 4;
+            const auto initial = state;
+            const Spatial::MotionTarget target { OutputLayout::fiveOne, 2 };
+            const auto side = field.project ({ .625f, listener.y, 0 });
+            const auto front = field.project ({ 0, listener.y, -.625f });
+            expect (source.mouseDown (side, {}, field, state, 1., true, target));
+            expect (source.mouseDrag (front, {}, field, state, 1.));
+            auto path = target.read (state);
+            expect (path.motion == Spatial::Motion::custom && path.pathSize >= 2);
+            expectWithinAbsoluteError (path.path[0].azimuth, 0.f, .01f);
+            if (path.pathSize > 0)
+                expectWithinAbsoluteError (path.path[static_cast<size_t> (path.pathSize - 1)].azimuth, -90.f, .01f);
+            expect (source.mouseDown (side, {}, field, state, 1., false, target));
+            expect (source.mouseDrag (side.translated (0, -30), juce::ModifierKeys::shiftModifier, field, state, 1.));
+            path = target.read (state);
+            expect (path.path[0].elevation > 1.f && path.motion == Spatial::Motion::custom);
+            expect (static_cast<const Spatial::Parameters&> (state) == static_cast<const Spatial::Parameters&> (initial));
+            expect (initial.field (target.layout).empty());
+        }
+
+        beginTest ("Source height dragging leaves the listener untouched");
+        const View panner (area, home, style.font, {}, Mode::panner);
         settings.yaw = 90;
         settings.motion = Spatial::Motion::still;
         settings.centre = {};
-        const auto centre = both.project ({ 0, (ceilingY + floorY) * .5f, -.625f });
-        expect (! listenerControl.mouseDown (centre, both, settings));
-        expect (source.mouseDown (centre, {}, both, settings, 0, false));
-        expect (source.mouseDrag (centre.translated (0, -82), shift, both, settings));
+        const auto centre = panner.project ({ 0, listener.y, -.625f });
+        expect (! listenerControl.mouseDown (centre, panner, settings));
+        expect (source.mouseDown (centre, {}, panner, settings, 0, false));
+        expect (source.mouseDrag (centre.translated (0, -82), shift, panner, settings));
         expectWithinAbsoluteError (settings.centre.elevation, 45.f, .001f);
         expectWithinAbsoluteError (settings.yaw, 90.f, .001f);
         expectWithinAbsoluteError (settings.pitch, 0.f, .001f);

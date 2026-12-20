@@ -37,6 +37,89 @@ public:
         const auto presetFile = root.getChildFile ("presets.xml");
         juce::String error;
 
+        beginTest ("Motion presets preserve edits, support replacement and retain geometry after deleting a saved copy");
+        {
+            PlayerController player (std::make_unique<LibraryAudioBackend>());
+            expect (player.saveSpatialPathPreset ("Empty").failed());
+            Spatial::Settings scene;
+            scene.mode = Spatial::Mode::pair;
+            scene.pannerHeadphones = scene.headphones = true;
+            scene.bypassed = true;
+            scene.width = 110;
+            scene.motion = Spatial::Motion::custom;
+            scene.period = 8;
+            scene.pathSize = 2;
+            scene.path[0] = { -40.f, 0.f, 1.f };
+            scene.path[1] = { 30.f, 40.f, 2.f };
+            player.setSpatialSettings (scene);
+            const auto revision = player.getStateRevision();
+            expect (player.saveSpatialPathPreset ("  Arc  ").wasOk());
+            const auto first = player.currentSpatialPathPresetId();
+            expect (first.isNotEmpty() && player.getStateRevision() != revision);
+            expect (player.saveSpatialPathPreset ("arc").failed());
+            expect (player.saveSpatialPathPreset ("   ").failed());
+            expect (player.saveSpatialPathPreset ("Wide").wasOk());
+            const auto second = player.currentSpatialPathPresetId();
+            expect (second.isNotEmpty() && first != second);
+            expect (player.renameSpatialPathPreset (second, " ARC ").failed());
+            scene.period = 6;
+            scene.path[1].azimuth = 120;
+            player.setSpatialSettings (scene);
+            expect (player.currentSpatialPathPresetId().isEmpty());
+            expect (player.saveSpatialPathPreset ("Wide", second).wasOk());
+            expect (player.renameSpatialPathPreset (second, "Sweep").wasOk());
+            expect (player.applySpatialPathPreset (first).wasOk());
+            const auto recalled = player.getSpatialSettings();
+            expect (recalled.mode == scene.mode && recalled.bypassed && recalled.headphones);
+            expectEquals (recalled.width, scene.width);
+            expectEquals (recalled.period, 8.f);
+            expectEquals (recalled.path[1].azimuth, 30.f);
+            expect (player.deleteSpatialPathPreset (first).wasOk());
+            expect (player.currentSpatialPathPresetId().isEmpty());
+            expect (player.applySpatialPathPreset (first).failed() && player.saveSpatialPathPreset ("Stale", first).failed());
+            expect (recalled == player.getSpatialSettings());
+
+            PlayerAppState snapshot;
+            expect (player.captureStateSnapshot (snapshot, error), error);
+            StateRestoreResult restore;
+            restore.state = AppStateStore::fromValueTree (AppStateStore::toValueTree (snapshot));
+            PlayerController reopened (std::make_unique<LibraryAudioBackend>());
+            expect (reopened.applyPreparedState (std::move (restore)));
+            expect (reopened.getSpatialPathPresets() == player.getSpatialPathPresets());
+            expect (reopened.applySpatialPathPreset (second).wasOk());
+            expectEquals (reopened.getSpatialSettings().path[1].azimuth, 120.f);
+            expectEquals (reopened.getSpatialSettings().period, 6.f);
+        }
+
+        beginTest ("Saving and loading one channel path preserves the other channels and the field");
+        {
+            PlayerController player (std::make_unique<LibraryAudioBackend>());
+            Spatial::Settings scene;
+            scene.mode = Spatial::Mode::soundfield;
+            scene.motion = Spatial::Motion::orbit;
+            scene.period = 17;
+            const Spatial::MotionTarget front { OutputLayout::fiveOne, 2 }, side { OutputLayout::fiveOne, 4 };
+            auto track = front.read (scene);
+            track.motion = Spatial::Motion::custom;
+            track.period = 4;
+            track.pathSize = 2;
+            track.path[0] = { -30, -5, 1 };
+            track.path[1] = { 40, 25, 1.6f };
+            front.write (scene, track);
+            player.setSpatialSettings (scene);
+            expect (player.saveSpatialPathPreset ("Centre sweep", {}, front).wasOk());
+            const auto id = player.currentSpatialPathPresetId (front);
+            expect (id.isNotEmpty() && player.currentSpatialPathPresetId().isEmpty());
+            expect (player.applySpatialPathPreset (id, side).wasOk());
+            auto loaded = player.getSpatialSettings();
+            expect (loaded.motion == scene.motion && juce::exactlyEqual (loaded.period, scene.period));
+            expect (front.read (loaded) == track);
+            expect (side.read (loaded).motion == Spatial::Motion::custom && side.read (loaded).path == track.path);
+            expectEquals (side.read (loaded).period, 4.f);
+            expect (Spatial::retirePathEntries (loaded, 1.));
+            expect (side.read (loaded).pathEntry < 0 && front.read (loaded) == track);
+        }
+
         beginTest ("startup prepares presets independently from session state and reports corrupt libraries");
         {
             ListeningPresetLibrary library;
@@ -167,6 +250,160 @@ public:
             expect (restored.getCalibrationTestSignal().kind == CalibrationTestSignal::Kind::off);
             audio->disconnectPhysicalPort (3);
             expect (controller.isListeningPresetModified());
+        }
+
+        beginTest ("A surround preset restores stereo monitoring without overwriting the speaker patch");
+        {
+            const auto folder = root.getChildFile ("surround-preset");
+            expect (folder.createDirectory());
+            const auto session = folder.getChildFile ("state.xml"), plugins = folder.getChildFile ("plugins.xml");
+            const std::vector<int> speakers { 5, 4, 3, 2, 1, 0 }, headphones { 11, 10 };
+            PlayerController controller (std::make_unique<LibraryAudioBackend>());
+            expect (controller.loadState (session, plugins));
+            expect (controller.setOutputLayout (OutputLayout::fiveOne).isEmpty());
+            expect (controller.setOutputRouting (speakers).isEmpty());
+            expect (controller.setMonitorMode (MonitorMode::binaural).isEmpty());
+            expect (controller.setOutputRouting (headphones).isEmpty());
+            expect (controller.savePreset (Kind::listening, "Surround on headphones").wasOk());
+            const auto id = controller.getActiveListeningPresetId();
+            expect (controller.setMonitorMode (MonitorMode::speakers).isEmpty());
+            expect (controller.isListeningPresetModified());
+            expect (controller.getAudioDeviceSettings().outputRouting == speakers);
+            expect (controller.applyPreset (Kind::listening, id, {}).wasOk());
+            expect (dispatchPresetsUntil ([&] { return ! controller.isPresetApplyRunning(); }));
+            expect (controller.getMonitorMode() == MonitorMode::binaural, controller.getLastStatusMessage());
+            expect (! controller.isListeningPresetModified());
+            expect (controller.getAudioDeviceSettings().outputRouting == headphones);
+            expect (controller.saveState (session, plugins));
+
+            PlayerController restored (std::make_unique<LibraryAudioBackend>());
+            expect (restored.loadState (session, plugins));
+            expect (restored.getViewState().outputLayout == OutputLayout::fiveOne);
+            expect (restored.getMonitorMode() == MonitorMode::binaural);
+            expect (restored.getDeviceOutputLayout() == OutputLayout::stereo);
+            expect (restored.getAudioDeviceSettings().outputRouting == headphones);
+            expect (restored.setMonitorMode (MonitorMode::speakers).isEmpty());
+            expect (restored.getAudioDeviceSettings().outputRouting == speakers);
+        }
+
+        beginTest ("Device profiles restore spatial routing, deck and per-device gain across restarts");
+        {
+            const auto folder = root.getChildFile ("device-profile");
+            expect (folder.createDirectory());
+            const auto session = folder.getChildFile ("state.xml"), pluginsFile = folder.getChildFile ("plugins.xml");
+            auto makeAudio = []
+            {
+                auto backend = std::make_unique<LibraryAudioBackend>();
+                backend->addOutput ("USB stereo", 44100);
+                return backend;
+            };
+            PlayerController controller (makeAudio());
+            expect (controller.loadState (session, pluginsFile));
+            const auto original = controller.getAudioDeviceSettings().currentDevice;
+            auto spatial = controller.getSpatialSettings();
+            spatial.headphones = true;
+            spatial.mode = Spatial::Mode::virtualStereo;
+            spatial.speakerAngle = 52;
+            controller.setSpatialSettings (spatial);
+            SourceEffects vinyl;
+            vinyl.vinyl.fast = true;
+            vinyl.toggle (SourceDeck::vinyl);
+            controller.setSourceEffects (vinyl);
+            controller.setVolume (.35);
+            expect (controller.setOutputRouting ({ 3, 2 }).isEmpty());
+            expect (controller.setOutputPolicy ({ SampleRateMode::matchSource, true, false }).isEmpty());
+            auto result = controller.rememberDeviceProfile();
+            expect (result.wasOk(), result.getErrorMessage());
+            expect (controller.hasDeviceProfile());
+            controller.setVolume (.22);
+            expect (controller.selectOutputDevice ("USB stereo").isEmpty());
+            expect (! controller.hasDeviceProfile());
+            controller.setVolume (.5);
+            controller.setSpatialSettings ({});
+            controller.setSourceEffects ({});
+            expect (controller.setMonitorMode (MonitorMode::binaural).isEmpty());
+            expect (controller.setOutputLayout (OutputLayout::fiveOneTwo).isEmpty());
+            expect (controller.setOutputRouting ({ 1, 0 }).isEmpty());
+            expect (controller.setOutputPolicy ({}).isEmpty());
+            result = controller.rememberDeviceProfile();
+            expect (result.wasOk(), result.getErrorMessage());
+            expect (controller.saveState (session, pluginsFile));
+
+            PlayerController restored (makeAudio());
+            expect (restored.loadState (session, pluginsFile));
+            expect (restored.selectOutputDevice (original).isEmpty());
+            expect (dispatchPresetsUntil ([&] { return ! restored.isPresetApplyRunning(); }));
+            expect (restored.getAudioDeviceSettings().currentDevice == original, restored.getLastStatusMessage());
+            expect (restored.getMonitorMode() == MonitorMode::speakers);
+            expect (restored.getAudioDeviceSettings().outputRouting == std::vector<int> { 3, 2 });
+            expect (restored.getOutputPolicy().mode == SampleRateMode::matchSource && restored.getOutputPolicy().highQuality);
+            expect (restored.getSpatialSettings() == spatial);
+            expect (restored.getSourceEffects() == vinyl);
+            expectWithinAbsoluteError (restored.getViewState().volume, .22, .0001);
+            expect (restored.selectOutputDevice ("USB stereo").isEmpty());
+            expect (dispatchPresetsUntil ([&] { return ! restored.isPresetApplyRunning(); }));
+            expectWithinAbsoluteError (restored.getViewState().volume, .5, .0001);
+            expect (! restored.getSpatialSettings().headphones && ! restored.getSourceEffects().enabled);
+            expect (restored.getMonitorMode() == MonitorMode::binaural);
+            expect (restored.setOutputRouting ({ 0, 1 }).isEmpty());
+            expect (restored.selectSystemDefaultOutput().isEmpty());
+            expect (dispatchPresetsUntil ([&] { return ! restored.isPresetApplyRunning(); }));
+            expect (restored.getAudioDeviceSettings().followsSystemDefault);
+            expect (restored.saveState (session, pluginsFile));
+            auto switched = makeAudio();
+            auto* output = switched.get();
+            output->changeSystemDefault ("USB stereo");
+            PlayerController restarted (std::move (switched));
+            expect (restarted.loadState (session, pluginsFile));
+            expectWithinAbsoluteError (restarted.getViewState().volume, .5, .0001);
+            expect (restarted.getMonitorMode() == MonitorMode::binaural);
+            expect (restarted.getViewState().outputLayout == OutputLayout::fiveOneTwo);
+            expect (restarted.getAudioDeviceSettings().outputRouting == std::vector<int> { 1, 0 });
+            expect (! restarted.getSpatialSettings().headphones && ! restarted.getSourceEffects().enabled);
+            output->changeSystemDefault (original);
+            restarted.synchronizePlayback();
+            expect (dispatchPresetsUntil ([&] { return ! restarted.isPresetApplyRunning(); }));
+            expectWithinAbsoluteError (restarted.getViewState().volume, .22, .0001);
+            expect (restarted.getMonitorMode() == MonitorMode::speakers);
+            expect (restarted.getSpatialSettings() == spatial && restarted.getSourceEffects() == vinyl);
+            restarted.forgetDeviceProfile();
+            expect (! restarted.hasDeviceProfile());
+        }
+
+        beginTest ("Match source negotiates once, preserves playback on refusal and lets the user retry");
+        {
+            const auto file = root.getChildFile ("source-rate.wav");
+            std::unique_ptr<juce::OutputStream> output = file.createOutputStream();
+            auto writer = juce::WavAudioFormat().createWriterFor (output, juce::AudioFormatWriterOptions()
+                .withSampleRate (44100).withNumChannels (2).withBitsPerSample (16));
+            juce::AudioBuffer<float> pcm (2, 44100 * 2);
+            pcm.clear();
+            expect (writer && writer->writeFromAudioSampleBuffer (pcm, 0, pcm.getNumSamples()));
+            writer.reset();
+            auto audio = std::make_unique<LibraryAudioBackend>();
+            auto* backend = audio.get();
+            backend->supportedRates = { 44100, 48000 };
+            backend->rejectedRate = 44100;
+            PlayerController controller (std::move (audio));
+            controller.addFiles ({ file });
+            expect (controller.setPlaying (true));
+            expectWithinAbsoluteError (controller.getAudioDeviceSettings().currentSampleRate, 48000., .01);
+            auto policy = controller.getOutputPolicy();
+            policy.mode = SampleRateMode::matchSource;
+            expect (controller.setOutputPolicy (policy).isNotEmpty());
+            const auto changes = backend->setupChanges;
+            for (int tick = 0; tick < 10; ++tick) controller.synchronizePlayback();
+            expectEquals (backend->setupChanges, changes);
+            expect (controller.isPlaying());
+            expectWithinAbsoluteError (controller.getAudioDeviceSettings().currentSampleRate, 48000., .01);
+            backend->rejectedRate = 0;
+            expect (controller.setOutputPolicy (policy).isEmpty());
+            expectWithinAbsoluteError (controller.getAudioDeviceSettings().currentSampleRate, 44100., .01);
+            expect (controller.isPlaying());
+            expect (controller.setAudioSampleRate (48000).isEmpty());
+            controller.synchronizePlayback();
+            expect (controller.getOutputPolicy().mode == SampleRateMode::fixed);
+            expectWithinAbsoluteError (controller.getAudioDeviceSettings().currentSampleRate, 48000., .01);
         }
 
         beginTest ("missing plug-ins fail preflight without closing editors or changing the current chain");

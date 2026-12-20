@@ -51,10 +51,8 @@ OutputCalibrationComponent::OutputCalibrationComponent()
     };
     eqResponse.onEdit = [this] (const OutputEqualizer& eq)
     {
-        auto calibration = selectedCalibration();
-        calibration.equalizer = eq;
-        if (applyCalibration (calibration)) refreshEqBand (eq);
-        else eqResponse.setEqualizer (selectedCalibration().equalizer, sampleRate);
+        if (applyEqualizer (eq)) refreshEqBand (eq);
+        else eqResponse.setEqualizer (selectedEqualizer(), sampleRate);
     };
     const auto bindDial = [this] (ConsoleKnob& dial, Editor& editor, int places, bool isEq)
     {
@@ -190,14 +188,53 @@ void OutputCalibrationComponent::reveal (juce::Component& control)
 
 juce::AudioChannelSet::ChannelType OutputCalibrationComponent::selectedChannel() const
 {
+    if (headphoneEq) return juce::AudioChannelSet::unknown;
     const auto index = channel.getSelectedItemIndex();
     return index >= 0 && index < channels.size() ? channels.getTypeOfChannel (index) : juce::AudioChannelSet::unknown;
+}
+
+void OutputCalibrationComponent::updateCalibrationMode()
+{
+    const bool headphones = headphoneEq.has_value();
+    setTitle (headphones ? "Headphone EQ" : "Room Calibration");
+    eqResponse.setTitle (headphones ? "Headphone EQ response" : "Speaker EQ response");
+    eqBypass.setTitle (headphones ? "Bypass headphone equalizer" : "Bypass speaker equalizer");
+    eqBypass.setTooltip (headphones ? "Toggle EQ bypass for both ears" : "Toggle EQ bypass for the selected speaker");
+    for (auto* control : std::array<juce::Component*, 16> {
+             &channelLabel, &channel, &trimLabel, &trimDial, &trim, &delayLabel, &delayDial, &delay, &polarity,
+             &signalLabel, &signalKind, &levelLabel, &level, &frequencyLabel, &frequency, &startStop })
+        control->setVisible (! headphones);
+    resized();
+    viewport.setViewPosition (0, 0);
+}
+
+void OutputCalibrationComponent::setHeadphoneState (const OutputEqualizer& next, double outputSampleRate)
+{
+    const juce::ScopedValueSetter<bool> guard (refreshing, true);
+    const auto modeChanged = ! headphoneEq;
+    const auto rateChanged = ! juce::exactlyEqual (sampleRate, outputSampleRate);
+    sampleRate = outputSampleRate;
+    if (headphoneEq != next)
+    {
+        headphoneEq = next;
+        testSignal = {};
+        if (modeChanged) updateCalibrationMode();
+        refreshChannel();
+        refreshTest();
+    }
+    else if (rateChanged) eqResponse.setEqualizer (next, sampleRate);
 }
 
 void OutputCalibrationComponent::setState (OutputLayout layout, const std::vector<OutputChannelCalibration>& next,
                                            CalibrationTestSignal signal, double outputSampleRate)
 {
     const juce::ScopedValueSetter<bool> guard (refreshing, true);
+    const bool modeChanged = headphoneEq.has_value();
+    if (modeChanged)
+    {
+        headphoneEq.reset();
+        updateCalibrationMode();
+    }
     const auto nextChannels = toAudioChannelSet (layout);
     const auto previousChannel = selectedChannel();
     const auto changed = nextChannels != channels;
@@ -222,7 +259,7 @@ void OutputCalibrationComponent::setState (OutputLayout layout, const std::vecto
         || ! juce::exactlyEqual (signal.levelDbFS, testSignal.levelDbFS)
         || ! juce::exactlyEqual (signal.frequencyHz, testSignal.frequencyHz);
     testSignal = signal;
-    if (changed || calibrationChanged) refreshChannel();
+    if (modeChanged || changed || calibrationChanged) refreshChannel();
     else if (rateChanged) eqResponse.setEqualizer (selectedCalibration().equalizer, sampleRate);
     if (signal.kind != CalibrationTestSignal::Kind::off && testChanged)
     {
@@ -237,11 +274,12 @@ void OutputCalibrationComponent::setState (OutputLayout layout, const std::vecto
         if (levelUnchanged) level.setText (juce::String (signal.levelDbFS, 1), false);
         if (frequencyUnchanged) frequency.setText (juce::String (signal.frequencyHz, 0), false);
     }
-    if (testChanged || changed) refreshTest();
+    if (modeChanged || testChanged || changed) refreshTest();
 }
 
 bool OutputCalibrationComponent::selectSpeaker (juce::AudioChannelSet::ChannelType speaker)
 {
+    if (headphoneEq) return false;
     const auto index = channels.getChannelIndexForType (speaker);
     if (index < 0) return false;
     if (selectedChannel() == speaker) return true;
@@ -321,17 +359,19 @@ void OutputCalibrationComponent::refreshChannel()
     delay.setText (juce::String (value.delayMs, 2), false);
     polarity.setToggleState (value.inverted, juce::dontSendNotification);
     polarity.setButtonText (value.inverted ? "Polarity: inverted" : "Polarity: normal");
-    refreshEqBand (value.equalizer);
+    const auto eq = headphoneEq.value_or (value.equalizer);
+    refreshEqBand (eq);
     eqResponse.cancelGesture();
     eqResponse.setSelectedBand (selectedEqBand);
-    eqResponse.setEqualizer (value.equalizer, sampleRate);
+    eqResponse.setEqualizer (eq, sampleRate);
+    const bool available = headphoneEq || value.channel != juce::AudioChannelSet::unknown;
     for (auto* control : std::array<juce::Component*, 12> {
         &trim, &delay, &polarity, &eqBand, &eqType, &eqBandBypass, &eqBypass, &eqFrequency, &eqQ,
         &signalKind, &level, &startStop })
-        control->setEnabled (value.channel != juce::AudioChannelSet::unknown);
+        control->setEnabled (available);
     for (auto* dial : { &trimDial, &delayDial, &freqDial, &qDial })
-        dial->setEnabled (value.channel != juce::AudioChannelSet::unknown);
-    eqResponse.setEnabled (value.channel != juce::AudioChannelSet::unknown);
+        dial->setEnabled (available);
+    eqResponse.setEnabled (available);
 }
 
 void OutputCalibrationComponent::refreshEqBand (const OutputEqualizer& equalizer)
@@ -339,7 +379,7 @@ void OutputCalibrationComponent::refreshEqBand (const OutputEqualizer& equalizer
     const auto& band = equalizer.bands[static_cast<size_t> (selectedEqBand)];
     updateEqTypeButton (band.type);
     refreshEqBypass (equalizer);
-    const bool enableGain = selectedChannel() != juce::AudioChannelSet::unknown && band.usesGain();
+    const bool enableGain = (headphoneEq || selectedChannel() != juce::AudioChannelSet::unknown) && band.usesGain();
     gainDial.setEnabled (enableGain);
     eqGain.setEnabled (enableGain);
     eqGainLabel.setEnabled (enableGain);
@@ -364,7 +404,9 @@ void OutputCalibrationComponent::updateEqTypeButton (OutputEqType type)
 {
     const auto name = EqControls::typeName (type);
     const auto label = eqType.getWidth() >= 100 ? name : EqControls::abbreviation (type);
-    eqType.setButtonText (eqType.getWidth() >= 58 ? label + juce::String::fromUTF8 (" ▾") : label);
+    eqType.setButtonText (label);
+    JuceSkinAdapter::setButtonMark (eqType, eqType.getWidth() >= 58 ? JuceSkinAdapter::ButtonMark::menu
+                                                                    : JuceSkinAdapter::ButtonMark::none);
     eqType.setTooltip ("Change filter type (" + name + ")");
 }
 
@@ -372,18 +414,18 @@ void OutputCalibrationComponent::showEqTypeMenu()
 {
     if (!commitEqualizer()) return;
     const auto index = static_cast<size_t> (selectedEqBand);
-    EqControls::showTypeMenu (eqType, selectedCalibration().equalizer.bands[index].type,
+    EqControls::showTypeMenu (eqType, selectedEqualizer().bands[index].type,
         [safe = juce::Component::SafePointer<OutputCalibrationComponent> (this),
          speaker = selectedChannel(), index] (OutputEqType type)
         {
             if (!safe || safe->selectedChannel() != speaker || static_cast<size_t> (safe->selectedEqBand) != index)
                 return;
-            auto value = safe->selectedCalibration();
-            value.equalizer.bands[index].type = type;
-            if (!safe->applyCalibration (value)) return;
+            auto eq = safe->selectedEqualizer();
+            eq.bands[index].type = type;
+            if (!safe->applyEqualizer (eq)) return;
             safe->eqResponse.cancelGesture();
-            safe->eqResponse.setEqualizer (value.equalizer, safe->sampleRate);
-            safe->refreshEqBand (value.equalizer);
+            safe->eqResponse.setEqualizer (eq, safe->sampleRate);
+            safe->refreshEqBand (eq);
         });
 }
 
@@ -398,7 +440,7 @@ void OutputCalibrationComponent::selectEqBand()
     }
     selectedEqBand = next;
     eqResponse.setSelectedBand (selectedEqBand);
-    refreshEqBand (selectedCalibration().equalizer);
+    refreshEqBand (selectedEqualizer());
 }
 
 void OutputCalibrationComponent::showError (juce::String message)
@@ -430,9 +472,9 @@ bool OutputCalibrationComponent::commitCalibration()
 
 bool OutputCalibrationComponent::commitEqualizer()
 {
-    if (refreshing || selectedChannel() == juce::AudioChannelSet::unknown) return false;
-    auto value = selectedCalibration();
-    auto& band = value.equalizer.bands[static_cast<size_t> (selectedEqBand)];
+    if (refreshing || (! headphoneEq && selectedChannel() == juce::AudioChannelSet::unknown)) return false;
+    auto eq = selectedEqualizer();
+    auto& band = eq.bands[static_cast<size_t> (selectedEqBand)];
     const auto hz = numberInRange (eqFrequency.getText(), minimumOutputEqFrequencyHz, maximumOutputEqFrequencyHz);
     const auto q = numberInRange (eqQ.getText(), minimumOutputEqQ, maximumOutputEqQ);
     if (! hz) { showError ("EQ frequency: enter 20 to 20000 Hz."); return false; }
@@ -446,8 +488,8 @@ bool OutputCalibrationComponent::commitEqualizer()
     }
     if (eqFrequency.getText() != juce::String (band.frequencyHz, 2)) band.frequencyHz = *hz;
     if (eqQ.getText() != juce::String (band.q, 3)) band.q = *q;
-    if (! applyCalibration (value)) return false;
-    eqResponse.setEqualizer (value.equalizer, sampleRate);
+    if (! applyEqualizer (eq)) return false;
+    eqResponse.setEqualizer (eq, sampleRate);
     freqDial.setValue (band.frequencyHz);
     gainDial.setValue (band.usesGain() ? band.gainDb : 0.0);
     qDial.setValue (band.q);
@@ -457,17 +499,38 @@ bool OutputCalibrationComponent::commitEqualizer()
 
 void OutputCalibrationComponent::toggleEqualizerBypass (juce::TextButton& button)
 {
-    auto value = selectedCalibration();
-    auto& bypassed = &button == &eqBypass ? value.equalizer.bypassed
-                                          : value.equalizer.bands[static_cast<size_t> (selectedEqBand)].bypassed;
+    auto eq = selectedEqualizer();
+    auto& bypassed = &button == &eqBypass ? eq.bypassed : eq.bands[static_cast<size_t> (selectedEqBand)].bypassed;
     bypassed = button.getToggleState();
-    if (applyCalibration (value))
+    if (applyEqualizer (eq))
     {
-        eqResponse.setEqualizer (value.equalizer, sampleRate);
+        eqResponse.setEqualizer (eq, sampleRate);
         refreshTest();
     }
-    else value = selectedCalibration();
-    refreshEqBypass (value.equalizer);
+    else eq = selectedEqualizer();
+    refreshEqBypass (eq);
+}
+
+OutputEqualizer OutputCalibrationComponent::selectedEqualizer() const
+{
+    return headphoneEq ? *headphoneEq : selectedCalibration().equalizer;
+}
+
+bool OutputCalibrationComponent::applyEqualizer (const OutputEqualizer& eq)
+{
+    if (! headphoneEq)
+    {
+        auto value = selectedCalibration();
+        value.equalizer = eq;
+        return applyCalibration (value);
+    }
+    if (*headphoneEq != eq && onHeadphoneChange)
+    {
+        const auto result = onHeadphoneChange (eq);
+        if (result.failed()) { showError (result.getErrorMessage()); return false; }
+    }
+    headphoneEq = eq;
+    return true;
 }
 
 bool OutputCalibrationComponent::applyCalibration (const OutputChannelCalibration& value)
@@ -551,7 +614,8 @@ void OutputCalibrationComponent::refreshTest()
     startStop.setButtonText (active ? "Stop test" : "Start test");
     frequency.setEnabled (selectedChannel() != juce::AudioChannelSet::unknown && signalKind.getSelectedId() == 2);
     const auto speaker = active ? testSignal.channel : selectedChannel();
-    status.setText (speaker == juce::AudioChannelSet::unknown ? "No output speaker available."
+    status.setText (headphoneEq ? juce::String::fromUTF8 ("Linked L/R · Saved per device")
+        : speaker == juce::AudioChannelSet::unknown ? "No output speaker available."
         : (active ? "Testing: " : "Ready: ") + juce::AudioChannelSet::getChannelTypeName (speaker), juce::dontSendNotification);
     status.setTitle (status.getText());
     status.setTooltip (status.getText());
@@ -565,14 +629,31 @@ void OutputCalibrationComponent::resized()
     if (adapter == nullptr) return;
     SkinRenderContext context;
     context.bounds = getLocalBounds().toFloat();
-    auto layout = adapter->rowLayoutFor (*this, SkinRenderTarget::outputCalibration, context);
+    const auto resolve = [&]
+    {
+        auto row = adapter->rowLayoutFor (*this, SkinRenderTarget::outputCalibration, context);
+        if (row && headphoneEq)
+        {
+            // Keep each skin's band controls and response graph together without the speaker rows.
+            juce::Rectangle<float> eq;
+            for (const auto& [name, area] : row->slots)
+                if (name.startsWith ("calibration.eq")) eq = eq.getUnion (area);
+            for (auto& [name, area] : row->slots)
+                if (name.startsWith ("calibration.eq")) area.translate (0, -eq.getY());
+            auto& footer = row->slots["calibration.status"];
+            footer.setY (eq.getHeight() + row->rowGap);
+            row->rowHeight = footer.getBottom();
+        }
+        return row;
+    };
+    auto layout = resolve();
     if (! layout) return;
     auto width = getWidth();
     if (juce::roundToInt (layout->rowHeight) > getHeight())
     {
         width = juce::jmax (0, width - viewport.getScrollBarThickness());
         context.bounds.setWidth (static_cast<float> (width));
-        layout = adapter->rowLayoutFor (*this, SkinRenderTarget::outputCalibration, context);
+        layout = resolve();
         if (! layout) return;
     }
     content.setSize (width, juce::roundToInt (layout->rowHeight));
@@ -618,7 +699,7 @@ void OutputCalibrationComponent::resized()
     for (int i = 1; i <= eqBand.getNumItems(); ++i)
         eqBand.changeItemText (i, (selector.getWidth() < 88 ? "#" : "Band ") + juce::String (i));
     eqBand.setSelectedItemIndex (selectedEqBand, juce::dontSendNotification);
-    updateEqTypeButton (selectedCalibration().equalizer.bands[static_cast<size_t> (selectedEqBand)].type);
+    updateEqTypeButton (selectedEqualizer().bands[static_cast<size_t> (selectedEqBand)].type);
 
     struct DialPlacement { ConsoleKnob& dial; Editor& field; juce::Label& label; };
     for (auto placement : std::array<DialPlacement, 5> {{
@@ -640,11 +721,12 @@ void OutputCalibrationComponent::resized()
             label.setBounds (labelArea);
         }
         else dial.setBounds ({});
-        dial.setVisible (!dial.getBounds().isEmpty());
+        const bool acoustic = &dial == &trimDial || &dial == &delayDial;
+        dial.setVisible (! dial.getBounds().isEmpty() && (! headphoneEq || ! acoustic));
         dial.applySkin (*this, SkinRenderTarget::outputCalibration, {}, {}, {});
         const auto neutral = adapter->colourTokenFor (*this, SkinRenderTarget::outputCalibration, "colors.console.bevel",
                                                       findColour (juce::Label::textColourId).withMultipliedAlpha (0.6f));
-        dial.setAccent (&dial == &trimDial || &dial == &delayDial ? neutral : eqResponse.bandColour (selectedEqBand));
+        dial.setAccent (acoustic ? neutral : eqResponse.bandColour (selectedEqBand));
     }
     for (auto* editor : { &trim, &delay, &level, &frequency, &eqFrequency, &eqGain, &eqQ })
         adapter->configureTextEditor (*editor);

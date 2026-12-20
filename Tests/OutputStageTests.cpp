@@ -8,6 +8,7 @@
 #include "ui/OutputStageComponent.h"
 #include "ui/OutputSpeakerPosition.h"
 #include "ui/SpatialRoomView.h"
+#include "ui/SignalPath.h"
 
 #include <algorithm>
 #include <cmath>
@@ -132,31 +133,52 @@ public:
             expectEquals (OutputStageComponent::deviceFormat (state), juce::String::fromUTF8 ("44.1 kHz · Stereo"));
             state.audioSampleRate = 22050;
             expectEquals (OutputStageComponent::deviceFormat (state), juce::String::fromUTF8 ("22.05 kHz · Stereo"));
-            state.outputLayout = OutputLayout::fiveOneTwo;
+            state.deviceOutputLayout = state.outputLayout = OutputLayout::fiveOneTwo;
             state.audioSampleRate = 48000;
             expectEquals (OutputStageComponent::deviceFormat (state), juce::String::fromUTF8 ("48 kHz · 5.1.2"));
 
             Spatial::Monitor monitor;
             Spatial::Parameters settings;
-            settings.headphones = true;
-            settings.mode = Spatial::Mode::virtualStereo;
             monitor.input = Spatial::Input::stereo;
-            const auto rendering = [&] { return OutputStageComponent::renderingDescription (state, monitor, settings); };
+            const auto rendering = [&] { return OutputStageComponent::rendering (state, monitor, settings); };
             state.isPlaying = true;
-            expect (rendering().isEmpty());
-            state.outputLayout = OutputLayout::stereo;
-            expectEquals (rendering(), juce::String ("HRTF"));
-            settings.mode = Spatial::Mode::direct;
-            expect (rendering().isEmpty());
+            expect (! rendering().binaural);
+            state.deviceOutputLayout = state.outputLayout = OutputLayout::stereo;
+            state.monitorMode = MonitorMode::before;
+            expect (rendering().binaural);
+            settings.mode = Spatial::Mode::point;
+            expect (rendering().transform.isNotEmpty());
+            settings.bypassed = true;
+            expect (rendering().transform.isEmpty() && rendering().binaural);
+            settings.monitorBypassed = true;
+            settings.bypassed = false;
+            expect (rendering().transform.isNotEmpty() && ! rendering().binaural);
+            settings.monitorBypassed = false;
             monitor.input = Spatial::Input::objects;
-            expect (rendering().isEmpty());
+            expect (! rendering().binaural);
             monitor.binaural = true;
             monitor.layout = OutputLayout::sevenOneFour;
-            expectEquals (rendering(), juce::String ("7.1.4 HRTF"));
+            const auto bed = rendering();
             monitor.native = true;
-            expectEquals (rendering(), juce::String ("Native HRTF"));
+            expect (bed.binaural && rendering().binaural && rendering().monitor != bed.monitor);
+            state.availableOutputChannels = 2;
+            state.outputLayout = OutputLayout::sevenOneTwo;
+            for (const auto mode : { MonitorMode::apple, MonitorMode::binaural })
+            {
+                state.monitorMode = mode;
+                expectEquals (OutputStageComponent::deviceFormat (state), juce::String::fromUTF8 ("48 kHz · Stereo"));
+                expect (rendering().binaural && rendering().monitor != bed.monitor);
+                settings.monitorBypassed = true;
+                expect (! rendering().binaural);
+                settings.monitorBypassed = false;
+            }
             state.isPlaying = false;
-            expect (rendering().isEmpty());
+            const auto console = makeDefaultConsoleState();
+            SignalPath::Inputs inputs (state, console);
+            inputs.monitor = monitor;
+            inputs.spatial = settings;
+            const auto paused = SignalPath::overview (inputs, {}, -1).listeningFormat;
+            expect (paused == OutputStageComponent::deviceFormat (state));
         }
 
         beginTest ("Default compiles and renders compact dB meters for every actual output layout");

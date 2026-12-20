@@ -1,4 +1,5 @@
 #include "PresetControls.h"
+#include "ui/SkinMenu.h"
 
 PresetControls::PresetControls (juce::String nounToUse) : noun (std::move (nounToUse)), lifetime (&selector)
 {
@@ -18,7 +19,6 @@ PresetControls::PresetControls (juce::String nounToUse) : noun (std::move (nounT
         report (result);
         refreshSelection();
     };
-    actions.onClick = [this] { showActions(); };
     refreshSelection();
 }
 
@@ -150,7 +150,7 @@ void PresetControls::beginAction (Action action)
         if (action == Action::duplicate && name.isNotEmpty()) name += " copy";
         selector.setText (name, juce::dontSendNotification);
         selector.setTooltip ("Enter a name and press Return to save; Escape cancels.");
-        setActionsPresentation ("Save...", "save", "Name actions: save, edit or cancel");
+        setActionsPresentation ("Save", "save", "Save name. Right-click for options. Escape cancels.");
         prepareNameEditor();
         if (selector.isShowing()) selector.showEditor();
         return;
@@ -173,7 +173,7 @@ void PresetControls::submitDraft()
     if (name.isEmpty())
     {
         report (juce::Result::fail ("Enter a name to save this " + noun.toLowerCase() + "."));
-        setActionsPresentation ("Retry...", "retry", "Name actions: retry saving, edit or cancel");
+        setActionsPresentation ("Retry", "retry", "Click to retry saving. Right-click for options. Escape cancels.");
         return;
     }
     const auto result = onAction ? onAction (*pendingAction, selectedId, name)
@@ -181,7 +181,7 @@ void PresetControls::submitDraft()
     if (result.failed())
     {
         report (result);
-        setActionsPresentation ("Retry...", "retry", "Name actions: retry saving, edit or cancel");
+        setActionsPresentation ("Retry", "retry", "Click to retry saving. Right-click for options. Escape cancels.");
         return;
     }
     pendingAction.reset();
@@ -216,10 +216,21 @@ bool PresetControls::keyPressed (const juce::KeyPress& key, juce::Component* ori
     return true;
 }
 
-void PresetControls::showActions()
+void PresetControls::showActions (bool secondaryClick)
 {
+    if (pendingAction && ! secondaryClick)
+    {
+        if (const auto draft = captureEditingState())
+        {
+            for (auto* child : selector.getChildren())
+                if (auto* label = dynamic_cast<juce::Label*> (child)) label->hideEditor (true);
+            selector.setText (draft->text, juce::dontSendNotification);
+        }
+        submitDraft();
+        return;
+    }
+
     juce::PopupMenu menu;
-    menu.setLookAndFeel (&actions.getLookAndFeel());
     if (pendingAction)
     {
         menu.addItem (20, "Save name");
@@ -241,11 +252,12 @@ void PresetControls::showActions()
         menu.addItem (7, "Export...", saved);
     }
     const auto safe = lifetime;
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&actions), [this, safe] (int result)
+    SkinMenu::show (std::move (menu), juce::PopupMenu::Options().withTargetComponent (&actions), [this, safe] (int result)
     {
         if (safe == nullptr) return;
         if (result >= 1 && result <= 7) beginAction (static_cast<Action> (result - 1));
         if (result == 8) revertToSaved();
+        if (! pendingAction) return;
         if (result == 20) submitDraft();
         if (result == 21) selector.showEditor();
         if (result == 22) cancelDraft();

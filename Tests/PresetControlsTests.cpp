@@ -111,7 +111,11 @@ public:
         expectEquals (presets.selector.getText(), juce::String ("Desk"));
         presets.setEnabled (true);
         actionResult = juce::Result::ok();
-        submitName ("Evening headphones");
+        presets.selector.setText ("Evening headphones", juce::dontSendNotification);
+        const auto beforeRetry = actionCount;
+        presets.actions.triggerClick();
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (40);
+        expectEquals (actionCount, beforeRetry + 1);
         expect (! presets.isEditingName());
         expectEquals (named, juce::String ("Evening headphones"));
         expectEquals (presets.actions.getProperties()[SkinComponentBindings::iconNameProperty].toString(), juce::String ("more"));
@@ -134,7 +138,7 @@ public:
         expect (presets.isEditingName());
         presets.cancelEditing();
 
-        beginTest ("opening Actions and choosing Cancel with the mouse never saves a name draft");
+        beginTest ("Right-clicking Save lets the user cancel without writing a draft");
         {
             struct MenuLookAndFeel final : juce::LookAndFeel_V4
             {
@@ -154,7 +158,7 @@ public:
                 if (auto* label = dynamic_cast<juce::Label*> (child))
                     if (auto* editor = label->getCurrentTextEditor()) editor->setText ("Cancelled mouse draft", false);
             const auto beforeCancel = actionCount;
-            const auto click = [&] (juce::Component& target)
+            const auto click = [&] (juce::Component& target, int button = juce::ModifierKeys::leftButtonModifier)
             {
                 const auto point = nameRoot.getLocalPoint (&target, target.getLocalBounds().getCentre()).toFloat();
                 expect (nameRoot.getComponentAt (point) == &target);
@@ -162,16 +166,16 @@ public:
                 auto* peer = nameRoot.getPeer();
                 const juce::ScopedValueSetter<juce::ModifierKeys> modifiers (juce::ModifierKeys::currentModifiers, {});
                 peer->handleMouseEvent (juce::MouseInputSource::InputSourceType::mouse, point, {}, 0, 0, time);
-                juce::ModifierKeys::currentModifiers = juce::ModifierKeys::leftButtonModifier;
+                juce::ModifierKeys::currentModifiers = button;
                 peer->handleMouseEvent (juce::MouseInputSource::InputSourceType::mouse, point,
-                                       juce::ModifierKeys::leftButtonModifier, 0, 0, time + 1);
+                                       button, 0, 0, time + 1);
                 juce::ModifierKeys::currentModifiers = {};
                 peer->handleMouseEvent (juce::MouseInputSource::InputSourceType::mouse, point, {}, 0, 0, time + 2);
                 juce::MessageManager::getInstance()->runDispatchLoopUntil (30);
             };
-            click (presets.actions);
+            click (presets.actions, juce::ModifierKeys::rightButtonModifier);
             // The modal Label editor consumes the first click while ending text input.
-            if (juce::Component::getCurrentlyModalComponent() == nullptr) click (presets.actions);
+            if (juce::Component::getCurrentlyModalComponent() == nullptr) click (presets.actions, juce::ModifierKeys::rightButtonModifier);
             auto* menu = juce::Component::getCurrentlyModalComponent();
             expect (menuLookAndFeel.captions == juce::StringArray { "Save name", "Edit name...", "Cancel name edit" });
             const juce::Component::SafePointer<juce::Component> cancel (

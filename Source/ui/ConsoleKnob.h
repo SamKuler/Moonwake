@@ -15,6 +15,13 @@ public:
                                                            const juce::Slider& control);
     [[nodiscard]] double getValue() const { return dial.getValue(); }
     void setAccent (juce::Colour);
+    void setHelp (const juce::String& text)
+    {
+        setDescription (text);
+        dial.setTooltip (text + " Double-click to reset.");
+        readout.setTooltip (text);
+    }
+    void useInlineReadout();
     void applySkin (const juce::Component& owner, SkinRenderTarget target,
                     juce::StringRef knobSlot, juce::StringRef fieldSlot, juce::StringRef labelSlot);
     void resized() override;

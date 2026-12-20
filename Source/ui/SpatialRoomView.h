@@ -8,6 +8,9 @@
 #include <span>
 #include <vector>
 
+class JuceSkinAdapter;
+namespace juce { class Component; class TextButton; }
+
 namespace SpatialRoom
 {
 inline constexpr PlotCamera home { -0.24f, 0.62f, 1.0f };
@@ -20,7 +23,25 @@ inline PlotCamera dragRoom (PlotCamera start, float dx, float dy)
     PlotCameraControls::orbit (result, start, -dx, -dy);
     return result;
 }
-enum class Mode { speakers, objects, combined };
+enum class Mode { speakers, objects, combined, panner };
+
+namespace InspectorLayout
+{
+inline constexpr int inset = 12, gutter = 8, vertical = 8, rowHeight = 28, gap = 4;
+
+// The viewport reserves the scrollbar gutter even on pages that fit.
+inline juce::Rectangle<int> content (juce::Rectangle<int> area)
+{
+    return area.withTrimmedLeft (inset).withTrimmedRight (inset - gutter).reduced (0, vertical);
+}
+
+inline juce::Rectangle<int> row (juce::Rectangle<int>& area, int height = rowHeight)
+{
+    auto result = area.removeFromTop (height);
+    area.removeFromTop (gap);
+    return result;
+}
+}
 
 struct Style
 {
@@ -28,6 +49,14 @@ struct Style
     juce::Font title { font }, heading { font }, gain { font }, peak { font };
     juce::Colour ink, muted, well, surface, bed, height, bass, hold, clip;
 };
+
+Style mixerStyle (const JuceSkinAdapter&, const juce::Component& mixer, juce::TextButton& action);
+
+inline juce::Colour objectColour (const Style& style, uint64_t id)
+{
+    const auto hue = style.height.withRotatedHue (.33f + static_cast<float> (id % 256) * .2763932f);
+    return style.well.contrasting (hue, .5f);
+}
 
 struct Speaker
 {
@@ -50,10 +79,13 @@ public:
           Mode = Mode::speakers);
     bool matches (juce::Rectangle<int>, PlotCamera, const juce::Font&, Mode = Mode::speakers) const;
     juce::Point<float> project (Position) const;
+    Position reference() const { return mode == Mode::panner ? listener : seat; }
     int speakerAt (juce::Point<float>) const;
     juce::Point<float> bearing (float yawDegrees, float radius) const;
     float listenerYaw (juce::Point<float> cursor) const;
-    juce::Rectangle<int> fieldBounds() const { return field; }
+    juce::Rectangle<int> fieldBounds() const { return bounds; }
+    bool containsOverlayPoint (juce::Point<float> p) const { return overlay.containsPoint (p.toInt()); }
+    void clipOverlay (juce::Graphics& g) const { g.reduceClipRegion (overlay); }
 
     Position onHorizontalPlane (juce::Point<float> p, Position anchor) const
     {
@@ -84,6 +116,7 @@ public:
 private:
     static constexpr float focalLength = 7.0f;
     static constexpr float planThreshold = .12f;
+    static constexpr int meterInset = 98;
     struct PlacedSpeaker
     {
         Speaker speaker;
@@ -97,11 +130,15 @@ private:
     };
 
     void placeLabels();
+    static bool usesSideColumns (Mode view, size_t count)
+    {
+        return view == Mode::objects || view == Mode::combined || (count > 0 && (count != 2 || view == Mode::panner));
+    }
     void drawObjects (juce::Graphics&, const Style&, std::span<const ObjectAudio::Point>) const;
     float planeTilt (float y) const { return rotation.pitch.mat10 - y / focalLength; }
     Position viewPoint (Position) const;
     juce::Rectangle<int> bounds;
-    juce::Rectangle<int> field;
+    juce::RectangleList<int> overlay;
     PlotCameraControls::Rotation rotation;
     PlotCamera camera;
     juce::Font font;

@@ -543,6 +543,7 @@ set(MOONWAKE_SOURCES
     Source/ui/PlaylistImportReview.cpp
     Source/ui/LibraryMetadataEditor.cpp
     Source/ui/SignalPath.cpp
+    Source/ui/SignalPathMenu.cpp
     Source/ui/settings/MusicDirectoriesPanel.cpp
     Source/ui/PlaylistGridComponent.cpp
     Source/ui/SkinTableListBox.cpp
@@ -570,6 +571,7 @@ set(MOONWAKE_SOURCES
     Source/ui/ConsoleMixerComponent.cpp
     Source/ui/SpeakerRoomComponent.cpp
     Source/ui/SpatialSpeakerSetup.cpp
+    Source/ui/ObjectInspector.cpp
     Source/ui/SpatialRoomView.cpp
     Source/ui/SpatialControls.cpp
     Source/ui/SpatialSourceOverlay.cpp
@@ -1122,6 +1124,7 @@ add_executable(MoonwakeTests
         Source/ui/PlaylistImportReview.cpp
         Source/ui/LibraryMetadataEditor.cpp
         Source/ui/SignalPath.cpp
+        Source/ui/SignalPathMenu.cpp
         Source/ui/settings/MusicDirectoriesPanel.cpp
         Source/ui/PlaylistGridComponent.cpp
         Source/ui/SkinTableListBox.cpp
@@ -1149,6 +1152,7 @@ add_executable(MoonwakeTests
         Source/ui/ConsoleMixerComponent.cpp
         Source/ui/SpeakerRoomComponent.cpp
         Source/ui/SpatialSpeakerSetup.cpp
+        Source/ui/ObjectInspector.cpp
         Source/ui/SpatialRoomView.cpp
         Source/ui/SpatialControls.cpp
         Source/ui/SpatialSourceOverlay.cpp
@@ -1241,6 +1245,7 @@ add_executable(MoonwakeTests
         Tests/DsdAudioFormatTests.cpp
         Tests/ExclusiveOutputTests.cpp
         Tests/DopOutputTests.cpp
+        Tests/SignalPathTests.cpp
         Tests/SessionBackupTests.cpp
         Tests/ListeningStatsTests.cpp
         Tests/CueSheetTests.cpp

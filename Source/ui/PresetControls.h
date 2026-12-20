@@ -35,14 +35,20 @@ public:
     [[nodiscard]] bool isEditingName() const noexcept { return pendingAction.has_value(); }
 
     juce::ComboBox selector;
-    juce::TextButton actions { "Actions" };
+    struct ActionsButton final : juce::TextButton
+    {
+        explicit ActionsButton (PresetControls& controls) : TextButton ("Actions"), owner (controls) {}
+        void clicked (const juce::ModifierKeys& mods) override { owner.showActions (mods.isPopupMenu()); }
+        PresetControls& owner;
+    };
+    ActionsButton actions { *this };
     std::function<juce::Result (const juce::String& id)> onApply;
     std::function<juce::Result (Action, const juce::String& id, const juce::String& name)> onAction;
     std::function<void (const juce::String&)> onError;
 
 private:
     bool keyPressed (const juce::KeyPress&, juce::Component*) override;
-    void showActions();
+    void showActions (bool secondaryClick);
     void submitDraft();
     void refreshSelection();
     void setActionsPresentation (const juce::String& text, const juce::String& icon, const juce::String& tooltip);

@@ -1,4 +1,7 @@
 #include "SpeakerRoomComponent.h"
+#include "SignalPath.h"
+#include "ConsoleActions.h"
+#include "EqControls.h"
 #include "ConsoleMixerComponent.h"
 #include "ConsoleLayout.h"
 #include "JuceSkinAdapter.h"
@@ -7,8 +10,10 @@
 #include "SpatialControls.h"
 #include "SkinScrollViewport.h"
 #include "SpatialSpeakerSetup.h"
+#include "ObjectInspector.h"
 #include "SpatialSourceOverlay.h"
-#include "audio/SpatialHeadphones.h"
+#include "audio/MonitorMode.h"
+#include "audio/SpatialUpmixer.h"
 #include "skin/SkinComponentBindings.h"
 
 #include <algorithm>
@@ -20,21 +25,49 @@ namespace
 constexpr auto mixerTarget = SkinRenderTarget::channelMixer;
 using ConsoleLayout::tabWidth;
 using ConsoleLayout::toolbarHeight;
-constexpr int captionHeight = 26, footerHeight = 30;
+constexpr int captionHeight = 36, footerHeight = 30;
+constexpr int sideBySideMeterWidth = 484;
 using SpatialRoom::home;
 using SpatialRoom::Mode;
+using SetupPage = SpatialSpeakerSetup::Page;
+
+void updateScenePower (juce::TextButton& button, bool bypassed)
+{
+    EqControls::setPower (button, ! bypassed);
+    button.setTitle (bypassed ? "Resume scene" : "Bypass scene");
+    button.setTooltip (button.getTitle() + ". Panning, upmix and position edits change together. "
+                       "Object mute, solo, trim and headphone monitoring stay independent.");
+}
 }
 
 struct SpeakerRoomComponent::Editor
 {
-    explicit Editor (ConsoleMixerComponent& owner) : controls (owner, style), mapping (owner, owner.controller, style) {}
+    explicit Editor (ConsoleMixerComponent& owner) : controls (owner, style), mapping (owner, owner.controller, style), inspector (style) {}
     SpatialRoom::Style style;
     SpatialControls controls;
     SpatialSpeakerSetup mapping;
+    SetupPage setupPage = SetupPage::positions;
+    ObjectInspector inspector;
+    ObjectAudio::ObjectMix objectMix;
+    ObjectAudio::Scene displayed;
+    std::optional<uint64_t> selectedObject;
+    std::optional<ObjectAudio::Point> grabbed;
+    std::optional<juce::Point<float>> mapCursor;
+    juce::Point<float> grabOffset;
     juce::Component sidebar;
     SkinScrollViewport viewport { "Spatial controls" };
-    juce::TextButton setup { "Edit speakers" };
-    bool restoreObjects = false, viewChosen = false;
+    juce::TextButton setup { "Placement" };
+    std::optional<OutputLayout> mix;
+    MonitorMode mode = MonitorMode::speakers;
+    bool postMaster() const { return isPostMonitor (mode); }
+    OutputLayout monitorLayout (OutputLayout layout) const
+    {
+        return mode == MonitorMode::binaural && layout == OutputLayout::dualMono ? OutputLayout::stereo : layout;
+    }
+    juce::String trackId;
+    bool restoreObjects = false;
+    bool manualView = false, sourceMonitor = false, nativeView = false;
+    Spatial::Renderer renderer = Spatial::Renderer::automatic;
     SpatialSourceOverlay overlay;
     ListenerOverlay listener;
     bool turning = false;
@@ -42,11 +75,29 @@ struct SpeakerRoomComponent::Editor
     SourceMonitorReadings readings;
     std::optional<uint64_t> outputRevision;
     bool canPan = false;
+    bool canUpmix = false;
     bool headphones = false;
     bool flatStereo = false;
+    bool fieldScene (const Spatial::Settings& settings) const
+    {
+        return settings.mode == Spatial::Mode::soundfield && monitor.input != Spatial::Input::mono
+            && (canPan || monitor.input == Spatial::Input::surround || monitor.input == Spatial::Input::objects)
+            && ! mapping.isVisible();
+    }
     std::optional<float> cachedAngle;
     Spatial::SpeakerMap cachedMap;
     int cachedSelection = -1;
+};
+
+struct SpeakerRoomComponent::Projection
+{
+    bool virtualStereo, virtualMap, movingSource, headphonePanner;
+    OutputLayout layout;
+    const Spatial::SpeakerMap& speakerMap;
+    int selected;
+    Mode mode;
+    bool showInput;
+    juce::Rectangle<int> field;
 };
 
 SpeakerRoomComponent::~SpeakerRoomComponent()
@@ -59,68 +110,113 @@ SpeakerRoomComponent::SpeakerRoomComponent (ConsoleMixerComponent& owner)
 {
     setComponentID ("master.room");
     setTitle ("Spatial audio map");
-    setDescription ("Use 1, 2 and 3 to choose speakers, objects or both. Press 4 to toggle spatial controls. Drag to rotate. Scroll to zoom. Double-click to reset. Escape returns to the mixer.");
+    setDescription ("Use 1, 2 and 3 for speakers, objects or both. Use 4 to show or hide controls, 5 for objects, 6 for speaker setup and 7 for monitoring. Drag to rotate. Scroll to zoom. Home resets the view. Escape goes back.");
     setFocusContainerType (FocusContainerType::keyboardFocusContainer);
     setWantsKeyboardFocus (true);
-    const auto addToggle = [this] (juce::TextButton& button, const char* id, const char* tooltip, int order)
+    const auto add = [this] (juce::TextButton& button, const char* id, const char* tooltip, int order)
     {
         addAndMakeVisible (button);
         button.setComponentID (id);
         button.setTitle (button.getButtonText());
         button.setTooltip (tooltip);
         button.setExplicitFocusOrder (order);
-        button.setClickingTogglesState (true);
-        button.onClick = [this, &button]
+    };
+    add (bypass, "spatial.bypass", "Bypass scene", 1);
+    bypass.setToggleable (true);
+    updateScenePower (bypass, false);
+    bypass.onClick = [this]
+    {
+        auto settings = mixer.controller.getSpatialSettings();
+        settings.bypassed = ! settings.bypassed;
+        mixer.controller.setSpatialSettings (settings);
+        changeMode();
+    };
+    add (speakers, "master.speakers", "Show speakers and levels (1)", 2);
+    add (objects, "master.objects", "Show object positions from the source (2)", 3);
+    add (combined, "master.combined", "Show speakers and object positions together (3)", 4);
+    for (auto* view : { &speakers, &objects, &combined })
+    {
+        view->setRadioGroupId (2);
+        view->setClickingTogglesState (true);
+        view->onClick = [this, view]
         {
-            if (&button != &panner)
-            {
-                editor->viewChosen = true;
-                editor->restoreObjects = false;
-                if (objects.getToggleState()) editor->setup.setToggleState (false, juce::dontSendNotification);
-            }
+            if (! view->getToggleState()) return;
+            editor->restoreObjects = false;
+            editor->manualView = true;
+            if (view == &objects) setPanel (Panel::sources);
+            if (view == &speakers && activePanel == Panel::sources) setPanel (primaryPanel);
+            changeMode();
+        };
+    }
+    speakers.setToggleState (true, juce::dontSendNotification);
+    add (objectList, "spatial.objectList", "Show object levels, mix and position (5)", 5);
+    add (reset, "master.resetView", "Return to the front view (Home)", 6);
+    reset.onClick = [this] { resetCamera(); };
+    add (expand, "spatial.expand", "Expand the spatial view in this window", 8);
+    expand.setToggleable (true);
+    expand.onClick = [this] { setExpanded (! expanded()); };
+    add (spatialTab, "spatial.tab.spatial", "Source channels, upmix and motion", 9);
+    add (monitorTab, "spatial.tab.monitor", "Output, headphone rendering and listener (7)", 10);
+    add (editor->setup, "spatial.editSpeakers", "Edit speaker positions and channel assignments (6)", 11);
+    for (auto* tab : { &spatialTab, &monitorTab, &editor->setup }) tab->setRadioGroupId (1);
+    spatialTab.onClick = [this] { showRenderingControls(); };
+    monitorTab.onClick = [this] { showMonitorControls(); };
+    add (panner, "master.panner", "Show controls (4)", 12);
+    panner.onClick = [this]
+    {
+        setPanel (editing() ? Panel::hidden : primaryPanel);
+        changeMode();
+    };
+    const auto bind = [this] (juce::TextButton& button, Panel target)
+    {
+        button.setToggleable (true);
+        button.onClick = [this, target]
+        {
+            if (activePanel == target) return goBack();
+            setPanel (target);
             changeMode();
         };
     };
-    addToggle (speakers, "master.speakers", "Show speakers and levels (1)", 1);
-    addToggle (objects, "master.objects", "Show object positions from the source (2)", 2);
-    addToggle (combined, "master.combined", "Show speakers and object positions together (3)", 3);
-    for (auto* view : { &speakers, &objects, &combined }) view->setRadioGroupId (1);
-    speakers.setToggleState (true, juce::dontSendNotification);
-    addAndMakeVisible (reset);
-    reset.setExplicitFocusOrder (4);
-    auto& setup = editor->setup;
-    setup.setComponentID ("spatial.editSpeakers");
-    setup.setTitle ("Speaker setup");
-    setup.setTooltip ("Edit speaker angles and channel assignments");
-    setup.setExplicitFocusOrder (5);
-    setup.setClickingTogglesState (true);
-    setup.onClick = [this]
-    {
-        if (editor->setup.getToggleState() && objects.isVisible() && objects.getToggleState())
-        {
-            editor->restoreObjects = true;
-            combined.setToggleState (true, juce::dontSendNotification);
-        }
-        editor->controls.finishDrawing();
-        syncEditor();
-        resized();
-        repaint();
-    };
-    addChildComponent (setup);
-    addToggle (panner, "master.panner", "Show or hide spatial controls (4)", 6);
+    bind (editor->setup, Panel::setup);
+    bind (objectList, Panel::sources);
     auto& controls = editor->controls;
     controls.setFocusContainerType (FocusContainerType::keyboardFocusContainer);
     editor->sidebar.addChildComponent (controls);
     editor->sidebar.addChildComponent (editor->mapping);
+    auto& inspector = editor->inspector;
+    editor->sidebar.addChildComponent (inspector);
+    inspector.onSelect = [this] (uint64_t id) { inspectObject (id); };
+    inspector.onHover = [this] { repaint (scene); repaint (summary); };
+    inspector.onEdit = [this] (const auto& edit) { editObject (edit); };
+    inspector.onResetAll = [this]
+    {
+        auto mix = editor->objectMix;
+        mix.edits = {};
+        publishObjects (mix);
+    };
     auto& viewport = editor->viewport;
     viewport.setComponentID ("spatial.viewport");
-    viewport.setExplicitFocusOrder (7);
+    viewport.setExplicitFocusOrder (13);
     viewport.setScrollBarsShown (true, false);
-    viewport.setScrollBarThickness (8);
+    viewport.setScrollBarThickness (SpatialRoom::InspectorLayout::gutter);
     viewport.setScrollOnDragMode (juce::Viewport::ScrollOnDragMode::never);
     viewport.setViewedComponent (&editor->sidebar, false);
     addChildComponent (viewport);
-    editor->mapping.onChange = [this] { repaint(); };
+    editor->mapping.onChange = [this] { layoutSidebar(); repaint(); };
+    controls.onLayoutChange = [this] { layoutSidebar(); repaint (scene); };
+    controls.onPlacement = [this] (std::optional<int> channel) { editSpeaker (channel); };
+    editor->mapping.onPageChange = [this] (SetupPage page)
+    {
+        if (editor->setupPage == page) return;
+        editor->setupPage = page;
+        changeMode();
+    };
+    controls.onOutputPorts = [this]
+    {
+        setPanel (Panel::setup);
+        editor->setupPage = SetupPage::ports;
+        changeMode();
+    };
     controls.onTrack = [this] (bool enable)
     {
         mixer.controller.setHeadTrackingEnabled (enable);
@@ -139,31 +235,58 @@ SpeakerRoomComponent::SpeakerRoomComponent (ConsoleMixerComponent& owner)
         syncEditor();
         repaint();
     };
-    reset.setComponentID ("master.resetView");
-    reset.setTitle ("Reset view");
-    reset.getProperties().set (SkinComponentBindings::iconNameProperty, "reload");
-    reset.setTooltip ("Return to the front view (Home)");
-    reset.onClick = [this] { resetCamera(); };
 }
 
 void SpeakerRoomComponent::open (juce::Component& host, juce::Component& trigger)
 {
     opener = &trigger;
-    if (mixer.masterMeter().outputLayout() == OutputLayout::stereo
-        || (! mixer.controller.hasObjectPresentation() && Spatial::movable (mixer.controller.getSpatialSettings().mode)))
-        panner.setToggleState (true, juce::dontSendNotification);
+    if (! editing()) setPanel (primaryPanel);
     host.addAndMakeVisible (*this);
     editor->viewport.setViewPosition (0, 0);
     changeMode();
     sync();
 }
 
+void SpeakerRoomComponent::showRenderingControls()
+{
+    setPanel (Panel::rendering);
+    editor->viewport.setViewPosition (0, 0);
+    changeMode();
+}
+
+void SpeakerRoomComponent::showMonitorControls()
+{
+    setPanel (Panel::monitoring);
+    editor->viewport.setViewPosition (0, 0);
+    changeMode();
+}
+
+void SpeakerRoomComponent::setExpanded (bool value)
+{
+    if (expanded() == value) return;
+    const bool restoreFocus = hasKeyboardFocus (true);
+    expand.setToggleState (value, juce::dontSendNotification);
+    expand.setButtonText (value ? "Restore" : "Expand");
+    expand.getProperties().set (SkinComponentBindings::iconGlyphProperty, value ? "restorePlot" : "expandPlot");
+    expand.setTitle (value ? "Restore studio layout" : "Expand spatial view");
+    expand.setTooltip (value ? "Restore studio layout (Esc)" : "Expand the spatial view in this window");
+    if (onExpand) onExpand();
+    if (restoreFocus && isShowing()) grabKeyboardFocus();
+    resized();
+    repaint();
+}
+
 void SpeakerRoomComponent::dismiss()
 {
     if (! isVisible()) return;
+    setExpanded (false);
     orbiting = draggingSource = editor->turning = false;
+    editor->grabbed.reset();
     editor->controls.finishDrawing();
-    editor->setup.setToggleState (false, juce::dontSendNotification);
+    editor->mapCursor.reset();
+    editor->inspector.highlight ({});
+    if (activePanel == Panel::setup) setPanel (primaryPanel);
+    previousPanel = primaryPanel;
     const auto restoreFocus = hasKeyboardFocus (true);
     setVisible (false);
     if (restoreFocus && opener && opener->isShowing())
@@ -175,11 +298,9 @@ void SpeakerRoomComponent::dismiss()
 void SpeakerRoomComponent::changeMode()
 {
     orbiting = draggingSource = editor->turning = false;
-    if (! editing())
-    {
-        editor->controls.finishDrawing();
-        editor->setup.setToggleState (false, juce::dontSendNotification);
-    }
+    editor->grabbed.reset();
+    editor->mapCursor.reset();
+    editor->inspector.highlight ({});
     room.reset();
     syncEditor();
     resized();
@@ -198,53 +319,157 @@ void SpeakerRoomComponent::syncEditor()
     const auto readings = mixer.controller.getSourceMonitor();
     if (previous.input != monitor.input || previous.layout != monitor.layout
         || previous.native != monitor.native || previous.binaural != monitor.binaural
-        || readings.available != editor->readings.available || readings.layout != editor->readings.layout)
+        || readings.available != editor->readings.available || readings.layout != editor->readings.layout
+        || readings.discreteChannels != editor->readings.discreteChannels)
         repaint (getLocalBounds().withHeight (scene.getY()));
     editor->readings = readings;
     const auto output = mixer.masterMeter().outputLayout();
+    const auto mode = mixer.controller.getMonitorMode();
+    const bool modeChanged = mode != editor->mode;
+    if (modeChanged || editor->mix != output)
+    {
+        editor->mix = output;
+        editor->mode = mode;
+        if (activePanel == Panel::setup) setPanel (primaryPanel);
+        room.reset();
+        repaint();
+    }
     const bool stereo = output == OutputLayout::stereo;
     const bool objectSource = monitor.input == Spatial::Input::objects;
-    const bool chooseView = objectSource || (monitor.input == Spatial::Input::none && ! stereo);
-    for (auto* view : { &speakers, &objects, &combined }) view->setVisible (chooseView);
-    if (previous.input != monitor.input)
+    const bool empty = monitor.input == Spatial::Input::none && ! readings.available && ! mixer.controller.isLiveInputSelected();
+    if (objects.isVisible() != objectSource)
     {
-        editor->viewChosen = false;
+        for (auto* tab : { &speakers, &objects, &combined }) tab->setVisible (objectSource);
+        objects.setEnabled (objectSource);
+        combined.setEnabled (objectSource);
+        const auto hint = "This source has no object positions. Open a track with object metadata to see its moving sources.";
+        objects.setTooltip (objectSource ? "Show object positions from the source (2)" : hint);
+        combined.setTooltip (objectSource ? "Show speakers and object positions together (3)" : hint);
+        if (! objectSource) speakers.setToggleState (true, juce::dontSendNotification);
+    }
+    const auto mix = mixer.controller.getObjectMix();
+    const auto trackId = mixer.controller.getLoadedTrackId();
+    const bool changedSource = trackId != editor->trackId || previous.input != monitor.input;
+    editor->trackId = trackId;
+    editor->objectMix = mix;
+    if (changedSource)
+    {
+        if (activePanel == Panel::sources) setPanel (primaryPanel);
+        editor->selectedObject.reset();
+        editor->grabbed.reset();
+        editor->mapCursor.reset();
+        editor->inspector.clearScene();
         editor->restoreObjects = false;
     }
-    if (objectSource && ! editor->viewChosen && (previous.input != monitor.input || previous.native != monitor.native))
-        (monitor.native ? objects : combined).setToggleState (true, juce::dontSendNotification);
     const auto settings = mixer.controller.getSpatialSettings();
-    const bool stereoInput = monitor.input == Spatial::Input::stereo || monitor.input == Spatial::Input::none;
-    editor->canPan = stereoInput && output != OutputLayout::mono && output != OutputLayout::dualMono;
-    editor->headphones = stereo && settings.headphones && (! stereoInput || settings.mode != Spatial::Mode::direct);
-    const bool fixedPair = stereoInput && settings.mode == Spatial::Mode::virtualStereo;
-    const bool canEdit = editing() && (! editor->headphones || fixedPair
-                                      || (monitor.binaural && ! monitor.native && ! stereoInput));
-    const bool toolbarChanged = editor->setup.isVisible() != canEdit;
-    editor->setup.setVisible (canEdit);
-    if (! canEdit) editor->setup.setToggleState (false, juce::dontSendNotification);
-    const bool mapping = editor->setup.getToggleState();
-    if (! mapping && editor->restoreObjects)
+    const bool sourceMonitor = mode == MonitorMode::before;
+    const bool before = sourceMonitor && ! settings.monitorBypassed;
+    // A temporary bypass keeps the chosen inspection view and the configured renderer.
+    const bool routeChanged = sourceMonitor != editor->sourceMonitor || (sourceMonitor && editor->renderer != settings.renderer);
+    editor->sourceMonitor = sourceMonitor;
+    editor->renderer = settings.renderer;
+    if (changedSource || routeChanged) editor->manualView = false;
+    if (objectSource)
     {
-        objects.setToggleState (true, juce::dontSendNotification);
-        editor->restoreObjects = false;
+        // A seek temporarily clears the audio page. Wait for a resolved page before
+        // treating a change between native voices and a speaker bed as a new render.
+        const bool native = before && settings.renderer != Spatial::Renderer::speakers
+            && (monitor.binaural ? monitor.native : changedSource || routeChanged || editor->nativeView);
+        if (! editor->manualView && (changedSource || routeChanged || native != editor->nativeView))
+        {
+            editor->restoreObjects = false;
+            (native ? objects : combined).setToggleState (true, juce::dontSendNotification);
+            if (native && changedSource && activePanel == Panel::rendering) setPanel (Panel::sources);
+            room.reset();
+            repaint();
+        }
+        if (changedSource || native != editor->nativeView)
+        {
+            speakers.setButtonText (native ? "Reference" : "Speakers");
+            speakers.setTooltip (native ? "Reference speaker levels only. Native objects feed the ears directly (1)"
+                                         : "Show speakers and levels (1)");
+            combined.setTooltip (native ? "Overlay the reference layout on the native objects (3)"
+                                         : "Show speakers and object positions together (3)");
+        }
+        editor->nativeView = native;
     }
-    if (mapping != editor->mapping.isVisible())
-    {
-        editor->viewport.setViewPosition (0, 0);
-        editor->setup.setButtonText (mapping ? "Done" : "Edit speakers");
-        editor->setup.setTitle (mapping ? "Finish speaker setup" : "Edit speakers");
-        editor->setup.setTooltip (mapping ? "Return to playback controls (Esc)" : "Edit speaker angles and channel assignments");
-    }
+    if (bypass.getToggleState() != settings.bypassed)
+        updateScenePower (bypass, settings.bypassed);
+    const bool stereoInput = monitor.input == Spatial::Input::stereo || empty;
+    editor->canPan = (stereoInput || monitor.input == Spatial::Input::mono) && output != OutputLayout::mono && output != OutputLayout::dualMono;
+    editor->canUpmix = Spatial::canUpmix (monitor, output);
+    editor->headphones = mode != MonitorMode::speakers;
+    const bool fixedPair = mode == MonitorMode::before && stereoInput && (settings.bypassed || ! Spatial::movable (settings.mode));
+    const bool canEdit = mode == MonitorMode::speakers || mode == MonitorMode::binaural || fixedPair
+                      || (mode == MonitorMode::before && monitor.binaural && ! monitor.native && ! stereoInput);
+    if (! canEdit && activePanel == Panel::setup) setPanel (primaryPanel);
+    const bool docked = spatialTab.isVisible();
+    const bool toolbarChanged = editor->setup.isEnabled() != canEdit || objectList.isVisible() != (docked && showsObjects())
+                             || editor->viewport.isVisible() != (docked && editing()) || previous.input != monitor.input;
+    editor->setup.setEnabled (canEdit);
+    const bool mapping = activePanel == Panel::setup;
+    editor->setup.setTooltip (mapping ? "Back from speaker setup (Esc)"
+                              : mode == MonitorMode::apple ? "Apple Spatial Mixer uses fixed speaker positions."
+                              : ! canEdit ? "This renderer positions sources directly at the listener."
+                              : editor->headphones ? "Position and assign virtual speakers for headphones (6)"
+                                                   : "Assign device ports and set the room layout for panning (6)");
+    const bool inspecting = activePanel == Panel::sources;
     const bool openingSetup = mapping && ! editor->mapping.isVisible();
+    const bool openingList = inspecting && ! editor->inspector.isVisible();
     editor->mapping.setVisible (mapping);
-    editor->controls.setVisible (editing() && ! mapping);
+    editor->controls.setVisible (activePanel == Panel::rendering || activePanel == Panel::monitoring);
+    editor->inspector.setVisible (inspecting);
+    auto& source = editor->displayed;
+    source = showsObjects() ? mixer.objectScene() : ObjectAudio::Scene {};
+    if (inspecting)
+    {
+        if (! editor->selectedObject && ! source.points.empty()) editor->selectedObject = source.points.front().id;
+        editor->inspector.sync (source, editor->selectedObject, mix, source.editable);
+    }
+    if (! settings.bypassed && source.editable)
+        for (auto& point : source.points)
+            if (const auto* edit = mix.find (point.id); edit && edit->position)
+            {
+                point.x = edit->position->x;
+                point.y = edit->position->y;
+                point.z = edit->position->z;
+                point.trail.clear();
+            }
+    if (settings.fieldActive() && ! source.points.empty())
+    {
+        const Spatial::FieldTransform transform (settings, mixer.playbackSeconds());
+        const auto place = [&] (auto& p)
+        {
+            const auto world = transform.apply ({ 2 * p.x - 1, p.z, 2 * p.y - 1 });
+            p.x = (world.x + 1) * .5f;
+            p.y = (world.z + 1) * .5f;
+            p.z = world.y;
+        };
+        for (auto& point : source.points)
+        {
+            place (point);
+            for (auto& prior : point.trail) place (prior);
+        }
+    }
+    if (editor->mapCursor)
+    {
+        const auto* point = objectAt (*editor->mapCursor);
+        editor->inspector.highlight (point ? std::optional (point->id) : std::nullopt);
+    }
     if (mapping)
-        editor->mapping.sync (editor->headphones && ! stereoInput ? monitor.layout : output,
-                              editor->headphones, fixedPair && editor->headphones, openingSetup);
-    editor->flatStereo = stereo && stereoInput && ! mapping && ! editor->headphones && ! Spatial::movable (settings.mode);
+    {
+        const auto layout = ! editor->postMaster() && editor->headphones && ! stereoInput ? monitor.layout
+                                                                                         : editor->monitorLayout (output);
+        const bool pair = editor->headphones && (fixedPair || (editor->postMaster() && layout == OutputLayout::stereo));
+        const bool physicalPan = ! editor->headphones && (settings.fieldActive()
+            || (editor->canPan && Spatial::canPanSource (monitor.input, settings.mode)));
+        editor->mapping.sync (layout, editor->headphones, pair, physicalPan, editor->setupPage, openingSetup);
+    }
+    editor->flatStereo = stereo && stereoInput && ! editor->headphones && ! Spatial::movable (settings.mode)
+                      && settings.mode != Spatial::Mode::soundfield
+                      && (! mapping || editor->setupPage == SetupPage::ports);
     const bool showReset = ! editor->flatStereo;
-    if (toolbarChanged || reset.isVisible() != showReset)
+    if (modeChanged || toolbarChanged || reset.isVisible() != showReset)
     {
         reset.setVisible (showReset);
         resized();
@@ -254,39 +479,44 @@ void SpeakerRoomComponent::syncEditor()
         room.reset();
         orbiting = editor->turning = draggingSource = false;
     }
+    if (inspecting || mapping)
+    {
+        layoutSidebar();
+        if (openingList) editor->inspector.revealSelection();
+        return;
+    }
     if (! editing()) return;
-    if (editor->flatStereo && editor->outputRevision != mixer.controller.getAudioDeviceConfigurationRevision())
+    if (mode == MonitorMode::speakers && editor->outputRevision != mixer.controller.getAudioDeviceConfigurationRevision())
     {
         editor->outputRevision = mixer.controller.getAudioDeviceConfigurationRevision();
-        editor->controls.setStereoOutputs (editor->mapping.stereoOutputs());
+        editor->controls.setOutputPorts (editor->mapping.outputPorts());
     }
     juce::String status;
-    if (! stereo)
+    if (editor->canUpmix)
+        status = outputLayoutDisplayName (monitor.layout) + juce::String::fromUTF8 (" → ") + outputLayoutDisplayName (output) + " Master";
+    else if (editor->postMaster() && editor->canPan)
+        status = empty ? "No input" : stereoInput ? "Stereo source" : "Mono source";
+    else if (! editor->postMaster() && ! stereo)
     {
         status = outputLayoutDisplayName (output) + juce::String::fromUTF8 ("  ·  ")
                + juce::String (getChannelCount (output)) + (output == OutputLayout::mono ? " channel" : " channels");
     }
-    else if (editor->headphones && ! stereoInput)
+    if (editor->headphones && (activePanel == Panel::monitoring || ! editor->postMaster()))
     {
-        if (! monitor.binaural) status = mixer.controller.isPlaying() ? "Stereo fallback" : "Ready";
-        else if (monitor.native) status = "Native objects";
-        else
-        {
-            const auto cause = monitor.fallback;
-            const auto prefix = cause == ObjectAudio::NativeFallback::isf ? "ISF / "
-                : cause == ObjectAudio::NativeFallback::unsupportedControls ? "Fallback / "
-                : cause == ObjectAudio::NativeFallback::noDynamicObjects ? "Bed / " : "Virtual ";
-            status = prefix + outputLayoutDisplayName (monitor.layout);
-        }
+        const auto rendering = OutputStageComponent::rendering (mode, output, mixer.controller.isPlaying(), monitor, settings);
+        status = settings.monitorBypassed ? SignalPath::monitorBypassText : rendering.monitor;
     }
+    else if (activePanel == Panel::monitoring)
+        status = outputLayoutDisplayName (output) + juce::String::fromUTF8 ("  →  Outputs");
     editor->controls.setTracking (mixer.controller.headTracking().read());
-    editor->controls.sync (settings, editor->canPan, monitor.input, status, readings);
+    editor->controls.sync (settings, editor->canPan, editor->canUpmix, monitor, status, readings, mode, activePanel == Panel::monitoring, canEdit);
     layoutSidebar();
 }
 
 void SpeakerRoomComponent::refreshMeters()
 {
     syncEditor();
+    if (editor->canPan || showsObjects()) repaint (summary);
     repaint (showsObjects() || editing() ? scene.withBottom (getHeight()) : scene);
 }
 
@@ -294,38 +524,22 @@ void SpeakerRoomComponent::sync()
 {
     if (auto* skin = dynamic_cast<JuceSkinAdapter*> (&mixer.getLookAndFeel()))
     {
-        for (auto* button : { &speakers, &objects, &combined, &reset })
+        for (auto* button : { &speakers, &objects, &combined })
             skin->applySlotStyle (*button, mixer, mixerTarget, button->getComponentID(), "strip.action");
-        skin->applySlotStyle (panner, mixer, mixerTarget, "master.speakers", "strip.action");
-        skin->applySlotStyle (editor->setup, mixer, mixerTarget, "master.speakers", "strip.action");
         auto& style = editor->style;
-        const auto token = [&] (const char* id, juce::Colour fallback)
-        {
-            return skin->colourTokenFor (mixer, mixerTarget, id, fallback);
-        };
-        const auto name = skin->slotTextStyleFor (mixer, mixerTarget, "strip.name", {});
-        const auto gain = skin->slotTextStyleFor (mixer, mixerTarget, "strip.gain", {});
-        const auto peak = skin->slotTextStyleFor (mixer, mixerTarget, "strip.peak", {});
-        const auto action = skin->textStyleFor (panner, SkinRenderTarget::textButton, {});
-        style.ink = name ? name->colour : mixer.findColour (juce::Label::textColourId);
-        style.muted = peak ? peak->colour : style.ink.withMultipliedAlpha (.72f);
-        style.font = action ? action->font : panner.getLookAndFeel().getTextButtonFont (panner, panner.getHeight());
-        style.title = name ? name->font : style.font;
-        style.gain = gain ? gain->font : style.font;
-        style.peak = peak ? peak->font : style.font;
+        style = SpatialRoom::mixerStyle (*skin, mixer, speakers);
         const bool light = style.ink.getPerceivedBrightness() < .5f;
-        style.well = token (light ? "colors.listening.strip.display" : "colors.studio.strip.display",
-                            token ("colors.console.ledWell", mixer.findColour (juce::ResizableWindow::backgroundColourId)));
-        style.surface = token (light ? "colors.listening.strip.surface" : "colors.studio.strip.surface",
-                               style.well.interpolatedWith (style.ink, .06f));
-        style.bed = token (light ? "colors.console.eqLightPeak2" : "colors.console.ledNominal", style.ink);
-        style.height = token (light ? "colors.console.eqLightPeak3" : "colors.console.meterHeight", style.ink);
-        style.bass = token (light ? "colors.console.eqLightPeak1" : "colors.console.ledWarn", style.ink);
-        style.hold = token (light ? "colors.listening.noticeAlert" : "colors.console.ledHold", style.bass);
-        style.clip = token (light ? "colors.console.eqLightLowShelf" : "colors.console.ledClip", style.bass);
+        const ConsoleActions::Toolbar actions (*skin, mixer, light);
+        actions.apply (reset, "reload", "master.resetView");
+        actions.apply (expand, "restore", "master.speakers", expanded() ? "restorePlot" : "expandPlot");
+        actions.apply (objectList, "lyrics", "master.objects");
+        actions.apply (panner, "mini", "strip.action", editing() ? "sidebarRight" : "sidebarOpen");
+        for (auto* key : { &spatialTab, &monitorTab, &editor->setup })
+            skin->applySlotStyle (*key, mixer, mixerTarget, "view.tab", "master.speakers");
+        skin->applySlotStyle (bypass, mixer, mixerTarget, "strip.route", "strip.action");
 
         constexpr auto surface = SkinRenderTarget::surface;
-        for (auto* panel : std::array<juce::Component*, 2> { &editor->controls, &editor->mapping })
+        for (auto* panel : std::array<juce::Component*, 3> { &editor->controls, &editor->mapping, &editor->inspector })
         {
             panel->getProperties().set (JuceSkinAdapter::styleProperty, light ? "surface.consoleLightInspector" : "surface.consoleDarkInspector");
             if (! skin->hasSlotStyle (*panel, surface, "inspector.knob"))
@@ -335,6 +549,8 @@ void SpeakerRoomComponent::sync()
         style.heading = heading ? heading->font : style.title;
         editor->controls.applySkin (*skin);
         editor->mapping.applySkin (*skin);
+        editor->inspector.applySkin (*skin);
+        resized();
     }
     syncEditor();
     repaint();
@@ -343,43 +559,73 @@ void SpeakerRoomComponent::sync()
 void SpeakerRoomComponent::layoutSidebar()
 {
     const auto& viewport = editor->viewport;
-    const int minimum = editor->mapping.isVisible() ? editor->mapping.minimumHeight() : editor->controls.minimumHeight();
+    const int minimum = editor->mapping.isVisible() ? editor->mapping.minimumHeight()
+                      : editor->inspector.isVisible() ? editor->inspector.minimumHeight() : editor->controls.minimumHeight();
     const int height = std::max (minimum, viewport.getHeight());
-    const int scrollbar = height > viewport.getHeight() ? viewport.getScrollBarThickness() : 0;
-    editor->sidebar.setSize (std::max (0, viewport.getWidth() - scrollbar), height);
+    // The same gutter is used by all panels, including those that fit without scrolling.
+    editor->sidebar.setSize (std::max (0, viewport.getWidth() - viewport.getScrollBarThickness()), height);
     editor->controls.setBounds (editor->sidebar.getLocalBounds());
     editor->mapping.setBounds (editor->sidebar.getLocalBounds());
+    editor->inspector.setBounds (editor->sidebar.getLocalBounds());
 }
 
 void SpeakerRoomComponent::resized()
 {
     auto area = getLocalBounds();
-    auto header = area.removeFromTop (toolbarHeight).withTrimmedLeft (tabWidth).reduced (2, 2);
-    const auto action = [&] (juce::Button& button, int width)
+    if (! expanded() && ! mixer.hasViewBar()) area.removeFromTop (toolbarHeight);
+    auto header = area.removeFromTop (captionHeight).reduced (0, 4);
+    const auto width = [this] (const juce::Button& button)
     {
-        if (! button.isVisible()) return;
-        button.setBounds (header.removeFromRight (width));
-        header.removeFromRight (8);
+        if (! button.isVisible()) return 0;
+        if (isIconOnlyAction (button)) return 34;
+        if (&button == &expand) return 82;
+        return 104;
     };
-    action (panner, 78);
-    action (editor->setup, 100);
-    action (reset, 102);
-    const int segmentWidth = juce::jlimit (78, 96, getWidth() / 10);
-    auto modes = header.withSizeKeepingCentre (3 * segmentWidth, header.getHeight());
-    for (auto* button : { &speakers, &objects, &combined })
-        button->setBounds (modes.removeFromLeft (segmentWidth));
-    editor->viewport.setVisible (editing());
-    if (editing())
+    const auto sidebarWidth = juce::jlimit (324, 344, area.getWidth() * 31 / 100);
+    // Keep the active editor and camera intact while a drawer occupies the side of the room.
+    const bool docked = area.getWidth() - sidebarWidth >= sideBySideMeterWidth;
+    for (auto* button : { &spatialTab, &monitorTab, &panner, &editor->setup })
+        button->setVisible (docked);
+    objectList.setVisible (docked && showsObjects());
+    if (docked)
     {
-        editor->viewport.setBounds (area.removeFromRight (juce::jlimit (308, 344, area.getWidth() * 31 / 100)));
+        auto tabsArea = header.removeFromRight (sidebarWidth).reduced (SpatialRoom::InspectorLayout::inset, 0);
+        panner.setBounds (tabsArea.removeFromRight (ConsoleActions::width (panner, 64)));
+        tabsArea.removeFromRight (4);
+        spatialTab.setBounds (tabsArea.removeFromLeft (tabsArea.getWidth() / 3));
+        monitorTab.setBounds (tabsArea.removeFromLeft (tabsArea.getWidth() / 2));
+        editor->setup.setBounds (tabsArea);
+    }
+    header = header.reduced (2, 0);
+    const auto actions = width (reset) + width (objectList) + width (expand);
+    bypass.setBounds (header.removeFromLeft (36).reduced (2, 0));
+    const auto tabs = objects.isVisible() ? 3 : 0;
+    if (tabs > 0) header.removeFromLeft (6);
+    const bool split = header.getWidth() < tabs * 76 + actions;
+    if (tabs > 0)
+    {
+        const auto choiceWidth = juce::jmin (92, (header.getWidth() - (split ? 0 : actions)) / tabs);
+        for (auto* button : { &speakers, &objects, &combined })
+            button->setBounds (header.removeFromLeft (choiceWidth));
+    }
+    if (split) header = area.removeFromTop (captionHeight).reduced (2, 4);
+    const float scale = juce::jmin (1.f, static_cast<float> (header.getWidth()) / static_cast<float> (actions));
+    for (auto* button : { &expand, &reset, &objectList })
+        if (button->isVisible())
+            button->setBounds (header.removeFromRight (static_cast<int> (scale * static_cast<float> (width (*button)))).reduced (1, 0));
+    summary = header.reduced (8, 0);
+    editor->viewport.setVisible (docked && editing());
+    if (editor->viewport.isVisible())
+    {
+        editor->viewport.setBounds (area.removeFromRight (sidebarWidth));
         layoutSidebar();
     }
-    scene = area.withTrimmedTop (captionHeight).withTrimmedBottom (footerHeight);
+    scene = area.withTrimmedBottom (footerHeight);
 }
 
 bool SpeakerRoomComponent::hitTest (int x, int y)
 {
-    return x >= tabWidth || y >= toolbarHeight;
+    return expanded() || mixer.hasViewBar() || x >= tabWidth || y >= toolbarHeight;
 }
 
 void SpeakerRoomComponent::resetCamera()
@@ -389,35 +635,219 @@ void SpeakerRoomComponent::resetCamera()
     repaint();
 }
 
+void SpeakerRoomComponent::setPanel (Panel next)
+{
+    if (next == activePanel) return;
+    if (activePanel == Panel::rendering) editor->controls.finishDrawing();
+    if (editor->restoreObjects)
+    {
+        objects.setToggleState (true, juce::dontSendNotification);
+        editor->restoreObjects = false;
+    }
+    if (next == Panel::setup) editor->setupPage = SetupPage::positions;
+    if (next == Panel::setup && objects.getToggleState())
+    {
+        editor->restoreObjects = true;
+        combined.setToggleState (true, juce::dontSendNotification);
+    }
+    previousPanel = std::exchange (activePanel, next);
+    editor->viewport.setViewPosition (0, 0);
+    if (next == Panel::rendering || next == Panel::monitoring) primaryPanel = next;
+    spatialTab.setToggleState (next == Panel::rendering, juce::dontSendNotification);
+    monitorTab.setToggleState (next == Panel::monitoring, juce::dontSendNotification);
+    panner.setButtonText (editing() ? "Hide" : "Show");
+    setActionGlyph (panner, editing() ? "sidebarRight" : "sidebarOpen");
+    panner.setTitle (editing() ? "Hide controls" : "Show controls");
+    objectList.setToggleState (next == Panel::sources, juce::dontSendNotification);
+    editor->setup.setToggleState (next == Panel::setup, juce::dontSendNotification);
+    editor->setup.setTitle (next == Panel::setup ? "Back from speaker placement" : "Speaker placement");
+    panner.setTooltip (panner.getTitle() + " (4)");
+    objectList.setTooltip (next == Panel::sources ? "Back from object list (Esc)" : "Show object levels, mix and position (5)");
+}
+
+void SpeakerRoomComponent::goBack()
+{
+    if ((previousPanel == Panel::sources && ! showsObjects())
+        || (previousPanel == Panel::setup && ! editor->setup.isEnabled()))
+        previousPanel = primaryPanel;
+    setPanel (previousPanel);
+    previousPanel = primaryPanel;
+    changeMode();
+}
+
+void SpeakerRoomComponent::inspectObject (uint64_t id)
+{
+    editor->selectedObject = id;
+    if (activePanel != Panel::sources)
+    {
+        setPanel (Panel::sources);
+        changeMode();
+    }
+    else
+    {
+        syncEditor();
+        repaint();
+    }
+}
+
+void SpeakerRoomComponent::publishObjects (const ObjectAudio::ObjectMix& mix)
+{
+    if (! mixer.controller.setObjectMix (mix) && mixer.onError)
+        mixer.onError ("The playing scene changed. Select the object again.");
+    syncEditor();
+    repaint();
+}
+
+void SpeakerRoomComponent::editObject (const ObjectAudio::ObjectEdit& edit)
+{
+    auto mix = editor->objectMix;
+    auto slot = std::ranges::find_if (mix.edits, [&] (const auto& e) { return e.active() && e.id == edit.id; });
+    if (slot == mix.edits.end())
+        slot = std::ranges::find_if (mix.edits, [] (const auto& e) { return ! e.active(); });
+    if (slot == mix.edits.end())
+    {
+        if (mixer.onError) mixer.onError ("Reset an object before editing another one.");
+        return;
+    }
+    *slot = edit;
+    publishObjects (mix);
+}
+
+const ObjectAudio::Point* SpeakerRoomComponent::objectAt (juce::Point<float> cursor) const
+{
+    if (! room || ! showsObjects() || ! room->containsOverlayPoint (cursor)) return nullptr;
+    float nearest = 17.f;
+    const ObjectAudio::Point* target = nullptr;
+    for (const auto& p : editor->displayed.points)
+    {
+        const auto distance = cursor.getDistanceFrom (room->project (SpatialRoom::objectPosition (p.x, p.y, p.z)));
+        if (distance < nearest)
+        {
+            target = &p;
+            nearest = distance;
+        }
+    }
+    return target;
+}
+
+int SpeakerRoomComponent::speakerAt (juce::Point<float> cursor) const
+{
+    return room && editor->setup.isEnabled() && room->fieldBounds().contains (cursor.toInt())
+         ? room->speakerAt (cursor) : -1;
+}
+
+juce::String SpeakerRoomComponent::getTooltip()
+{
+    if (! editor->mapCursor || ! tooltipArea().contains (editor->mapCursor->toInt()) || editor->flatStereo) return {};
+    if (editor->controls.drawing()) return "Drag to draw a loop.";
+    if (objectAt (*editor->mapCursor))
+        return editor->displayed.editable ? "Drag to move the object. Shift-drag for height." : "Select the object to follow it.";
+    if (speakerAt (*editor->mapCursor) >= 0) return "Select this speaker.";
+    if (editing() && ! editor->mapping.isVisible())
+    {
+        const auto settings = mixer.controller.getSpatialSettings();
+        if ((editor->canPan && Spatial::canPanSource (editor->monitor.input, settings.mode)) || editor->fieldScene (settings))
+            return "Drag the background to rotate.\nDrag a source to move it. Shift-drag for height.";
+        if (editor->headphones && ! mixer.controller.headTracking().read().live())
+            return "Drag the background to rotate.\nDrag the listener to turn. Shift-drag to tilt.";
+    }
+    return "Drag to rotate. Scroll to zoom. Double-click to reset.";
+}
+
+void SpeakerRoomComponent::mouseMove (const juce::MouseEvent& e)
+{
+    editor->mapCursor = e.position;
+    if (editor->controls.isVisible() && mixer.controller.getSpatialSettings().mode == Spatial::Mode::soundfield)
+        repaint (scene);
+    const auto* point = objectAt (e.position);
+    editor->inspector.highlight (point ? std::optional (point->id) : std::nullopt);
+}
+
+void SpeakerRoomComponent::mouseExit (const juce::MouseEvent&)
+{
+    editor->mapCursor.reset();
+    if (editor->controls.isVisible() && mixer.controller.getSpatialSettings().mode == Spatial::Mode::soundfield)
+        repaint (scene);
+    editor->inspector.highlight ({});
+}
+
 void SpeakerRoomComponent::mouseDown (const juce::MouseEvent& e)
 {
     if (! e.mods.isLeftButtonDown()) return;
+    editor->mapCursor.reset();
     orbiting = ! editor->flatStereo && scene.contains (e.getPosition());
+    if (! orbiting) return;
+    // A click can arrive after a layout change and before the next paint.
+    updateProjection (mixer.controller.getSpatialSettings());
     dragStart = camera;
-    if (orbiting && editor->mapping.isVisible() && room)
+    if (const auto* point = editor->controls.drawing() ? nullptr : objectAt (e.position))
     {
-        if (const int index = room->speakerAt (e.position); index >= 0)
-        {
-            editor->mapping.select (index);
-            orbiting = false;
-        }
+        editor->grabbed = *point;
+        editor->inspector.highlight (point->id);
+        editor->grabOffset = room->project (SpatialRoom::objectPosition (point->x, point->y, point->z)) - e.position;
+        orbiting = false;
         return;
     }
-    if (orbiting && editing() && room)
+    if (editing() && ! editor->mapping.isVisible() && room)
     {
         auto settings = mixer.controller.getSpatialSettings();
-        const auto pose = mixer.controller.headTracking().read();
-        pose.apply (settings);
-        editor->turning = editor->headphones && ! editor->controls.drawing()
+        const bool field = editor->fieldScene (settings);
+        const bool pan = editor->canPan && Spatial::canPanSource (editor->monitor.input, settings.mode);
+        const auto seconds = mixer.playbackSeconds();
+        draggingSource = (pan || field) && editor->overlay.mouseDown (e.position, e.mods, *room, settings,
+            seconds, editor->controls.drawing(), editor->controls.motionTarget());
+        if (field && ! draggingSource && activePanel == Panel::rendering && editor->monitor.input != Spatial::Input::objects)
+        {
+            const int index = editor->overlay.grabChannel (e.position, *room, settings, seconds, editor->controls.sourceBed(),
+                                                          editor->mode == MonitorMode::before);
+            if (index >= 0)
+            {
+                editor->controls.selectSource (index);
+                draggingSource = true;
+                repaint();
+            }
+        }
+        editor->turning = ! draggingSource && editor->headphones && ! editor->controls.drawing()
+                       && ! mixer.controller.headTracking().read().live()
                        && editor->listener.mouseDown (e.position, *room, settings);
-        draggingSource = ! editor->turning && editor->canPan && editor->overlay.mouseDown (e.position, e.mods, *room, settings,
-            mixer.controller.getCurrentPositionSeconds(), editor->controls.drawing());
         if (draggingSource || editor->turning) orbiting = false;
     }
 }
 
 void SpeakerRoomComponent::mouseDrag (const juce::MouseEvent& e)
 {
+    if (editor->grabbed && room)
+    {
+        if (! editor->displayed.editable || e.getDistanceFromDragStart() < 3) return;
+        const auto& p = *editor->grabbed;
+        ObjectAudio::ObjectEdit edit;
+        if (const auto* prior = editor->objectMix.find (p.id)) edit = *prior;
+        edit.id = p.id;
+        ObjectAudio::Position position { p.x, p.y, p.z };
+        if (e.mods.isShiftDown())
+            position.z = p.z - 2.f * static_cast<float> (e.getDistanceFromDragStartY())
+                                  / static_cast<float> (std::max (1, scene.getHeight()));
+        else
+        {
+            const auto world = room->onHorizontalPlane (e.position + editor->grabOffset,
+                                                         SpatialRoom::objectPosition (p.x, p.y, p.z));
+            position.x = .5f + .5f * world.x / SpatialRoom::floorDeck.x;
+            position.y = .5f + .5f * world.z / SpatialRoom::floorDeck.z;
+        }
+        const auto settings = mixer.controller.getSpatialSettings();
+        if (settings.fieldActive())
+        {
+            const Spatial::FieldTransform transform (settings, mixer.playbackSeconds());
+            const auto local = transform.inverse ({ 2 * position.x - 1, position.z, 2 * position.y - 1 });
+            position = { (local.x + 1) * .5f, (local.z + 1) * .5f, local.y };
+        }
+        position.x = std::clamp (position.x, 0.f, 1.f);
+        position.y = std::clamp (position.y, 0.f, 1.f);
+        position.z = std::clamp (position.z, -1.f, 1.f);
+        edit.position = position;
+        editObject (edit);
+        return;
+    }
     if (editor->turning && room)
     {
         if (mixer.controller.headTracking().read().live()) return;
@@ -428,10 +858,10 @@ void SpeakerRoomComponent::mouseDrag (const juce::MouseEvent& e)
         repaint();
         return;
     }
-    if (draggingSource && room && editor->canPan)
+    if (draggingSource && room)
     {
         auto settings = mixer.controller.getSpatialSettings();
-        if (editor->overlay.mouseDrag (e.position, e.mods, *room, settings))
+        if (editor->overlay.mouseDrag (e.position, e.mods, *room, settings, mixer.playbackSeconds()))
         {
             mixer.controller.setSpatialSettings (settings);
             syncEditor();
@@ -439,14 +869,37 @@ void SpeakerRoomComponent::mouseDrag (const juce::MouseEvent& e)
         }
         return;
     }
-    if (! orbiting) return;
+    if (! orbiting || ! e.mouseWasDraggedSinceMouseDown()) return;
     camera = SpatialRoom::dragRoom (dragStart, static_cast<float> (e.getDistanceFromDragStartX()),
                                   static_cast<float> (e.getDistanceFromDragStartY()));
     repaint();
 }
 
-void SpeakerRoomComponent::mouseUp (const juce::MouseEvent&)
+void SpeakerRoomComponent::editSpeaker (std::optional<int> channel)
 {
+    if (activePanel != Panel::setup || editor->setupPage != SetupPage::positions)
+    {
+        setPanel (Panel::setup);
+        editor->setupPage = SetupPage::positions;
+        changeMode();
+    }
+    editor->mapping.select (channel.value_or (editor->mapping.selectedChannel()), true);
+}
+
+void SpeakerRoomComponent::mouseUp (const juce::MouseEvent& e)
+{
+    if (const auto grabbed = std::exchange (editor->grabbed, {}))
+    {
+        editor->inspector.highlight ({});
+        inspectObject (grabbed->id);
+        editor->inspector.revealSelection (true);
+    }
+    else if (orbiting && e.mouseWasClicked())
+    {
+        // A drag starting on a cabinet or its level label still rotates the room.
+        if (const int channel = speakerAt (e.mouseDownPosition); channel >= 0)
+            editSpeaker (channel);
+    }
     if (draggingSource && editor->controls.drawing())
     {
         editor->controls.finishDrawing();
@@ -458,14 +911,22 @@ void SpeakerRoomComponent::mouseUp (const juce::MouseEvent&)
 void SpeakerRoomComponent::mouseDoubleClick (const juce::MouseEvent& e)
 {
     if (editor->flatStereo || editor->mapping.isVisible() || ! scene.contains (e.getPosition())) return;
+    if (objectAt (e.position) || speakerAt (e.position) >= 0) return;
     if (editing() && room)
     {
         auto settings = mixer.controller.getSpatialSettings();
         const auto pose = mixer.controller.headTracking().read();
         auto listener = settings;
-        pose.apply (listener);
-        const bool hitListener = editor->headphones && editor->listener.mouseDoubleClick (e.position, *room, listener);
-        if (hitListener || (editor->canPan && editor->overlay.mouseDoubleClick (e.position, *room, settings, mixer.controller.getCurrentPositionSeconds())))
+        if (pose.live())
+        {
+            listener.headphones = editor->headphones;
+            pose.apply (listener);
+        }
+        const bool hitSource = editor->canPan && Spatial::canPanSource (editor->monitor.input, settings.mode)
+                            && editor->overlay.mouseDoubleClick (e.position, *room, settings,
+                                                                                 mixer.playbackSeconds());
+        const bool hitListener = ! hitSource && editor->headphones && editor->listener.mouseDoubleClick (e.position, *room, listener);
+        if (hitSource || hitListener)
         {
             if (hitListener && pose.live()) mixer.controller.headTracking().recenter();
             else mixer.controller.setSpatialSettings (hitListener ? listener : settings);
@@ -487,8 +948,11 @@ void SpeakerRoomComponent::mouseWheelMove (const juce::MouseEvent& e, const juce
 
 juce::MouseCursor SpeakerRoomComponent::getMouseCursor()
 {
-    return ! editor->flatStereo && (orbiting || scene.contains (getMouseXYRelative())) ? juce::MouseCursor::DraggingHandCursor
-                                                             : juce::MouseCursor::NormalCursor;
+    const auto cursor = getMouseXYRelative();
+    if (! orbiting && (objectAt (cursor.toFloat()) || speakerAt (cursor.toFloat()) >= 0))
+        return juce::MouseCursor::PointingHandCursor;
+    return ! editor->flatStereo && (orbiting || scene.contains (cursor)) ? juce::MouseCursor::DraggingHandCursor
+                                                                        : juce::MouseCursor::NormalCursor;
 }
 
 bool SpeakerRoomComponent::keyPressed (const juce::KeyPress& key)
@@ -496,17 +960,19 @@ bool SpeakerRoomComponent::keyPressed (const juce::KeyPress& key)
     const auto code = key.getKeyCode();
     if (code == juce::KeyPress::escapeKey)
     {
-        if (editor->mapping.isVisible()) editor->setup.triggerClick();
+        if (activePanel == Panel::setup || activePanel == Panel::sources) goBack();
+        else if (expanded()) setExpanded (false);
         else dismiss();
         return true;
     }
     if (code == juce::KeyPress::homeKey) { resetCamera(); return true; }
-    if (! key.getModifiers().isAnyModifierKeyDown() && code >= '1' && code <= '4')
+    if (! key.getModifiers().isAnyModifierKeyDown() && code >= '1' && code <= '7')
     {
-        const std::array buttons { &speakers, &objects, &combined, &panner };
+        const std::array buttons { &speakers, &objects, &combined, &panner, &objectList, &editor->setup, &monitorTab };
         auto& button = *buttons[static_cast<size_t> (code - '1')];
-        if (! button.isVisible()) return false;
-        button.setToggleState (&button != &panner || ! editing(), juce::sendNotification);
+        if (! button.isVisible() || ! button.isEnabled()) return false;
+        if (code <= '3') button.setToggleState (true, juce::dontSendNotification);
+        button.onClick();
         return true;
     }
     const int dx = (code == juce::KeyPress::rightKey) - (code == juce::KeyPress::leftKey);
@@ -548,8 +1014,15 @@ void drawStereoLevels (juce::Graphics& g, const Style& style, juce::Rectangle<fl
 {
     g.setColour (style.muted);
     g.setFont (style.font);
-    g.drawText (title, row.removeFromLeft (102), juce::Justification::centredLeft);
-    const auto width = (row.getWidth() - 28) / 2;
+    const bool compact = row.getWidth() < 360.f;
+    g.drawText (title, row.removeFromLeft (compact ? 48.f : 102.f), juce::Justification::centredLeft);
+    if (compact && row.getHeight() >= 30.f)
+    {
+        drawChannel (g, style, row.removeFromTop (row.getHeight() / 2), 0, peaks[0], false);
+        drawChannel (g, style, row, 1, peaks[1], false);
+        return;
+    }
+    const auto width = (row.getWidth() - (compact ? 10.f : 28.f)) / 2;
     drawChannel (g, style, row.removeFromLeft (width), 0, peaks[0], false);
     drawChannel (g, style, row.removeFromRight (width), 1, peaks[1], false);
 }
@@ -585,7 +1058,7 @@ void drawOriginal (juce::Graphics& g, const Style& style, juce::Rectangle<int> s
 }
 
 SpatialRoom::View makeRoom (juce::Rectangle<int> scene, PlotCamera camera, const juce::Font& font,
-                            OutputLayout layout, Mode mode, const Spatial::Settings* stereo,
+                            OutputLayout layout, Mode mode, std::optional<float> pairAngle,
                             const Spatial::SpeakerMap& map, int selected)
 {
     const auto channels = toAudioChannelSet (layout).getChannelTypes();
@@ -597,11 +1070,11 @@ SpatialRoom::View makeRoom (juce::Rectangle<int> scene, PlotCamera camera, const
         const bool lfe = channel == juce::AudioChannelSet::LFE;
         auto label = lfe ? juce::String ("LFE") : juce::AudioChannelSet::getAbbreviatedChannelTypeName (channel);
         const auto& edit = map.slots[n];
-        const auto standard = stereo ? Spatial::sources (*stereo, {})[n] : Spatial::speakerPosition (channel);
+        const auto standard = SpatialSpeakerSetup::referencePosition (channel, pairAngle);
         const auto direction = edit.position (standard);
-        if (stereo && mode == Mode::speakers)
+        if ((pairAngle || (selected >= 0 && layout == OutputLayout::stereo)) && mode == Mode::speakers)
             label += "  " + SpatialControls::formatAzimuth (direction.azimuth);
-        auto cabinet = standard.distance > 0 ? SpatialRoom::directionalCabinet (standard, stereo != nullptr, edit)
+        auto cabinet = standard.distance > 0 ? SpatialRoom::directionalCabinet (standard, pairAngle.has_value(), edit)
                                              : SpatialRoom::outputCabinet (plan.speakers[n], lfe);
         nodes[n] = { cabinet, label, static_cast<int> (n) == selected };
         ++n;
@@ -610,53 +1083,151 @@ SpatialRoom::View makeRoom (juce::Rectangle<int> scene, PlotCamera camera, const
 }
 }
 
+SpeakerRoomComponent::Projection SpeakerRoomComponent::updateProjection (const Spatial::Settings& settings)
+{
+    const auto& meter = mixer.masterMeter();
+    const auto& monitor = editor->monitor;
+    const auto& style = editor->style;
+    const bool binaural = editor->headphones;
+    const bool postMaster = editor->postMaster();
+    const bool sourceHrtf = binaural && ! postMaster;
+    const bool movingSource = editor->canPan && Spatial::canPanSource (monitor.input, settings.mode)
+                           && ! (sourceHrtf && settings.bypassed && editor->mapping.isVisible());
+    const bool virtualStereo = sourceHrtf && editor->canPan && monitor.input != Spatial::Input::mono && ! movingSource;
+    const bool virtualMap = sourceHrtf && ! editor->canPan && monitor.binaural;
+    const bool onlyObjects = objects.isVisible() && objects.getToggleState();
+    const bool headphonePanner = sourceHrtf && movingSource;
+    const auto display = virtualMap ? monitor.layout : editor->monitorLayout (meter.outputLayout());
+    static constexpr Spatial::SpeakerMap reference {};
+    const auto& map = editor->mode == MonitorMode::apple || (virtualMap && monitor.native)
+                    ? reference : settings.map (display, postMaster || virtualMap || virtualStereo);
+    const int selected = editor->mapping.isVisible() ? editor->mapping.selectedChannel() : -1;
+    const bool fieldView = editor->fieldScene (settings) && monitor.input != Spatial::Input::objects;
+    const auto mode = movingSource || fieldView ? Mode::panner : onlyObjects ? Mode::objects
+                    : showsObjects() ? Mode::combined : Mode::speakers;
+    const bool fixedPair = virtualStereo || (editor->mode == MonitorMode::binaural && display == OutputLayout::stereo);
+    const auto angle = fixedPair ? std::optional<float> (settings.speakerAngle) : std::nullopt;
+    const bool showInput = editing() && monitor.input == Spatial::Input::stereo;
+    // Meter information can change without resizing the room or its hit-test projection.
+    const int meterHeight = scene.getWidth() < sideBySideMeterWidth ? 48 : 32;
+    const auto field = scene.withTrimmedBottom (editing() || binaural ? meterHeight : 0);
+    if (! editor->flatStereo && (! room || roomLayout != display || editor->cachedAngle != angle
+        || editor->cachedMap != map || editor->cachedSelection != selected
+        || ! room->matches (field, camera, style.font, mode)))
+    {
+        roomLayout = display;
+        editor->cachedAngle = angle;
+        editor->cachedMap = map;
+        editor->cachedSelection = selected;
+        if (headphonePanner)
+            room.emplace (field, camera, style.font, std::span<const SpatialRoom::Speaker> {}, mode);
+        else
+            room = makeRoom (field, camera, style.font, display, mode, angle, map, selected);
+    }
+    return { virtualStereo, virtualMap, movingSource, headphonePanner, display, map, selected, mode, showInput, field };
+}
+
 void SpeakerRoomComponent::paint (juce::Graphics& g)
 {
     const auto& style = editor->style;
     const auto& meter = mixer.masterMeter();
     auto settings = mixer.controller.getSpatialSettings();
     const auto pose = mixer.controller.headTracking().read();
+    settings.headphones = editor->headphones;
     pose.apply (settings);
-    const auto time = mixer.controller.getCurrentPositionSeconds();
+    const auto time = mixer.playbackSeconds();
     const auto& monitor = editor->monitor;
     const bool binaural = editor->headphones;
+    const bool postMaster = editor->postMaster();
+    const bool sourceHrtf = binaural && ! postMaster;
     const auto& input = editor->readings;
     const StereoPeaks stereoPeaks { input.peaks[0], input.peaks[1] };
-    const bool virtualStereo = meter.outputLayout() == OutputLayout::stereo && editor->canPan
-                            && editor->headphones && settings.mode == Spatial::Mode::virtualStereo;
-    const bool virtualMap = ! editor->canPan && editor->headphones && monitor.binaural;
-    const bool movingSource = editor->canPan && Spatial::movable (settings.mode);
-    const bool onlyObjects = (objects.isVisible() && objects.getToggleState()) || (binaural && movingSource);
-    const auto display = virtualMap ? monitor.layout : meter.outputLayout();
-    const Spatial::SpeakerMap reference {};
-    const auto& map = virtualMap && monitor.native ? reference : settings.map (display, virtualMap || virtualStereo);
-    const int selected = editor->mapping.isVisible() ? editor->mapping.selectedChannel() : -1;
-    const auto mode = onlyObjects ? Mode::objects : showsObjects() || movingSource ? Mode::combined : Mode::speakers;
-    const auto source = showsObjects() ? mixer.objectScene() : ObjectAudio::Scene {};
+    const auto [virtualStereo, virtualMap, movingSource, headphonePanner, display, map, selected, mode, showInput, field]
+        = updateProjection (settings);
+    const bool upmixing = ! settings.bypassed && editor->canUpmix && settings.upmix && settings.upmixAmount > 0 && ! movingSource;
+    const auto& source = editor->displayed;
     const auto bounds = getLocalBounds().toFloat();
-    const auto canvas = scene.withTop (scene.getY() - captionHeight).withBottom (getHeight());
     g.setColour (style.surface);
-    g.fillRect (canvas);
-    const auto key = canvas.withHeight (captionHeight).reduced (12, 0);
+    g.fillRect (getLocalBounds().withTop (bypass.getY() - 4));
+    auto key = summary;
     g.setFont (style.font);
-    g.setColour (style.muted);
-    const auto output = outputLayoutDisplayName (meter.outputLayout());
-    const auto arrow = juce::String::fromUTF8 ("  →  ");
-    const auto from = monitor.input == Spatial::Input::objects ? juce::String ("Objects")
-                    : monitor.input == Spatial::Input::surround ? (input.available ? outputLayoutDisplayName (input.layout) : "Surround")
-                    : monitor.input == Spatial::Input::stereo ? "Stereo" : "No input";
-    const auto render = [&]() -> juce::String
+    const auto separator = juce::String::fromUTF8 ("  ·  ");
+    juce::String sceneName;
+    const auto* route = expanded() ? nullptr : mixer.visibleSignalPath();
+    const bool sceneWarning = settings.bypassed && ! (route && route->scene.bypassed);
+    const bool monitorWarning = settings.monitorBypassed && binaural && ! (route && route->monitor.bypassed)
+                             && ! (activePanel == Panel::monitoring && editor->viewport.isVisible());
+    if (sceneWarning && monitorWarning)
+        sceneName = "Scene and monitor bypassed";
+    else if (sceneWarning)
+        sceneName = SignalPath::sceneBypassText;
+    else if (monitorWarning)
+        sceneName = SignalPath::monitorBypassText;
+    else if (route == nullptr)
     {
-        if (movingSource) return binaural ? "Panner HRTF" : "Panner";
-        if (virtualStereo) return "Virtual pair HRTF";
-        if (editor->canPan) return "Original";
-        if (virtualMap) return monitor.native ? "Native HRTF" : outputLayoutDisplayName (display) + " HRTF";
-        if (binaural) return mixer.controller.isPlaying() ? "Stereo fallback" : "Ready";
-        return meter.outputLayout() == OutputLayout::stereo ? "Downmix" : "Speaker mix";
-    };
-    const auto destination = virtualMap || virtualStereo || (movingSource && binaural) ? "Headphones" : output + " out";
-    g.drawFittedText (from + arrow + render() + arrow + destination,
-                      key, juce::Justification::centredLeft, 1, .9f);
+        const auto from = mixer.controller.isLiveInputSelected() ? juce::String ("Live input")
+                        : monitor.input == Spatial::Input::objects ? juce::String ("Objects")
+                        : input.discreteChannels > 0 ? juce::String (input.discreteChannels) + " ch"
+                        : input.available ? outputLayoutDisplayName (input.layout)
+                        : monitor.input != Spatial::Input::none ? outputLayoutDisplayName (monitor.layout) : "No input";
+        const auto rendering = OutputStageComponent::rendering (editor->mode, meter.outputLayout(),
+                                                                mixer.controller.isPlaying(), monitor, settings);
+        sceneName = from;
+        if (from != "No input")
+        {
+            if (rendering.transform.isNotEmpty()) sceneName += separator + rendering.transform;
+            sceneName += separator + (binaural ? rendering.monitor : outputLayoutDisplayName (display) + " mix");
+        }
+    }
+    if (monitor.input == Spatial::Input::objects && editor->objectMix.active())
+    {
+        const auto& edits = editor->objectMix.edits;
+        const auto changed = std::ranges::count_if (edits, &ObjectAudio::ObjectEdit::active);
+        if (sceneName.isNotEmpty()) sceneName += separator;
+        sceneName += juce::String (static_cast<int> (changed)) + " edited";
+        if (! editor->inspector.isVisible())
+        {
+            if (std::ranges::any_of (edits, &ObjectAudio::ObjectEdit::solo)) sceneName += separator + "Solo";
+            if (std::ranges::any_of (edits, &ObjectAudio::ObjectEdit::muted)) sceneName += separator + "Muted";
+            if (! settings.bypassed && std::ranges::any_of (edits, [] (const auto& e) { return e.position.has_value(); }))
+                sceneName += separator + "Fixed";
+        }
+    }
+    const auto hovered = editor->inspector.highlightedObject();
+    const auto selectedId = editor->inspector.isVisible() ? editor->selectedObject : std::nullopt;
+    const auto detail = hovered ? hovered : selectedId;
+    if (detail && key.getWidth() >= juce::GlyphArrangement::getStringWidthInt (style.font, sceneName) + 256)
+    {
+        const auto point = std::ranges::find (source.points, *detail, &ObjectAudio::Point::id);
+        if (point != source.points.end())
+        {
+            auto readout = key.removeFromRight (246);
+            g.setColour (SpatialRoom::objectColour (style, point->id));
+            g.drawText ("Object " + juce::String (point->ordinal + 1), readout.removeFromLeft (78), juce::Justification::centredLeft);
+            g.setColour (style.ink);
+            g.drawText ("X  " + juce::String (point->x, 3), readout.removeFromLeft (54), juce::Justification::centredLeft);
+            g.drawText ("Y  " + juce::String (point->y, 3), readout.removeFromLeft (54), juce::Justification::centredLeft);
+            g.drawText ("Z  " + juce::String (point->z, 3), readout, juce::Justification::centredLeft);
+        }
+    }
+    if (movingSource && settings.mode == Spatial::Mode::pair
+        && key.getWidth() >= juce::GlyphArrangement::getStringWidthInt (style.font, sceneName) + 281)
+    {
+        const auto pair = Spatial::sources (settings, Spatial::at (settings, time));
+        for (size_t i : { 1u, 0u })
+        {
+            const auto text = (i == 0 ? "L  " : "R  ") + SpatialControls::formatAzimuth (pair[i].azimuth)
+                            + " / " + SpatialControls::formatAzimuth (pair[i].elevation);
+            g.setColour (i == 0 ? style.height : style.bed);
+            g.drawFittedText (text, key.removeFromRight (112), juce::Justification::centredRight, 1, .86f);
+        }
+        g.setColour (style.muted);
+        g.drawText ("Az / El", key.removeFromRight (49), juce::Justification::centredRight);
+        key.removeFromRight (8);
+    }
+    g.setColour (style.muted);
+    if (sceneWarning || monitorWarning) g.setColour (style.hold);
+    if (key.getWidth() >= 84) g.drawFittedText (sceneName, key, juce::Justification::centredLeft, 1, .9f);
     if (editor->flatStereo)
     {
         drawOriginal (g, style, scene, stereoPeaks, { meter.samplePeak (0), meter.samplePeak (1) });
@@ -678,7 +1249,16 @@ void SpeakerRoomComponent::paint (juce::Graphics& g)
     if (editing())
     {
         const auto centre = Spatial::at (settings, time);
-        if (! editor->canPan)
+        if (settings.bypassed && (movingSource || editor->fieldScene (settings)))
+            legend (style.hold, "Preview", 90);
+        else if (editor->fieldScene (settings) && monitor.input != Spatial::Input::objects)
+        {
+            const auto layout = upmixing ? meter.outputLayout() : monitor.layout;
+            legend (style.height, outputLayoutDisplayName (layout) + " sources", 122);
+        }
+        else if (upmixing)
+            legend (style.bed, "Upmix", 90);
+        else if (! editor->canPan)
         {
             if (source.available)
             {
@@ -687,7 +1267,8 @@ void SpeakerRoomComponent::paint (juce::Graphics& g)
                     legend (style.bed, "Reference peaks", 128);
             }
             else
-                legend (style.bed, virtualMap && monitor.native ? "Reference peaks" : virtualMap ? "Speaker peaks" : "Channel mix", 128);
+                legend (style.bed, virtualMap && monitor.native ? "Reference peaks" : postMaster ? "Virtual speakers"
+                                 : virtualMap ? "Speaker peaks" : "Channel mix", 128);
         }
         else if (virtualStereo)
             legend (style.bed, "Input peaks", 110);
@@ -725,9 +1306,9 @@ void SpeakerRoomComponent::paint (juce::Graphics& g)
         if (source.available)
         {
             const auto count = static_cast<int> (source.points.size());
-            const auto summary = count == 0 ? juce::String ("No active objects")
+            const auto objectCount = count == 0 ? juce::String ("No active objects")
                                              : juce::String (count) + (count == 1 ? " object" : " objects");
-            g.drawText (summary, footer.removeFromLeft (118), juce::Justification::centredLeft);
+            g.drawText (objectCount, footer.removeFromLeft (118), juce::Justification::centredLeft);
             g.setColour (style.muted);
             g.drawText (juce::String (source.positionSeconds, 3) + " s", footer.removeFromLeft (96), juce::Justification::centredLeft);
         }
@@ -735,53 +1316,75 @@ void SpeakerRoomComponent::paint (juce::Graphics& g)
             g.drawText ("No object position data", footer.removeFromLeft (214), juce::Justification::centredLeft);
     }
     g.setColour (style.muted);
-    const bool tracking = binaural && pose.live();
-    const auto divider = juce::String::fromUTF8 ("   ·   ");
-    juce::String hint = selected >= 0 ? "Click a speaker to edit its position and routing"
-                      : tracking ? "Head tracking" + divider + "Roll " + juce::String (pose.rollDegrees(), 1) + juce::String::fromUTF8 ("°")
-                      : binaural && editing() ? "Drag listener to turn" + divider + "Shift for tilt"
-                      : "Drag to rotate" + divider + "Scroll to zoom";
-    const auto fullHint = hint + divider + (tracking ? "Double-click to recenter" : "Double-click to reset");
-    if (selected < 0 && juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), fullHint) + 12 <= footer.getWidth())
-        hint = fullHint;
-    else if (juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), hint) + 8 > footer.getWidth())
-        hint = selected >= 0 ? "Select a speaker" : tracking ? "Head tracking"
-             : binaural && editing() ? "Drag listener to turn" : "Drag to rotate";
-    g.drawFittedText (hint, footer.toNearestInt(), juce::Justification::centredRight, 1);
+    if (binaural && pose.live())
+        g.drawText ("Roll " + juce::String (pose.rollDegrees(), 1) + juce::String::fromUTF8 ("°"),
+                    footer, juce::Justification::centredRight);
 
-    const auto angle = virtualStereo ? std::optional<float> (settings.speakerAngle) : std::nullopt;
-    const bool showInput = editing() && monitor.input == Spatial::Input::stereo && ! virtualStereo;
-    const auto field = scene.withTrimmedBottom ((binaural ? 30 : 0) + (showInput ? 24 : 0));
-    if (! room || roomLayout != display || editor->cachedAngle != angle
-        || editor->cachedMap != map || editor->cachedSelection != selected
-        || ! room->matches (field, camera, style.font, mode))
-    {
-        roomLayout = display;
-        editor->cachedAngle = angle;
-        editor->cachedMap = map;
-        editor->cachedSelection = selected;
-        room = makeRoom (field, camera, style.font, display, mode, virtualStereo ? &settings : nullptr, map, selected);
-    }
     const auto& signal = meter.meterReadings();
     const bool rms = meter.showTruePeak() && ! editing() && ! virtualMap && ! virtualStereo;
     std::array<SpatialRoom::Level, maximumOutputChannels> levels;
-    const auto active = std::span (levels).first (static_cast<size_t> (getChannelCount (roomLayout)));
+    const auto active = std::span (levels).first (headphonePanner || mode == Mode::objects ? 0u : static_cast<size_t> (getChannelCount (roomLayout)));
     for (size_t i = 0; i < active.size(); ++i)
     {
-        const auto feed = map.slots[i].input (static_cast<int> (i));
-        const auto peak = virtualStereo ? (feed < 0 ? 0.f : stereoPeaks[static_cast<size_t> (feed)])
-                                        : virtualMap ? monitor.peaks[i] : meter.samplePeak (i);
-        active[i] = { juce::Decibels::gainToDecibels (rms ? signal.rms[i] * std::sqrt (2.0f) : peak, -60.0f),
-                      juce::Decibels::gainToDecibels (rms ? signal.truePeak[i] : peak, -60.0f) };
+        const int feed = virtualMap ? static_cast<int> (i) : map.slots[i].input (static_cast<int> (i));
+        if (feed < 0)
+        {
+            active[i] = { -60.f, -60.f };
+            continue;
+        }
+        const auto channel = static_cast<size_t> (feed);
+        const auto peak = virtualStereo ? stereoPeaks[channel] : virtualMap ? monitor.peaks[channel] : meter.samplePeak (channel);
+        active[i] = { juce::Decibels::gainToDecibels (rms ? signal.rms[channel] * std::sqrt (2.0f) : peak, -60.0f),
+                      juce::Decibels::gainToDecibels (rms ? signal.truePeak[channel] : peak, -60.0f) };
     }
     room->draw (g, style, active, rms, source.points, binaural);
-    if (movingSource) editor->overlay.draw (g, *room, style, settings, time, editor->controls.drawing());
+    if (selectedId || hovered)
+    {
+        juce::Graphics::ScopedSaveState saved (g);
+        room->clipOverlay (g);
+        for (const auto& point : source.points)
+            if (point.id == selectedId || point.id == hovered)
+            {
+                const auto p = room->project (SpatialRoom::objectPosition (point.x, point.y, point.z));
+                const auto colour = SpatialRoom::objectColour (style, point.id);
+                const auto ring = juce::Rectangle<float> (32, 32).withCentre (p);
+                if (point.id == hovered)
+                {
+                    g.setColour (colour.withMultipliedAlpha (.17f));
+                    g.fillEllipse (ring);
+                }
+                g.setColour (point.id == selectedId ? style.hold : colour);
+                g.drawEllipse (ring, 1.6f);
+            }
+    }
     if (binaural) editor->listener.draw (g, *room, style, settings);
+    if (movingSource || editor->fieldScene (settings))
+    {
+        if (settings.bypassed) g.beginTransparencyLayer (.48f);
+        editor->overlay.draw (g, *room, style, settings, time, editor->controls.drawing(), editor->controls.motionTarget());
+        if (editor->fieldScene (settings) && monitor.input != Spatial::Input::objects)
+        {
+            const auto bed = editor->canUpmix && settings.upmix && settings.upmixAmount > 0 ? meter.outputLayout() : monitor.layout;
+            editor->overlay.drawField (g, *room, style, settings, time, bed, editor->controls.fieldSelection(),
+                                       sourceHrtf, editor->mapCursor);
+        }
+        if (settings.bypassed) g.endTransparencyLayer();
+    }
     auto meters = scene.toFloat().withTop (static_cast<float> (field.getBottom()));
     g.setColour (style.surface);
     g.fillRect (meters);
     meters = meters.withSizeKeepingCentre (std::min (530.f, meters.getWidth() - 24), meters.getHeight());
-    if (showInput) drawStereoLevels (g, style, meters.removeFromTop (24), "Stereo input", stereoPeaks);
-    if (binaural)
-        drawStereoLevels (g, style, meters, "Headphone out", { meter.samplePeak (0), meter.samplePeak (1) });
+    if (showInput && binaural)
+    {
+        const bool stackMeters = scene.getWidth() < sideBySideMeterWidth;
+        auto inputLevels = stackMeters ? meters.removeFromTop (meters.getHeight() / 2)
+                                       : meters.removeFromLeft (meters.getWidth() / 2);
+        const auto gap = stackMeters ? 0.f : 10.f;
+        drawStereoLevels (g, style, inputLevels.withTrimmedRight (gap), "Input", stereoPeaks);
+        drawStereoLevels (g, style, meters.withTrimmedLeft (gap), "Output", mixer.controller.getMonitorPeaks());
+    }
+    else if (binaural)
+        drawStereoLevels (g, style, meters, meters.getWidth() < 360 ? "Output" : "Monitor out", mixer.controller.getMonitorPeaks());
+    else if (showInput)
+        drawStereoLevels (g, style, meters, meters.getWidth() < 360 ? "Input" : "Stereo input", stereoPeaks);
 }

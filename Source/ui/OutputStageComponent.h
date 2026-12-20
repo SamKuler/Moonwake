@@ -4,6 +4,7 @@
 
 #include "app/WorkspaceMode.h"
 #include "app/PlayerViewMode.h"
+#include "audio/MonitorMode.h"
 #include "audio/OutputLayout.h"
 #include "audio/OutputMeter.h"
 #include "skin/SpeakerMeterLayout.h"
@@ -31,8 +32,15 @@ public:
     [[nodiscard]] const OutputMeterReadings& meterReadings() const { return readings; }
     [[nodiscard]] bool showTruePeak() const { return mode == MeterMode::rms && readings.available; }
     [[nodiscard]] float samplePeak (size_t i) const { return (readings.available ? readings.samplePeak : outputPeakLevels)[i]; }
+    struct Rendering
+    {
+        juce::String transform, monitor;
+        bool binaural = false;
+    };
+    static Rendering rendering (const PlayerViewState&, const Spatial::Monitor&, const Spatial::Parameters&);
+    static Rendering rendering (MonitorMode, OutputLayout mix, bool playing, const Spatial::Monitor&, const Spatial::Parameters&);
+    static juce::String monitorDescription (const PlayerViewState&, bool monitorBypassed);
     static juce::String deviceFormat (const PlayerViewState&);
-    static juce::String renderingDescription (const PlayerViewState&, const Spatial::Monitor&, const Spatial::Parameters&);
     void setState (OutputLayout layoutToUse,
                    WorkspaceMode workspaceModeToUse,
                    bool isPlaying,
