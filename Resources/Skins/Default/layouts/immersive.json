@@ -767,7 +767,7 @@
                 "width": 28,
                 "height": 28,
                 "shrink": 0,
-                "focusOrder": 251
+                "focusOrder": 191
               },
               {
                 "id": "room-immersive-45-sourceStatus",
@@ -777,7 +777,7 @@
                 "width": 92,
                 "height": 28,
                 "shrink": 0,
-                "focusOrder": 252
+                "focusOrder": 192
               },
               {
                 "id": "room-immersive-44",
@@ -2455,7 +2455,7 @@
                                 "width": 28,
                                 "height": 28,
                                 "shrink": 0,
-                                "focusOrder": 251
+                                "focusOrder": 131
                               },
                               {
                                 "id": "room-immersive-102-shared-room-immersive-45-sourceStatus",
@@ -2465,7 +2465,7 @@
                                 "width": 92,
                                 "height": 28,
                                 "shrink": 0,
-                                "focusOrder": 252
+                                "focusOrder": 132
                               },
                               {
                                 "id": "room-immersive-102-shared-room-immersive-44",
@@ -4188,7 +4188,7 @@
                                 "width": 28,
                                 "height": 28,
                                 "shrink": 0,
-                                "focusOrder": 251
+                                "focusOrder": 131
                               },
                               {
                                 "id": "room-immersive-102-dark-shared-room-immersive-45-dark-sourceStatus",
@@ -4198,7 +4198,7 @@
                                 "width": 92,
                                 "height": 28,
                                 "shrink": 0,
-                                "focusOrder": 252
+                                "focusOrder": 132
                               },
                               {
                                 "id": "room-immersive-102-dark-shared-room-immersive-44-dark",
@@ -6175,7 +6175,7 @@
                                 "width": 28,
                                 "height": 28,
                                 "shrink": 0,
-                                "focusOrder": 251
+                                "focusOrder": 151
                               },
                               {
                                 "id": "room-immersive-143-shared-room-immersive-45-sourceStatus",
@@ -6185,7 +6185,7 @@
                                 "width": 92,
                                 "height": 28,
                                 "shrink": 0,
-                                "focusOrder": 252
+                                "focusOrder": 152
                               },
                               {
                                 "id": "room-immersive-143-shared-room-immersive-44",
@@ -8267,7 +8267,7 @@
                                 "width": 28,
                                 "height": 28,
                                 "shrink": 0,
-                                "focusOrder": 251
+                                "focusOrder": 151
                               },
                               {
                                 "id": "room-immersive-143-dark-shared-room-immersive-45-dark-sourceStatus",
@@ -8277,7 +8277,7 @@
                                 "width": 92,
                                 "height": 28,
                                 "shrink": 0,
-                                "focusOrder": 252
+                                "focusOrder": 152
                               },
                               {
                                 "id": "room-immersive-143-dark-shared-room-immersive-44-dark",
@@ -11121,7 +11121,7 @@
                     "width": 28,
                     "height": 28,
                     "shrink": 0,
-                    "focusOrder": 251
+                    "focusOrder": 40
                   },
                   {
                     "id": "room-immersive-209-sourceStatus",
@@ -11131,7 +11131,7 @@
                     "width": 92,
                     "height": 28,
                     "shrink": 0,
-                    "focusOrder": 252
+                    "focusOrder": 41
                   },
                   {
                     "id": "room-immersive-208",
@@ -11163,7 +11163,7 @@
                     "component": "transport.volume",
                     "style": "rotarySlider.consoleVolume",
                     "presentation": "rotary",
-                    "focusOrder": 40,
+                    "focusOrder": 42,
                     "width": 52,
                     "height": 52,
                     "shrink": 0
@@ -11176,7 +11176,7 @@
                     "width": 30,
                     "height": 32,
                     "shrink": 0,
-                    "focusOrder": 41
+                    "focusOrder": 43
                   }
                 ],
                 "gap": 5,
@@ -13826,7 +13826,7 @@
                     "width": 28,
                     "height": 28,
                     "shrink": 0,
-                    "focusOrder": 251
+                    "focusOrder": 40
                   },
                   {
                     "id": "room-immersive-209-dark-sourceStatus",
@@ -13836,7 +13836,7 @@
                     "width": 92,
                     "height": 28,
                     "shrink": 0,
-                    "focusOrder": 252
+                    "focusOrder": 41
                   },
                   {
                     "id": "room-immersive-208-dark",
@@ -13868,7 +13868,7 @@
                     "component": "transport.volume",
                     "style": "rotarySlider.consoleVolume",
                     "presentation": "rotary",
-                    "focusOrder": 40,
+                    "focusOrder": 42,
                     "width": 52,
                     "height": 52,
                     "shrink": 0
@@ -13881,7 +13881,7 @@
                     "width": 30,
                     "height": 32,
                     "shrink": 0,
-                    "focusOrder": 41
+                    "focusOrder": 43
                   }
                 ],
                 "gap": 5,
@@ -16247,7 +16247,7 @@
                     "width": 28,
                     "height": 28,
                     "shrink": 0,
-                    "focusOrder": 251
+                    "focusOrder": 191
                   },
                   {
                     "id": "room-immersive-45-dark-sourceStatus",
@@ -16257,7 +16257,7 @@
                     "width": 92,
                     "height": 28,
                     "shrink": 0,
-                    "focusOrder": 252
+                    "focusOrder": 192
                   },
                   {
                     "id": "room-immersive-44-dark",

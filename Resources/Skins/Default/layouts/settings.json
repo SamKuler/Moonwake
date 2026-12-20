@@ -2978,7 +2978,7 @@
                 "width": 28,
                 "height": 28,
                 "shrink": 0,
-                "focusOrder": 251
+                "focusOrder": 547
               },
               {
                 "id": "room-library-43-settings-sourceStatus",
@@ -2988,7 +2988,7 @@
                 "width": 92,
                 "height": 28,
                 "shrink": 0,
-                "focusOrder": 252
+                "focusOrder": 548
               },
               {
                 "id": "room-library-42-settings",
@@ -3020,7 +3020,7 @@
                 "component": "transport.volume",
                 "style": "rotarySlider.listening",
                 "presentation": "rotary",
-                "focusOrder": 547,
+                "focusOrder": 549,
                 "width": 52,
                 "height": 52,
                 "shrink": 0
@@ -3033,7 +3033,7 @@
                 "width": 30,
                 "height": 32,
                 "shrink": 0,
-                "focusOrder": 548
+                "focusOrder": 550
               }
             ],
             "gap": 5,
@@ -12065,7 +12065,7 @@
                     "width": 28,
                     "height": 28,
                     "shrink": 0,
-                    "focusOrder": 251
+                    "focusOrder": 547
                   },
                   {
                     "id": "room-library-108-settings-sourceStatus",
@@ -12075,7 +12075,7 @@
                     "width": 92,
                     "height": 28,
                     "shrink": 0,
-                    "focusOrder": 252
+                    "focusOrder": 548
                   },
                   {
                     "id": "room-library-107-settings",
@@ -12107,7 +12107,7 @@
                     "component": "transport.volume",
                     "style": "rotarySlider.listening",
                     "presentation": "rotary",
-                    "focusOrder": 547,
+                    "focusOrder": 549,
                     "width": 52,
                     "height": 52,
                     "shrink": 0
@@ -12120,7 +12120,7 @@
                     "width": 30,
                     "height": 32,
                     "shrink": 0,
-                    "focusOrder": 548
+                    "focusOrder": 550
                   }
                 ],
                 "gap": 5,
@@ -21146,7 +21146,7 @@
                     "width": 28,
                     "height": 28,
                     "shrink": 0,
-                    "focusOrder": 251
+                    "focusOrder": 547
                   },
                   {
                     "id": "room-library-108-settings-dark-sourceStatus",
@@ -21156,7 +21156,7 @@
                     "width": 92,
                     "height": 28,
                     "shrink": 0,
-                    "focusOrder": 252
+                    "focusOrder": 548
                   },
                   {
                     "id": "room-library-107-settings-dark",
@@ -21188,7 +21188,7 @@
                     "component": "transport.volume",
                     "style": "rotarySlider.darkListening",
                     "presentation": "rotary",
-                    "focusOrder": 547,
+                    "focusOrder": 549,
                     "width": 52,
                     "height": 52,
                     "shrink": 0
@@ -21201,7 +21201,7 @@
                     "width": 30,
                     "height": 32,
                     "shrink": 0,
-                    "focusOrder": 548
+                    "focusOrder": 550
                   }
                 ],
                 "gap": 5,
@@ -30224,7 +30224,7 @@
                     "width": 28,
                     "height": 28,
                     "shrink": 0,
-                    "focusOrder": 251
+                    "focusOrder": 547
                   },
                   {
                     "id": "room-library-43-settings-dark-sourceStatus",
@@ -30234,7 +30234,7 @@
                     "width": 92,
                     "height": 28,
                     "shrink": 0,
-                    "focusOrder": 252
+                    "focusOrder": 548
                   },
                   {
                     "id": "room-library-42-settings-dark",
@@ -30266,7 +30266,7 @@
                     "component": "transport.volume",
                     "style": "rotarySlider.darkListening",
                     "presentation": "rotary",
-                    "focusOrder": 547,
+                    "focusOrder": 549,
                     "width": 52,
                     "height": 52,
                     "shrink": 0
@@ -30279,7 +30279,7 @@
                     "width": 30,
                     "height": 32,
                     "shrink": 0,
-                    "focusOrder": 548
+                    "focusOrder": 550
                   }
                 ],
                 "gap": 5,

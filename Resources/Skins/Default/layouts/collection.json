@@ -775,7 +775,7 @@
                 "width": 28,
                 "height": 28,
                 "shrink": 0,
-                "focusOrder": 251
+                "focusOrder": 231
               },
               {
                 "id": "room-collection-46-sourceStatus",
@@ -785,7 +785,7 @@
                 "width": 92,
                 "height": 28,
                 "shrink": 0,
-                "focusOrder": 252
+                "focusOrder": 232
               },
               {
                 "id": "room-collection-45",
@@ -3236,7 +3236,7 @@
                     "width": 28,
                     "height": 28,
                     "shrink": 0,
-                    "focusOrder": 251
+                    "focusOrder": 231
                   },
                   {
                     "id": "compact-room-collection-114-sourceStatus",
@@ -3246,7 +3246,7 @@
                     "width": 92,
                     "height": 28,
                     "shrink": 0,
-                    "focusOrder": 252
+                    "focusOrder": 232
                   },
                   {
                     "id": "compact-room-collection-113",
@@ -5704,7 +5704,7 @@
                     "width": 28,
                     "height": 28,
                     "shrink": 0,
-                    "focusOrder": 251
+                    "focusOrder": 231
                   },
                   {
                     "id": "compact-room-collection-114-dark-sourceStatus",
@@ -5714,7 +5714,7 @@
                     "width": 92,
                     "height": 28,
                     "shrink": 0,
-                    "focusOrder": 252
+                    "focusOrder": 232
                   },
                   {
                     "id": "compact-room-collection-113-dark",
@@ -8169,7 +8169,7 @@
                     "width": 28,
                     "height": 28,
                     "shrink": 0,
-                    "focusOrder": 251
+                    "focusOrder": 231
                   },
                   {
                     "id": "compact-room-collection-46-dark-sourceStatus",
@@ -8179,7 +8179,7 @@
                     "width": 92,
                     "height": 28,
                     "shrink": 0,
-                    "focusOrder": 252
+                    "focusOrder": 232
                   },
                   {
                     "id": "compact-room-collection-45-dark",
@@ -10620,7 +10620,7 @@
                     "width": 28,
                     "height": 28,
                     "shrink": 0,
-                    "focusOrder": 251
+                    "focusOrder": 231
                   },
                   {
                     "id": "compact-room-collection-46-sourceStatus",
@@ -10630,7 +10630,7 @@
                     "width": 92,
                     "height": 28,
                     "shrink": 0,
-                    "focusOrder": 252
+                    "focusOrder": 232
                   },
                   {
                     "id": "compact-room-collection-45",
@@ -13094,7 +13094,7 @@
                     "width": 28,
                     "height": 28,
                     "shrink": 0,
-                    "focusOrder": 251
+                    "focusOrder": 231
                   },
                   {
                     "id": "room-collection-114-sourceStatus",
@@ -13104,7 +13104,7 @@
                     "width": 92,
                     "height": 28,
                     "shrink": 0,
-                    "focusOrder": 252
+                    "focusOrder": 232
                   },
                   {
                     "id": "room-collection-113",
@@ -15568,7 +15568,7 @@
                     "width": 28,
                     "height": 28,
                     "shrink": 0,
-                    "focusOrder": 251
+                    "focusOrder": 231
                   },
                   {
                     "id": "room-collection-114-dark-sourceStatus",
@@ -15578,7 +15578,7 @@
                     "width": 92,
                     "height": 28,
                     "shrink": 0,
-                    "focusOrder": 252
+                    "focusOrder": 232
                   },
                   {
                     "id": "room-collection-113-dark",
@@ -18039,7 +18039,7 @@
                     "width": 28,
                     "height": 28,
                     "shrink": 0,
-                    "focusOrder": 251
+                    "focusOrder": 231
                   },
                   {
                     "id": "room-collection-46-dark-sourceStatus",
@@ -18049,7 +18049,7 @@
                     "width": 92,
                     "height": 28,
                     "shrink": 0,
-                    "focusOrder": 252
+                    "focusOrder": 232
                   },
                   {
                     "id": "room-collection-45-dark",

@@ -2622,7 +2622,7 @@
                                 "width": 28,
                                 "height": 28,
                                 "shrink": 0,
-                                "focusOrder": 251
+                                "focusOrder": 131
                               },
                               {
                                 "id": "room-listening-102-shared-room-listening-45-sourceStatus",
@@ -2632,7 +2632,7 @@
                                 "width": 92,
                                 "height": 28,
                                 "shrink": 0,
-                                "focusOrder": 252
+                                "focusOrder": 132
                               },
                               {
                                 "id": "room-listening-102-shared-room-listening-44",
@@ -4352,7 +4352,7 @@
                                 "width": 28,
                                 "height": 28,
                                 "shrink": 0,
-                                "focusOrder": 251
+                                "focusOrder": 131
                               },
                               {
                                 "id": "room-listening-102-dark-shared-room-listening-45-dark-sourceStatus",
@@ -4362,7 +4362,7 @@
                                 "width": 92,
                                 "height": 28,
                                 "shrink": 0,
-                                "focusOrder": 252
+                                "focusOrder": 132
                               },
                               {
                                 "id": "room-listening-102-dark-shared-room-listening-44-dark",
@@ -6336,7 +6336,7 @@
                                 "width": 28,
                                 "height": 28,
                                 "shrink": 0,
-                                "focusOrder": 251
+                                "focusOrder": 151
                               },
                               {
                                 "id": "room-listening-143-shared-room-listening-45-sourceStatus",
@@ -6346,7 +6346,7 @@
                                 "width": 92,
                                 "height": 28,
                                 "shrink": 0,
-                                "focusOrder": 252
+                                "focusOrder": 152
                               },
                               {
                                 "id": "room-listening-143-shared-room-listening-44",
@@ -8425,7 +8425,7 @@
                                 "width": 28,
                                 "height": 28,
                                 "shrink": 0,
-                                "focusOrder": 251
+                                "focusOrder": 151
                               },
                               {
                                 "id": "room-listening-143-dark-shared-room-listening-45-dark-sourceStatus",
@@ -8435,7 +8435,7 @@
                                 "width": 92,
                                 "height": 28,
                                 "shrink": 0,
-                                "focusOrder": 252
+                                "focusOrder": 152
                               },
                               {
                                 "id": "room-listening-143-dark-shared-room-listening-44-dark",

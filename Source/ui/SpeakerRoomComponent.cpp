@@ -180,7 +180,7 @@ SpeakerRoomComponent::SpeakerRoomComponent (ConsoleMixerComponent& owner)
     bind (editor->setup, Panel::setup);
     bind (objectList, Panel::sources);
     auto& controls = editor->controls;
-    controls.setFocusContainerType (FocusContainerType::keyboardFocusContainer);
+    controls.setFocusContainerType (FocusContainerType::focusContainer);
     editor->sidebar.addChildComponent (controls);
     editor->sidebar.addChildComponent (editor->mapping);
     auto& inspector = editor->inspector;

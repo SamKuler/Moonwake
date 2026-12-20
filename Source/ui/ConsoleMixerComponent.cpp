@@ -1068,7 +1068,7 @@ public:
         setComponentID ("console.path");
         setTitle ("Signal path");
         setInterceptsMouseClicks (false, true);
-        setFocusContainerType (FocusContainerType::keyboardFocusContainer);
+        setFocusContainerType (FocusContainerType::focusContainer);
         setExplicitFocusOrder (5);
         const auto add = [this] (juce::TextButton& button, const char* id, std::function<void()> action)
         {

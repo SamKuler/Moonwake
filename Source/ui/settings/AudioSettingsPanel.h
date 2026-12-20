@@ -44,6 +44,7 @@ private:
     class ChannelMapView;
 
     void applyInputSelection();
+    void updateInputStatus();
     void refreshSystemPlaybackStatus();
     uint64_t lastDeviceRevision = 0;
     OutputLayout lastMixLayout = OutputLayout::stereo;

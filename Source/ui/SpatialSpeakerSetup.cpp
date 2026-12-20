@@ -37,7 +37,7 @@ SpatialSpeakerSetup::SpatialSpeakerSetup (ConsoleMixerComponent& owner, PlayerCo
 {
     setComponentID ("spatial.setup");
     setTitle ("Speaker placement and channel mapping");
-    setFocusContainerType (FocusContainerType::keyboardFocusContainer);
+    setFocusContainerType (FocusContainerType::focusContainer);
     int order = 1;
     const auto add = [&] (juce::Component& part, const juce::String& id)
     {

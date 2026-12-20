@@ -640,7 +640,8 @@ void AudioSettingsPanel::refresh()
             + " outputs. For headphones, choose Monitoring in Output options.");
     channelMap->setState (viewState.deviceOutputLayout, settings);
     routing->setState (viewState.deviceOutputLayout, settings);
-    refreshLiveInputStatus();
+    // Device discovery can change the output revision. Reconcile it on the next poll.
+    updateInputStatus();
 }
 
 void AudioSettingsPanel::refreshLiveInputStatus()
@@ -653,6 +654,11 @@ void AudioSettingsPanel::refreshLiveInputStatus()
         return;
     }
     const juce::ScopedValueSetter<bool> guard (refreshing, true);
+    updateInputStatus();
+}
+
+void AudioSettingsPanel::updateInputStatus()
+{
     const auto& inputId = controller.getSelectedAudioInputId();
     // Preserve the widget's pending asynchronous choice until the controller handles it.
     if (lastSyncedInputId != inputId)

@@ -384,8 +384,18 @@ public:
                     checkTraversal();
                     if (entry == SkinLayoutEntry::studio)
                     {
-                        const auto mixerChildren = juce::KeyboardFocusTraverser().getAllComponents (components.at ("console.mixer").get());
-                        expect (mixerChildren.size() >= 6, "both channels must expose gain, mute and solo");
+                        const auto traversal = host.createKeyboardFocusTraverser()->getAllComponents (&root);
+                        for (const auto* id : { "speaker.L", "speaker.R" })
+                        {
+                            const auto* channel = player.getConsoleState().findChannel (id);
+                            expect (channel != nullptr);
+                            if (! channel) continue;
+                            for (const auto& title : { channel->name + " fader", "Mute " + channel->name, "Solo " + channel->name })
+                                expect (std::any_of (traversal.begin(), traversal.end(), [&] (auto* item)
+                                {
+                                    return components.at ("console.mixer")->isParentOf (item) && item->getTitle() == title;
+                                }), "Tab must reach " + title);
+                        }
                     }
                     if (entry == SkinLayoutEntry::effects)
                     {

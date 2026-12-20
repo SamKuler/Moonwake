@@ -582,7 +582,7 @@
                 "width": 28,
                 "height": 28,
                 "shrink": 0,
-                "focusOrder": 251
+                "focusOrder": 241
               },
               {
                 "id": "room-library-43-sourceStatus",
@@ -592,7 +592,7 @@
                 "width": 92,
                 "height": 28,
                 "shrink": 0,
-                "focusOrder": 252
+                "focusOrder": 242
               },
               {
                 "id": "room-library-42",
@@ -2470,7 +2470,7 @@
                     "width": 28,
                     "height": 28,
                     "shrink": 0,
-                    "focusOrder": 251
+                    "focusOrder": 241
                   },
                   {
                     "id": "room-library-108-sourceStatus",
@@ -2480,7 +2480,7 @@
                     "width": 92,
                     "height": 28,
                     "shrink": 0,
-                    "focusOrder": 252
+                    "focusOrder": 242
                   },
                   {
                     "id": "room-library-107",
@@ -4365,7 +4365,7 @@
                     "width": 28,
                     "height": 28,
                     "shrink": 0,
-                    "focusOrder": 251
+                    "focusOrder": 241
                   },
                   {
                     "id": "room-library-108-dark-sourceStatus",
@@ -4375,7 +4375,7 @@
                     "width": 92,
                     "height": 28,
                     "shrink": 0,
-                    "focusOrder": 252
+                    "focusOrder": 242
                   },
                   {
                     "id": "room-library-107-dark",
@@ -6257,7 +6257,7 @@
                     "width": 28,
                     "height": 28,
                     "shrink": 0,
-                    "focusOrder": 251
+                    "focusOrder": 241
                   },
                   {
                     "id": "room-library-43-dark-sourceStatus",
@@ -6267,7 +6267,7 @@
                     "width": 92,
                     "height": 28,
                     "shrink": 0,
-                    "focusOrder": 252
+                    "focusOrder": 242
                   },
                   {
                     "id": "room-library-42-dark",

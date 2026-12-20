@@ -113,6 +113,37 @@ private:
     std::map<juce::String, Capability> capabilities;
 };
 
+class DeviceRefreshTests final : public juce::UnitTest
+{
+public:
+    DeviceRefreshTests() : juce::UnitTest ("Audio settings device refresh", "ui") {}
+    void runTest() override
+    {
+        beginTest ("An output change during input discovery is picked up on the next poll without recursively probing devices");
+        struct Controller final : PlayerController
+        {
+            Controller() : PlayerController (std::make_unique<PanelAudioBackend>()) {}
+            std::function<void()> deviceChanged;
+            std::vector<LiveInputDevice> getAudioInputDevices() const override
+            {
+                if (deviceChanged) deviceChanged();
+                return {};
+            }
+        } controller;
+        int scans = 0;
+        controller.deviceChanged = [&]
+        {
+            if (++scans <= 3)
+                expect (controller.setMonitorMode (scans % 2 == 1 ? MonitorMode::binaural : MonitorMode::speakers).isEmpty());
+        };
+        AudioSettingsPanel panel (controller);
+        expectEquals (scans, 1);
+        controller.deviceChanged = {};
+        panel.refreshLiveInputStatus();
+        expect (panel.channelLayoutControl().isItemEnabled (static_cast<int> (OutputLayout::nineOneSix) + 1));
+    }
+} deviceRefreshTests;
+
 juce::File freshPanelDirectory (const juce::String& name)
 {
     const auto result = juce::File::getCurrentWorkingDirectory()
@@ -1881,12 +1912,9 @@ public:
             {
                 if (skin.id == "builtin.foundation") manager.restoreFoundation();
                 else expect (manager.activate (skin, false, report), report.toText());
-                if (captures.isNotEmpty())
-                {
-                    foundationSkin.session = manager.activeSession();
-                    foundationSkin.compiled = foundationSkin.session->compiledSkin();
-                    foundationSkin.session->animations().setReduceMotionEnabled (true);
-                }
+                foundationSkin.session = manager.activeSession();
+                foundationSkin.compiled = foundationSkin.session->compiledSkin();
+                foundationSkin.session->animations().setReduceMotionEnabled (true);
                 for (const auto size : { juce::Point<int> (1040, 700), juce::Point<int> (1240, 800) })
                     for (const auto workspace : { WorkspaceMode::studio, WorkspaceMode::listening })
                         for (const bool dark : { false, true })
@@ -1943,7 +1971,8 @@ public:
                         if (active)
                         {
                             foundationSkin.adapter.configureTextEditor (notes);
-                            expect (notes.isReadOnly() && notes.getJustificationType() == juce::Justification::topLeft);
+                            expect (notes.isReadOnly() && notes.getJustificationType() == juce::Justification::topLeft,
+                                    skin.id + " release notes must be read-only and top-aligned");
                             expect (bounds ("settings.about.weekly").getBottom() <= bounds ("settings.about.notes").getY());
                         }
                         auto* licences = bindings.find ("settings.about.licences");

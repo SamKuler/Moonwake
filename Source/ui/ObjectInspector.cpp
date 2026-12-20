@@ -108,7 +108,7 @@ ObjectInspector::ObjectInspector (const SpatialRoom::Style& roomStyle) : style (
 {
     setComponentID ("spatial.object");
     setTitle ("Object inspector");
-    setFocusContainerType (FocusContainerType::keyboardFocusContainer);
+    setFocusContainerType (FocusContainerType::focusContainer);
     int order = 1;
     const auto add = [&] (juce::Component& child, const char* id)
     {

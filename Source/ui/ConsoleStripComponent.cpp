@@ -611,7 +611,7 @@ ConsoleStripComponent::ConsoleStripComponent(ConsoleMixerComponent& m, ConsoleCh
     };
     dim.setTooltip("Dim monitor by 20 dB");
     mono.setTooltip("Mono monitor check");
-    setFocusContainerType(FocusContainerType::keyboardFocusContainer);
+    setFocusContainerType(FocusContainerType::focusContainer);
     int order = 1;
     for (auto* control : getChildren())
         control->setExplicitFocusOrder(order++);

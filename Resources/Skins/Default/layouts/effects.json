@@ -888,7 +888,7 @@
                 "width": 28,
                 "height": 28,
                 "shrink": 0,
-                "focusOrder": 251
+                "focusOrder": 40
               },
               {
                 "id": "room-effects-65-sourceStatus",
@@ -898,7 +898,7 @@
                 "width": 92,
                 "height": 28,
                 "shrink": 0,
-                "focusOrder": 252
+                "focusOrder": 41
               },
               {
                 "id": "room-effects-64",
@@ -930,7 +930,7 @@
                 "component": "transport.volume",
                 "style": "rotarySlider.listening",
                 "presentation": "rotary",
-                "focusOrder": 40,
+                "focusOrder": 42,
                 "width": 52,
                 "height": 52,
                 "shrink": 0
@@ -943,7 +943,7 @@
                 "width": 30,
                 "height": 32,
                 "shrink": 0,
-                "focusOrder": 41
+                "focusOrder": 43
               }
             ],
             "gap": 5,
@@ -3694,7 +3694,7 @@
                     "width": 28,
                     "height": 28,
                     "shrink": 0,
-                    "focusOrder": 251
+                    "focusOrder": 40
                   },
                   {
                     "id": "room-effects-153-sourceStatus",
@@ -3704,7 +3704,7 @@
                     "width": 92,
                     "height": 28,
                     "shrink": 0,
-                    "focusOrder": 252
+                    "focusOrder": 41
                   },
                   {
                     "id": "room-effects-152",
@@ -3736,7 +3736,7 @@
                     "component": "transport.volume",
                     "style": "rotarySlider.listening",
                     "presentation": "rotary",
-                    "focusOrder": 40,
+                    "focusOrder": 42,
                     "width": 52,
                     "height": 52,
                     "shrink": 0
@@ -3749,7 +3749,7 @@
                     "width": 30,
                     "height": 32,
                     "shrink": 0,
-                    "focusOrder": 41
+                    "focusOrder": 43
                   }
                 ],
                 "gap": 5,
@@ -6507,7 +6507,7 @@
                     "width": 28,
                     "height": 28,
                     "shrink": 0,
-                    "focusOrder": 251
+                    "focusOrder": 40
                   },
                   {
                     "id": "room-effects-153-dark-sourceStatus",
@@ -6517,7 +6517,7 @@
                     "width": 92,
                     "height": 28,
                     "shrink": 0,
-                    "focusOrder": 252
+                    "focusOrder": 41
                   },
                   {
                     "id": "room-effects-152-dark",
@@ -6549,7 +6549,7 @@
                     "component": "transport.volume",
                     "style": "rotarySlider.darkListening",
                     "presentation": "rotary",
-                    "focusOrder": 40,
+                    "focusOrder": 42,
                     "width": 52,
                     "height": 52,
                     "shrink": 0
@@ -6562,7 +6562,7 @@
                     "width": 30,
                     "height": 32,
                     "shrink": 0,
-                    "focusOrder": 41
+                    "focusOrder": 43
                   }
                 ],
                 "gap": 5,
@@ -9317,7 +9317,7 @@
                     "width": 28,
                     "height": 28,
                     "shrink": 0,
-                    "focusOrder": 251
+                    "focusOrder": 40
                   },
                   {
                     "id": "room-effects-65-dark-sourceStatus",
@@ -9327,7 +9327,7 @@
                     "width": 92,
                     "height": 28,
                     "shrink": 0,
-                    "focusOrder": 252
+                    "focusOrder": 41
                   },
                   {
                     "id": "room-effects-64-dark",
@@ -9359,7 +9359,7 @@
                     "component": "transport.volume",
                     "style": "rotarySlider.darkListening",
                     "presentation": "rotary",
-                    "focusOrder": 40,
+                    "focusOrder": 42,
                     "width": 52,
                     "height": 52,
                     "shrink": 0
@@ -9372,7 +9372,7 @@
                     "width": 30,
                     "height": 32,
                     "shrink": 0,
-                    "focusOrder": 41
+                    "focusOrder": 43
                   }
                 ],
                 "gap": 5,
