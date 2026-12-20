@@ -39,6 +39,14 @@ public:
         configuration.importedSources.push_back (extension);
         expect (sourceStore.save (configuration).wasOk());
         PlayerController player (std::make_unique<LibraryAudioBackend>(), scanner, root.getChildFile ("art"), root.getChildFile ("audio"), sourceStore);
+        if (! MusicSourceRuntime::available)
+        {
+            expect (player.musicSources().setAudioCachePolicy (true, 2).wasOk());
+            MusicSourceConfiguration saved;
+            expect (sourceStore.load (saved).wasOk() && saved.preloadTracks == 2);
+            expect (saved.importedSources.size() == 1 && saved.importedSources.front().id == extension.id);
+            expect (player.musicSources().view().configuration.importedSources.empty());
+        }
         SkinManager manager;
         SkinValidationReport report;
         expect (manager.initialise (root.getChildFile ("skins"), report), report.toText());
@@ -165,7 +173,22 @@ public:
                     auto stream = file.createOutputStream();
                     expect (stream && stream->setPosition (0) && stream->truncate().wasOk() && juce::PNGImageFormat().writeImageToStream (host.createComponentSnapshot (host.getLocalBounds()), *stream));
                 }
+                if (! MusicSourceRuntime::available)
+                {
+                    expect (area->indexOfItemId (2) < 0 && ! sources.isInterestedInFileDrag ({ extension.scriptFile.getFullPathName() }));
+                    expect (player.musicSources().view().configuration.importedSources.empty());
+                    continue;
+                }
                 area->setSelectedId (2, juce::sendNotificationSync);
+                auto* guide = sourceControl<juce::TextButton> (sources, "Music source developer guide");
+                auto* import = sourceControl<juce::TextButton> (sources, "Import extension");
+                expect (guide && import && guide->isShowing() && import->isShowing()
+                        && ! guide->getBounds().intersects (import->getBounds()));
+                bool opened = false;
+                sources.onOpenExtensionGuide = [&] { opened = true; };
+                if (guide) guide->onClick();
+                sources.onOpenExtensionGuide = {};
+                expect (opened);
                 auto* enabled = sourceControl<juce::ToggleButton> (sources, "Enable extension");
                 expect (enabled != nullptr);
                 if (enabled)
@@ -251,7 +274,7 @@ public:
             expectEquals (server->getText(), juce::String ("https://example.test/music"));
         }
         beginTest ("Unknown source work uses a compact aligned activity indicator");
-        area->setSelectedId (2, juce::sendNotificationSync);
+        area->setSelectedId (MusicSourceRuntime::available ? 2 : 1, juce::sendNotificationSync);
         player.musicSources().inspectAudioCache(); sources.refresh();
         auto* activity = sourceControl<juce::ProgressBar> (sources, "Source task progress");
         auto* taskStatus = sourceControl<juce::Label> (sources, "Source task status");
@@ -276,6 +299,7 @@ public:
         const std::map<SettingsSection, juce::String> contentIds {
             { SettingsSection::audio, "settings.audio.routing" }, { SettingsSection::calibration, "output.calibration" },
             { SettingsSection::loudness, "settings.loudness.status" }, { SettingsSection::plugins, "settings.plugins.knownList" },
+            { SettingsSection::lyrics, "settings.appearance.lyrics.heading" },
             { SettingsSection::appearance, "settings.skins.library" }, { SettingsSection::sources, "settings.sources.panel" }
         };
         for (const auto& skin : { SkinSelection { "builtin.default", "1.1.0" }, SkinSelection { "builtin.foundation", "1.0.0" } })
@@ -293,6 +317,7 @@ public:
                 for (const auto& [section, id] : std::initializer_list<std::pair<SettingsSection, const char*>> {
                     { SettingsSection::audio, "settings.audio.heading" }, { SettingsSection::calibration, "settings.calibration.title" },
                     { SettingsSection::loudness, "settings.loudness.heading" }, { SettingsSection::plugins, "settings.plugins.formats" },
+                    { SettingsSection::lyrics, "settings.lyrics.heading" },
                     { SettingsSection::appearance, "settings.appearance.heading" }, { SettingsSection::sources, "settings.sources.panel" } })
                 {
                     SkinLayoutState state; state.settingsSection = section; state.darkAppearance = dark;
@@ -345,12 +370,18 @@ public:
                                 expect (contrast >= 1.5, skin.id + " " + actionId + " disabled icon contrast " + juce::String (contrast, 2));
                                 action->setEnabled (enabled);
                             }
+                    }
+                    if (section == SettingsSection::appearance || section == SettingsSection::lyrics)
+                    {
                         auto lastY = bounds.getY();
-                        for (const auto* group : { "settings.skins.heading", "settings.appearance.themeHeading", "settings.appearance.lyrics.heading" })
+                        const std::array groups = section == SettingsSection::appearance
+                            ? std::array { "settings.skins.heading", "settings.appearance.themeHeading" }
+                            : std::array { "settings.appearance.lyrics.heading", "settings.desktop.lyricsHeading" };
+                        for (const auto* group : groups)
                         {
                             auto* label = bindings.find (group);
                             const auto geometry = host.getLocalArea (label, label->getLocalBounds());
-                            expect (geometry.getY() > lastY && geometry.getX() == titleOrigin.x, group);
+                            expect (label->isShowing() && geometry.getY() > lastY && geometry.getX() == titleOrigin.x, group);
                             lastY = geometry.getY();
                             SkinRenderContext groupContext;
                             groupContext.bounds = groupContext.contentBounds = label->getLocalBounds().toFloat();

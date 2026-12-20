@@ -69,46 +69,44 @@ CurrentArtwork::~CurrentArtwork()
     worker.join();
     cancelPendingUpdate();
 }
-void CurrentArtwork::setFile (juce::String id, juce::String name, const juce::File& file)
+void CurrentArtwork::setFile (juce::String id, juce::String name, const juce::File& file, juce::Image preview)
 {
-    set ({ std::move (id), file, {} }, std::move (name));
+    if (file == juce::File()) setImage (std::move (id), std::move (name), std::move (preview));
+    else set ({ file, {} }, std::move (id), std::move (name), std::move (preview));
 }
 void CurrentArtwork::setImage (juce::String id, juce::String name, juce::Image image)
 {
-    set ({ std::move (id), {}, std::move (image) }, std::move (name));
+    set ({ {}, image }, std::move (id), std::move (name), image);
 }
-void CurrentArtwork::set (Input input, juce::String name)
+void CurrentArtwork::set (Input input, juce::String id, juce::String name, juce::Image preview)
 {
+    const bool metadataChanged = identity != id || title != name;
+    identity = std::move (id);
+    title = std::move (name);
+    // Queue occurrences can refer to the same cover, including an in-flight decode.
     if (input == selected)
     {
-        if (title != name)
-        {
-            title = std::move (name);
-            if (displayedGeneration == generation) publish();
-        }
+        if (metadataChanged) publish();
         return;
     }
     selected = std::move (input);
-    title = std::move (name);
+    preparing = selected.file != juce::File() || selected.image.isValid();
     {
         std::lock_guard lock (mutex);
         ++generation;
         ready.reset();
         pending.reset();
-        if (selected.file != juce::File() || selected.image.isValid())
-            pending = Request { selected, generation };
+        if (preparing) pending = Request { selected, generation };
     }
     wake.notify_one();
-    if (selected.file == juce::File() && selected.image.isNull())
-    {
-        displayed = {};
-        publish();
-    }
+    const auto keepPreview = preview.isValid() && preview == displayed.cover;
+    if (! keepPreview) displayed = { std::move (preview), {} };
+    if (! keepPreview || metadataChanged) publish();
 }
 void CurrentArtwork::publish()
 {
-    displayedGeneration = generation;
-    if (onChange) onChange (selected.id, title, displayed);
+    const auto& callback = preparing ? onPreview : onChange;
+    if (callback) callback (identity, title, displayed);
 }
 void CurrentArtwork::run()
 {
@@ -122,6 +120,15 @@ void CurrentArtwork::run()
         lock.unlock();
         bool invalid = false;
         const auto cover = job.input.file == juce::File() ? job.input.image : loadFile (job.input.file, invalid);
+        if (job.input.file != juce::File() && cover.isValid())
+        {
+            lock.lock();
+            if (stopping || job.generation != generation) continue;
+            // A cold Core Image context can take longer than the file decode.
+            ready = Result { { cover, {} }, false, true };
+            triggerAsyncUpdate();
+            lock.unlock();
+        }
         const auto ambience = makeAmbience (cover);
         Result result { { cover, ambience, peakBrightness (ambience) }, invalid };
         lock.lock();
@@ -139,6 +146,7 @@ void CurrentArtwork::handleAsyncUpdate()
     }
     if (! result) return;
     const auto file = selected.file;
+    preparing = result->preview;
     displayed = std::move (result->images);
     publish();
     if (result->invalid && onReadFailure) onReadFailure (file);

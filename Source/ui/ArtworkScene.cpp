@@ -114,6 +114,7 @@ void ArtworkScene::setSource (juce::String name, juce::Image image)
     if (cover == image && title == name) return;
     cover = std::move (image);
     thumbnail = {};
+    sleeveCache = {};
     title = std::move (name);
     accent.reset();
     reel = label = {};
@@ -122,6 +123,7 @@ void ArtworkScene::setSource (juce::String name, juce::Image image)
 bool ArtworkScene::setCredits (const juce::String& record, const juce::String& performer)
 {
     if (album == record && artist == performer) return false;
+    sleeveCache = {};
     album = record;
     artist = performer;
     reel = label = {};
@@ -159,105 +161,245 @@ const juce::Image& ArtworkScene::reelLabel()
     return reel;
 }
 
+namespace
+{
+struct SleeveVertex
+{
+    Point point;
+    float w;
+};
+
+using SleeveFace = std::array<SleeveVertex, 4>;
+
+juce::Path facePath (const SleeveFace& face)
+{
+    // Adjacent faces must traverse their shared edge in opposite directions
+    // for the non-zero fill to cover the seam at fractional pixel positions.
+    const auto u = face[1].point - face[0].point, v = face[3].point - face[0].point;
+    const bool reverse = u.x * v.y < u.y * v.x;
+    juce::Path p;
+    p.startNewSubPath (face[0].point);
+    for (size_t i = 1; i < face.size(); ++i) p.lineTo (face[reverse ? face.size() - i : i].point);
+    p.closeSubPath();
+    return p;
+}
+
+// Screen barycentrics are affine. Interpolate u/w, v/w and 1/w to keep the print
+// continuous across the diagonal of the projected face.
+void drawPrintFace (juce::Graphics& g, const SleeveFace& face, const juce::Image& print)
+{
+    const auto& [a, b, c, d] = face;
+    const auto transform = Transform::fromTargetPoints (a.point.x, a.point.y, b.point.x, b.point.y, d.point.x, d.point.y);
+    if (std::abs (transform.getDeterminant()) < .25f) return;
+    const auto clip = facePath (face);
+    const auto bounds = clip.getBounds().getSmallestIntegerContainer();
+    // Integrate fine type and the case seam before sampling a strongly foreshortened axis.
+    const auto area = std::abs (transform.getDeterminant());
+    const auto filteredSize = [area] (int original, float crossLength)
+    {
+        return std::clamp (juce::roundToInt (2 * area / crossLength), 1, original);
+    };
+    const auto filtered = print.rescaled (filteredSize (print.getWidth(), a.point.getDistanceFrom (d.point)),
+                                         filteredSize (print.getHeight(), a.point.getDistanceFrom (b.point)),
+                                         juce::Graphics::highResamplingQuality);
+    const auto map = transform.inverted();
+    const auto uv = [&] (Point p) { return p.transformedBy (map) / Point (b.w, d.w); };
+    const auto origin = uv (bounds.getPosition().toFloat() + Point (.5f, .5f));
+    const auto dx = Point (map.mat00 / b.w, map.mat10 / d.w);
+    const auto dy = Point (map.mat01 / b.w, map.mat11 / d.w);
+    const auto step = Point (a.w - b.w, a.w - d.w);
+    juce::Image image (juce::Image::ARGB, bounds.getWidth(), bounds.getHeight(), false, juce::SoftwareImageType());
+    {
+        const juce::Image::BitmapData source (filtered, juce::Image::BitmapData::readOnly);
+        juce::Image::BitmapData target (image, juce::Image::BitmapData::writeOnly);
+        const auto width = static_cast<float> (source.width), height = static_cast<float> (source.height);
+        for (int y = 0; y < target.height; ++y)
+        {
+            const auto row = origin + dy * static_cast<float> (y);
+            auto* output = reinterpret_cast<juce::PixelARGB*> (target.getLinePointer (y));
+            for (int x = 0; x < target.width; ++x)
+            {
+                const auto p = row + dx * static_cast<float> (x);
+                const float w = a.w / std::max (.001f, 1.f + p.x * step.x + p.y * step.y);
+                const auto u = std::clamp (p.x * w * width - .5f, 0.f, width - 1.f);
+                const auto v = std::clamp (p.y * w * height - .5f, 0.f, height - 1.f);
+                const auto i = static_cast<int> (u), j = static_cast<int> (v);
+                const auto right = std::min (i + 1, source.width - 1);
+                const auto horizontal = static_cast<juce::uint32> ((u - static_cast<float> (i)) * 256);
+                const auto sample = [&] (int line)
+                {
+                    const auto* pixels = reinterpret_cast<const juce::PixelARGB*> (source.getLinePointer (line));
+                    auto value = pixels[i];
+                    value.tween (pixels[right], horizontal);
+                    return value;
+                };
+                auto value = sample (j);
+                value.tween (sample (std::min (j + 1, source.height - 1)),
+                             static_cast<juce::uint32> ((v - static_cast<float> (j)) * 256));
+                output[x] = value;
+            }
+        }
+    }
+    juce::Graphics::ScopedSaveState state (g);
+    g.reduceClipRegion (clip);
+    g.setOpacity (1);
+    g.drawImageAt (image, bounds.getX(), bounds.getY());
+}
+}
+
 void ArtworkScene::drawSleeve (juce::Graphics& g, Rect bounds, ArtworkStyle style, bool physical)
 {
-    juce::Graphics::ScopedSaveState save (g);
-    const bool box = style != ArtworkStyle::vinyl;
-    const auto side = std::min (bounds.getWidth(), bounds.getHeight()) * (physical ? (box ? .85f : .89f) : 1.f);
-    if (side <= 0) return;
-    const auto stock = colour();
-    const auto caption = album.isEmpty() ? title : album;
-    const auto area = Rect (side, side);
-    bool back = false;
-    float shade = 0;
-    if (physical)
+    const auto size = std::min (bounds.getWidth(), bounds.getHeight());
+    if (size <= 0) return;
+    juce::Graphics::ScopedSaveState state (g);
+    const auto target = centred (bounds.getCentre(), size);
+    if (! physical)
     {
-        // Orthographic rigid box. The same three projected axes define the
-        // printed faces, binding, exposed edges and pointer silhouette.
-        const float yaw = sleevePose.x + (box ? .32f : .19f);
-        const float pitch = sleevePose.y - .14f;
-        const float roll = box ? -.102f : .055f;
-        const auto sy = std::sin (yaw), cy = std::cos (yaw), sp = std::sin (pitch), cp = std::cos (pitch);
-        const auto thickness = side * (box ? .079f : .025f);
-        auto x = Point (cy, sy * sp).rotatedAboutOrigin (roll);
-        auto y = Point (0, cp).rotatedAboutOrigin (roll);
-        auto z = Point (sy, -cy * sp).rotatedAboutOrigin (roll);
-        const auto span = [=] (float a, float b, float c)
+        if (style == ArtworkStyle::tapeMachine) geometry.sleeve.addRectangle (target);
+        g.addTransform (Transform::translation (target.getPosition()));
+        drawPrint (g, size, false);
+        return;
+    }
+
+    const bool box = style != ArtworkStyle::vinyl;
+    const auto pixels = std::clamp (juce::roundToInt (size * g.getInternalContext().getPhysicalPixelScaleFactor()), 1, 2048);
+    if (sleeveCache.frame.getWidth() != pixels || sleeveCache.pose != sleevePose || sleeveCache.box != box)
+        renderSleeve (pixels, box);
+    geometry.sleeveSize = size * (box ? .85f : .89f);
+    geometry.sleeve = sleeveCache.outline;
+    geometry.sleeve.applyTransform (Transform::scale (size / static_cast<float> (pixels)).translated (target.getPosition()));
+    g.setOpacity (1);
+    g.drawImage (sleeveCache.frame, target);
+}
+
+void ArtworkScene::renderSleeve (int pixels, bool box)
+{
+    auto& cache = sleeveCache;
+    cache.pose = sleevePose;
+    cache.box = box;
+    cache.frame = juce::Image (juce::Image::ARGB, pixels, pixels, true, juce::SoftwareImageType());
+    cache.outline.clear();
+    juce::Graphics g (cache.frame);
+
+    // All dimensions, including camera distance, are in units of one cover width.
+    const float yaw = sleevePose.x + (box ? .32f : .19f), pitch = sleevePose.y - .14f;
+    const auto sy = std::sin (yaw), cy = std::cos (yaw), sp = std::sin (pitch), cp = std::cos (pitch);
+    constexpr float camera = 3.8f;
+    const float thickness = box ? .079f : .025f;
+    const float size = static_cast<float> (pixels);
+    const Point centre (size * .5f, size * .5f);
+    const auto rotate = [&] (float x, float y, float z)
+    {
+        const float depth = z * cy - x * sy;
+        return SleeveVertex { { x * cy + z * sy, y * cp - depth * sp }, 1.f - (depth * cp + y * sp) / camera };
+    };
+
+    // Bits 0, 1 and 2 select the right, bottom and front planes respectively.
+    std::array<SleeveVertex, 8> vertices;
+    float floor = 0, extent = 0;
+    for (size_t i = 0; i < vertices.size(); ++i)
+    {
+        auto& v = vertices[i];
+        v = rotate ((i & 1) ? .5f : -.5f, (i & 2) ? .5f : -.5f, thickness * ((i & 4) ? .5f : -.5f));
+        floor = std::max (floor, v.point.y);
+        extent = std::max (extent, std::max (std::abs (v.point.x), std::abs (v.point.y)) / v.w);
+    }
+    const auto scale = size * std::min (box ? .85f : .89f, .475f / extent);
+    for (auto& v : vertices) v.point = centre + v.point * (scale / v.w);
+    const auto quad = [&] (size_t start, size_t u, size_t v) -> SleeveFace
+    {
+        return { vertices[start], vertices[start ^ u], vertices[start ^ u ^ v], vertices[start ^ v] };
+    };
+
+    // A plane is visible only when the eye lies outside its half-space.
+    const bool back = cy < 0, binding = sy > 0;
+    const bool showPrint = std::abs (cy * cp) * camera > thickness * .5f;
+    const bool showSpine = std::abs (sy * cp) * camera > .5f;
+    const bool showEdge = std::abs (sp) * camera > .5f;
+    const auto paper = quad (back ? 1 : 4, 1, 2);
+    const auto spine = quad (binding ? 0 : 1, 4, 2);
+    const auto edge = quad (sp > 0 ? 2 : 0, 1, 4);
+    if (showPrint) cache.outline.addPath (facePath (paper));
+    if (showSpine) cache.outline.addPath (facePath (spine));
+    if (showEdge) cache.outline.addPath (facePath (edge));
+
+    // Integrate soft contact along the bottom of the case. Lifted sections
+    // cast wider, fainter shadows, anchored at their own depth on the floor.
+    constexpr int samples = 40;
+    for (int i = 0; i < samples; ++i)
+    {
+        const auto foot = rotate ((static_cast<float> (i) + .5f) / samples - .5f, .5f, 0);
+        const float lift = floor - foot.point.y;
+        const auto projected = centre + Point (foot.point.x, floor) * (scale / foot.w);
+        const auto spread = (.055f + .18f * lift) * scale / foot.w;
+        const auto alpha = (.04f + .16f * std::abs (cy)) * std::exp (-9.f * lift);
+        juce::Graphics::ScopedSaveState shadowState (g);
+        g.addTransform (Transform::scale (spread, spread * .32f).translated (projected));
+        g.setGradientFill ({ juce::Colours::black.withAlpha (alpha), {}, juce::Colours::transparentBlack,
+                             Point (1, 0), true });
+        g.fillEllipse (-1, -1, 2, 2);
+    }
+
+    const auto stock = colour();
+    g.setColour (stock.darker (.75f));
+    g.fillPath (cache.outline);
+    const auto drawEdge = [&] (const SleeveFace& face, bool vertical)
+    {
+        const auto depth = std::max (2, juce::roundToInt (size * thickness));
+        juce::Image strip (juce::Image::ARGB, vertical ? depth : pixels, vertical ? pixels : depth,
+                           false, juce::SoftwareImageType());
         {
-            return side * (std::abs (a) + std::abs (b)) + thickness * std::abs (c);
-        };
-        // A diagonal can exceed the face dimensions. Fit the whole solid while
-        // retaining a constant drag distance for a half-turn.
-        const auto scale = std::min ({ 1.0f, bounds.getWidth() / span (x.x, y.x, z.x),
-                                           bounds.getHeight() / span (x.y, y.y, z.y) });
-        x *= scale;
-        y *= scale;
-        z *= scale;
-        const auto centre = bounds.getCentre();
-        const auto face = [&] (Point normal, Point u, Point v, float w, float h)
-        {
-            const auto base = centre + normal - (u * w + v * h) * .5f;
-            const Transform placement (u.x, v.x, base.x, u.y, v.y, base.y);
-            juce::Path outline;
-            outline.addRectangle (0.f, 0.f, w, h);
-            geometry.sleeve.addPath (outline, placement);
-            return placement;
-        };
-        geometry.sleeveSize = side;
-        back = cy < 0;
-        const auto sign = back ? -1.f : 1.f;
-        const auto binding = sy > 0 ? 1.f : -1.f;
-        const auto lip = sp < 0 ? 1.f : -1.f;
-        const auto spine = face (x * (-binding * side * .5f), z * binding, y, thickness, side);
-        const auto edge = face (y * (-lip * side * .5f), x, z * lip, side, thickness);
-        const auto front = face (z * (sign * thickness * .5f), x * sign, y, side, side);
-        const auto silhouette = geometry.sleeve.getBounds();
-        {
-            juce::Graphics::ScopedSaveState floor (g);
-            g.addTransform (Transform::scale (silhouette.getWidth() * .55f, side * .055f)
-                            .translated (centre.x, silhouette.getBottom() - .016f * side));
-            g.setGradientFill ({ juce::Colours::black.withAlpha (.25f), {}, juce::Colours::transparentBlack,
-                                 Point (1, 0), true });
-            g.fillEllipse (-1, -1, 2, 2);
-        }
-        const auto drawEdge = [&] (Transform matrix, Rect strip, bool vertical)
-        {
-            if (std::abs (matrix.getDeterminant()) < .001f) return;
-            juce::Graphics::ScopedSaveState part (g);
-            g.addTransform (matrix);
+            juce::Graphics paint (strip);
+            const auto area = strip.getBounds().toFloat();
             const auto base = stock.darker (vertical ? .75f : .22f);
-            juce::ColourGradient paper (base.darker (.52f), {}, base, vertical ? strip.getTopRight() : strip.getBottomLeft(), false);
-            paper.addColour (.14, base);
-            paper.addColour (.85, base.brighter (.12f));
-            g.setGradientFill (paper);
-            g.fillRect (strip);
-            if (vertical && box && binding > 0)
+            juce::ColourGradient gradient (base.darker (.52f), {}, base, vertical ? area.getTopRight() : area.getBottomLeft(), false);
+            gradient.addColour (.14, base);
+            gradient.addColour (.85, base.brighter (.12f));
+            paint.setGradientFill (gradient);
+            paint.fillAll();
+            if (vertical && box && binding)
             {
-                g.addTransform (Transform::rotation (pi / 2).translated (thickness, 0));
-                g.setColour (base.contrasting().withAlpha (.88f));
-                g.setFont (juce::FontOptions (.38f * thickness, juce::Font::bold));
-                g.drawText (caption.toUpperCase(), Rect (side, thickness).reduced (side * .08f, 0), juce::Justification::centred);
+                paint.addTransform (Transform::rotation (pi / 2).translated (area.getWidth(), 0));
+                paint.setColour (base.contrasting().withAlpha (.88f));
+                paint.setFont (juce::FontOptions (.38f * area.getWidth(), juce::Font::bold));
+                paint.drawText ((album.isEmpty() ? title : album).toUpperCase(),
+                                Rect (size, area.getWidth()).reduced (size * .08f, 0), juce::Justification::centred);
             }
             else
             {
-                g.setColour (base.darker (1.0f));
-                if (vertical) g.fillRect (thickness * .52f, 0.f, .1f * thickness, side);
-                else g.fillRect (0.f, thickness * .3f, side, .07f * thickness);
+                // Both textures increase from back to front across the thickness.
+                const float width = static_cast<float> (depth);
+                paint.setColour (base.darker (1.f));
+                if (vertical) paint.fillRect (.46f * width, 0.f, .08f * width, size);
+                else paint.fillRect (0.f, .46f * width, size, .08f * width);
             }
-        };
-        drawEdge (spine, { thickness, side }, true);
-        drawEdge (edge, { side, thickness }, false);
-        if (std::abs (cy) * cp < .002f) return;
-        g.addTransform (front);
-        shade = .34f * (1 - std::abs (cy) * cp);
-    }
-    else
+        }
+        drawPrintFace (g, face, strip);
+    };
+    if (showSpine) drawEdge (spine, true);
+    if (showEdge) drawEdge (edge, false);
+    if (! showPrint) return;
+    if (cache.print.getWidth() != pixels || cache.back != back)
     {
-        const auto target = centred (bounds.getCentre(), side);
-        if (style == ArtworkStyle::tapeMachine) geometry.sleeve.addRectangle (target);
-        g.addTransform (Transform::translation (target.getPosition()));
+        cache.back = back;
+        cache.print = juce::Image (juce::Image::ARGB, pixels, pixels, true, juce::SoftwareImageType());
+        juce::Graphics paint (cache.print);
+        drawPrint (paint, size, back);
+        paint.setColour (juce::Colours::black.withAlpha (.23f));
+        paint.fillRect (size * (back ? .978f : .019f), 0.f, size * .003f, size);
     }
+    drawPrintFace (g, paper, cache.print);
+    const auto shade = .34f * (1 - std::abs (cy) * cp);
+    g.setGradientFill ({ juce::Colours::white.withAlpha (.095f), paper[0].point,
+                         juce::Colours::black.withAlpha (.04f + shade), paper[2].point, false });
+    g.fillPath (facePath (paper));
+}
 
+void ArtworkScene::drawPrint (juce::Graphics& g, float side, bool back)
+{
+    const auto stock = colour();
+    const auto caption = album.isEmpty() ? title : album;
+    const auto area = Rect (side, side);
     if (back)
     {
         const auto paper = stock.darker (.97f);
@@ -300,16 +442,6 @@ void ArtworkScene::drawSleeve (juce::Graphics& g, Rect bounds, ArtworkStyle styl
         g.setFont (juce::FontOptions (side * .065f, juce::Font::bold));
         g.drawFittedText (title.isEmpty() ? "Moonwake" : title, area.reduced (side * .08f).toNearestInt(),
                           juce::Justification::centred, 3);
-    }
-    if (physical)
-    {
-        g.setGradientFill ({ juce::Colours::white.withAlpha (.095f), area.getTopLeft(),
-                             juce::Colours::black.withAlpha (.04f + shade), area.getBottomRight(), false });
-        g.fillRect (area);
-        g.setColour (juce::Colours::black.withAlpha (.23f));
-        g.fillRect (side * (back ? .978f : .019f), 0.f, side * .003f, side);
-        g.setColour (juce::Colours::white.withAlpha (.18f));
-        g.drawRect (area, side * .002f);
     }
 }
 

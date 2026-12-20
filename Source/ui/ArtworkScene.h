@@ -56,6 +56,15 @@ public:
                    juce::Point<float> levels, bool physical);
     void drawTurntable (juce::Graphics&, Rect, float rotation, float angle, float lift);
 private:
+    void drawPrint (juce::Graphics&, float side, bool back);
+    void renderSleeve (int pixels, bool box);
+    struct SleeveCache
+    {
+        juce::Image frame, print;
+        juce::Path outline;
+        juce::Point<float> pose;
+        bool box = false, back = false;
+    } sleeveCache;
     Rect drawTapeDisplay (juce::Graphics&, Rect, const TapeMachineArtwork::Frame&, bool physical);
     void drawTapeThumbnail (juce::Graphics&, Rect, juce::AffineTransform);
     void drawPhysicalPanel (juce::Graphics&, const TapeMachineArtwork::ControlPanel&, const TapeMachineArtwork::Frame&,

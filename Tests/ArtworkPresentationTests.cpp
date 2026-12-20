@@ -391,6 +391,71 @@ juce::Image presentationCover()
     return image;
 }
 
+class CurrentArtworkTests final : public juce::UnitTest
+{
+public:
+    CurrentArtworkTests() : UnitTest ("CurrentArtwork", "skin") {}
+    void runTest() override
+    {
+        const auto root = juce::File::getSpecialLocation (juce::File::tempDirectory);
+        const auto file = root.getChildFile ("cover.png");
+        const auto obsolete = root.getChildFile ("obsolete.png");
+        juce::Image thumbnail (juce::Image::RGB, 12, 12, true, juce::SoftwareImageType());
+        juce::Image full (juce::Image::RGB, 48, 48, true, juce::SoftwareImageType());
+        juce::Image other (juce::Image::RGB, 24, 24, true, juce::SoftwareImageType());
+        thumbnail.clear (thumbnail.getBounds(), juce::Colours::blue);
+        full.clear (full.getBounds(), juce::Colours::blue);
+        other.clear (other.getBounds(), juce::Colours::orange);
+        std::atomic_int loads { 0 };
+        juce::WaitableEvent reading, resume;
+        CurrentArtwork source ([&] (const juce::File& path, bool&)
+        {
+            ++loads;
+            reading.signal();
+            resume.wait (3000);
+            return path == obsolete ? other : full;
+        });
+        juce::ScopeGuard release ([&] { resume.signal(); });
+        PreparedArtwork shown;
+        juce::String occurrence;
+        bool stale = false;
+        const auto show = [&] (const auto& id, const auto&, const PreparedArtwork& value)
+        {
+            occurrence = id;
+            shown = value;
+            stale |= value.cover == other;
+        };
+        source.onPreview = show;
+        source.onChange = show;
+
+        beginTest ("The visible row paints before source verification and stays visible during file decoding");
+        source.setFile ("first", "Song", {}, thumbnail);
+        expect (shown.cover == thumbnail);
+        source.setFile ("first", "Song", file, thumbnail);
+        expect (reading.wait (3000));
+        expect (shown.cover == thumbnail);
+        source.setFile ("second", "Song", file);
+        expect (occurrence == "second" && shown.cover == thumbnail);
+        resume.signal();
+        expect (awaitArtworkPresentation ([&] { return shown.cover == full && shown.ambience.isValid(); }));
+        expectEquals (loads.load(), 1);
+        const auto ambience = shown.ambience;
+        source.setFile ("third", "Song", file, thumbnail);
+        expect (occurrence == "third" && shown.cover == full && shown.ambience == ambience);
+
+        beginTest ("A cold selection drops the old cover and a superseded read cannot replace a new preview");
+        source.setFile ("slow", "Old", obsolete);
+        expect (reading.wait (3000));
+        expect (shown.cover.isNull() && shown.ambience.isNull());
+        source.setFile ("new", "New", {}, thumbnail);
+        expect (shown.cover == thumbnail && occurrence == "new");
+        resume.signal();
+        expect (awaitArtworkPresentation ([&] { return shown.ambience.isValid(); }));
+        expect (! stale && shown.cover == thumbnail && occurrence == "new");
+        expectEquals (loads.load(), 2);
+    }
+} currentArtworkTests;
+
 class ArtworkPresentationTests final : public juce::UnitTest
 {
 public:
@@ -655,6 +720,20 @@ public:
             beginTest ("The machine operates the same commands when the player dock is absent");
             renderDeck (ArtworkStyle::tapeMachine, true, false);
             expect (cover.getWantsKeyboardFocus() && ! bindings.find ("transport.playPause")->isShowing());
+            cover.grabKeyboardFocus();
+            window.getProperties().set (JuceSkinAdapter::focusVisibleProperty, false);
+            const auto pointer = cover.createComponentSnapshot (cover.getLocalBounds());
+            window.getProperties().set (JuceSkinAdapter::focusVisibleProperty, true);
+            const auto keyboard = cover.createComponentSnapshot (cover.getLocalBounds());
+            const auto pad = geometry.play.expanded (3.f).getSmallestIntegerContainer();
+            juce::Rectangle<int> feedback;
+            for (int y = 0; y < keyboard.getHeight(); ++y)
+                for (int x = 0; x < keyboard.getWidth(); ++x)
+                    if (keyboard.getPixelAt (x, y) != pointer.getPixelAt (x, y))
+                        feedback = feedback.getUnion ({ x, y, 1, 1 });
+            expect (! feedback.isEmpty() && pad.contains (feedback),
+                    "Focus " + feedback.toString() + " expected on play key " + pad.toString());
+            window.getProperties().set (JuceSkinAdapter::focusVisibleProperty, false);
             expect (cover.keyPressed (juce::KeyPress (juce::KeyPress::spaceKey)));
             expectEquals (actions, 2);
             start.setEnabled (false);
@@ -708,6 +787,61 @@ public:
                 artwork.drawSleeve (g, canvas, ArtworkStyle::cover, true);
                 const auto extent = artwork.geometry.sleeve.getBounds();
                 expect (image.getBounds().toFloat().contains (extent) && extent.getHeight() > 300);
+            }
+
+            beginTest ("A perspective sleeve keeps the near edge larger and its contact shadow outside the hit target");
+            for (const float direction : { -1.f, 1.f })
+            {
+                ArtworkScene scene;
+                juce::Image image (juce::Image::ARGB, 512, 512, true);
+                juce::Graphics g (image);
+                scene.sleevePose = { direction * 1.0f - .32f, .14f };
+                scene.drawSleeve (g, image.getBounds().toFloat(), ArtworkStyle::cover, true);
+                const auto& shape = scene.geometry.sleeve;
+                const auto extents = shape.getBounds();
+                const auto height = [&] (float x)
+                {
+                    int count = 0;
+                    for (int y = 0; y < image.getHeight(); ++y)
+                        if (shape.contains (x, static_cast<float> (y))) ++count;
+                    return count;
+                };
+                const auto left = height (extents.getX() + 10), right = height (extents.getRight() - 10);
+                expect (direction * static_cast<float> (left - right) > 40);
+                const int x = juce::roundToInt (direction > 0 ? extents.getX() + 10 : extents.getRight() - 10);
+                const int y = juce::roundToInt (extents.getBottom()) + 2;
+                expect (image.getPixelAt (x, y).getAlpha() > 0);
+                expect (scene.geometry.partAt ({ static_cast<float> (x), static_cast<float> (y) }) == ArtworkScene::Part::none);
+            }
+
+            beginTest ("A case has one closed, selectable profile while rotating past edge-on");
+            for (auto style : { ArtworkStyle::cover, ArtworkStyle::vinyl, ArtworkStyle::tapeMachine })
+            {
+                ArtworkScene scene;
+                for (const float delta : { -.15f, -.015f, 0.f, .015f, .15f })
+                {
+                    juce::Image image (juce::Image::ARGB, 300, 300, true);
+                    juce::Graphics g (image);
+                    scene.sleevePose = { juce::MathConstants<float>::halfPi + delta - (style == ArtworkStyle::vinyl ? .19f : .32f), .7f };
+                    scene.drawSleeve (g, image.getBounds().toFloat(), style, true);
+                    const auto bounds = scene.geometry.sleeve.getBounds().getSmallestIntegerContainer();
+                    bool solid = true;
+                    for (int y = 50; y < 250 && solid; ++y)
+                    {
+                        const auto hit = [&] (int x)
+                        {
+                            return scene.geometry.partAt ({ static_cast<float> (x) + .5f, static_cast<float> (y) + .5f })
+                                   == ArtworkScene::Part::sleeve;
+                        };
+                        int first = bounds.getX(), last = bounds.getRight() - 1;
+                        while (first < last && ! hit (first)) ++first;
+                        while (last > first && ! hit (last)) --last;
+                        solid = last - first >= 3;
+                        for (int x = first + 1; x < last; ++x)
+                            solid &= hit (x) && image.getPixelAt (x, y).getAlpha() > 245;
+                    }
+                    expect (solid, "Continuous spine through edge-on rotation");
+                }
             }
 
             beginTest ("An open artwork queue leaves the complete machine visible in both appearances");
@@ -1560,7 +1694,7 @@ public:
         expectEquals (controller.getLibrarySearchQuery(), juce::String ("saved query"));
         library.goBack(); expect (library.page() == MusicLibraryPanel::Page::overview && ! library.canGoBack());
 
-        beginTest ("Main page headers share one back position and reclaim it when history is empty");
+        beginTest ("Main page headers reserve both directions at every history position");
         TestUiRoot window;
         window.setLookAndFeel (&adapter); library.addTo (window);
         SkinComponentBindings bindings;
@@ -1580,8 +1714,9 @@ public:
         SkinLayoutHost host (manager, bindings);
         window.addToDesktop (0); window.setVisible (true);
         auto* back = dynamic_cast<juce::Button*> (bindings.find ("library.back"));
-        expect (back != nullptr && window.getPeer()->getNativeHandle() == nullptr);
-        if (! back) return;
+        auto* forward = dynamic_cast<juce::Button*> (bindings.find ("library.forward"));
+        expect (back && forward && window.getPeer()->getNativeHandle() == nullptr);
+        if (! back || ! forward) return;
         const auto apply = [&] (SkinLayoutEntry entry, bool dark)
         {
             SkinLayoutState state; state.darkAppearance = dark; state.navigationCanGoBack = library.canGoBack();
@@ -1595,7 +1730,7 @@ public:
             while (library.canGoBack()) library.goBack();
             window.setSize (width, 800);
             apply (SkinLayoutEntry::library, dark);
-            expect (! back->isShowing() && ! back->isEnabled());
+            expect (back->isShowing() && ! back->isEnabled() && forward->isShowing() && forward->isEnabled());
             const auto baseline = window.getLocalArea (bindings.find ("library.breadcrumb"), bindings.find ("library.breadcrumb")->getLocalBounds());
             juce::Rectangle<int> backBounds;
             std::vector<juce::Image> backImages;
@@ -1611,10 +1746,12 @@ public:
                 expect (back->isShowing() && back->isEnabled());
                 backImages.push_back (back->createComponentSnapshot (back->getLocalBounds()));
                 const auto bounds = window.getLocalArea (back, back->getLocalBounds());
-                auto* title = bindings.find (page == 0 ? "nowPlaying.eyebrow" : "library.breadcrumb");
+                auto* title = bindings.find (page == 0 ? "nowPlaying.eyebrow" : page == 1 ? "library.online.toolbar" : "library.breadcrumb");
                 const auto heading = window.getLocalArea (title, title->getLocalBounds());
                 if (page == 0) { backBounds = bounds; titleX = heading.getX(); }
-                expect (bounds == backBounds && heading.getX() == titleX && heading.getX() > baseline.getX());
+                const auto next = window.getLocalArea (forward, forward->getLocalBounds());
+                expect (bounds == backBounds && heading.getX() == titleX && heading.getX() == baseline.getX());
+                expect (! forward->isEnabled() && next == bounds.translated (40, 0) && next.getRight() + 8 == titleX);
                 expect (bounds.getWidth() == 32 && bounds.getHeight() == 32 && ! bounds.intersects (heading));
                 if (page == 2) expectEquals (dynamic_cast<juce::Label*> (title)->getText(), juce::String ("Favourites"));
                 if (captures.isNotEmpty())

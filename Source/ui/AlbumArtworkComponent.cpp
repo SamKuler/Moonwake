@@ -257,8 +257,8 @@ void AlbumArtworkComponent::hover (Part part)
             cursor = juce::MouseCursor::UpDownResizeCursor;
             hint = "Drag or scroll to adjust pitch. Shift for fine control. Double-click to centre.";
         }
-        else if (part == Part::rpm) hint = "Switch between 33 1/3 and 45 RPM";
-        else hint = scene.deck.vinyl.locked ? "Restore pitch trim" : "Lock to the selected RPM";
+        else if (part == Part::rpm) hint = juce::String::fromUTF8 ("Switch between 33⅓ RPM (1×) and 45 RPM (1.35×) before pitch trim");
+        else hint = scene.deck.vinyl.locked ? "Restore pitch trim" : "Bypass pitch trim and use the exact base RPM";
         if (! scene.deck.speedEnabled)
             hint += rateAvailable ? " Visual only. Enable in Artwork options." : " Visual only for this source.";
     }
@@ -769,8 +769,12 @@ void AlbumArtworkComponent::paint (juce::Graphics& graphics)
                 false);
     }
 
-    context.state.focused = (open.isEnabled() && JuceSkinAdapter::hasVisibleKeyboardFocus (open))
-        || (getWantsKeyboardFocus() && JuceSkinAdapter::hasVisibleKeyboardFocus (*this));
+    context.state.focused = open.isEnabled() && JuceSkinAdapter::hasVisibleKeyboardFocus (open);
+    if (getWantsKeyboardFocus() && ! scene.geometry.play.isEmpty() && JuceSkinAdapter::hasVisibleKeyboardFocus (*this))
+    {
+        context.state.focused = true;
+        context.bounds = context.contentBounds = scene.geometry.play.expanded (2.f);
+    }
     static_cast<void> (adapter->drawCustomSlot (
         graphics, *this, SkinRenderTarget::artwork, "frame.overlay",
         SkinRenderTarget::surface, std::move (context), "cover:overlay"));

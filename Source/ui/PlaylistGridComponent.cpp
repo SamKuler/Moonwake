@@ -4,6 +4,7 @@
 
 #include "AlbumArtworkComponent.h"
 #include "JuceSkinAdapter.h"
+#include "ListeningReportMenu.h"
 
 #include <algorithm>
 #include <cmath>
@@ -13,6 +14,8 @@ namespace
 {
 juce::String summaryText (const LibraryCollectionSummary& collection)
 {
+    if (collection.id == "history")
+        return ListeningReportMenu::playCount (collection.trackCount);
     auto text = juce::String (collection.trackCount) + (collection.trackCount == 1 ? " song" : " songs");
     if (std::isfinite (collection.durationSeconds) && collection.durationSeconds > 0.0)
     {
@@ -108,7 +111,8 @@ public:
         };
         draw ("card.surface", SkinRenderTarget::surface, {});
         draw ("card.title", SkinRenderTarget::label, collection.name);
-        draw ("card.summary", SkinRenderTarget::label, summaryText (collection));
+        draw ("card.summary", SkinRenderTarget::label, owner.previewArtwork ? collection.subtitle : summaryText (collection));
+        if (owner.previewArtwork) return;
         auto description = collection.subtitle;
         if (collection.createdAtMs > 0)
             description += (description.isEmpty() ? juce::String ("Created ") : juce::String::fromUTF8 (" · "))
@@ -393,6 +397,15 @@ void PlaylistGridComponent::handleAsyncUpdate()
             continue;
         }
         if (card->requestedArtwork) continue;
+        if (previewArtwork)
+        {
+            if (auto image = previewArtwork (card->collection.artworkKeys[0]); image.isValid())
+            {
+                card->requestedArtwork = true;
+                card->setCover (std::move (image));
+            }
+            continue;
+        }
         card->requestedArtwork = true;
         std::vector<juce::File> files;
         juce::StringArray keys;

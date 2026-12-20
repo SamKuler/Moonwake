@@ -315,7 +315,7 @@ moonwake.register({name:'Session archive',version:'1',providers:[
             return nullptr;
         };
         auto* table = titled.operator()<SourceItemTable> ("Catalogue results");
-        auto* collections = titled.operator()<juce::ListBox> ("Charts and playlists");
+        auto* collections = titled.operator()<juce::TreeView> ("Charts and playlists");
         auto* heading = titled.operator()<juce::Label> ("Catalogue page title");
         auto* status = titled.operator()<juce::Label> ("Online catalogue status");
         auto* query = titled.operator()<juce::TextEditor> ("Search terms");
@@ -331,7 +331,14 @@ moonwake.register({name:'Session archive',version:'1',providers:[
             expect (back->getWidth() == forward->getWidth() && back->getHeight() == forward->getHeight());
             expect (back->getWidth() >= 32 && back->getHeight() == 32);
             expectEquals (back->getBounds().getCentreY(), provider->getBounds().getCentreY());
-            expectEquals (forward->getX() - back->getRight(), provider->getX() - forward->getRight());
+            expect (provider->getRight() < back->getX() && back->getRight() < forward->getX());
+            expectEquals (provider->getX(), collections->getX());
+            if (query->getY() == back->getY())
+            {
+                expectEquals (provider->getWidth(), collections->getWidth());
+                expectEquals (back->getX(), table->getX());
+                expect (forward->getRight() < query->getX());
+            }
         };
         const auto captures = juce::SystemStats::getEnvironmentVariable ("MOONWAKE_ONLINE_LAYOUT_CAPTURES", {});
         for (const bool foundation : { false, true })
@@ -408,23 +415,21 @@ moonwake.register({name:'Session archive',version:'1',providers:[
         expect (table->getViewport()->getMaximumVisibleHeight() >= table->getRowHeight());
         expect (heading->getWidth() >= 64, "The compact page retains a readable title");
         auto* pageNumber = titled.operator()<juce::Label> ("Results page");
-        expect (pageNumber && pageNumber->isShowing() && pageNumber->getWidth() >= 40,
-                "The current results page remains visible");
+        expect (pageNumber && ! pageNumber->isShowing(), "Continuous results do not reserve a paging bar");
         if (captures.isNotEmpty())
         {
             auto out = juce::File (captures).getChildFile ("compact-maximum-spacing.png").createOutputStream();
             expect (out && juce::PNGImageFormat().writeImageToStream (host.createComponentSnapshot (host.getLocalBounds()), *out));
         }
-        auto* nextPage = titled.operator()<juce::Button> ("Next results page");
-        auto* previousPage = titled.operator()<juce::Button> ("Previous results page");
-        expect (nextPage && previousPage && nextPage->isShowing() && nextPage->isEnabled());
-        if (nextPage && previousPage)
-        {
-            nextPage->onClick(); complete(); panel.refresh();
-            expect (previousPage->isShowing() && previousPage->isEnabled());
-            previousPage->onClick(); complete(); panel.refresh();
-            expectEquals (service.view().pageNumber, 1);
-        }
+        table->selectRow (1);
+        table->scrollToEnsureRowIsOnscreen (2);
+        const auto until = juce::Time::getMillisecondCounterHiRes() + 6000;
+        while (service.view().appending && juce::Time::getMillisecondCounterHiRes() < until)
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
+        panel.refresh();
+        expectEquals (table->rowCount(), 6);
+        expectEquals (table->getSelectedRow(), 1);
+        expect (service.view().page && service.view().page->nextCursor.isEmpty());
         host.removeFromDesktop(); host.setLookAndFeel (nullptr);
     }
 };
@@ -441,6 +446,7 @@ class MusicSourcesPanelTestAccess
 {
 public:
     static juce::PopupMenu extensionActions (MusicSourcesPanel& panel) { return panel.createExtensionActionsMenu(); }
+    static int detailRows (MusicSourcesPanel& panel) { return panel.metadata.size(); }
 };
 
 namespace {
@@ -469,6 +475,8 @@ public:
         original.id = "original"; original.name = "Installed source"; original.version = "1"; original.enabled = true;
         original.scriptFile = root.getChildFile ("original.js"); original.digest = "fixture";
         original.providers.emplace ("test", MusicSourceProvider {"Test provider", {"search", "resolve"}, {"128k"}});
+        original.providers.emplace ("test2", MusicSourceProvider {"Archive", {"resolve"}, {"128k", "320k", "flac", "hires"}});
+        original.providers.emplace ("test3", MusicSourceProvider {"Field recordings", {"lyrics", "artwork"}, {}});
         config.importedSources.push_back (original);
         config.preferences["test"] = { original.id, original.id, "128k" };
         expect (store.save (config).wasOk());
@@ -495,6 +503,9 @@ public:
         panel.setBounds (0, 0, 640, 600);
         auto* area = extensionFlowControl<juce::ComboBox> (panel, "Music Sources");
         auto* imported = extensionFlowControl<juce::ComboBox> (panel, "Installed extensions");
+        auto* details = extensionFlowControl<juce::TextButton> (panel, "Extension details");
+        expect (details != nullptr);
+        if (! details) return;
         auto* provider = extensionFlowControl<juce::ComboBox> (panel, "Provider");
         auto* import = extensionFlowControl<juce::TextButton> (panel, "Import extension");
         auto* enabled = extensionFlowControl<juce::ToggleButton> (panel, "Enable extension");
@@ -572,6 +583,15 @@ public:
             expect (! imported->getBounds().intersects (more->getBounds()));
             expect (provider->isVisible());
             capture ("installed-" + juce::String (width));
+            const auto compact = provider->getBounds();
+            expect (details->isShowing() && ! details->getToggleState() && MusicSourcesPanelTestAccess::detailRows (panel) == 0);
+            details->setToggleState (true, juce::sendNotificationSync);
+            panel.refresh();
+            expect (details->getToggleState() && provider->getY() > compact.getY());
+            expect (MusicSourcesPanelTestAccess::detailRows (panel) >= static_cast<int> (original.providers.size()));
+            capture ("expanded-" + juce::String (width));
+            details->setToggleState (false, juce::sendNotificationSync);
+            expect (provider->getBounds() == compact && MusicSourcesPanelTestAccess::detailRows (panel) == 0);
         }
         const auto httpItem = [&]
         {
@@ -693,6 +713,7 @@ public:
         if (openedBeforeReview) openedBeforeReview();
         expect (api.view().configuration.importedSources.front().allowInsecureHttp);
         expect (! import->isVisible() && install->isShowing() && cancel->isShowing());
+        expect (! details->isVisible() && MusicSourcesPanelTestAccess::detailRows (panel) > 0);
         expect (! install->getBounds().intersects (cancel->getBounds()));
         capture ("review");
         cancel->onClick();
@@ -741,6 +762,20 @@ public:
         if (expiredAction) expiredAction();
         expect (api.view().configuration.importedSources.front().allowInsecureHttp);
         expect (! api.view().configuration.importedSources.back().allowInsecureHttp);
+
+        beginTest ("Removing every extension clears assignments and leaves import available");
+        const auto lastId = api.view().configuration.importedSources.back().id;
+        expect (api.removeSource (original.id).wasOk());
+        panel.refresh();
+        expect (imported->isShowing() && ! provider->isShowing() && more->isEnabled());
+        expect (api.removeSource (lastId).wasOk());
+        panel.refresh();
+        expect (api.view().configuration.importedSources.empty() && import->isShowing() && import->isEnabled());
+        expect (! imported->isShowing() && ! more->isShowing() && ! provider->isShowing());
+        MusicSourceConfiguration empty;
+        expect (store.load (empty).wasOk() && empty.importedSources.empty()
+                && OnlineMusicCatalog::selected (empty, "test", false) == nullptr
+                && OnlineMusicCatalog::selected (empty, "test", true) == nullptr);
         host.setLookAndFeel (nullptr);
     }
 };

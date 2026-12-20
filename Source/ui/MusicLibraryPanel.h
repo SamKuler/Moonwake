@@ -2,6 +2,7 @@
 
 #include "app/PlayerController.h"
 #include "library/LibraryFilter.h"
+#include "library/CatalogueThumbnails.h"
 #include "library/LibraryProjection.h"
 #include "skin/SkinComponentBindings.h"
 #include "ui/SkinTableListBox.h"
@@ -15,6 +16,8 @@
 #include <string>
 #include <unordered_set>
 
+class LibraryMetadataEditor;
+
 class MusicLibraryPanel final : private juce::TableListBoxModel, private juce::MouseListener
 {
 public:
@@ -24,6 +27,9 @@ public:
     void addTo (juce::Component&);
     void bind (SkinComponentBindings&, SkinValidationReport&);
     void refresh();
+    [[nodiscard]] juce::Image cachedArtwork (const juce::File&, const juce::String& fallbackUrl = {}) const;
+    void prepareArtwork (const juce::File& file) { static_cast<void> (rowCovers.getLocal (file)); }
+    void clearThumbnails() { rowCovers.clear(); }
     void updateVisibility();
     void updatePlayback();
     void repaintPlaybackIndicators();
@@ -36,13 +42,15 @@ public:
     void selectCollection (const juce::String&);
     void showLibrary();
     void showOnline();
-    void goBack();
+    void goBack() { moveInHistory (false); }
+    void goForward() { moveInHistory (true); }
     void showPlayer();
     void showQueueActions (juce::Component& anchor);
     void showQueueTrackActions (const TrackItem&, juce::Component& anchor);
     bool showQueueTrackActions (const std::vector<TrackItem>&, const juce::PopupMenu::Options&);
     [[nodiscard]] Page page() const { return currentPage; }
-    [[nodiscard]] bool canGoBack() const { return ! navigationHistory.empty(); }
+    [[nodiscard]] bool canGoBack() const;
+    [[nodiscard]] bool canGoForward() const;
     void updateNavigation (bool libraryPageSupported, bool showingPage = true);
     bool focusOverviewSearch();
     [[nodiscard]] bool isActive() const;
@@ -50,9 +58,13 @@ public:
     [[nodiscard]] juce::ComboBox& collectionsControl() { return collections; }
     [[nodiscard]] std::vector<TrackItem> currentTracks() const { return tracks; }
     std::function<void()> onChanged, onImportPlaylist, onPageWillChange, onPageChanged, onShowQueue;
+    std::function<void()> onOnlineHistoryChanged;
     std::function<void (const juce::File&)> onArtworkReadFailure;
     std::function<void(const juce::String&)> onChoosePlaylistArtwork, onEditSmartPlaylist;
     std::function<void(const std::vector<TrackItem>&)> onExportPlaylist;
+   #if JUCE_MAC && MOONWAKE_DISTRIBUTION_APPSTORE
+    std::function<void (const juce::File&)> onRelocationFolder;
+   #endif
     std::function<void(const juce::String&)> onRelocateTrack;
     std::function<void(const juce::String&, bool)> onStatus;
 
@@ -69,6 +81,7 @@ private:
     juce::var getDragSourceDescription (const juce::SparseSet<int>&) override;
     void sortOrderChanged (int, bool) override;
     [[nodiscard]] const TrackItem* trackAtRow (int) const;
+    [[nodiscard]] juce::String albumOrLocation (const TrackItem&) const;
     [[nodiscard]] bool isCurrentTrack (const TrackItem&) const;
     struct SelectedEntry
     {
@@ -82,6 +95,9 @@ private:
     void recordPlaybackOrigins (const juce::String&, const std::vector<juce::String>&,
                                 const std::unordered_set<std::string>& previousQueueIds = {});
     void showActions();
+    void addMaintenanceActions (juce::PopupMenu&);
+    void chooseRelocationFolder();
+    void editSongDetails (std::vector<juce::String>);
     bool showSelectedTrackActions (const juce::PopupMenu::Options&);
     bool showTrackActions (const std::vector<TrackItem>&, const juce::String& origin, const juce::PopupMenu::Options&);
     void showCollectionActions (const juce::String&, const juce::PopupMenu::Options&);
@@ -96,6 +112,7 @@ private:
     void finishRename (bool commit);
     void removeSelection();
     void restoreSelection();
+    std::vector<TrackItem> collectionTracks (const juce::String&) const;
     void applyViewSort();
     std::vector<LibraryCollection> availableCollections (const juce::String& candidate) const;
     void refreshRows();
@@ -110,9 +127,15 @@ private:
     std::unique_ptr<TrackTable> table;
     PlaylistGridComponent grid;
     AlbumArtworkComponent detailCover;
+    CatalogueThumbnails rowCovers;
     juce::ThreadPool artworkJobs { 1 };
+    juce::Component::SafePointer<juce::Component> libraryHost;
+    std::unique_ptr<LibraryMetadataEditor> metadataEditor;
+    std::unique_ptr<juce::FileChooser> relocationChooser;
+    std::unique_ptr<juce::ThreadPool> relocationJobs;
+    std::shared_ptr<std::atomic_bool> cancelRelocation;
     juce::TextButton onlineOpen { "Online" };
-    juce::TextButton libraryOpen { "Library" }, playerOpen { "Now Playing" }, back { "Back to library" };
+    juce::TextButton libraryOpen { "Library" }, playerOpen { "Now Playing" }, back { "Back" }, forward { "Forward" };
     juce::TextButton browsePlaylists { "Playlists" }, browseAlbums { "Albums" }, browseArtists { "Artists" }, browseFolders { "Folders" };
     juce::TextButton browseSongs { "Songs" }, browseFavourites { "Favourites" }, browseQueue { "Play Queue" };
     juce::TextButton changeArtwork { "Change cover" };
@@ -145,12 +168,15 @@ private:
         juce::String collection, category, collectionQuery, overviewQuery;
         int scrollY = 0;
     };
-    void rememberNavigation (Page, const juce::String& collection = {}, const juce::String& category = {});
-    std::vector<NavigationLocation> navigationHistory;
-    bool restoringNavigation = false;
+    void navigate (Page, juce::String item = {}, const NavigationLocation* restore = nullptr);
+    NavigationLocation currentLocation() const;
+    void moveInHistory (bool forwards);
+    std::vector<NavigationLocation> navigationHistory, forwardHistory;
+    uint64_t onlineBranch = 0;
     Page currentPage = Page::overview;
     juce::String category { "playlists" }, detailArtworkKey, detailArtworkName;
     bool overviewNeedsRefresh = true;
+    juce::int64 nextDailyRefresh = 0;
     std::optional<LibraryCollectionSummary> detailSummary;
     uint64_t artworkGeneration = 0;
     int dropBeforeRow = -1;

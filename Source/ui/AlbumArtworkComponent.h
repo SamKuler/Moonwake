@@ -5,17 +5,19 @@
 #include "ui/UiValueAnimation.h"
 #include "ui/TapeMachineArtwork.h"
 #include "ui/ArtworkScene.h"
+#include "ui/PointerTooltipClient.h"
 
 #include <juce_gui_extra/juce_gui_extra.h>
 
 struct SkinRenderContext;
 
-class AlbumArtworkComponent final : public juce::Component, public juce::SettableTooltipClient, private juce::Timer
+class AlbumArtworkComponent final : public juce::Component, public PointerTooltipClient, private juce::Timer
 {
 public:
     enum class Display { cover, ambience };
     explicit AlbumArtworkComponent (Display = Display::cover);
     ~AlbumArtworkComponent() override;
+    juce::Rectangle<int> tooltipArea() const override { return getLocalBounds(); }
     void setImage (juce::String stableId, juce::String title, juce::Image cover, juce::Image blur = {}, float brightness = 1.0f);
     void setOpenAction (std::function<void()>);
     std::function<void()> onToggleTapeSleeve;

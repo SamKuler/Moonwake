@@ -15,6 +15,8 @@ public:
     ~MusicSourcesPanel() override;
     void refresh();
     void importExtension();
+    std::function<void()> onOpenExtensionGuide;
+    std::function<void()> onArtworkCacheCleaned;
     bool isInterestedInFileDrag (const juce::StringArray&) override;
     void filesDropped (const juce::StringArray&, int, int) override;
     void resized() override;
@@ -38,6 +40,7 @@ private:
     void showExtensionActions();
     juce::PopupMenu createExtensionActionsMenu();
     void confirmRemoval (bool connection);
+    void inspectCovers (ArtworkStore::Action);
     void preferencesChanged();
     void updatePreferences();
     void updateDirectoryActions();
@@ -54,17 +57,23 @@ private:
     OpenLink openLink;
     SkinScrollViewport scroll { "Music source settings" };
     juce::Component form, feedback, folderContent;
-    std::array<juce::TextButton, 4> navigation;
+    std::array<juce::TextButton, MusicSourceRuntime::available ? 4 : 3> navigation;
     juce::ComboBox area, connections, installed, provider, catalogue, playback, quality, lyrics, cacheBudget, cacheMode, preloadCount;
+    juce::ComboBox coverBudget;
+    juce::Label playbackHeading, storageHeading, offlineHeading, coverBudgetLabel, coverUsage, coverDetail;
+    juce::TextButton cleanCovers { "Clean unused covers" }, clearOnline { "Clear online covers" };
+    bool readingCovers = false;
     juce::Label areaLabel, connectionLabel, extensionLabel, providerLabel, catalogueLabel, playbackLabel, qualityLabel, lyricsLabel,
         status, directory, usage, budgetLabel, assignments, candidate, cacheModeLabel, preloadLabel, preloadStatus;
+    juce::Label extensionSummary;
+    juce::TextButton extensionDetails { "Details" };
     juce::TextEditor updateNotice;
     juce::OwnedArray<juce::Label> metadata;
     std::array<juce::Label, 5> fieldLabels;
     std::array<juce::TextEditor, 5> fields;
     juce::TextButton test { "Test" }, save { "Save" }, list { "Browse" }, connectionActions { "Actions" },
         edit { "Edit connection" }, up { "Up" }, open { "Open folder" }, add { "Import selection" }, cancel { "Cancel" },
-        inspect { "Import extension" }, accept { "Install" }, dismiss { "Cancel" }, extensionActions { "Actions" }, homepage { "Homepage" }, updateLink { "Update link" }, clear { "Clear unused audio" }, measure { "Refresh usage" };
+        guide { "Developer guide" }, inspect { "Import extension" }, accept { "Install" }, dismiss { "Cancel" }, extensionActions { "Actions" }, homepage { "Homepage" }, updateLink { "Update link" }, clear { "Clear unused audio" }, measure { "Refresh usage" };
     juce::ToggleButton enabled { "Enable" };
     SourceItemTable items;
     double progressValue = -1;

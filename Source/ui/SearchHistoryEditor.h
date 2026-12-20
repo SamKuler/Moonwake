@@ -1,6 +1,7 @@
 #pragma once
 
 #include "library/SearchHistory.h"
+#include "ui/SkinMenu.h"
 #include <juce_gui_basics/juce_gui_basics.h>
 
 class SearchHistoryEditor : public juce::TextEditor
@@ -24,7 +25,7 @@ public:
         if (! history || ! restore) return;
         juce::PopupMenu menu;
         populate (menu);
-        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (anchor ? anchor : this).withDeletionCheck (*this));
+        SkinMenu::show (std::move (menu), juce::PopupMenu::Options().withTargetComponent (anchor ? anchor : this).withDeletionCheck (*this));
     }
 
     bool keyPressed (const juce::KeyPress& key) override
@@ -61,7 +62,6 @@ private:
     }
     void populate (juce::PopupMenu& menu)
     {
-        menu.setLookAndFeel (&getLookAndFeel());
         auto safe = juce::Component::SafePointer<SearchHistoryEditor> (this);
         bool hasEntries = false;
         menu.addSectionHeader (recentSearchesTitle());

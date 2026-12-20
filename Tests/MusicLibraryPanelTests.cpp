@@ -651,6 +651,18 @@ public:
             expectEquals (fixture.controller.getLibraryCollectionId(), "playlist:" + fixture.playlistId);
             expectEquals (list.getSelectedRow(), 12);
             expectEquals (list.getViewport()->getViewPositionY(), offset);
+            expect (fixture.panel.canGoForward());
+            fixture.panel.goForward();
+            expect (fixture.panel.page() == MusicLibraryPanel::Page::online && ! fixture.panel.canGoForward());
+            fixture.panel.showPlayer();
+            fixture.panel.goBack();
+            fixture.panel.goBack();
+            expect (fixture.panel.page() == MusicLibraryPanel::Page::collection);
+            expectEquals (fixture.controller.getLibrarySearchQuery(), query);
+            expectEquals (list.getViewport()->getViewPositionY(), offset);
+            fixture.panel.showLibrary();
+            fixture.panel.goForward();
+            expect (! fixture.panel.canGoForward() && fixture.panel.page() == MusicLibraryPanel::Page::overview);
         }
 
         beginTest ("overview navigation restores the selected category, search and scroll");
@@ -1251,4 +1263,122 @@ public:
 };
 
 MusicLibraryPanelTests musicLibraryPanelTests;
+
+class CollectionLayoutTests final : public juce::UnitTest
+{
+public:
+    CollectionLayoutTests() : UnitTest ("Library collection layouts", "ui") {}
+    void runTest() override
+    {
+        beginTest ("Collection headers reflow without replacing the filtered list or losing duplicate selections");
+        const auto root = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile (juce::Uuid().toString());
+        expect (root.createDirectory().wasOk());
+        juce::ScopeGuard cleanup ([&] { root.deleteRecursively(); });
+        SkinManager manager;
+        SkinValidationReport report;
+        expect (manager.initialise (root.getChildFile ("skins"), report), report.toText());
+        auto session = manager.activeSession();
+        if (! session) return;
+        session->animations().setReduceMotionEnabled (true);
+        SkinRenderer renderer;
+        JuceSkinAdapter adapter ([&] (const juce::Component&, SkinRenderTarget target, const juce::String& style)
+        {
+            return JuceSkinAdapter::RuntimeBinding { session->compiledSkin()->resolveStyle (target, style),
+                &session->animations(), session.get(), false, session.get() };
+        }, renderer);
+        PlayerController player (std::make_unique<LibraryPanelAudioBackend>(), {}, root.getChildFile ("artwork"),
+                                 root.getChildFile ("cache"), MusicSourceStore (root.getChildFile ("sources.xml")));
+        std::vector<TrackMetadataResult> songs;
+        for (int i = 0; i < 24; ++i)
+        {
+            auto& song = songs.emplace_back();
+            song.ok = true;
+            song.track.title = "Long recording title " + juce::String (i);
+            song.track.file = root.getChildFile (song.track.title + ".wav");
+            song.track.fileIdentity = song.track.file.getFullPathName();
+            song.track.artist = i == 0 ? "Other" : "Ensemble";
+        }
+        player.importPreparedTracks (songs, "all");
+        const auto playlist = player.createSavedPlaylist ("An evening of live recordings and sessions");
+        std::vector<juce::String> ids;
+        for (const auto& track : player.getLibrary().getTracks()) ids.push_back (track.id);
+        expectEquals (static_cast<int> (ids.size()), 24);
+        if (ids.size() != 24) return;
+        ids.insert (ids.begin() + 6, ids[4]);
+        expect (player.addTracksToSavedPlaylist (playlist, ids));
+        TestUiRoot host;
+        host.setLookAndFeel (&adapter);
+        MusicLibraryPanel library (player, adapter);
+        library.addTo (host);
+        SkinComponentBindings bindings;
+        library.bind (bindings, report);
+        double progress = 0;
+        std::vector<std::unique_ptr<juce::Component>> others;
+        for (const auto& component : PlayerComponentCatalog::descriptors())
+            if (! bindings.find (component.id))
+            {
+                others.push_back (makeSkinTestControl (component.kind, progress));
+                host.addAndMakeVisible (*others.back());
+                expect (bindings.bind (component.id, *others.back(), report), report.toText());
+            }
+        SkinLayoutHost layouts (manager, bindings);
+        host.addToDesktop (0);
+        host.setVisible (true);
+        juce::ScopeGuard close ([&] { host.removeFromDesktop(); host.setLookAndFeel (nullptr); });
+        library.selectCollection ("playlist:" + playlist);
+        auto& table = dynamic_cast<SkinTableListBox&> (library.tableControl());
+        auto bounds = [&] (const char* id)
+        {
+            auto* control = bindings.find (id);
+            return host.getLocalArea (control, control->getLocalBounds());
+        };
+        for (auto size : { juce::Point<int> (1040, 700), juce::Point<int> (1240, 800) })
+        for (bool dark : { false, true })
+        {
+            host.setSize (size.x, size.y);
+            const auto mode = dark ? WorkspaceMode::studio : WorkspaceMode::listening;
+            SkinLayoutState state;
+            state.darkAppearance = dark;
+            const auto apply = [&] (bool compact)
+            {
+                player.setCompactCollection (compact);
+                state.compactCollection = player.isCompactCollection();
+                expect (layouts.apply (SkinLayoutEntry::collection, host.getLocalBounds(), 1.0f, report,
+                                       mode, state, session), report.toText());
+                library.updateNavigation (true);
+                library.updateVisibility();
+                const auto cells = table.rowGeometry (table.getRowHeight());
+                expect (! cells.index.isEmpty() && cells.index.getRight() <= cells.title.getX());
+                expect (cells.duration.getRight() <= static_cast<float> (table.getVisibleContentWidth() + 1));
+                std::vector<juce::Rectangle<int>> controls;
+                for (auto id : { "library.detailCover", "library.title", "library.description", "library.play",
+                                 "library.shufflePlay", "library.actions", "library.search", "library.search.history", "library.tracks" })
+                {
+                    const auto area = bounds (id);
+                    expect (bindings.find (id)->isShowing() && ! area.isEmpty() && host.getLocalBounds().contains (area), id);
+                    for (const auto other : controls) expect (! other.intersects (area), id);
+                    controls.push_back (area);
+                }
+            };
+            apply (false);
+            library.setQuery ("Ensemble");
+            expectEquals (table.getNumRows(), 24);
+            table.selectRow (3);
+            table.selectRow (5, false, false);
+            table.getViewport()->setViewPosition (0, 2 * table.getRowHeight());
+            const auto scroll = table.getViewport()->getViewPositionY();
+            const auto selected = table.getSelectedRows();
+            const auto height = table.getHeight();
+            expect (scroll > 0 && selected.size() == 2);
+            for (bool compact : { true, false })
+            {
+                apply (compact);
+                expect (compact ? table.getHeight() > height : table.getHeight() == height);
+                expect (table.getSelectedRows() == selected && table.getNumRows() == 24);
+                expectEquals (table.getViewport()->getViewPositionY(), scroll);
+            }
+        }
+    }
+};
+CollectionLayoutTests collectionLayoutTests;
 }
