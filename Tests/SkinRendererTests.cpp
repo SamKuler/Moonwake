@@ -3174,7 +3174,7 @@ public:
             expect (sink.diagnostics.empty());
         }
 
-        beginTest ("playback and favourite indicators follow a reordered title column");
+        beginTest ("reordering library columns keeps playback on the index and favourites on the title");
         {
             SkinValidationReport report;
             const auto foundationPackage = SkinBuiltInPackages::create (SkinBuiltInPackages::Package::foundation, report);
@@ -3198,13 +3198,15 @@ public:
                     table.getHeader().addColumn ("Artist", 2, 220);
                     table.getHeader().addColumn ("Time", 3, 80);
                     table.getHeader().addColumn ("Album", 4, 220);
+                    table.getHeader().addColumn ("#", 5, 40, 32, 80, 0);
                     table.getProperties().set (JuceSkinAdapter::styleProperty, "table." + theme + "Collection");
                     table.setLookAndFeel (&adapter);
                     adapter.configureListBox (table);
                     table.setPresentation ("table");
-                    table.getHeader().moveColumn (2, 0);
+                    table.getHeader().moveColumn (2, 1);
                     const auto geometry = table.rowGeometry (40);
-                    expect (geometry.title.getX() > 0.0f);
+                    expect (! geometry.index.isEmpty() && geometry.index.getRight() <= geometry.artist.getX()
+                            && geometry.artist.getRight() <= geometry.title.getX());
                     juce::Image image (juce::Image::ARGB, 800, 40, true);
                     {
                         juce::Graphics graphics (image);
@@ -3224,19 +3226,19 @@ public:
                                     if (image.getPixelAt (x, y) == accent) ++count;
                             return count;
                         };
-                        expectEquals (pixels (12, 10), 0, "Artist column keeps its text space.");
-                        expect (pixels (juce::roundToInt (geometry.title.getX()) + 12, 10) > 0,
-                                "Playback marker stays with the title.");
+                        expectEquals (pixels (juce::roundToInt (geometry.artist.getX()) + 12, 10), 0,
+                                      "Artist column keeps its text space.");
+                        const auto markerLeft = juce::roundToInt (geometry.index.getX()) + 12;
+                        expect (pixels (markerLeft, 10) > 0, "Playback marker stays in the track number column.");
                         juce::Rectangle<int> markerPixels;
-                        const auto markerLeft = juce::roundToInt (geometry.title.getX()) + 12;
                         for (int y = 0; y < image.getHeight(); ++y)
                             for (int x = markerLeft; x < markerLeft + 16; ++x)
                                 if (image.getPixelAt (x, y) == accent)
                                     markerPixels = markerPixels.getUnion ({ x, y, 1, 1 });
                         expect (markerPixels.getHeight() >= 12,
                                 "The stationary current-track marker remains recognisable.");
-                        expectWithinAbsoluteError (markerPixels.toFloat().getCentreY(), geometry.title.getCentreY(), 1.0f,
-                                                   "The current-track marker is centred beside the title.");
+                        expectWithinAbsoluteError (markerPixels.toFloat().getCentreY(), geometry.index.getCentreY(), 1.0f,
+                                                   "The current-track marker is centred in the index cell.");
                         expect (pixels (juce::roundToInt (geometry.title.getRight()) - 16, 8) > 0,
                                 "Favourite marker stays with the title.");
                     }
@@ -3449,18 +3451,18 @@ public:
             {
                 return JuceSkinAdapter::RuntimeBinding { &entries.at (target), nullptr, &sink, true };
             }, renderer);
-            const auto artworkFile = juce::File::getSpecialLocation (juce::File::currentExecutableFile)
-                .getParentDirectory().getNonexistentChildFile ("moonwake-artwork-ambience", ".png", true);
+            juce::TemporaryFile firstCover (".png"), secondCover (".png");
+            const auto& artworkFile = firstCover.getFile();
             juce::Image cover (juce::Image::ARGB, 64, 64, true);
             cover.clear ({ 0, 0, 32, 64 }, juce::Colours::red);
             cover.clear ({ 32, 0, 32, 64 }, juce::Colours::blue);
-            const auto saveCover = [&]
+            const auto saveCover = [&] (const juce::File& destination)
             {
                 juce::MemoryOutputStream bytes;
                 expect (juce::PNGImageFormat().writeImageToStream (cover, bytes));
-                expect (artworkFile.replaceWithData (bytes.getData(), bytes.getDataSize()));
+                expect (destination.replaceWithData (bytes.getData(), bytes.getDataSize()));
             };
-            saveCover();
+            saveCover (artworkFile);
             AlbumArtworkComponent artwork;
             FileArtworkFeed feed (artwork);
             artwork.setBounds (0, 0, 120, 80);
@@ -3493,9 +3495,12 @@ public:
             feed.set ("first", "Renamed", artworkFile);
             expectEquals (pixelHash (paintArtwork()), pixelHash (normal),
                           "title updates and paints must retain the cached cover and ambience");
+            feed.set ("repeat", "Another occurrence", artworkFile);
+            expectEquals (pixelHash (paintArtwork()), pixelHash (normal),
+                          "Queue occurrences sharing a cache key reuse the decoded image pair");
             cover.clear (cover.getBounds(), juce::Colours::green);
-            saveCover();
-            feed.set ("second", "Second", artworkFile);
+            saveCover (secondCover.getFile());
+            feed.set ("second", "Second", secondCover.getFile());
             const auto changed = paintArtwork();
             expect (changed.getPixelAt (50, 40) == juce::Colours::green);
             expect (changed.getPixelAt (60, 12).getGreen() > 80);
@@ -3508,7 +3513,6 @@ public:
                     "missing artwork must use the skin renderer fallback without stale ambience");
             expect (sink.diagnostics.empty());
             artwork.setLookAndFeel (nullptr);
-            expect (artworkFile.deleteFile());
         }
 
         beginTest ("artwork image clip rounds the actual image pixels");

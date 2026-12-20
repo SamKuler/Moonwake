@@ -29,9 +29,9 @@ public:
         for (const auto& file : sourceFiles)
         {
             const auto text = file.loadFileAsString();
-            expect (! text.contains (oldAppearanceType),
+            expect (! text.containsWholeWord (oldAppearanceType),
                     file.getRelativePathFrom (root));
-            expect (! text.contains (oldLayoutType),
+            expect (! text.containsWholeWord (oldLayoutType),
                     file.getRelativePathFrom (root));
         }
     }

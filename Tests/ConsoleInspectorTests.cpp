@@ -107,7 +107,7 @@ public:
         auto* stripTab = control<juce::TextButton> (inspector, "Strip & EQ");
         auto* insertsTab = control<juce::TextButton> (inspector, "Inserts");
         auto* gainBox = control<juce::TextEditor> (inspector, "Gain value");
-        auto* expand = control<juce::TextButton> (inspector, "Expand or collapse channel inspector");
+        auto* expand = control<juce::TextButton> (inspector, "Hide channel inspector");
         expect (plot && !roomTab && stripTab && insertsTab && gainBox && expand);
         if (!plot || !stripTab || !insertsTab || !gainBox || !expand) return;
         expect (plot->getHeight() >= 120);

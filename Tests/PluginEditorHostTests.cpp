@@ -112,8 +112,10 @@ public:
                 int notifications = 0;
                 host.onSizeChanged = [&] { ++notifications; };
                 editor->setSize (900, 500);
-                juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
-                expect (notifications > 0);
+                const auto deadline = juce::Time::getMillisecondCounterHiRes() + 1000;
+                while (notifications == 0 && juce::Time::getMillisecondCounterHiRes() < deadline)
+                    juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
+                expect (notifications > 0, "The asynchronous editor resize must reach the rack");
                 expect (host.requiredHeight (400) > 500);
                 host.onSizeChanged = {};
                 juce::DocumentWindow container ("Editor focus test", juce::Colours::black, juce::DocumentWindow::closeButton);
@@ -183,7 +185,7 @@ public:
             container.clearContentComponent();
         }
 
-        beginTest ("Studio queue animation preserves the native editor clip and hit region");
+        beginTest ("A native view in the Studio mixer area follows queue animation, clipping and hit testing");
         {
             juce::TemporaryFile scratch;
             SkinManager manager;
@@ -202,7 +204,8 @@ public:
             for (const auto& d : PlayerComponentCatalog::descriptors())
             {
                 juce::Component* c = &dock;
-                if (d.id != "effects.chain") { controls.push_back (makeSkinTestControl (d.kind, progress)); c = controls.back().get(); }
+                // The queue resizes the Studio mixer. The effects rack has its own page.
+                if (d.id != "console.mixer") { controls.push_back (makeSkinTestControl (d.kind, progress)); c = controls.back().get(); }
                 page.addAndMakeVisible (c); expect (bindings.bind (d.id, *c, report), report.toText());
             }
             SkinLayoutHost layout (manager, bindings);
@@ -260,6 +263,7 @@ public:
             };
             apply (false); layout.finishAnimations();
             const int closedWidth = dock.getWidth();
+            expect (dock.isShowing() && closedWidth > 0 && dock.getHeight() > 64);
             PluginEditorOcclusion partial;
             page.addAndMakeVisible (partial);
             auto area = page.getLocalArea (&dock, dock.getLocalBounds()).withTrimmedLeft (closedWidth / 2);

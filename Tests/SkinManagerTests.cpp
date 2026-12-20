@@ -4,6 +4,7 @@
 #include "skin/SkinManager.h"
 #include "skin/SkinRegistry.h"
 #include "skin/SkinSession.h"
+#include "fixtures/TestProfile.h"
 
 #include <juce_core/juce_core.h>
 
@@ -403,16 +404,15 @@ public:
             static_cast<void> (root.deleteRecursively());
         }
 
-        beginTest ("default install root is the platform's application-data skin directory");
+        beginTest ("the skin registry follows the active profile and restores its installation root");
         {
-           #if JUCE_MAC
-            const auto root = juce::File::getSpecialLocation (juce::File::userHomeDirectory)
-                .getChildFile ("Library/Application Support/Moonwake");
-           #else
-            const auto root = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
-                .getChildFile ("Moonwake");
-           #endif
-            expect (SkinRegistry::defaultInstallRoot() == root.getChildFile ("Skins"));
+            const auto original = SkinRegistry::defaultInstallRoot();
+            {
+                const auto profile = ProductPaths::isolatedProfile();
+                expect (SkinRegistry::defaultInstallRoot() == ProductPaths::testProfileRoot().getChildFile ("Skins"));
+                expect (SkinRegistry::defaultInstallRoot() != original);
+            }
+            expect (SkinRegistry::defaultInstallRoot() == original);
         }
 
         beginTest ("session records each runtime diagnostic once and escalates health");

@@ -96,7 +96,8 @@ struct LibraryPanelFixture
         panel.addTo (host);
         panel.bind (bindings, report);
         table().setBounds (0, 80, 640, 400);
-        table().getProperties().set (JuceSkinAdapter::styleProperty, "table.studio");
+        table().getProperties().set (JuceSkinAdapter::styleProperty, "table.studioCollection");
+        table().setPresentation ("table");
         panel.collectionsControl().setBounds (0, 0, 400, 36);
         bindings.find ("library.actions")->setBounds (420, 0, 100, 36);
         bindings.find ("library.newPlaylist")->setBounds (528, 0, 110, 36);
@@ -114,7 +115,7 @@ struct LibraryPanelFixture
         waitUntil ([this] { return activeMenu == nullptr; });
         host.setLookAndFeel (nullptr);
     }
-    juce::TableListBox& table() { return dynamic_cast<juce::TableListBox&> (panel.tableControl()); }
+    SkinTableListBox& table() { return dynamic_cast<SkinTableListBox&> (panel.tableControl()); }
     juce::TableListBoxModel& model() { return *table().getTableListBoxModel(); }
     void select (std::initializer_list<int> rows)
     {
@@ -187,13 +188,14 @@ struct LibraryPanelFixture
     }
     juce::Colour markerPixel (int row)
     {
-        juce::Image image (juce::Image::ARGB, 400, 40, true);
+        const auto index = table().rowGeometry (table().getRowHeight()).index;
+        juce::Image image (juce::Image::ARGB, table().getVisibleContentWidth(), table().getRowHeight(), true);
         {
             juce::Graphics graphics (image);
-            model().paintRowBackground (graphics, row, 400, 40, table().isRowSelected (row));
+            model().paintRowBackground (graphics, row, image.getWidth(), image.getHeight(), table().isRowSelected (row));
         } // Finish native rendering before reading the image pixels.
-        // Sample inside the title gutter where both static and animated bars are filled.
-        return image.getPixelAt (17, 25);
+        // The second bar covers this point at every phase of its animation.
+        return image.getPixelAt (juce::roundToInt (index.getX()) + 17, juce::roundToInt (index.getCentreY()) + 5);
     }
     const std::vector<PlaylistEntry>& entries() const { return controller.getLibrary().getPlaylist (playlistId)->entries; }
 
@@ -409,7 +411,9 @@ public:
                 component->setVisible (true);
                 focusSink.grabKeyboardFocus();
                 fixture.host.getProperties().set (JuceSkinAdapter::focusVisibleProperty, false);
-                const auto point = juce::Point<int> (4, 10);
+                // The table's keyboard indicator is an inside stroke along the body edge.
+                const auto point = component == &fixture.panel.tableControl()
+                    ? juce::Point<int> (0, component->getHeight() / 2) : juce::Point<int> (4, 10);
                 const auto normal = component->createComponentSnapshot (component->getLocalBounds()).getPixelAt (point.x, point.y);
                 component->grabKeyboardFocus();
                 expect (component->hasKeyboardFocus (true));
@@ -811,7 +815,8 @@ public:
                 browse ("library.browseAlbums");
                 expectEquals (grid->visibleCollectionCount(), 0);
                 browse ("library.browsePlaylists");
-                expectEquals (grid->visibleCollectionCount(), 3);
+                // Favourites, play history, Daily Mix and the saved playlist.
+                expectEquals (grid->visibleCollectionCount(), 4);
                 expect (fixture.controller.renameSavedPlaylist (fixture.playlistId, "Renamed playlist"));
                 fixture.panel.refresh();
                 search->setText ("Renamed playlist");
