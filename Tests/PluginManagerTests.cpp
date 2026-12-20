@@ -550,6 +550,23 @@ public:
             expect (! manager.getScanStatus().scanning);
         }
 
+        beginTest ("Cancelling during blocked folder discovery joins the scan and retains the inventory");
+        {
+            const auto folder = freshPluginTestDirectory ("blocked-discovery");
+            const auto ready = folder.getChildFile ("started");
+            auto config = fixtureConfiguration ("blocked-enumeration", 15000);
+            config.candidateProvider = {};
+            config.argumentsBeforeProtocol.add (ready.getFullPathName());
+            PluginManager manager (config);
+            const auto previous = seedPluginInventory (manager);
+            expect (manager.startScan (folder));
+            expect (waitForFile (ready), "The helper must be enumerating when cancellation is requested");
+            expect (manager.cancelAndWaitForScan (1500));
+            expect (! manager.getScanStatus().scanning);
+            expect (pluginIdentifiers (manager.getKnownPlugins()) == previous);
+            expectEquals (config.resultDirectory.getNumberOfChildFiles (juce::File::findFilesAndDirectories), 0);
+        }
+
         beginTest ("scan shutdown barrier is safe when no worker is running");
         {
             PluginManager manager;
@@ -577,7 +594,7 @@ public:
 
 PluginManagerTests pluginManagerTests;
 
-#if JUCE_MAC && MOONWAKE_DISTRIBUTION_APPSTORE
+#if JUCE_MAC
 class SandboxScannerTests final : public juce::UnitTest
 {
 public:
@@ -585,14 +602,15 @@ public:
 
     void runTest() override
     {
-        beginTest ("A single VST3 bookmark survives the process boundary and leaves no scan files");
+        beginTest ("A custom VST3 directory is enumerated and scanned without leaving scan files");
         const auto root = juce::File::getSpecialLocation (juce::File::tempDirectory)
             .getNonexistentChildFile (juce::String::fromUTF8 ("Moonwake 插件 "), {});
         const juce::ScopeGuard clean ([&] { root.deleteRecursively(); });
         const juce::File source (MOONWAKE_TEST_VST3_PATH);
         const auto folder = root.getChildFile ("Custom VST3");
-        const auto fixture = folder.getChildFile (source.getFileName());
-        if (! folder.createDirectory() || ! source.copyDirectoryTo (fixture))
+        const auto nested = folder.getChildFile ("Vendor");
+        const auto fixture = nested.getChildFile (source.getFileName());
+        if (! nested.createDirectory() || ! source.copyDirectoryTo (fixture))
         {
             expect (false, "Could not copy the bundled VST3 fixture.");
             return;
@@ -615,13 +633,19 @@ public:
         }
         expect (config.resultDirectory.getNumberOfChildFiles (juce::File::findFilesAndDirectories) == 0);
 
-        beginTest ("The scoped protocol refuses a readable candidate when the bookmark is absent");
+       #if MOONWAKE_DISTRIBUTION_APPSTORE
+        beginTest ("Folder discovery and plug-in scanning each require their own bookmark");
         const auto output = root.getChildFile ("missing-access.xml");
-        const auto response = PluginScanProcess::run (
-            { PluginManager::getDefaultScannerExecutable().getFullPathName(), PluginScanAccess::scopedScan,
-              "VST3", fixture.getFullPathName(), output.getFullPathName() }, 15000, {});
-        expect (response.outcome == PluginScanProcessOutcome::failed
-                && response.exitCode == PluginScanAccess::accessDenied && ! output.exists(), response.diagnostic);
+        for (const auto& [operation, target] : { std::pair { PluginScanAccess::scopedDiscovery, folder },
+                                                std::pair { PluginScanAccess::scopedScan, fixture } })
+        {
+            const auto response = PluginScanProcess::run (
+                { PluginManager::getDefaultScannerExecutable().getFullPathName(), operation,
+                  "VST3", target.getFullPathName(), output.getFullPathName() }, 15000, {});
+            expect (response.outcome == PluginScanProcessOutcome::failed
+                    && response.exitCode == PluginScanAccess::accessDenied && ! output.exists(), response.diagnostic);
+        }
+       #endif
     }
 };
 SandboxScannerTests sandboxScannerTests;

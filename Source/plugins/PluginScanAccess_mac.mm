@@ -15,8 +15,8 @@ NSURL* fileURL (const juce::String& path)
     return [NSURL fileURLWithFileSystemRepresentation:path.toRawUTF8() isDirectory:NO relativeToURL:nil];
 }
 
-// A child inherits static sandbox rights. Pass access to just this plug-in,
-// keeping the implicit bookmark out of argv, logs and the plug-in cache.
+// A discovery process lists one folder. Each subsequent plug-in process
+// receives only its own candidate. Bookmarks travel through stdin.
 NSFileHandle* bookmarkInput (const juce::String& path)
 {
     auto* data = [fileURL (path) bookmarkDataWithOptions:NSURLBookmarkCreationMinimalBookmark
@@ -75,13 +75,13 @@ PluginScanProcessResult run (const juce::StringArray& command, int timeoutMillis
         task.executableURL = fileURL (command[0]);
         task.standardInput = task.standardOutput = task.standardError = NSFileHandle.fileHandleWithNullDevice;
         auto args = command;
-        if (args.size() == 5 && args[1] == "--scan" && args[2] == "VST3")
+        if (args.size() == 5 && (args[1] == "--scan" || args[1] == "--discover") && args[2] == "VST3")
         {
             auto* input = bookmarkInput (args[3]);
             if (! input)
                 return { Outcome::launchFailed, 0, "Unable to share VST3 access. Select the plug-in folder again in Settings." };
             task.standardInput = input;
-            args.set (1, scopedScan);
+            args.set (1, args[1] == "--discover" ? scopedDiscovery : scopedScan);
         }
         auto* arguments = [NSMutableArray<NSString*> array];
         for (int i = 1; i < args.size(); ++i)

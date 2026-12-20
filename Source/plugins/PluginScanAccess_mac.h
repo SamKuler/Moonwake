@@ -5,6 +5,7 @@
 namespace PluginScanAccess
 {
 constexpr auto scopedScan = "--scan-bookmarked";
+constexpr auto scopedDiscovery = "--discover-bookmarked";
 constexpr int accessDenied = 9;
 
 PluginScanProcessResult run (const juce::StringArray&, int timeoutMilliseconds,

@@ -26,20 +26,33 @@ int runPluginScannerWorker (const juce::StringArray& arguments)
 {
     if (arguments.size() != 4)
         return 2;
+    bool discover = arguments[0] == "--discover";
    #if JUCE_MAC && MOONWAKE_DISTRIBUTION_APPSTORE
     if (arguments[1] == "VST3")
     {
-        if (arguments[0] != PluginScanAccess::scopedScan || ! PluginScanAccess::openCandidate (arguments[2]))
+        discover = arguments[0] == PluginScanAccess::scopedDiscovery;
+        if ((! discover && arguments[0] != PluginScanAccess::scopedScan) || ! PluginScanAccess::openCandidate (arguments[2]))
             return PluginScanAccess::accessDenied;
     }
     else
    #endif
-    if (arguments[0] != "--scan")
+    if (! discover && arguments[0] != "--scan")
         return 2;
 
     auto format = createFormat (arguments[1]);
     if (format == nullptr)
         return 3;
+
+    if (discover)
+    {
+        juce::FileSearchPath directories;
+        if (arguments[1] == "VST3") directories.add (juce::File (arguments[2]));
+        else directories = format->getDefaultLocationsToSearch();
+        juce::XmlElement result ("CANDIDATES");
+        for (const auto& path : format->searchPathsForPlugins (directories, true, true))
+            result.createNewChildElement ("CANDIDATE")->setAttribute ("id", path);
+        return result.writeTo (juce::File (arguments[3])) ? 0 : 7;
+    }
 
     juce::OwnedArray<juce::PluginDescription> descriptions;
     const auto scan = [&]

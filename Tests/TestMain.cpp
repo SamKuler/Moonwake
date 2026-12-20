@@ -104,6 +104,12 @@ int runPluginScanProbe (const juce::String& mode)
 
 int runPluginScannerFixture (int argc, char* argv[])
 {
+    if (argc == 8 && juce::String (argv[2]) == "blocked-enumeration" && juce::String (argv[4]) == "--discover")
+    {
+        if (! juce::File (argv[3]).create()) return 82;
+        juce::Thread::sleep (10000);
+        return 83;
+    }
     int protocolIndex = -1;
     for (int index = 3; index < argc; ++index)
         if (juce::String (argv[index]) == "--scan")

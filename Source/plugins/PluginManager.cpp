@@ -5,20 +5,6 @@
  #include <unistd.h>
 #endif
 
-namespace
-{
-struct ScopedScanResultDirectory
-{
-    ~ScopedScanResultDirectory()
-    {
-        if (directory != juce::File())
-            static_cast<void> (directory.deleteRecursively());
-    }
-
-    juce::File directory;
-};
-}
-
 PluginManager::PluginManager()
     : PluginManager (PluginScannerConfiguration {})
 {
@@ -47,8 +33,7 @@ PluginManager::PluginManager (PluginScannerConfiguration configuration)
 PluginManager::~PluginManager()
 {
     cancelScan();
-    if (! waitForThreadToExit (3000))
-        static_cast<void> (stopThread (1000));
+    stopThread();
 }
 
 bool PluginManager::startScan (const juce::File& customVst3Directory, PluginScanScope scope)
@@ -141,8 +126,13 @@ bool PluginManager::startScan (const juce::File& customVst3Directory, PluginScan
         status.message = "Preparing plug-in scan...";
     });
 
-    startThread (juce::Thread::Priority::normal);
-    return true;
+    if (startThread (juce::Thread::Priority::normal)) return true;
+    updateScanStatus ([] (auto& status)
+    {
+        status.scanning = false;
+        status.message = "Could not start the plug-in scan.";
+    });
+    return false;
 }
 
 void PluginManager::cancelScan()
@@ -402,67 +392,85 @@ void PluginManager::run()
     std::vector<FormatCandidates> work;
     int totalCandidates = 0;
 
-    for (int index = 0; index < formatManager.getNumFormats()
-                        && ! threadShouldExit(); ++index)
+    int processed = 0, failedCount = 0;
+    juce::String lastFailure;
+    const auto directory = scannerConfiguration.resultDirectory.getChildFile (
+        "moonwake-plugin-scan-" + juce::Uuid().toString());
+    if (! directory.createDirectory())
+    {
+        updateScanStatus ([&] (auto& status)
+        {
+            status.scanning = false;
+            status.progress = 1.0f;
+            status.failed = 1;
+            status.message = "Could not reserve an isolated plug-in scan workspace: " + directory.getFullPathName();
+        });
+        return;
+    }
+    const juce::ScopeGuard cleanup ([&] { static_cast<void> (directory.deleteRecursively()); });
+
+    const auto runHelper = [&] (const juce::String& operation, const juce::String& format,
+                                const juce::String& target) -> std::unique_ptr<juce::XmlElement>
+    {
+        const juce::TemporaryFile result (directory.getChildFile ("result.xml"));
+        juce::StringArray command { scannerConfiguration.executable.getFullPathName() };
+        command.addArray (scannerConfiguration.argumentsBeforeProtocol);
+        command.addArray ({ operation, format, target, result.getFile().getFullPathName() });
+        const auto process = PluginScanProcess::run (command, scannerConfiguration.perCandidateTimeoutMilliseconds,
+                                                     [this] { return threadShouldExit(); });
+        if (process.outcome != PluginScanProcessOutcome::completed)
+        {
+            lastFailure = process.diagnostic;
+            return {};
+        }
+        auto xml = juce::XmlDocument::parse (result.getFile());
+        if (! xml) lastFailure = "Scanner returned invalid XML for " + target + ".";
+        return xml;
+    };
+
+    // Directory traversal and the system AU registry can block inside OS calls.
+    // Each discovery job exits before any candidate loads in a separate helper.
+    for (int index = 0; index < formatManager.getNumFormats() && ! threadShouldExit(); ++index)
     {
         auto* format = formatManager.getFormat (index);
-        if (format == nullptr || ! format->canScanForPlugins()
-            || ! scanFormats.allows (format->getName()))
-            continue;
+        if (! format || ! format->canScanForPlugins() || ! scanFormats.allows (format->getName())) continue;
+        const auto name = format->getName();
+        juce::StringArray candidates;
+        const auto discover = [&] (const juce::String& target)
+        {
+            const auto xml = runHelper ("--discover", name, target);
+            if (threadShouldExit()) return;
+            if (! xml || ! xml->hasTagName ("CANDIDATES"))
+            {
+                if (xml) lastFailure = "Invalid plug-in list for " + target + ".";
+                ++failedCount;
+                return;
+            }
+            for (const auto* item : xml->getChildIterator())
+                candidates.add (item->getStringAttribute ("id"));
+        };
+        if (scannerConfiguration.candidateProvider)
+            candidates = scannerConfiguration.candidateProvider (
+                name, name == "VST3" ? scanVst3Directories : format->getDefaultLocationsToSearch());
+        else if (name == "VST3")
+        {
+            for (int i = 0; i < scanVst3Directories.getNumPaths() && ! threadShouldExit(); ++i)
+            {
+               #if JUCE_MAC && MOONWAKE_DISTRIBUTION_APPSTORE
+                // A missing default folder has no bookmark to forward.
+                if (! scanVst3Directories[i].isDirectory()) continue;
+               #endif
+                discover (scanVst3Directories[i].getFullPathName());
+            }
+        }
+        else discover ("system");
 
-        const auto searchPath = format->getName() == "VST3"
-                                  ? scanVst3Directories : format->getDefaultLocationsToSearch();
-        auto candidates = scannerConfiguration.candidateProvider
-                            ? scannerConfiguration.candidateProvider (
-                                  format->getName(), searchPath)
-                            : format->searchPathsForPlugins (
-                                  searchPath, true, true);
         candidates.removeDuplicates (false);
         totalCandidates += candidates.size();
-        work.push_back ({ format->getName(), std::move (candidates) });
+        work.push_back ({ name, std::move (candidates) });
     }
 
-    int processed = 0;
-    int failedCount = 0;
-    juce::String lastFailure;
     bool cancelled = threadShouldExit();
-
-    ScopedScanResultDirectory scanResults;
-    if (totalCandidates > 0)
-    {
-        const auto& base = scannerConfiguration.resultDirectory;
-        if (! base.isDirectory() && ! base.createDirectory())
-        {
-            updateScanStatus ([&] (auto& status)
-            {
-                status.scanning = false;
-                status.progress = 1.0f;
-                status.failed = totalCandidates;
-                status.currentItem.clear();
-                status.message = "Could not create the plug-in scan result directory: "
-                               + base.getFullPathName();
-            });
-            return;
-        }
-
-        scanResults.directory = base.getChildFile (
-            "moonwake-plugin-scan-" + juce::Uuid().toString());
-        if (! scanResults.directory.createDirectory())
-        {
-            updateScanStatus ([&] (auto& status)
-            {
-                status.scanning = false;
-                status.progress = 1.0f;
-                status.failed = totalCandidates;
-                status.currentItem.clear();
-                status.message = "Could not reserve an isolated plug-in scan workspace: "
-                               + scanResults.directory.getFullPathName();
-            });
-            scanResults.directory = juce::File {};
-            return;
-        }
-    }
-
     for (const auto& formatWork : work)
     {
         for (const auto& candidate : formatWork.candidates)
@@ -483,58 +491,27 @@ void PluginManager::run()
                                     : 1.0f;
             });
 
-            const auto resultFile = scanResults.directory.getChildFile (
-                "result-" + juce::Uuid().toString() + ".xml");
-            juce::StringArray command { scannerConfiguration.executable
-                                           .getFullPathName() };
-            command.addArray (scannerConfiguration.argumentsBeforeProtocol);
-            command.addArray ({ "--scan", formatWork.format,
-                                candidate, resultFile.getFullPathName() });
-            const auto processResult = PluginScanProcess::run (
-                command,
-                scannerConfiguration.perCandidateTimeoutMilliseconds,
-                [this] { return threadShouldExit(); });
-
-            if (processResult.outcome == PluginScanProcessOutcome::cancelled)
+            const auto xml = runHelper ("--scan", formatWork.format, candidate);
+            if (threadShouldExit())
             {
                 cancelled = true;
-                static_cast<void> (resultFile.deleteFile());
                 break;
             }
 
-            bool accepted = false;
-            if (processResult.outcome == PluginScanProcessOutcome::completed)
+            juce::KnownPluginList discovered;
+            if (xml) discovered.recreateFromXml (*xml);
+            const auto types = discovered.getTypes();
+            if (types.isEmpty())
             {
-                if (const auto xml = juce::XmlDocument::parse (resultFile))
-                {
-                    juce::KnownPluginList discovered;
-                    discovered.recreateFromXml (*xml);
-                    const auto types = discovered.getTypes();
-                    if (! types.isEmpty())
-                    {
-                        const juce::ScopedLock lock (knownPluginLock);
-                        for (const auto& description : types)
-                            knownPluginList.addType (description);
-                        accepted = true;
-                    }
-                    else
-                    {
-                        lastFailure = "Scanner returned no plug-in descriptions for "
-                                    + candidate + ".";
-                    }
-                }
-                else
-                {
-                    lastFailure = "Scanner returned invalid XML for " + candidate + ".";
-                }
+                if (xml) lastFailure = "Scanner returned no plug-in descriptions for " + candidate + ".";
+                ++failedCount;
             }
             else
             {
-                lastFailure = processResult.diagnostic;
+                const juce::ScopedLock lock (knownPluginLock);
+                for (const auto& description : types)
+                    knownPluginList.addType (description);
             }
-            static_cast<void> (resultFile.deleteFile());
-            if (! accepted)
-                ++failedCount;
             ++processed;
 
             int discoveredCount = 0;
@@ -579,8 +556,7 @@ void PluginManager::run()
                                    + " effect" + (status.discovered == 1 ? "." : "s.")
                                    + (failedCount > 0
                                         ? " " + juce::String (failedCount)
-                                            + " candidate"
-                                            + (failedCount == 1 ? " failed. " : "s failed. ")
+                                            + (failedCount == 1 ? " scan failed. " : " scans failed. ")
                                             + lastFailure
                                         : juce::String{});
         if (! unavailableScanDirectories.isEmpty())
