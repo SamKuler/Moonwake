@@ -58,6 +58,7 @@ void SkinTableListBox::resetPresentation()
     if (! originalState) return;
     rememberTableColumns();
     presentation.clear();
+    numberedColumns = false;
     auto& header = getHeader();
     header.setStretchToFitActive (false);
     setRowHeight (originalState->rowHeight);
@@ -121,13 +122,21 @@ void SkinTableListBox::layoutPresentationColumns()
         const auto resolved = resolvedRowLayout();
         const auto split = header.getIndexOfColumnId (4, false) >= 0 && resolved
             && resolved->slots.contains ("cell.artist") && resolved->slots.contains ("cell.album");
+        const bool numbered = split && header.getIndexOfColumnId (5, false) >= 0 && resolved->slots.contains ("cell.index");
+        if (numbered != numberedColumns)
+        {
+            numberedColumns = numbered;
+            header.setColumnVisible (5, numbered);
+            if (numbered) header.moveColumn (5, 0);
+            customTableColumns = false;
+        }
         header.setColumnVisible (4, split);
         header.setColumnName (2, split ? "Artist" : "Artist / album");
         if (split != splitMetadataColumns)
         {
             splitMetadataColumns = split;
             customTableColumns = false;
-            if (split) header.moveColumn (4, 2);
+            if (split) header.moveColumn (4, numbered ? 3 : 2);
         }
         const auto layout = customTableColumns ? std::nullopt : resolved;
 
@@ -139,12 +148,18 @@ void SkinTableListBox::layoutPresentationColumns()
                                            std::pair { 4, "cell.album" } })
                 if (const auto found = layout->slots.find (slot); found != layout->slots.end())
                     header.setColumnWidth (id, juce::roundToInt (found->second.getWidth()));
+            if (const auto index = layout->slots.find ("cell.index"); index != layout->slots.end())
+            {
+                const int reserved = juce::roundToInt (index->second.getWidth());
+                if (numbered) header.setColumnWidth (5, reserved);
+                else if (split) header.setColumnWidth (1, header.getColumnWidth (1) + reserved);
+            }
         }
         else
         {
             const auto flexibleWidth = header.getColumnWidth (1) + header.getColumnWidth (2)
                 + (split ? header.getColumnWidth (4) : 0);
-            const auto remaining = juce::jmax (0, width - header.getColumnWidth (3));
+            const auto remaining = juce::jmax (0, width - header.getColumnWidth (3) - (numbered ? header.getColumnWidth (5) : 0));
             if (flexibleWidth > 0)
             {
                 const auto titleWidth = juce::roundToInt (
@@ -200,6 +215,6 @@ JuceSkinAdapter::ListBoxRowGeometry SkinTableListBox::rowGeometry (int rowHeight
             .withY (0).withHeight (rowHeight).toFloat();
     };
     if (splitMetadataColumns && presentation == "table")
-        return { cell (1), {}, cell (3), cell (2), cell (4) };
+        return { cell (1), {}, cell (3), cell (2), cell (4), cell (5) };
     return { cell (1), cell (2), cell (3), {}, {} };
 }

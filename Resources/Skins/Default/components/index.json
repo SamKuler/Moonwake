@@ -7,6 +7,7 @@
     "studioTitle": "components/studio-title-label.json",
     "studioData": "components/studio-data-label.json",
     "studioTable": "components/studio-table-label.json",
+    "studioSourceDetail": "components/studio-source-detail.json",
     "studioTableMetadata": "components/studio-table-metadata-label.json",
     "listening": "components/listening-label.json",
     "listeningBrand": "components/listening-brand-label.json",
@@ -16,6 +17,7 @@
     "listeningSection": "components/listening-section-label.json",
     "listeningSkinStatus": "components/listening-skin-status.json",
     "listeningTable": "components/listening-table-label.json",
+    "listeningSourceDetail": "components/listening-source-detail.json",
     "listeningTableMetadata": "components/listening-table-metadata-label.json",
     "studioSection": "components/studio-section-label.json",
     "studioMuted": "components/studio-muted-label.json",
@@ -158,8 +160,16 @@
     "listeningStripGain": "components/listening-strip-gain.json",
     "studioStripPeak": "components/studio-strip-peak.json",
     "listeningStripPeak": "components/listening-strip-peak.json",
+    "consoleToolbarDark": "components/label-console-toolbar-dark.json",
+    "consoleToolbarLight": "components/label-console-toolbar-light.json",
     "consoleLeftDark": "components/label-console-left-dark.json",
-    "consoleLeftLight": "components/label-console-left-light.json"
+    "consoleLeftLight": "components/label-console-left-light.json",
+    "studioCompactCollectionHeading": "components/studio-compact-collection-heading.json",
+    "studioLibraryTrack": "components/studio-library-track.json",
+    "studioCollectionIndex": "components/studio-collection-index.json",
+    "listeningCompactCollectionHeading": "components/listening-compact-collection-heading.json",
+    "listeningLibraryTrack": "components/listening-library-track.json",
+    "listeningCollectionIndex": "components/listening-collection-index.json"
   },
   "textButton": {
     "studio": "components/studio-button.json",
@@ -614,8 +624,10 @@
     "listeningSettingsCategory": "components/listeningSettingsCategory.json",
     "studioSettingsCategory": "components/studioSettingsCategory.json",
     "listeningRoomMode": "components/listeningRoomMode.json",
+    "listeningCatalogueSection": "components/listeningCatalogueSection.json",
     "listeningRoomBack": "components/listeningRoomBack.json",
     "studioRoomMode": "components/studioRoomMode.json",
+    "studioCatalogueSection": "components/studioCatalogueSection.json",
     "studioRoomBack": "components/studioRoomBack.json",
     "listeningRoomLyricsAction": "components/listeningRoomLyricsAction.json",
     "listeningRoomArtworkAction": "components/listeningRoomArtworkAction.json",
@@ -817,7 +829,9 @@
     "listeningReadOnlyNotice": "components/listeningReadOnlyNotice.json",
     "studioReadOnlyNotice": "components/studioReadOnlyNotice.json",
     "consoleReadoutDark": "components/textEditor-console-dark.json",
-    "consoleReadoutLight": "components/textEditor-console-light.json"
+    "consoleReadoutLight": "components/textEditor-console-light.json",
+    "studioCatalogueSearch": "components/studio-catalogue-search.json",
+    "listeningCatalogueSearch": "components/listening-catalogue-search.json"
   },
   "linearSlider": {
     "studio": "components/studio-linear-slider.json",
@@ -845,6 +859,7 @@
   "progressBar": {
     "listening": "components/listening-progress-bar.json",
     "studio": "components/studio-progress-bar.json",
+    "consoleLedLight": "components/console-led-light.json",
     "studioStripMeter": "components/studio-strip-meter.json",
     "listeningStripMeter": "components/listening-strip-meter.json"
   },
@@ -887,29 +902,31 @@
       }
     },
     "studioCollection": {
-      "renderer": "components/studio-collection-table.json",
+      "renderer": "components/studio-library-tracks.json",
       "slots": {
         "header.surface": "surface.studioListRow",
-        "header.text": "label.studioTable",
-        "row.surface": "surface.studioTrackRow",
-        "cell.title": "label.studioTrackTitle",
+        "header.text": "label.studioSourceDetail",
+        "row.surface": "surface.studioCollectionRow",
+        "cell.title": "label.studioLibraryTrack",
         "cell.location": "label.studioTableMetadata",
-        "cell.duration": "label.studioTable",
-        "cell.artist": "label.studioTable",
-        "cell.album": "label.studioTable"
+        "cell.duration": "label.studioSourceDetail",
+        "cell.artist": "label.studioSourceDetail",
+        "cell.album": "label.studioSourceDetail",
+        "cell.index": "label.studioCollectionIndex"
       }
     },
     "listeningCollection": {
-      "renderer": "components/listening-collection-table.json",
+      "renderer": "components/listening-library-tracks.json",
       "slots": {
         "header.surface": "surface.listeningListRow",
-        "header.text": "label.listeningTable",
-        "row.surface": "surface.listeningTrackRow",
-        "cell.title": "label.listeningTrackTitle",
+        "header.text": "label.listeningSourceDetail",
+        "row.surface": "surface.listeningCollectionRow",
+        "cell.title": "label.listeningLibraryTrack",
         "cell.location": "label.listeningTableMetadata",
-        "cell.duration": "label.listeningTable",
-        "cell.artist": "label.listeningTable",
-        "cell.album": "label.listeningTable"
+        "cell.duration": "label.listeningSourceDetail",
+        "cell.artist": "label.listeningSourceDetail",
+        "cell.album": "label.listeningSourceDetail",
+        "cell.index": "label.listeningCollectionIndex"
       }
     },
     "studioQueue": {
@@ -938,28 +955,28 @@
       "renderer": "components/listening-collection-table.json",
       "slots": {
         "header.surface": "surface.listeningListRow",
-        "header.text": "label.listeningTable",
-        "row.surface": "surface.listeningTrackRow",
+        "header.text": "label.listeningSourceDetail",
+        "row.surface": "surface.listeningQueueRow",
         "cell.title": "label.listeningTable",
-        "cell.location": "label.listeningTable",
-        "cell.duration": "label.listeningTable",
-        "cell.artist": "label.listeningTable",
-        "cell.album": "label.listeningTable",
-        "cell.index": "label.listeningTable"
+        "cell.location": "label.listeningSourceDetail",
+        "cell.duration": "label.listeningSourceDetail",
+        "cell.artist": "label.listeningSourceDetail",
+        "cell.album": "label.listeningSourceDetail",
+        "cell.index": "label.listeningSourceDetail"
       }
     },
     "studioSourceItems": {
       "renderer": "components/studio-collection-table.json",
       "slots": {
         "header.surface": "surface.studioListRow",
-        "header.text": "label.studioTable",
-        "row.surface": "surface.studioTrackRow",
+        "header.text": "label.studioSourceDetail",
+        "row.surface": "surface.studioQueueRow",
         "cell.title": "label.studioTable",
-        "cell.location": "label.studioTable",
-        "cell.duration": "label.studioTable",
-        "cell.artist": "label.studioTable",
-        "cell.album": "label.studioTable",
-        "cell.index": "label.studioTable"
+        "cell.location": "label.studioSourceDetail",
+        "cell.duration": "label.studioSourceDetail",
+        "cell.artist": "label.studioSourceDetail",
+        "cell.album": "label.studioSourceDetail",
+        "cell.index": "label.studioSourceDetail"
       }
     },
     "lyricsFontsListening": {
@@ -1097,7 +1114,9 @@
       }
     },
     "listeningQueueRow": "components/listening-queue-row.json",
-    "studioQueueRow": "components/studio-queue-row.json"
+    "studioQueueRow": "components/studio-queue-row.json",
+    "studioCollectionRow": "components/studio-collection-row.json",
+    "listeningCollectionRow": "components/listening-collection-row.json"
   },
   "artwork": {
     "listening": {
@@ -1410,7 +1429,7 @@
         "strip.gain": "label.listeningStripGain",
         "strip.peak": "label.listeningStripPeak",
         "strip.fader": "linearSlider.consoleFaderLight",
-        "strip.meter": "progressBar.consoleLed",
+        "strip.meter": "progressBar.consoleLedLight",
         "strip.mute": "toggleButton.lightStudioMixerMute",
         "strip.solo": "toggleButton.lightStudioMixerSolo",
         "master.vu": "outputStage.consoleMaster",
@@ -1813,6 +1832,10 @@
     "listening": {
       "renderer": "components/online-catalog.json",
       "slots": {
+        "entity.heading": "label.listeningSettingsTitle",
+        "view.tab": "textButton.listeningRoomMode",
+        "section.link": "textButton.listeningCatalogueSection",
+        "album.grid": "playlistGrid.listening",
         "provider": "comboBox.listening",
         "query": "textEditor.listening",
         "action": "textButton.listeningNeutral",
@@ -1821,12 +1844,19 @@
         "action.icon": "textButton.listeningTaskIcon",
         "action.primary": "textButton.listeningPrimary",
         "action.secondary": "textButton.listeningFieldAction",
-        "heading": "label.listeningSection"
+        "heading": "label.listeningSection",
+        "query.integrated": "textEditor.listeningCatalogueSearch",
+        "play.primary": "textButton.listeningIconPrimary",
+        "toolbar.title": "label.listeningRoomPageTitle"
       }
     },
     "studio": {
       "renderer": "components/online-catalog.json",
       "slots": {
+        "entity.heading": "label.studioSettingsTitle",
+        "view.tab": "textButton.studioRoomMode",
+        "section.link": "textButton.studioCatalogueSection",
+        "album.grid": "playlistGrid.studio",
         "provider": "comboBox.studio",
         "query": "textEditor.studio",
         "action": "textButton.studioNeutral",
@@ -1835,7 +1865,10 @@
         "action.icon": "textButton.studioTaskIcon",
         "action.primary": "textButton.studioPrimary",
         "action.secondary": "textButton.studioFieldAction",
-        "heading": "label.studioSection"
+        "heading": "label.studioSection",
+        "query.integrated": "textEditor.studioCatalogueSearch",
+        "play.primary": "textButton.studioIconPrimary",
+        "toolbar.title": "label.studioRoomPageTitle"
       }
     }
   },

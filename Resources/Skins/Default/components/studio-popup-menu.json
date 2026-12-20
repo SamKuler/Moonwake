@@ -161,43 +161,43 @@
     },
     {
       "id": "scroll-up",
-      "type": "text",
+      "type": "path",
       "visible": {
         "$expr": "menu.part == 'item' and icon.name == 'scrollUp'"
       },
-      "frame": {
-        "anchor": "bounds"
+      "fill": "#00000000",
+      "stroke": {
+        "color": { "$ref": "colors.studio.muted" },
+        "width": 1.4,
+        "cap": "round"
       },
-      "text": "▲",
-      "font": {
-        "$ref": "fonts.workspaceBody"
-      },
-      "fontSize": 9,
-      "color": {
-        "$ref": "colors.studio.muted"
-      },
-      "align": "center",
-      "maxLines": 1
+      "data": "M1 7 L5 3 L9 7",
+      "transform": {
+        "pivotX": 0,
+        "pivotY": 0,
+        "translateX": { "$expr": "(bounds.width - 10) * 0.5" },
+        "translateY": { "$expr": "(bounds.height - 10) * 0.5" }
+      }
     },
     {
       "id": "scroll-down",
-      "type": "text",
+      "type": "path",
       "visible": {
         "$expr": "menu.part == 'item' and icon.name == 'scrollDown'"
       },
-      "frame": {
-        "anchor": "bounds"
+      "fill": "#00000000",
+      "stroke": {
+        "color": { "$ref": "colors.studio.muted" },
+        "width": 1.4,
+        "cap": "round"
       },
-      "text": "▼",
-      "font": {
-        "$ref": "fonts.workspaceBody"
-      },
-      "fontSize": 9,
-      "color": {
-        "$ref": "colors.studio.muted"
-      },
-      "align": "center",
-      "maxLines": 1
+      "data": "M1 3 L5 7 L9 3",
+      "transform": {
+        "pivotX": 0,
+        "pivotY": 0,
+        "translateX": { "$expr": "(bounds.width - 10) * 0.5" },
+        "translateY": { "$expr": "(bounds.height - 10) * 0.5" }
+      }
     }
   ],
   "variants": {

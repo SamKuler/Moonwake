@@ -1,0 +1,100 @@
+{
+  "apiVersion": 1,
+  "target": "textEditor",
+  "layers": [
+    {
+      "id": "body",
+      "type": "roundedRect",
+      "frame": {
+        "anchor": "bounds",
+        "inset": 0.5
+      },
+      "radius": {
+        "$ref": "metrics.controlRadius"
+      },
+      "fill": {
+        "$ref": "colors.listening.control"
+      },
+      "stroke": {
+        "color": {
+          "$ref": "colors.listening.border"
+        },
+        "width": {
+          "$ref": "metrics.controlBorderWidth"
+        },
+        "placement": "inside"
+      }
+    },
+    {
+      "id": "label",
+      "type": "text",
+      "frame": {
+        "anchor": "contentBounds",
+        "inset": {
+          "left": 34,
+          "right": 34
+        }
+      },
+      "text": {
+        "$context": "text.primary"
+      },
+      "font": {
+        "$ref": "fonts.workspaceControl"
+      },
+      "fontSize": {
+        "$ref": "metrics.textControl"
+      },
+      "color": {
+        "$ref": "colors.listening.text"
+      },
+      "align": "left",
+      "maxLines": 1,
+      "overflow": "ellipsis"
+    }
+  ],
+  "variants": {
+    "focused": {
+      "body.stroke.color": {
+        "$context": "appearance.accentLight"
+      }
+    },
+    "disabled": {
+      "body.opacity": 0.4,
+      "label.opacity": {
+        "$ref": "metrics.disabledTextOpacity"
+      }
+    }
+  },
+  "controlStyle": {
+    "selectionColour": {
+      "$expr": "alpha(appearance.accentLight, 0.18)"
+    },
+    "selectedTextColour": {
+      "$ref": "colors.listening.text"
+    },
+    "caretColour": {
+      "$ref": "colors.listening.text"
+    }
+  },
+  "transitions": {
+    "focused": {
+      "durationMs": {
+        "$ref": "durations.workspaceFast"
+      },
+      "easing": "easeOut",
+      "properties": [
+        "body.stroke.color"
+      ]
+    },
+    "disabled": {
+      "durationMs": {
+        "$ref": "durations.workspaceFast"
+      },
+      "easing": "easeOut",
+      "properties": [
+        "body.opacity",
+        "label.opacity"
+      ]
+    }
+  }
+}

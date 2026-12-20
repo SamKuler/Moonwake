@@ -147,10 +147,13 @@ private:
     {
         if (! state.matches (node.common.visibleWhen))
             return false;
-        if (state.consoleHidesInspector)
-            if (const auto* component = std::get_if<SkinComponentLayout> (&node.payload);
-                component && component->componentId == "console.inspector")
-                return false;
+        if (const auto* component = std::get_if<SkinComponentLayout> (&node.payload))
+        {
+            const auto& id = component->componentId;
+            if (! state.onlineCatalogue && (id == "library.online" || id == "library.online.panel" || id == "library.online.toolbar")) return false;
+            if (! state.consoleMixing && (id == "console.inspector" || id == "console.addChannel"
+                                           || id == "console.racksMenu")) return false;
+        }
         const auto prune = [this] (auto& children)
         { std::erase_if (children, [this] (auto& child) { return ! pruneHidden (child); }); };
         if (auto* flex = std::get_if<SkinFlexLayout> (&node.payload)) prune (flex->children);

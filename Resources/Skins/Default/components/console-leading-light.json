@@ -29,11 +29,11 @@
   ],
   "variants": {
     "hover": {
-      "body.opacity": 0.7, "interaction.opacity": { "$ref": "metrics.controlHoverOpacity" },
+      "interaction.opacity": { "$ref": "metrics.controlHoverOpacity" },
       "label.color": { "$ref": "colors.listening.text" }
     },
     "pressed": {
-      "body.opacity": 1, "interaction.opacity": { "$ref": "metrics.controlPressedOpacity" },
+      "interaction.opacity": { "$ref": "metrics.controlPressedOpacity" },
       "label.color": { "$ref": "colors.listening.text" }
     },
     "disabled": {
@@ -44,9 +44,9 @@
   },
   "transitions": {
     "hover": { "durationMs": { "$ref": "durations.workspaceFast" }, "easing": "easeOut",
-      "properties": [ "body.opacity", "interaction.opacity", "label.color" ] },
+      "properties": [ "interaction.opacity", "label.color" ] },
     "pressed": { "durationMs": { "$ref": "durations.workspaceFast" }, "easing": "easeOut",
-      "properties": [ "body.opacity", "interaction.opacity" ] }
+      "properties": [ "interaction.opacity" ] }
   },
   "controlStyle": {
     "iconBounds": {

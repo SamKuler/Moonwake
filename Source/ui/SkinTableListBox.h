@@ -35,6 +35,7 @@ private:
     juce::String lastAppliedTableColumns;
     bool customTableColumns = false;
     bool splitMetadataColumns = false;
+    bool numberedColumns = false;
 
     void rememberTableColumns();
     void layoutPresentationColumns();

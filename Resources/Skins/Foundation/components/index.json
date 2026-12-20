@@ -285,6 +285,7 @@
     "panelInsertion": "components/panelInsertion.json",
     "desktopPreview": "components/desktop-preview-surface.json",
     "consoleGlass": "components/surface-consoleGlass.json",
+    "consoleViews": "components/artwork-overlay.json",
     "consoleFace": "components/surface-consoleFace.json",
     "consoleInspector": {
       "renderer": "components/surface-consoleInspector.json",

@@ -119,9 +119,6 @@
       }
     },
     "hover": {
-      "body.fill": {
-        "$expr": "alpha(token.colors.listening.text,0.035)"
-      },
       "interaction.opacity": {
         "$ref": "metrics.controlHoverOpacity"
       }
@@ -150,7 +147,6 @@
       },
       "easing": "easeOut",
       "properties": [
-        "body.fill",
         "interaction.opacity"
       ]
     },

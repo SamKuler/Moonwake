@@ -478,7 +478,8 @@ bool isInteractiveRendererTarget (SkinRenderTarget target)
 bool slotOwnsKeyboardFocus (SkinRenderTarget owner, const juce::String& name,
                            SkinRenderTarget target)
 {
-    return isInteractiveRendererTarget (target)
+    // A grid delegates keyboard focus to its card surfaces.
+    return (target != SkinRenderTarget::playlistGrid && isInteractiveRendererTarget (target))
         || (owner == SkinRenderTarget::playlistGrid && name == "card.surface")
         || (owner == SkinRenderTarget::lyrics && (name == "line.text" || name == "empty.title"));
 }
@@ -656,8 +657,9 @@ bool validateSlotStyles (const CompiledSkin& skin, SkinValidationReport& report,
             }
             if (! usesOwner) continue;
             for (const auto& slot : component.slots)
-                if (const auto target = skinRenderTargetFromName (slot.rendererTarget))
-                    expectedSlots.insert_or_assign (slot.name, *target);
+                if (slot.usesDefaultRenderer || style.slotStyles.contains (slot.name))
+                    if (const auto target = skinRenderTargetFromName (slot.rendererTarget))
+                        expectedSlots.insert_or_assign (slot.name, *target);
         }
 
         for (const auto& [slotName, expected] : expectedSlots)
@@ -908,6 +910,8 @@ std::shared_ptr<const CompiledSkin> SkinCompiler::compile (
                     requireFeatureVersion ("Settings group condition", "0.13.0");
                 if (condition && condition->referencesContext ("view.consoleInspectorExpanded"))
                     requireFeatureVersion ("Console inspector condition", "0.14.0");
+                if (condition && condition->referencesContext ("view.compactCollection"))
+                    requireFeatureVersion ("Collection layout condition", "0.14.0");
             };
             if (entry == SkinLayoutEntry::online || std::find (layout->settingsSections.begin(), layout->settingsSections.end(),
                     SettingsSection::sources) != layout->settingsSections.end()) requireFeatureVersion ("Music source pages", "0.13.0");

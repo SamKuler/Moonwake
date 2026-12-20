@@ -1275,7 +1275,8 @@ public:
                     if (descriptor.id == "lyrics.view") component = std::make_unique<ColourProbe> (juce::Colours::red);
                     if (descriptor.id == "artwork.cover") component = std::make_unique<ColourProbe> (juce::Colours::blue);
                     if (descriptor.id == "nowPlaying.title") component = std::make_unique<ColourLabel>();
-                    if (descriptor.id == "effects.chain") component = std::make_unique<ColourProbe> (juce::Colours::green);
+                    if (descriptor.id == "effects.chain" || descriptor.id == "console.mixer")
+                        component = std::make_unique<ColourProbe> (juce::Colours::green);
                     root.addAndMakeVisible (*component);
                     expect (bindings.bind (descriptor.id, *component, report), report.toText());
                     controls.emplace (descriptor.id, std::move (component));
@@ -1407,7 +1408,9 @@ public:
                 expect (host.apply (SkinLayoutEntry::library, bounds, 1, report, WorkspaceMode::listening, state), report.toText());
                 host.finishAnimations();
                 host.animateNextContentChange();
-                expect (host.apply (SkinLayoutEntry::studio, bounds, 1, report, WorkspaceMode::studio, state), report.toText());
+                expect (host.apply (SkinLayoutEntry::effects, bounds, 1, report, WorkspaceMode::studio, state), report.toText());
+                expect (nativeEditor.isShowing() && host.isAnimationDriveActive(),
+                        "The incoming Effects page must host a live editor during the fade");
                 const auto nativePoint = rootBoundsFor (root, nativeEditor).getCentre();
                 expect (pixelAt (render(), nativePoint.x, nativePoint.y) == juce::Colours::green,
                         "A pre-captured Library frame leaves the incoming native editor unobscured");
@@ -1441,7 +1444,9 @@ public:
                     };
                     switchTo (destination);
                     host.finishAnimations();
-                    const auto rackPoint = rootBoundsFor (root, *controls.at ("effects.chain")).getCentre();
+                    auto& surface = *controls.at (destination == SkinLayoutEntry::studio ? "console.mixer" : "effects.chain");
+                    expect (surface.isShowing() && ! surface.getLocalBounds().isEmpty(), skinLayoutEntryName (destination));
+                    const auto rackPoint = rootBoundsFor (root, surface).getCentre();
                     switchTo (page);
                     host.finishAnimations();
                     const auto before = render();

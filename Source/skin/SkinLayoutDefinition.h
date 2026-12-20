@@ -70,7 +70,9 @@ struct SkinLayoutState
     bool releaseNotesAvailable = false;
     bool consoleInspectorExpanded = true;
     bool consoleSmallBank = false;
-    bool consoleHidesInspector = false;
+    bool consoleMixing = true;
+    bool onlineCatalogue = true;
+    bool compactCollection = false;
     bool operator== (const SkinLayoutState&) const = default;
 
     [[nodiscard]] std::optional<SkinExpressionValue> lookup (std::string_view) const;

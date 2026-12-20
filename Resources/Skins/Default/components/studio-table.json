@@ -9,13 +9,30 @@
         "anchor": "bounds"
       },
       "fill": "#00000000"
+    },
+    {
+      "id": "keyboard-focus",
+      "type": "roundedRect",
+      "visible": {
+        "$expr": "state.focused"
+      },
+      "frame": {
+        "anchor": "bounds"
+      },
+      "radius": {
+        "$ref": "metrics.controlRadius"
+      },
+      "fill": "#00000000",
+      "stroke": {
+        "color": {
+          "$ref": "colors.studio.focus"
+        },
+        "width": 1,
+        "placement": "inside"
+      },
+      "opacity": 0.45
     }
   ],
-  "variants": {
-    "focused": {
-      "body.fill": "#9CCBD80A"
-    }
-  },
   "rowLayout": {
     "rowHeight": 40,
     "rowGap": 0,

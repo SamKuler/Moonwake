@@ -234,10 +234,10 @@
                   },
                   {
                     "component": "transport.playPause",
-                    "style": "textButton.iconPrimary",
+                    "style": "textButton.leadingPrimary",
                     "id": "live-branch-00--mini-root-live-toggle",
                     "type": "component",
-                    "width": 32,
+                    "width": 152,
                     "height": 32,
                     "shrink": 0,
                     "focusOrder": 1000
@@ -332,8 +332,8 @@
             "zIndex": 100,
             "anchors": {
               "left": 12,
-              "right": 12,
-              "bottom": 54
+              "right": 172,
+              "top": 12
             }
           },
           {
@@ -345,8 +345,8 @@
             "height": 28,
             "focusOrder": 1004,
             "anchors": {
-              "right": 16,
-              "bottom": 64
+              "right": 176,
+              "top": 22
             },
             "zIndex": 100
           }

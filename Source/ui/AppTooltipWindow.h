@@ -1,6 +1,7 @@
 #pragma once
 
 #include "JuceSkinAdapter.h"
+#include "PointerTooltipClient.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -22,6 +23,12 @@ public:
         return tip;
     }
     void mouseExit (const juce::MouseEvent&) override { hideTip(); }
+    void mouseMove (const juce::MouseEvent& event) override
+    {
+        // JUCE otherwise leaves an unchanged tip at the first hover point.
+        if (isVisible() && dynamic_cast<PointerTooltipClient*> (event.eventComponent) != nullptr)
+            hideTip();
+    }
 private:
     juce::Component& owner;
 };

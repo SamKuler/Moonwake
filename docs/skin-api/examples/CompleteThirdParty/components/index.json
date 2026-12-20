@@ -300,6 +300,9 @@
     "default": {
       "renderer": "components/online-catalog.json",
       "slots": {
+        "entity.heading": "label.section",
+        "view.tab": "textButton.roomMode",
+        "album.grid": "playlistGrid.default",
         "provider": "comboBox.default",
         "query": "textEditor.default",
         "action": "textButton.default",

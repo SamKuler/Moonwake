@@ -75,13 +75,15 @@ public:
         return true;
     }
 
-    bool expire (double now = currentTime())
+    bool expire (double now = currentTime(), int lines = 1)
     {
-        return now >= expiresAt && dismissCurrent (now);
+        const auto extraSeconds = juce::jlimit (0, 5, lines - 1);
+        return now >= expiresAt + extraSeconds && dismissCurrent (now);
     }
 
-private:
     static double currentTime() { return juce::Time::getMillisecondCounterHiRes() / 1000.0; }
+
+private:
     static constexpr double errorDuration = 6.0;
 
     [[nodiscard]] size_t latestIndex() const

@@ -401,27 +401,18 @@
                           "id": "live-branch-00--studio-body-console-controls",
                           "type": "row",
                           "width": "100%",
-                          "minWidth": 987,
+                          "minWidth": 1195,
                           "align": "center",
                           "gap": 4,
                           "children": [
                             {
-                              "id": "live-branch-00--studio-body-console-console-addChannel",
+                              "id": "live-branch-00--studio-body-console-mix-label",
                               "type": "component",
-                              "component": "console.addChannel",
-                              "style": "textButton.compactLeading",
+                              "component": "console.mixLabel",
+                              "style": "label.default",
                               "height": 28,
-                              "focusOrder": 5,
-                              "width": 76
-                            },
-                            {
-                              "id": "live-branch-00--studio-body-console-console-racksMenu",
-                              "type": "component",
-                              "component": "console.racksMenu",
-                              "style": "textButton.defaultCompact",
-                              "height": 28,
-                              "focusOrder": 6,
-                              "width": 58
+                              "width": 34,
+                              "shrink": 0
                             },
                             {
                               "id": "live-branch-00--studio-body-console-effects-outputLayout",
@@ -429,8 +420,26 @@
                               "component": "effects.outputLayout",
                               "style": "comboBox.default",
                               "height": 28,
-                              "focusOrder": 7,
-                              "width": 92
+                              "focusOrder": 5,
+                              "width": 120
+                            },
+                            {
+                              "id": "live-branch-00--studio-body-console-monitor-label",
+                              "type": "component",
+                              "component": "console.monitorLabel",
+                              "style": "label.default",
+                              "height": 28,
+                              "width": 100,
+                              "shrink": 0
+                            },
+                            {
+                              "id": "live-branch-00--studio-body-console-monitoring",
+                              "type": "component",
+                              "component": "console.monitoring",
+                              "style": "comboBox.default",
+                              "height": 28,
+                              "focusOrder": 6,
+                              "width": 180
                             },
                             {
                               "id": "live-branch-00--studio-body-console-channel-divider",
@@ -571,6 +580,43 @@
                         }
                       },
                       {
+                        "id": "live-branch-00--studio-body-console-view-row",
+                        "type": "row",
+                        "align": "center",
+                        "gap": 4,
+                        "height": 28,
+                        "shrink": 0,
+                        "children": [
+                          {
+                            "id": "live-branch-00--studio-body-console-views",
+                            "type": "component",
+                            "component": "console.views",
+                            "style": "surface.consoleViews",
+                            "height": 28,
+                            "grow": 1,
+                            "focusOrder": 18
+                          },
+                          {
+                            "id": "live-branch-00--studio-body-console-console-addChannel",
+                            "type": "component",
+                            "component": "console.addChannel",
+                            "style": "textButton.compactLeading",
+                            "height": 28,
+                            "focusOrder": 19,
+                            "width": 76
+                          },
+                          {
+                            "id": "live-branch-00--studio-body-console-console-racksMenu",
+                            "type": "component",
+                            "component": "console.racksMenu",
+                            "style": "textButton.defaultCompact",
+                            "height": 28,
+                            "focusOrder": 20,
+                            "width": 58
+                          }
+                        ]
+                      },
+                      {
                         "id": "live-branch-00--studio-body-console-console-mixer-area",
                         "type": "column",
                         "grow": 1,
@@ -582,7 +628,7 @@
                             "component": "console.mixer",
                             "style": "channelMixer.console",
                             "grow": 1,
-                            "focusOrder": 18
+                            "focusOrder": 21
                           },
                           {
                             "id": "live-branch-00--studio-body-console-console-inspector",
@@ -591,7 +637,7 @@
                             "style": "surface.consoleInspector",
                             "minHeight": 32,
                             "shrink": 0,
-                            "focusOrder": 19,
+                            "focusOrder": 22,
                             "presentation": "autoDock"
                           }
                         ]
@@ -620,13 +666,13 @@
                 "children": [
                   {
                     "component": "transport.playPause",
-                    "style": "textButton.iconPrimary",
+                    "style": "textButton.leadingPrimary",
                     "id": "live-branch-00--studio-studio-transport-live-toggle",
                     "type": "component",
-                    "width": 40,
-                    "height": 32,
+                    "width": 152,
+                    "height": 34,
                     "shrink": 0,
-                    "focusOrder": 20
+                    "focusOrder": 23
                   },
                   {
                     "id": "live-branch-00--studio-studio-transport-live-source",
@@ -675,7 +721,7 @@
                     "width": 100,
                     "height": 32,
                     "shrink": 0,
-                    "focusOrder": 21
+                    "focusOrder": 24
                   }
                 ]
               }
@@ -701,7 +747,7 @@
             "style": "textButton.iconNeutral",
             "width": 32,
             "height": 32,
-            "focusOrder": 22,
+            "focusOrder": 25,
             "anchors": {
               "right": 24,
               "top": 72
@@ -769,7 +815,7 @@
                         "component": "library.search",
                         "style": "textEditor.default",
                         "height": 32,
-                        "focusOrder": 23,
+                        "focusOrder": 26,
                         "shrink": 0,
                         "grow": 1
                       },
@@ -781,7 +827,7 @@
                         "width": 32,
                         "height": 32,
                         "shrink": 0,
-                        "focusOrder": 24
+                        "focusOrder": 27
                       }
                     ],
                     "shrink": 0
@@ -803,7 +849,7 @@
                           "bottom": 0,
                           "left": 0
                         },
-                        "focusOrder": 25
+                        "focusOrder": 28
                       },
                       {
                         "id": "live-branch-00--studio-studio-empty",
@@ -833,7 +879,7 @@
                         "style": "textButton.iconNeutral",
                         "width": 32,
                         "height": 32,
-                        "focusOrder": 26
+                        "focusOrder": 29
                       },
                       {
                         "id": "live-branch-00--studio-studio-up",
@@ -842,7 +888,7 @@
                         "style": "textButton.iconNeutral",
                         "width": 32,
                         "height": 32,
-                        "focusOrder": 27
+                        "focusOrder": 30
                       },
                       {
                         "id": "live-branch-00--studio-studio-down",
@@ -851,7 +897,7 @@
                         "style": "textButton.iconNeutral",
                         "width": 32,
                         "height": 32,
-                        "focusOrder": 28
+                        "focusOrder": 31
                       },
                       {
                         "id": "live-branch-00--studio-studio-clear",
@@ -860,7 +906,7 @@
                         "style": "textButton.default",
                         "width": 70,
                         "height": 32,
-                        "focusOrder": 29
+                        "focusOrder": 32
                       },
                       {
                         "id": "live-branch-00--studio-studio-action-gap",
@@ -892,7 +938,7 @@
                     "component": "effects.browser.close",
                     "style": "textButton.default",
                     "height": 30,
-                    "focusOrder": 30,
+                    "focusOrder": 33,
                     "shrink": 0
                   },
                   {
@@ -901,7 +947,7 @@
                     "component": "effects.filter",
                     "style": "textEditor.default",
                     "grow": 1,
-                    "focusOrder": 31,
+                    "focusOrder": 34,
                     "height": 30,
                     "shrink": 0
                   },
@@ -910,7 +956,7 @@
                     "type": "component",
                     "component": "effects.typeFilter",
                     "style": "comboBox.default",
-                    "focusOrder": 32,
+                    "focusOrder": 35,
                     "height": 30,
                     "shrink": 0
                   },
@@ -919,7 +965,7 @@
                     "type": "component",
                     "component": "effects.manufacturerFilter",
                     "style": "comboBox.default",
-                    "focusOrder": 33,
+                    "focusOrder": 36,
                     "height": 30,
                     "shrink": 0
                   },
@@ -928,7 +974,7 @@
                     "type": "component",
                     "component": "effects.formatFilter",
                     "style": "comboBox.default",
-                    "focusOrder": 34,
+                    "focusOrder": 37,
                     "height": 30,
                     "shrink": 0
                   },
@@ -938,14 +984,14 @@
                     "component": "effects.catalog",
                     "style": "comboBox.default",
                     "grow": 1,
-                    "focusOrder": 35
+                    "focusOrder": 38
                   },
                   {
                     "id": "live-branch-00--studio-rack-scope",
                     "type": "component",
                     "component": "effects.scope",
                     "style": "comboBox.default",
-                    "focusOrder": 36,
+                    "focusOrder": 39,
                     "height": 30,
                     "shrink": 0
                   },
@@ -955,7 +1001,7 @@
                     "component": "effects.add",
                     "style": "textButton.iconPrimary",
                     "height": 30,
-                    "focusOrder": 37,
+                    "focusOrder": 40,
                     "shrink": 0
                   }
                 ]
@@ -1078,27 +1124,18 @@
                           "id": "studio-body-console-controls",
                           "type": "row",
                           "width": "100%",
-                          "minWidth": 987,
+                          "minWidth": 1195,
                           "align": "center",
                           "gap": 4,
                           "children": [
                             {
-                              "id": "studio-body-console-console-addChannel",
+                              "id": "studio-body-console-mix-label",
                               "type": "component",
-                              "component": "console.addChannel",
-                              "style": "textButton.compactLeading",
+                              "component": "console.mixLabel",
+                              "style": "label.default",
                               "height": 28,
-                              "focusOrder": 5,
-                              "width": 76
-                            },
-                            {
-                              "id": "studio-body-console-console-racksMenu",
-                              "type": "component",
-                              "component": "console.racksMenu",
-                              "style": "textButton.defaultCompact",
-                              "height": 28,
-                              "focusOrder": 6,
-                              "width": 58
+                              "width": 34,
+                              "shrink": 0
                             },
                             {
                               "id": "studio-body-console-effects-outputLayout",
@@ -1106,8 +1143,26 @@
                               "component": "effects.outputLayout",
                               "style": "comboBox.default",
                               "height": 28,
-                              "focusOrder": 7,
-                              "width": 92
+                              "focusOrder": 5,
+                              "width": 120
+                            },
+                            {
+                              "id": "studio-body-console-monitor-label",
+                              "type": "component",
+                              "component": "console.monitorLabel",
+                              "style": "label.default",
+                              "height": 28,
+                              "width": 100,
+                              "shrink": 0
+                            },
+                            {
+                              "id": "studio-body-console-monitoring",
+                              "type": "component",
+                              "component": "console.monitoring",
+                              "style": "comboBox.default",
+                              "height": 28,
+                              "focusOrder": 6,
+                              "width": 180
                             },
                             {
                               "id": "studio-body-console-channel-divider",
@@ -1248,6 +1303,43 @@
                         }
                       },
                       {
+                        "id": "studio-body-console-view-row",
+                        "type": "row",
+                        "align": "center",
+                        "gap": 4,
+                        "height": 28,
+                        "shrink": 0,
+                        "children": [
+                          {
+                            "id": "studio-body-console-views",
+                            "type": "component",
+                            "component": "console.views",
+                            "style": "surface.consoleViews",
+                            "height": 28,
+                            "grow": 1,
+                            "focusOrder": 18
+                          },
+                          {
+                            "id": "studio-body-console-console-addChannel",
+                            "type": "component",
+                            "component": "console.addChannel",
+                            "style": "textButton.compactLeading",
+                            "height": 28,
+                            "focusOrder": 19,
+                            "width": 76
+                          },
+                          {
+                            "id": "studio-body-console-console-racksMenu",
+                            "type": "component",
+                            "component": "console.racksMenu",
+                            "style": "textButton.defaultCompact",
+                            "height": 28,
+                            "focusOrder": 20,
+                            "width": 58
+                          }
+                        ]
+                      },
+                      {
                         "id": "studio-body-console-console-mixer-area",
                         "type": "column",
                         "grow": 1,
@@ -1259,7 +1351,7 @@
                             "component": "console.mixer",
                             "style": "channelMixer.console",
                             "grow": 1,
-                            "focusOrder": 18
+                            "focusOrder": 21
                           },
                           {
                             "id": "studio-body-console-console-inspector",
@@ -1268,7 +1360,7 @@
                             "style": "surface.consoleInspector",
                             "minHeight": 32,
                             "shrink": 0,
-                            "focusOrder": 19,
+                            "focusOrder": 22,
                             "presentation": "autoDock"
                           }
                         ]
@@ -1308,7 +1400,7 @@
                         "style": "linearSlider.seek",
                         "presentation": "linearHorizontal",
                         "grow": 1,
-                        "focusOrder": 20
+                        "focusOrder": 23
                       },
                       {
                         "id": "studio-transport-time",
@@ -1373,7 +1465,7 @@
                             "style": "toggleButton.shuffle",
                             "width": 36,
                             "height": 36,
-                            "focusOrder": 21
+                            "focusOrder": 24
                           },
                           {
                             "id": "studio-transport-previous",
@@ -1382,7 +1474,7 @@
                             "style": "textButton.iconNeutral",
                             "width": 40,
                             "height": 40,
-                            "focusOrder": 22
+                            "focusOrder": 25
                           },
                           {
                             "id": "studio-transport-playPause",
@@ -1391,7 +1483,7 @@
                             "style": "textButton.iconPrimary",
                             "width": 52,
                             "height": 52,
-                            "focusOrder": 23
+                            "focusOrder": 26
                           },
                           {
                             "id": "studio-transport-next",
@@ -1400,7 +1492,7 @@
                             "style": "textButton.iconNeutral",
                             "width": 40,
                             "height": 40,
-                            "focusOrder": 24
+                            "focusOrder": 27
                           },
                           {
                             "id": "studio-transport-repeat-cycle",
@@ -1409,7 +1501,7 @@
                             "style": "textButton.iconNeutral",
                             "width": 36,
                             "height": 36,
-                            "focusOrder": 25
+                            "focusOrder": 28
                           }
                         ]
                       },
@@ -1452,7 +1544,7 @@
                             "style": "linearSlider.default",
                             "presentation": "linearHorizontal",
                             "height": 28,
-                            "focusOrder": 26
+                            "focusOrder": 29
                           }
                         ]
                       },
@@ -1515,7 +1607,7 @@
             "style": "textButton.iconNeutral",
             "width": 32,
             "height": 32,
-            "focusOrder": 27,
+            "focusOrder": 30,
             "anchors": {
               "right": 24,
               "top": 72
@@ -1583,7 +1675,7 @@
                         "component": "library.search",
                         "style": "textEditor.default",
                         "height": 32,
-                        "focusOrder": 28,
+                        "focusOrder": 31,
                         "shrink": 0,
                         "grow": 1
                       },
@@ -1595,7 +1687,7 @@
                         "width": 32,
                         "height": 32,
                         "shrink": 0,
-                        "focusOrder": 29
+                        "focusOrder": 32
                       }
                     ],
                     "shrink": 0
@@ -1617,7 +1709,7 @@
                           "bottom": 0,
                           "left": 0
                         },
-                        "focusOrder": 30
+                        "focusOrder": 33
                       },
                       {
                         "id": "studio-studio-empty",
@@ -1647,7 +1739,7 @@
                         "style": "textButton.iconNeutral",
                         "width": 32,
                         "height": 32,
-                        "focusOrder": 31
+                        "focusOrder": 34
                       },
                       {
                         "id": "studio-studio-up",
@@ -1656,7 +1748,7 @@
                         "style": "textButton.iconNeutral",
                         "width": 32,
                         "height": 32,
-                        "focusOrder": 32
+                        "focusOrder": 35
                       },
                       {
                         "id": "studio-studio-down",
@@ -1665,7 +1757,7 @@
                         "style": "textButton.iconNeutral",
                         "width": 32,
                         "height": 32,
-                        "focusOrder": 33
+                        "focusOrder": 36
                       },
                       {
                         "id": "studio-studio-clear",
@@ -1674,7 +1766,7 @@
                         "style": "textButton.default",
                         "width": 70,
                         "height": 32,
-                        "focusOrder": 34
+                        "focusOrder": 37
                       },
                       {
                         "id": "studio-studio-action-gap",
@@ -1706,7 +1798,7 @@
                     "component": "effects.browser.close",
                     "style": "textButton.default",
                     "height": 30,
-                    "focusOrder": 35,
+                    "focusOrder": 38,
                     "shrink": 0
                   },
                   {
@@ -1715,7 +1807,7 @@
                     "component": "effects.filter",
                     "style": "textEditor.default",
                     "grow": 1,
-                    "focusOrder": 36,
+                    "focusOrder": 39,
                     "height": 30,
                     "shrink": 0
                   },
@@ -1724,7 +1816,7 @@
                     "type": "component",
                     "component": "effects.typeFilter",
                     "style": "comboBox.default",
-                    "focusOrder": 37,
+                    "focusOrder": 40,
                     "height": 30,
                     "shrink": 0
                   },
@@ -1733,7 +1825,7 @@
                     "type": "component",
                     "component": "effects.manufacturerFilter",
                     "style": "comboBox.default",
-                    "focusOrder": 38,
+                    "focusOrder": 41,
                     "height": 30,
                     "shrink": 0
                   },
@@ -1742,7 +1834,7 @@
                     "type": "component",
                     "component": "effects.formatFilter",
                     "style": "comboBox.default",
-                    "focusOrder": 39,
+                    "focusOrder": 42,
                     "height": 30,
                     "shrink": 0
                   },
@@ -1752,14 +1844,14 @@
                     "component": "effects.catalog",
                     "style": "comboBox.default",
                     "grow": 1,
-                    "focusOrder": 40
+                    "focusOrder": 43
                   },
                   {
                     "id": "studio-rack-scope",
                     "type": "component",
                     "component": "effects.scope",
                     "style": "comboBox.default",
-                    "focusOrder": 41,
+                    "focusOrder": 44,
                     "height": 30,
                     "shrink": 0
                   },
@@ -1769,7 +1861,7 @@
                     "component": "effects.add",
                     "style": "textButton.iconPrimary",
                     "height": 30,
-                    "focusOrder": 42,
+                    "focusOrder": 45,
                     "shrink": 0
                   }
                 ]
@@ -2127,11 +2219,11 @@
                 "children": [
                   {
                     "component": "transport.playPause",
-                    "style": "textButton.iconPrimary",
+                    "style": "textButton.leadingPrimary",
                     "id": "live-branch-00--immersive-shell-live-toggle",
                     "type": "component",
-                    "width": 40,
-                    "height": 32,
+                    "width": 152,
+                    "height": 34,
                     "shrink": 0,
                     "focusOrder": 1000
                   },

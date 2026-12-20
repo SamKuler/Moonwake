@@ -25,7 +25,7 @@
       "frame": {
         "anchor": "contentBounds",
         "inset": {
-          "left": 10,
+          "left": 0,
           "right": 10
         }
       },
@@ -39,7 +39,7 @@
       "color": {
         "$ref": "colors.text"
       },
-      "align": "left",
+      "align": "topLeft",
       "maxLines": 1,
       "overflow": "ellipsis"
     }

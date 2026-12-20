@@ -207,11 +207,11 @@
         "component": "app.status",
         "style": "label.listeningNotice",
         "anchors": {
-          "left": 72,
-          "right": 128,
-          "top": 16
+          "left": 64,
+          "right": 124,
+          "top": 12
         },
-        "height": 36,
+        "height": 56,
         "zIndex": 50
       },
       {
@@ -223,8 +223,8 @@
         "height": 28,
         "focusOrder": 71,
         "anchors": {
-          "right": 132,
-          "top": 20
+          "right": 128,
+          "top": 26
         },
         "zIndex": 50
       }
@@ -305,10 +305,10 @@
                   },
                   {
                     "component": "transport.playPause",
-                    "style": "textButton.listeningLiveControl",
+                    "style": "textButton.listeningLeadingNeutral",
                     "id": "system-live-branch-00--room-complete-203-live-toggle",
                     "type": "component",
-                    "width": 32,
+                    "width": 152,
                     "height": 32,
                     "shrink": 0,
                     "focusOrder": 1022
@@ -490,7 +490,7 @@
               "right": 12,
               "top": 12
             },
-            "height": 36,
+            "height": 56,
             "zIndex": 50
           },
           {
@@ -503,7 +503,7 @@
             "focusOrder": 1024,
             "anchors": {
               "right": 16,
-              "top": 16
+              "top": 26
             },
             "zIndex": 50
           }
@@ -556,7 +556,7 @@
                     "style": "textButton.listeningLiveControl",
                     "id": "live-branch-00--room-complete-203-live-toggle",
                     "type": "component",
-                    "width": 32,
+                    "width": 152,
                     "height": 32,
                     "shrink": 0,
                     "focusOrder": 1003
@@ -663,7 +663,7 @@
               "right": 12,
               "top": 12
             },
-            "height": 36,
+            "height": 56,
             "zIndex": 50
           },
           {
@@ -676,7 +676,7 @@
             "focusOrder": 1008,
             "anchors": {
               "right": 16,
-              "top": 16
+              "top": 26
             },
             "zIndex": 50
           }
@@ -904,7 +904,7 @@
               "right": 12,
               "top": 12
             },
-            "height": 36,
+            "height": 56,
             "zIndex": 50
           },
           {
@@ -917,7 +917,7 @@
             "focusOrder": 71,
             "anchors": {
               "right": 16,
-              "top": 16
+              "top": 26
             },
             "zIndex": 50
           }
@@ -990,10 +990,10 @@
                   },
                   {
                     "component": "transport.playPause",
-                    "style": "textButton.studioLiveControl",
+                    "style": "textButton.studioLeadingNeutral",
                     "id": "system-live-branch-02--room-complete-225-live-toggle",
                     "type": "component",
-                    "width": 32,
+                    "width": 152,
                     "height": 32,
                     "shrink": 0,
                     "focusOrder": 1027
@@ -1175,7 +1175,7 @@
               "right": 12,
               "top": 12
             },
-            "height": 36,
+            "height": 56,
             "zIndex": 50
           },
           {
@@ -1188,7 +1188,7 @@
             "focusOrder": 1029,
             "anchors": {
               "right": 16,
-              "top": 16
+              "top": 26
             },
             "zIndex": 50
           }
@@ -1248,7 +1248,7 @@
                     "style": "textButton.studioLiveControl",
                     "id": "live-branch-02--room-complete-225-live-toggle",
                     "type": "component",
-                    "width": 32,
+                    "width": 152,
                     "height": 32,
                     "shrink": 0,
                     "focusOrder": 1008
@@ -1355,7 +1355,7 @@
               "right": 12,
               "top": 12
             },
-            "height": 36,
+            "height": 56,
             "zIndex": 50
           },
           {
@@ -1368,7 +1368,7 @@
             "focusOrder": 1013,
             "anchors": {
               "right": 16,
-              "top": 16
+              "top": 26
             },
             "zIndex": 50
           }
@@ -1603,7 +1603,7 @@
               "right": 12,
               "top": 12
             },
-            "height": 36,
+            "height": 56,
             "zIndex": 50
           },
           {
@@ -1616,7 +1616,7 @@
             "focusOrder": 71,
             "anchors": {
               "right": 16,
-              "top": 16
+              "top": 26
             },
             "zIndex": 50
           }
@@ -1696,10 +1696,10 @@
                   },
                   {
                     "component": "transport.playPause",
-                    "style": "textButton.studioLiveControl",
+                    "style": "textButton.studioLeadingNeutral",
                     "id": "system-live-branch-04--room-complete-247-live-toggle",
                     "type": "component",
-                    "width": 32,
+                    "width": 152,
                     "height": 32,
                     "shrink": 0,
                     "focusOrder": 1032
@@ -1877,9 +1877,9 @@
             "component": "app.status",
             "style": "label.studioNotice",
             "anchors": {
-              "left": 72,
-              "right": 128,
-              "top": 16
+              "left": 8,
+              "right": 208,
+              "top": 6
             },
             "height": 36,
             "zIndex": 50
@@ -1893,8 +1893,8 @@
             "height": 28,
             "focusOrder": 1034,
             "anchors": {
-              "right": 132,
-              "top": 20
+              "right": 212,
+              "top": 10
             },
             "zIndex": 50
           }
@@ -1954,7 +1954,7 @@
                     "style": "textButton.studioLiveControl",
                     "id": "live-branch-04--room-complete-247-live-toggle",
                     "type": "component",
-                    "width": 32,
+                    "width": 152,
                     "height": 32,
                     "shrink": 0,
                     "focusOrder": 1013
@@ -2057,9 +2057,9 @@
             "component": "app.status",
             "style": "label.studioNotice",
             "anchors": {
-              "left": 72,
-              "right": 128,
-              "top": 16
+              "left": 8,
+              "right": 170,
+              "top": 6
             },
             "height": 36,
             "zIndex": 50
@@ -2073,8 +2073,8 @@
             "height": 28,
             "focusOrder": 1018,
             "anchors": {
-              "right": 132,
-              "top": 20
+              "right": 174,
+              "top": 10
             },
             "zIndex": 50
           }
@@ -2299,11 +2299,11 @@
             "component": "app.status",
             "style": "label.studioNotice",
             "anchors": {
-              "left": 72,
-              "right": 128,
-              "top": 16
+              "left": 64,
+              "right": 124,
+              "top": 12
             },
-            "height": 36,
+            "height": 56,
             "zIndex": 50
           },
           {
@@ -2315,8 +2315,8 @@
             "height": 28,
             "focusOrder": 71,
             "anchors": {
-              "right": 132,
-              "top": 20
+              "right": 128,
+              "top": 26
             },
             "zIndex": 50
           }
@@ -2396,10 +2396,10 @@
                   },
                   {
                     "component": "transport.playPause",
-                    "style": "textButton.listeningLiveControl",
+                    "style": "textButton.listeningLeadingNeutral",
                     "id": "system-live-branch-06--room-complete-181-live-toggle",
                     "type": "component",
-                    "width": 32,
+                    "width": 152,
                     "height": 32,
                     "shrink": 0,
                     "focusOrder": 1037
@@ -2577,9 +2577,9 @@
             "component": "app.status",
             "style": "label.listeningNotice",
             "anchors": {
-              "left": 72,
-              "right": 128,
-              "top": 16
+              "left": 8,
+              "right": 208,
+              "top": 6
             },
             "height": 36,
             "zIndex": 50
@@ -2593,8 +2593,8 @@
             "height": 28,
             "focusOrder": 1039,
             "anchors": {
-              "right": 132,
-              "top": 20
+              "right": 212,
+              "top": 10
             },
             "zIndex": 50
           }
@@ -2647,7 +2647,7 @@
                     "style": "textButton.listeningLiveControl",
                     "id": "live-branch-06--room-complete-181-live-toggle",
                     "type": "component",
-                    "width": 32,
+                    "width": 152,
                     "height": 32,
                     "shrink": 0,
                     "focusOrder": 1018
@@ -2750,9 +2750,9 @@
             "component": "app.status",
             "style": "label.listeningNotice",
             "anchors": {
-              "left": 72,
-              "right": 128,
-              "top": 16
+              "left": 8,
+              "right": 170,
+              "top": 6
             },
             "height": 36,
             "zIndex": 50
@@ -2766,8 +2766,8 @@
             "height": 28,
             "focusOrder": 1023,
             "anchors": {
-              "right": 132,
-              "top": 20
+              "right": 174,
+              "top": 10
             },
             "zIndex": 50
           }

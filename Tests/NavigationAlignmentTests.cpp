@@ -42,7 +42,7 @@ public:
                             expect (layout.has_value(), geometry.toText());
                             if (! layout) continue;
                             const auto* back = layout->component ("library.back");
-                            const auto* title = layout->component ("library.breadcrumb");
+                            const auto* title = layout->component (entry == SkinLayoutEntry::online ? "library.online.toolbar" : "library.breadcrumb");
                             const auto* fullscreen = layout->component ("player.fullscreen");
                             expect (back && title && fullscreen);
                             if (! back || ! title || ! fullscreen) continue;
@@ -53,7 +53,7 @@ public:
                             if (entry == SkinLayoutEntry::online)
                             {
                                 const auto* panel = layout->component ("library.online.panel");
-                                expect (panel != nullptr);
+                                expect (panel != nullptr && title->bounds.getRight() <= fullscreen->bounds.getX());
                                 if (panel) expect (panel->bounds.getY() - back->bounds.getBottom() <= 48.f,
                                                    "Online content follows the header without a separate return row");
                             }

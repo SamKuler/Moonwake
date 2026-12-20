@@ -1,6 +1,8 @@
 #include "skin/SkinSession.h"
 #include "JuceSkinAdapter.h"
 #include "PlaybackMetadataLabel.h"
+#include "NotificationLabel.h"
+#include "PointerTooltipClient.h"
 #include "SkinTableListBox.h"
 #include "UiMotionImage.h"
 #include "UiValueAnimation.h"
@@ -373,14 +375,15 @@ SkinRenderLayer layerWithVariants (const SkinRenderProgram& program,
     return layer;
 }
 
+template <typename Predicate>
 const SkinRenderLayer* findLayer (
-    const std::vector<SkinRenderLayer>& layers, juce::StringRef id)
+    const std::vector<SkinRenderLayer>& layers, const Predicate& matches)
 {
     for (const auto& layer : layers)
     {
-        if (layer.id == id)
+        if (matches (layer))
             return &layer;
-        if (const auto* nested = findLayer (layer.children, id))
+        if (const auto* nested = findLayer (layer.children, matches))
             return nested;
     }
     return nullptr;
@@ -733,6 +736,53 @@ void JuceSkinAdapter::timerCallback()
     if (! active) stopTimer();
 }
 
+namespace
+{
+const juce::Identifier buttonMarkProperty { "moonwakeButtonMark" };
+
+void drawButtonMark (juce::Graphics& g, JuceSkinAdapter::ButtonMark mark, juce::Rectangle<float> bounds,
+                     juce::Colour ink)
+{
+    using Mark = JuceSkinAdapter::ButtonMark;
+    const auto centre = bounds.getCentre();
+    g.setColour (ink);
+    if (mark == Mark::showInspector || mark == Mark::hideInspector)
+    {
+        const auto panel = bounds.withSizeKeepingCentre (14.f, 12.f);
+        g.drawRoundedRectangle (panel, 2.f, 1.25f);
+        if (mark == Mark::hideInspector)
+            g.fillRoundedRectangle (panel.reduced (2.f).removeFromBottom (3.f), .6f);
+        else
+            g.drawHorizontalLine (juce::roundToInt (centre.y + 2), panel.getX(), panel.getRight());
+        return;
+    }
+    juce::Path path;
+    if (mark == Mark::menu)
+    {
+        path.startNewSubPath (-3.5f, -1.5f);
+        path.lineTo (0.f, 2.f);
+        path.lineTo (3.5f, -1.5f);
+    }
+    else
+    {
+        path.startNewSubPath (-4.f, 0.f);
+        path.lineTo (4.f, 0.f);
+        if (mark == Mark::showSection)
+        {
+            path.startNewSubPath (0.f, -4.f);
+            path.lineTo (0.f, 4.f);
+        }
+    }
+    g.strokePath (path, juce::PathStrokeType (1.4f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded),
+                  juce::AffineTransform::translation (centre.x, centre.y));
+}
+}
+
+void JuceSkinAdapter::setButtonMark (juce::Button& button, ButtonMark mark)
+{
+    if (button.getProperties().set (buttonMarkProperty, static_cast<int> (mark))) button.repaint();
+}
+
 void JuceSkinAdapter::drawButtonBackground (
     juce::Graphics& graphics, juce::Button& button, const juce::Colour&,
     bool highlighted, bool down)
@@ -740,6 +790,21 @@ void JuceSkinAdapter::drawButtonBackground (
     SkinRenderContext context;
     context.state = stateFor (button, highlighted, down, button.getToggleState());
     context.primaryText = button.getButtonText();
+    const auto mark = static_cast<ButtonMark> (static_cast<int> (button.getProperties()[buttonMarkProperty]));
+    if (mark != ButtonMark::none)
+    {
+        constexpr auto target = SkinRenderTarget::textButton;
+        auto area = button.getLocalBounds().toFloat();
+        const auto gutter = context.primaryText.isEmpty() ? area : area.removeFromRight (20.f);
+        context.contentBounds = area;
+        const auto style = textStyleFor (button, target, context);
+        if (drawBinding (graphics, button, target, std::move (context)))
+        {
+            const auto ink = style ? style->colour : button.findColour (juce::TextButton::textColourOffId);
+            drawButtonMark (graphics, mark, gutter, ink.withMultipliedAlpha (.8f));
+        }
+        return;
+    }
     context.iconName = button.getProperties()
                            .getWithDefault (SkinComponentBindings::iconNameProperty, {})
                            .toString();
@@ -874,14 +939,24 @@ std::optional<JuceSkinAdapter::TextStyle> JuceSkinAdapter::textStyleFor (
     try { binding = bindingFor (component, target, forcedStyle); }
     catch (...) { return std::nullopt; }
     if (binding.styleEntry == nullptr) return std::nullopt;
-    const auto* found = findLayer (binding.styleEntry->renderer.baseLayers, "label");
-    if (found == nullptr) return std::nullopt;
     if (context.bounds.isEmpty()) context.bounds = component.getLocalBounds().toFloat();
     if (context.contentBounds.isEmpty()) context.contentBounds = context.bounds;
     context.scaleFactor = juce::jmax (0.01f, renderingScaleFactorFor (component));
     if (binding.session != nullptr) binding.session->applyAppearance (context);
-    const auto layer = layerWithVariants (binding.styleEntry->renderer, *found, context.state);
     const auto expressionContext = expressionContextFor (context);
+    const bool tableText = target == SkinRenderTarget::label && context.primaryText.isNotEmpty()
+                        && dynamic_cast<const juce::TableListBox*> (&component) != nullptr;
+    const auto& rendererProgram = binding.styleEntry->renderer;
+    const auto* found = findLayer (rendererProgram.baseLayers, [&] (const SkinRenderLayer& candidate)
+    {
+        if (! tableText) return candidate.id == "label";
+        if (candidate.primitive != SkinPrimitive::text) return false;
+        const auto styled = layerWithVariants (rendererProgram, candidate, context.state);
+        return resolvedProperty<juce::String> (styled, "text", expressionContext,
+            resolvedFrameFor (styled, context, expressionContext)) == context.primaryText;
+    });
+    if (found == nullptr) return std::nullopt;
+    const auto layer = layerWithVariants (rendererProgram, *found, context.state);
     const auto bounds = resolvedFrameFor (layer, context, expressionContext);
     const auto fontValue = resolvedProperty<SkinFontValue> (layer, "font", expressionContext, bounds);
     const auto fontSize = resolvedProperty<double> (layer, "fontSize", expressionContext, bounds);
@@ -1183,13 +1258,36 @@ void JuceSkinAdapter::getIdealPopupMenuItemSize (const juce::String& text, bool 
 juce::Rectangle<int> JuceSkinAdapter::getTooltipBounds (
     const juce::String& text, juce::Point<int> screenPosition, juce::Rectangle<int> parentArea)
 {
-    const auto outsideTarget = [&] (juce::Rectangle<int> bounds, int gap)
+    // JUCE supplies the pointer and available area in the tooltip parent's coordinates.
+    auto* component = tooltipTarget.getComponent();
+    const auto* surface = dynamic_cast<const PointerTooltipClient*> (component);
+    const auto inOwner = [&] (juce::Component* c, juce::Rectangle<int> area)
     {
-        if (tooltipTarget == nullptr || ! tooltipTarget->isShowing()) return bounds;
-        const auto target = (tooltipCoordinateParent != nullptr
-            ? tooltipCoordinateParent->getLocalArea (tooltipTarget, tooltipTarget->getLocalBounds())
-            : tooltipTarget->getScreenBounds()).getIntersection (parentArea);
+        return tooltipCoordinateParent != nullptr ? tooltipCoordinateParent->getLocalArea (c, area)
+                                                   : c->localAreaToGlobal (area);
+    };
+    if (surface != nullptr && component->isShowing())
+    {
+        auto visible = inOwner (component, surface->tooltipArea()).getIntersection (parentArea);
+        for (auto* p = component->getParentComponent(); p != nullptr && p != tooltipCoordinateParent.getComponent();
+             p = p->getParentComponent())
+            visible = visible.getIntersection (inOwner (p, p->getLocalBounds()));
+        if (visible.contains (screenPosition)) parentArea = visible;
+    }
+    const auto placeTip = [&] (juce::Rectangle<int> bounds, int gap)
+    {
+        if (component == nullptr || ! component->isShowing()) return bounds;
+        if (surface != nullptr)
+        {
+            // Prefer the outer side of the cursor so the centre of the scene stays visible.
+            const auto above = bounds.withY (screenPosition.y - gap - bounds.getHeight());
+            const auto below = bounds.withY (screenPosition.y + gap);
+            const auto outer = screenPosition.y < parentArea.getCentreY() ? above : below;
+            return parentArea.contains (outer) ? outer : bounds;
+        }
+        const auto target = inOwner (component, component->getLocalBounds()).getIntersection (parentArea);
         if (target.isEmpty()) return bounds;
+        const auto atPointer = bounds;
         bounds = bounds.withCentre (target.getCentre());
         const auto below = bounds.withY (target.getBottom() + gap).constrainedWithin (parentArea);
         const auto above = bounds.withY (target.getY() - gap - bounds.getHeight()).constrainedWithin (parentArea);
@@ -1199,7 +1297,7 @@ juce::Rectangle<int> JuceSkinAdapter::getTooltipBounds (
         const auto right = bounds.withX (target.getRight() + gap).constrainedWithin (parentArea);
         if (right.getX() >= target.getRight() + gap) return right;
         const auto left = bounds.withX (target.getX() - gap - bounds.getWidth()).constrainedWithin (parentArea);
-        return left.getRight() <= target.getX() - gap ? left : bounds;
+        return left.getRight() <= target.getX() - gap ? left : atPointer;
     };
     const auto fallback = juce::LookAndFeel_V4::getTooltipBounds (text, screenPosition, parentArea);
     SkinRenderContext context;
@@ -1208,11 +1306,11 @@ juce::Rectangle<int> JuceSkinAdapter::getTooltipBounds (
     context.primaryText = text;
     const auto controls = controlStyleFor (ancillaryProxy, SkinRenderTarget::tooltip, context);
     if (! controls || ! controls->maxWidth || ! controls->offsetX || ! controls->offsetY)
-        return outsideTarget (fallback, 8);
+        return placeTip (fallback, 8);
     context.bounds.setWidth (juce::jmin (context.bounds.getWidth(), *controls->maxWidth));
     context.contentBounds = context.bounds;
     const auto style = textStyleFor (ancillaryProxy, SkinRenderTarget::tooltip, context);
-    if (! style) return outsideTarget (fallback, juce::roundToInt (*controls->offsetY));
+    if (! style) return placeTip (fallback, juce::roundToInt (*controls->offsetY));
     const auto horizontalInset = style->horizontalInset;
     const auto verticalInset = style->verticalInset;
     const auto textWidth = juce::jmax (1.0f, context.bounds.getWidth() - horizontalInset);
@@ -1226,7 +1324,7 @@ juce::Rectangle<int> JuceSkinAdapter::getTooltipBounds (
                     style->font.getHeight() * static_cast<float> (style->maxLines)) + verticalInset));
     const auto offsetX = juce::roundToInt (*controls->offsetX);
     const auto offsetY = juce::roundToInt (*controls->offsetY);
-    return outsideTarget (juce::Rectangle<int> (
+    return placeTip (juce::Rectangle<int> (
         screenPosition.x > parentArea.getCentreX() ? screenPosition.x - width - offsetX : screenPosition.x + offsetX,
         screenPosition.y > parentArea.getCentreY() ? screenPosition.y - height - offsetY : screenPosition.y + offsetY,
         width, height).constrainedWithin (parentArea), offsetY);
@@ -1414,6 +1512,8 @@ void JuceSkinAdapter::drawLabel (juce::Graphics& graphics, juce::Label& label)
         context.textAlignment = descriptor->textAlignment;
     if (componentId == "app.status")
     {
+        if (auto* notification = dynamic_cast<NotificationLabel*> (&label))
+            context.primaryText = notification->displayText();
         context.secondaryText = label.getDescription();
         context.contentBounds = label.getBorderSize().subtractedFrom (label.getLocalBounds()).toFloat();
     }
@@ -1602,25 +1702,19 @@ bool JuceSkinAdapter::drawListBoxBackground (
                         std::move (context));
 }
 
-void JuceSkinAdapter::drawListBoxRow (
-    juce::Graphics& graphics, juce::ListBox& list, int rowNumber,
-    int width, int height, bool selected, const juce::String& primaryText,
-    const juce::String& locationText, const juce::String& durationText,
-    const std::optional<ListBoxRowGeometry>& geometry, bool hovered, bool pressed,
-    bool available, const juce::String& artist, const juce::String& album,
-    bool playing, bool favourite, int dropEdge, bool playbackActive, double playbackSeconds)
+namespace
+{
+SkinRenderContext tableRowContext (int rowNumber, SkinControlState state,
+                                   const JuceSkinAdapter::TableRowText& row, bool available = true,
+                                   bool playing = false, bool favourite = false, int dropEdge = 0,
+                                   bool animating = false, double playbackSeconds = 0.0)
 {
     SkinRenderContext context;
-    context.bounds = { 0.0f, 0.0f, static_cast<float> (width), static_cast<float> (height) };
-    context.contentBounds = context.bounds;
-    context.state = stateFor (list, hovered, pressed, selected);
-    context.primaryText = primaryText;
-    context.secondaryText = locationText;
-    const auto animating = playing && playbackActive && ! reduceMotionFor (list, SkinRenderTarget::table);
+    context.state = state;
+    context.primaryText = row.title;
+    context.secondaryText = row.location;
     context.normalisedValue = animating ? 1.0 : 0.0;
-    context.extraLookup = [rowNumber, selected, available, playing, favourite, dropEdge, animating, playbackSeconds,
-                           primaryText, locationText, artist, album,
-                           durationText]
+    context.extraLookup = [row, rowNumber, selected = state.selected, available, playing, favourite, dropEdge, animating, playbackSeconds]
                           (std::string_view path)
         -> std::optional<SkinExpressionValue>
     {
@@ -1633,13 +1727,56 @@ void JuceSkinAdapter::drawListBoxRow (
         if (path == "row.favourite") return SkinExpressionValue (favourite);
         if (path == "row.dropEdge") return SkinExpressionValue (static_cast<double> (dropEdge));
         if (path == "row.available") return SkinExpressionValue (available);
-        if (path == "row.title") return SkinExpressionValue (primaryText);
-        if (path == "row.location") return SkinExpressionValue (locationText);
-        if (path == "row.artist") return SkinExpressionValue (artist);
-        if (path == "row.album") return SkinExpressionValue (album);
-        if (path == "row.duration") return SkinExpressionValue (durationText);
+        if (path == "row.title") return SkinExpressionValue (row.title);
+        if (path == "row.location") return SkinExpressionValue (row.location);
+        if (path == "row.artist") return SkinExpressionValue (row.artist);
+        if (path == "row.album") return SkinExpressionValue (row.album);
+        if (path == "row.duration") return SkinExpressionValue (row.duration);
         return std::nullopt;
     };
+    return context;
+}
+
+SkinRenderContext tableCellContext (SkinRenderContext context, juce::Rectangle<float> bounds,
+                                    const juce::String& columnId, const juce::String& text,
+                                    const juce::String& alignment)
+{
+    context.bounds = context.contentBounds = bounds;
+    context.primaryText = text;
+    context.textAlignment = alignment;
+    context.extraLookup = [lookup = std::move (context.extraLookup), columnId] (
+        std::string_view path) -> std::optional<SkinExpressionValue>
+    {
+        if (path == "column.id") return SkinExpressionValue (columnId);
+        return lookup (path);
+    };
+    return context;
+}
+}
+
+std::optional<JuceSkinAdapter::TextStyle> JuceSkinAdapter::tableCellTextStyleFor (
+    const juce::ListBox& list, int rowNumber, bool selected, const TableRowText& row,
+    juce::Rectangle<float> bounds, const juce::String& columnId, const juce::String& text,
+    const juce::String& alignment) const
+{
+    auto context = tableRowContext (rowNumber, stateFor (list, false, false, selected), row);
+    return slotTextStyleFor (list, SkinRenderTarget::table, "cell." + columnId,
+        tableCellContext (std::move (context), bounds, columnId, text, alignment));
+}
+
+void JuceSkinAdapter::drawListBoxRow (
+    juce::Graphics& graphics, juce::Component& list, int rowNumber,
+    int width, int height, bool selected, const juce::String& primaryText,
+    const juce::String& locationText, const juce::String& durationText,
+    const std::optional<ListBoxRowGeometry>& geometry, bool hovered, bool pressed,
+    bool available, const juce::String& artist, const juce::String& album,
+    bool playing, bool favourite, int dropEdge, bool playbackActive, double playbackSeconds)
+{
+    const auto animating = playing && playbackActive && ! reduceMotionFor (list, SkinRenderTarget::table);
+    auto context = tableRowContext (rowNumber, stateFor (list, hovered, pressed, selected),
+        { primaryText, locationText, durationText, artist, album }, available, playing, favourite,
+        dropEdge, animating, playbackSeconds);
+    context.bounds = context.contentBounds = { 0.0f, 0.0f, static_cast<float> (width), static_cast<float> (height) };
     const auto rowKey = "row:" + juce::String (rowNumber);
     const auto rowWidth = static_cast<float> (width);
     auto surfaceContext = context;
@@ -1665,20 +1802,9 @@ void JuceSkinAdapter::drawListBoxRow (
                                const juce::String& alignment)
     {
         if (bounds.isEmpty()) return false;
-        auto cellContext = context;
-        cellContext.bounds = bounds;
-        cellContext.contentBounds = bounds;
-        cellContext.primaryText = text;
-        cellContext.textAlignment = alignment;
-        cellContext.extraLookup = [lookup = context.extraLookup, columnId] (
-            std::string_view path) -> std::optional<SkinExpressionValue>
-        {
-            if (path == "column.id") return SkinExpressionValue (columnId);
-            return lookup ? lookup (path) : std::nullopt;
-        };
         return drawSlotBinding (
             graphics, list, SkinRenderTarget::table, "cell." + columnId,
-            SkinRenderTarget::label, std::move (cellContext),
+            SkinRenderTarget::label, tableCellContext (context, bounds, columnId, text, alignment),
             rowKey + ":" + columnId);
     };
     const auto titleDrawn = drawCell (cells.title, "title", primaryText, "left");

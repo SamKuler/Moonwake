@@ -43,7 +43,7 @@
       "color": {
         "$ref": "colors.studio.text"
       },
-      "align": "left",
+      "align": "topLeft",
       "maxLines": 1,
       "overflow": "ellipsis"
     }

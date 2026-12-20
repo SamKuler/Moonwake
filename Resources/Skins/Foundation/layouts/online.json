@@ -378,11 +378,11 @@
                 "children": [
                   {
                     "component": "transport.playPause",
-                    "style": "textButton.iconPrimary",
+                    "style": "textButton.leadingPrimary",
                     "id": "live-branch-00--listening-listening-transport-live-toggle",
                     "type": "component",
-                    "width": 40,
-                    "height": 32,
+                    "width": 152,
+                    "height": 34,
                     "shrink": 0,
                     "focusOrder": 1000
                   },

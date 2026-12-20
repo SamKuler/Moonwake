@@ -3,7 +3,22 @@
   "target": "label",
   "layers": [
     {
-      "id": "text",
+      "id": "interaction",
+      "type": "roundedRect",
+      "frame": {
+        "anchor": "bounds",
+        "inset": 0.5
+      },
+      "radius": {
+        "$ref": "metrics.controlRadius"
+      },
+      "fill": {
+        "$ref": "colors.studio.text"
+      },
+      "opacity": 0
+    },
+    {
+      "id": "label",
       "type": "text",
       "frame": {
         "x": 22,
@@ -42,5 +57,26 @@
         "$ref": "colors.studio.signal"
       }
     }
-  ]
+  ],
+  "variants": {
+    "hover": {
+      "interaction.opacity": {
+        "$ref": "metrics.controlHoverOpacity"
+      }
+    },
+    "disabled": {
+      "interaction.opacity": 0
+    }
+  },
+  "transitions": {
+    "hover": {
+      "durationMs": {
+        "$ref": "durations.workspaceFast"
+      },
+      "easing": "easeOut",
+      "properties": [
+        "interaction.opacity"
+      ]
+    }
+  }
 }

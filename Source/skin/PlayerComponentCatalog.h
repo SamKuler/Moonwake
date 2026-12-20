@@ -40,6 +40,7 @@ struct SkinComponentDescriptor
         juce::String name;
         juce::String rendererTarget;
         bool requiredInRowLayout = true;
+        bool usesDefaultRenderer = true;
     };
 
     juce::String id;

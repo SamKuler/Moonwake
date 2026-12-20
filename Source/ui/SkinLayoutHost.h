@@ -10,6 +10,9 @@
 #include <map>
 #include <memory>
 
+class JuceSkinAdapter;
+class NotificationLabel;
+
 class SkinLayoutHost
 {
 public:
@@ -21,6 +24,7 @@ public:
                 std::shared_ptr<SkinSession> session = {});
     void clear();
     void revealComponent (juce::Component&);
+    void layoutNotification (NotificationLabel&, juce::Component& close, const JuceSkinAdapter&);
     [[nodiscard]] const juce::Component* queueDrawer() const;
     [[nodiscard]] PluginEditorOcclusion* occludingOverlay() const;
     void animateNextContentChange();

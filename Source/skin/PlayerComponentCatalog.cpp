@@ -148,7 +148,7 @@ SkinComponentDescriptor makeViewDescriptor (juce::String id, SkinComponentKind k
     return result;
 }
 
-SkinComponentDescriptor consoleDescriptor (SkinComponentDescriptor descriptor, SkinComponentDimensions dimensions)
+SkinComponentDescriptor version014Descriptor (SkinComponentDescriptor descriptor, SkinComponentDimensions dimensions)
 {
     descriptor.minimumAppVersion = "0.14.0";
     descriptor.dimensions = dimensions;
@@ -246,10 +246,12 @@ const std::map<juce::String, juce::String>& iconPathData()
     static const std::map<juce::String, juce::String> paths {
         { "search", "M17 10.5 C17 14 14 17 10.5 17 C7 17 4 14 4 10.5 C4 7 7 4 10.5 4 C14 4 17 7 17 10.5 Z M15.5 15.5 L21 21" },
         { "previousPage", "M15 5 L8 12 L15 19" }, { "nextPage", "M9 5 L16 12 L9 19" },
-        { "back", "M10 5 L3 12 L10 19 M3 12 H21" },
+        { "back", "M10 5 L3 12 L10 19 M3 12 H21" }, { "forward", "M14 5 L21 12 L14 19 M21 12 H3" },
         { "song", "M10 17 V6 L20 4 V15 M10 17 C10 21 3 22 3 18 C3 14 10 13 10 17 Z M20 15 C20 19 13 20 13 16 C13 12 20 11 20 15 Z" },
         { "album", "M3 12 C3 7 7 3 12 3 C17 3 21 7 21 12 C21 17 17 21 12 21 C7 21 3 17 3 12 Z M10 12 C10 9 14 9 14 12 C14 15 10 15 10 12 Z" },
+        { "artist", "M8 8 A4 4 0 1 1 16 8 A4 4 0 1 1 8 8 Z M4 21 C4 13 20 13 20 21" },
         { "playlistAdd", "M3 5 H18 M3 10 H14 M3 15 H10 M17 12 V21 M12.5 16.5 H21.5" },
+        { "bookmark", "M5 21 V5 Q5 3 7 3 H17 Q19 3 19 5 V21 L12 16 Z" },
         { "loadMore", "M6 5 L12 11 L18 5 M6 12 L12 18 L18 12" },
         { "parentFolder", "M5 12 L12 5 L19 12 M12 5 V20" },
         { "folderAdd", "M3 7 V19 H21 V9 H12 L10 6 H3 V7 M12 11 V17 M9 14 H15" },
@@ -271,6 +273,7 @@ const std::map<juce::String, juce::String>& iconPathData()
         { "add", "M12 4 L12 20 M4 12 L20 12" },
         { "settings", "M4 7 L9 7 M15 7 L20 7 M12 4 L12 10 M4 17 L13 17 M17 17 L20 17 M15 14 L15 20" },
         { "effects", "M4 9 L4 15 M8 5 L8 19 M12 8 L12 16 M16 4 L16 20 M20 9 L20 15" },
+        { "speaker", "M3 9 H7 L12 5 V19 L7 15 H3 Z M15.5 9 C17 10.5 17 13.5 15.5 15 M18.5 6 C22 9.5 22 14.5 18.5 18" },
         { "close", "M5 5 L19 19 M19 5 L5 19" },
         { "previous", "M18 4 L9 12 L18 20 L18 4 M7 4 L7 20" },
         { "play", "M8 5 L19 12 L8 19 L8 5" },
@@ -290,6 +293,14 @@ const std::map<juce::String, juce::String>& iconPathData()
         { "import", "M12 4 L12 15 M7 10 L12 15 L17 10 M5 18 L5 20 L19 20 L19 18" },
         { "reload", "M19 8 C17 4 11 3 7 6 C3 9 4 16 8 19 C12 22 18 19 19 14 M19 4 L19 9 L14 9" },
         { "history", "M4 11 A8 8 0 1 1 6 18 M4 5 V11 H10 M12 7 V12 L16 14" },
+        { "sidebarRight", "M5 4 H19 Q21 4 21 6 V18 Q21 20 19 20 H5 Q3 20 3 18 V6 Q3 4 5 4 Z M14 4 V20 M17.5 8 V16" },
+        { "sidebarOpen", "M5 4 H19 Q21 4 21 6 V18 Q21 20 19 20 H5 Q3 20 3 18 V6 Q3 4 5 4 Z M14 4 V20" },
+        { "sidebarLeft", "M5 4 H19 Q21 4 21 6 V18 Q21 20 19 20 H5 Q3 20 3 18 V6 Q3 4 5 4 Z M10 4 V20 M6.5 8 V16" },
+        { "recenter", "M5 12 A7 7 0 1 0 19 12 A7 7 0 1 0 5 12 M12 2 V7 M12 17 V22 M2 12 H7 M17 12 H22 M11 12 A1 1 0 1 0 13 12 A1 1 0 1 0 11 12" },
+        { "headTracking", "M6 13 V10 A6 6 0 0 1 18 10 V13 M6 10 H5 Q3 10 3 12 V15 Q3 17 5 17 H6 V13 M18 10 H19 Q21 10 21 12 V15 Q21 17 19 17 H18 V13 M8 19 Q12 22 16 19 M13 18 L16 19 L15 22" },
+        { "drawPath", "M3 17 C8 7 11 22 17 9 M14 5 L18 3 L20 7 M2 18 A2 2 0 1 0 6 18 A2 2 0 1 0 2 18 M16 8 L18 3" },
+        { "save", "M4 4 H16 L20 8 V20 H4 Z M8 4 V10 H15 V4 M8 20 V14 H16 V20" },
+        { "reset", "M4 10 A8 8 0 1 1 6 17 M4 4 V10 H10" },
         { "preview", "M3 12 C7 6 17 6 21 12 C17 18 7 18 3 12 M9 12 C9 8 15 8 15 12 C15 16 9 16 9 12" }
     };
     return paths;
@@ -322,6 +333,7 @@ const std::vector<SkinComponentDescriptor>& catalog()
         makeDescriptor ("library.open", Kind::textButton, libraryPages()),
         makeDescriptor ("player.open", Kind::textButton, { Entry::library, Entry::collection, Entry::online }),
         makeDescriptor ("library.back", Kind::textButton, { Entry::collection, Entry::online }),
+        version014Descriptor (makeDescriptor ("library.forward", Kind::textButton), { 32, 32, 32, 32 }),
         makeDescriptor ("library.browsePlaylists", Kind::textButton),
         makeDescriptor ("library.browseAlbums", Kind::textButton),
         makeDescriptor ("library.browseArtists", Kind::textButton),
@@ -332,8 +344,14 @@ const std::vector<SkinComponentDescriptor>& catalog()
         makeDescriptor ("library.browseQueue", Kind::textButton),
         [] { auto button = version013Descriptor (makeIconDescriptor ("library.online", "globe", {}, "leading"));
              button.dimensions = SkinComponentDimensions { 68, 28, 96, 32 }; return button; }(),
+        version014Descriptor (makeDescriptor ("library.online.toolbar", Kind::onlineCatalog, {}, {}, {}, {
+            { "provider", "comboBox" }, { "query", "textEditor" }, { "action", "textButton" }, { "action.icon", "textButton", false },
+            { "query.integrated", "textEditor", false }, { "toolbar.title", "label", false }
+        }), { 460, 32, 740, 36 }),
         version013Descriptor (makeDescriptor ("library.online.panel", Kind::onlineCatalog, { Entry::online }, {}, {}, {
             { "provider", "comboBox" }, { "query", "textEditor" }, { "action", "textButton" }, { "action.icon", "textButton", false },
+            { "query.integrated", "textEditor", false }, { "play.primary", "textButton", false }, { "toolbar.title", "label", false },
+            { "entity.heading", "label", false }, { "view.tab", "textButton", false }, { "section.link", "textButton", false }, { "album.grid", "playlistGrid", false, false },
             { "heading", "label", false },
             { "action.primary", "textButton", false }, { "action.secondary", "textButton", false },
             { "results", "table" }, { "status", "label" }
@@ -471,10 +489,10 @@ const std::vector<SkinComponentDescriptor>& catalog()
         makeDescriptor ("transport.shuffle", Kind::toggleButton),
         makeDescriptor ("transport.repeat", Kind::comboBox),
         makeIconDescriptor ("transport.repeatCycle", "repeat"),
-        consoleDescriptor (makeDescriptor ("artwork.sourceStatus", Kind::textButton), { 80, 28, 92, 28 }),
-        consoleDescriptor (makeDescriptor ("artwork.sourceBypass", Kind::textButton), { 28, 28, 32, 28 }),
-        consoleDescriptor (makeDescriptor ("transport.sourceStatus", Kind::textButton), { 80, 28, 88, 28 }),
-        consoleDescriptor (makeDescriptor ("transport.sourceBypass", Kind::textButton), { 28, 28, 32, 28 }),
+        version014Descriptor (makeDescriptor ("artwork.sourceStatus", Kind::textButton), { 80, 28, 92, 28 }),
+        version014Descriptor (makeDescriptor ("artwork.sourceBypass", Kind::textButton), { 28, 28, 32, 28 }),
+        version014Descriptor (makeDescriptor ("transport.sourceStatus", Kind::textButton), { 80, 28, 88, 28 }),
+        version014Descriptor (makeDescriptor ("transport.sourceBypass", Kind::textButton), { 28, 28, 32, 28 }),
         makeLabelDescriptor ("transport.volumeLabel", "right"),
         makeLabelDescriptor ("transport.volumeValue", "right"),
         makeDescriptor ("transport.volume", Kind::slider, playbackPages(),
@@ -519,7 +537,11 @@ const std::vector<SkinComponentDescriptor>& catalog()
         version013Descriptor (makeLabelDescriptor ("effects.systemPlaybackNotice", "center")),
         makeDescriptor ("effects.outputLayout", Kind::comboBox),
 
-        consoleDescriptor (makeDescriptor ("console.mixer", Kind::channelMixer, {}, {}, {}, {
+        version014Descriptor (makeLabelDescriptor ("console.mixLabel"), { 26, 24, 28, 28 }),
+        version014Descriptor (makeLabelDescriptor ("console.monitorLabel"), { 68, 24, 72, 28 }),
+        version014Descriptor (makeDescriptor ("console.monitoring", Kind::comboBox), { 152, 26, 168, 28 }),
+        version014Descriptor (makeDescriptor ("console.views", Kind::surface), { 260, 28, 288, 28 }),
+        version014Descriptor (makeDescriptor ("console.mixer", Kind::channelMixer, {}, {}, {}, {
             Slot { "view.tab", "textButton", false },
             Slot { "strip.surface", "surface", false }, Slot { "strip.name", "label", false },
             Slot { "strip.gain", "label", false }, Slot { "strip.peak", "label", false },
@@ -535,15 +557,15 @@ const std::vector<SkinComponentDescriptor>& catalog()
             Slot { "master.resetView", "textButton", false },
             Slot { "master.closeView", "textButton", false }
         }), { 260, 180, 848, 384 }),
-        consoleDescriptor (makeDescriptor ("console.inspector", Kind::surface, {},
+        version014Descriptor (makeDescriptor ("console.inspector", Kind::surface, {},
             { "autoDock" }, { { "autoDock", "surface" } }, {
             Slot { "inspector.surface", "surface", false }, Slot { "inspector.knob", "rotarySlider", false },
             Slot { "inspector.plot", "surface", false }, Slot { "inspector.button", "textButton", false },
             Slot { "inspector.field", "textEditor", false }, Slot { "inspector.label", "label", false }
         }), { 260, 32, 848, 244 }),
-        consoleDescriptor (makeIconDescriptor ("console.addChannel", "add", {}, "leading"), { 64, 26, 86, 30 }),
-        consoleDescriptor (makeDescriptor ("console.racksMenu", Kind::textButton), { 52, 26, 64, 30 }),
-        consoleDescriptor (makeDescriptor ("effects.channelSelect", Kind::comboBox), { 96, 26, 150, 32 }),
+        version014Descriptor (makeIconDescriptor ("console.addChannel", "add", {}, "leading"), { 64, 26, 86, 30 }),
+        version014Descriptor (makeDescriptor ("console.racksMenu", Kind::textButton), { 52, 26, 64, 30 }),
+        version014Descriptor (makeDescriptor ("effects.channelSelect", Kind::comboBox), { 96, 26, 150, 32 }),
 
         makeDescriptor ("output.stage", Kind::outputStage),
         version013Descriptor (makeLabelDescriptor ("output.unavailable", "center")),
@@ -582,6 +604,8 @@ const std::vector<SkinComponentDescriptor>& catalog()
         version013Descriptor (makeLabelDescriptor ("settings.appearance.themeHeading")),
         makeViewDescriptor ("settings.appearance.modeLabel", Kind::label),
         makeViewDescriptor ("settings.appearance.mode", Kind::comboBox),
+        version014Descriptor (makeLabelDescriptor ("settings.appearance.collectionLayoutLabel"), { 110, 16, 160, 16 }),
+        version014Descriptor (makeDescriptor ("settings.appearance.collectionLayout", Kind::comboBox), { 128, 28, 168, 32 }),
         makeViewDescriptor ("settings.appearance.accentLabel", Kind::label),
         makeViewDescriptor ("settings.appearance.accent", Kind::comboBox),
         makeViewDescriptor ("settings.appearance.accentCustom", Kind::textButton),
@@ -746,6 +770,7 @@ const std::vector<SkinComponentDescriptor>& catalog()
              value.dimensions = SkinComponentDimensions { 28, 28, 32, 32 }; return value; }(),
         [] { auto value = version013Descriptor (makeSectionDescriptor (makeIconDescriptor ("settings.about.download", "import"), SettingsSection::about));
              value.dimensions = SkinComponentDimensions { 28, 28, 32, 32 }; return value; }(),
+        version014Descriptor (makeDescriptor ("settings.about.licences", Kind::textButton), { 88, 28, 114, 32 }),
         [] { auto value = version013Descriptor (makeLabelDescriptor ("settings.playback.overlapValue", "right")); value.dimensions = SkinComponentDimensions { 48, 20, 64, 20 }; return value; }(),
         [] { auto value = version013Descriptor (makeLabelDescriptor ("settings.playback.tempoValue", "right")); value.dimensions = SkinComponentDimensions { 48, 20, 64, 20 }; return value; }(),
         [] { auto value = version013Descriptor (makeLabelDescriptor ("settings.desktop.sizeValue", "right")); value.dimensions = SkinComponentDimensions { 48, 20, 64, 20 }; return value; }(),

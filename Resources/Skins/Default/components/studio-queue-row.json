@@ -15,14 +15,18 @@
           "bottom": 1
         }
       },
-      "radius": 8,
-      "fill": "#91BACA2B"
+      "radius": {
+        "$ref": "metrics.workspaceRadius"
+      },
+      "fill": {
+        "$ref": "colors.studio.surface"
+      }
     },
     {
       "id": "hover",
       "type": "roundedRect",
       "visible": {
-        "$expr": "state.hover"
+        "$expr": "state.hover and not state.selected"
       },
       "frame": {
         "anchor": "bounds",
@@ -31,8 +35,15 @@
           "bottom": 1
         }
       },
-      "radius": 8,
-      "fill": "#727B8812"
+      "radius": {
+        "$ref": "metrics.workspaceRadius"
+      },
+      "fill": {
+        "$ref": "colors.studio.text"
+      },
+      "opacity": {
+        "$ref": "metrics.controlHoverOpacity"
+      }
     },
     {
       "id": "selection",
@@ -47,13 +58,12 @@
           "bottom": 1
         }
       },
-      "radius": 8,
-      "fill": "#9CCBD822"
+      "radius": {
+        "$ref": "metrics.workspaceRadius"
+      },
+      "fill": {
+        "$ref": "colors.studio.selection"
+      }
     }
-  ],
-  "variants": {
-    "focused": {
-      "selection.fill": "#9CCBD828"
-    }
-  }
+  ]
 }

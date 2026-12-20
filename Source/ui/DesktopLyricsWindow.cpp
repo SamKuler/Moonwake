@@ -1,4 +1,5 @@
 #include "DesktopLyricsWindow.h"
+#include "ui/SkinMenu.h"
 
 DesktopLyricsWindow::DesktopLyricsWindow (JuceSkinAdapter& adapter)
     : ResizableWindow ("Desktop Lyrics", juce::Colours::transparentBlack, false)
@@ -166,7 +167,6 @@ void DesktopLyricsWindow::mouseDoubleClick (const juce::MouseEvent& e)
 void DesktopLyricsWindow::showOptions (juce::Component* anchor)
 {
     juce::PopupMenu menu;
-    menu.setLookAndFeel (&getLookAndFeel());
     const auto safe = juce::Component::SafePointer<DesktopLyricsWindow> (this);
     menu.addItem ("Always on top", true, prefs.pinned, [safe]
     {
@@ -183,5 +183,5 @@ void DesktopLyricsWindow::showOptions (juce::Component* anchor)
     menu.addItem ("Hide desktop lyrics", [safe] { if (safe) safe->setOpen (false); });
     auto options = juce::PopupMenu::Options().withTargetComponent (anchor ? anchor : this);
     if (! anchor) options = options.withTargetScreenArea (juce::Rectangle<int> (1, 1).withPosition (juce::Desktop::getMousePosition()));
-    menu.showMenuAsync (options);
+    SkinMenu::show (std::move (menu), options);
 }

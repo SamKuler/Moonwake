@@ -95,13 +95,11 @@
       "body.opacity": 1
     },
     "hover": {
-      "body.opacity": 1,
       "interaction.opacity": {
         "$ref": "metrics.controlHoverOpacity"
       }
     },
     "pressed": {
-      "body.opacity": 1,
       "interaction.opacity": {
         "$ref": "metrics.controlPressedOpacity"
       }
@@ -123,7 +121,6 @@
       },
       "easing": "easeOut",
       "properties": [
-        "body.opacity",
         "interaction.opacity"
       ]
     },
@@ -144,7 +141,6 @@
       },
       "easing": "easeOut",
       "properties": [
-        "body.opacity",
         "interaction.opacity"
       ]
     },

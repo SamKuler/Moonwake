@@ -35,6 +35,8 @@ public:
     JuceSkinAdapter (StyleProvider, SkinRenderer&);
     ~JuceSkinAdapter() override;
 
+    enum class ButtonMark { none, menu, showSection, hideSection, showInspector, hideInspector };
+    static void setButtonMark (juce::Button&, ButtonMark);
     static const juce::Identifier styleProperty;
     static const juce::Identifier scaleFactorProperty;
     [[nodiscard]] static float renderingScaleFactorFor (const juce::Component&);
@@ -153,7 +155,7 @@ public:
 
     bool drawListBoxBackground (juce::Graphics&, juce::ListBox&,
                                 int rowCount = 0, int columnCount = 3);
-    void drawListBoxRow (juce::Graphics&, juce::ListBox&, int rowNumber,
+    void drawListBoxRow (juce::Graphics&, juce::Component&, int rowNumber,
                          int width, int height, bool selected,
                          const juce::String& primaryText,
                          const juce::String& locationText = {},
@@ -199,6 +201,11 @@ public:
     [[nodiscard]] std::optional<TextStyle> slotTextStyleFor (
         const juce::Component&, SkinRenderTarget owner, juce::StringRef slot,
         SkinRenderContext) const;
+    struct TableRowText { juce::String title, location, duration, artist, album; };
+    [[nodiscard]] std::optional<TextStyle> tableCellTextStyleFor (
+        const juce::ListBox&, int rowNumber, bool selected, const TableRowText&,
+        juce::Rectangle<float>, const juce::String& columnId, const juce::String& text,
+        const juce::String& alignment = "left") const;
 
 private:
     friend class SkinListContentPainter;

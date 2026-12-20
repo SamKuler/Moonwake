@@ -2,6 +2,7 @@
 #include "SkinLayoutHost.h"
 
 #include "JuceSkinAdapter.h"
+#include "NotificationLabel.h"
 #include "PluginEditorHost.h"
 #include "SkinTableListBox.h"
 #include "UiValueAnimation.h"
@@ -411,11 +412,24 @@ private:
     }
     static ContentTraits contentTraits (const SkinResolvedNode& node)
     {
+        // Resolve shared surface kinds once. Layouts can place a page body and
+        // its toolbar in different branches, including inside scroll viewports.
+        static const auto pageSurfaces = []
+        {
+            std::set<juce::String> ids;
+            using Kind = SkinComponentKind;
+            for (const auto& descriptor : PlayerComponentCatalog::descriptors())
+                if (descriptor.kind == Kind::onlineCatalog || descriptor.kind == Kind::channelMixer
+                    || descriptor.kind == Kind::playlistGrid || descriptor.kind == Kind::visualizer
+                    || descriptor.kind == Kind::lyrics || descriptor.kind == Kind::effectChain
+                    || (descriptor.kind == Kind::outputStage && ! descriptor.id.startsWith ("transport.")))
+                    ids.insert (descriptor.id);
+            return ids;
+        }();
         const auto& id = node.componentId;
         ContentTraits result;
         result.nativeEditor = id == "effects.chain";
-        result.content = result.nativeEditor || id == "artwork.cover" || id == "lyrics.view"
-            || id == "library.grid" || id == "library.tracks" || id == "output.stage"
+        result.content = pageSurfaces.contains (id) || id == "artwork.cover" || id == "library.tracks"
             || (id.startsWith ("settings.") && id != "settings.open" && ! id.startsWith ("settings.section."));
         result.chrome = id.startsWith ("transport.") || id.startsWith ("workspace.")
             || id.startsWith ("settings.section.") || id.startsWith ("app.brand.") || id == "app.deviceStatus"
@@ -1834,6 +1848,36 @@ void SkinLayoutHost::animateNextContentChange()
         && runtime->state.settingsSection == SettingsSection::sources)) return;
     contentMotionRequested = true;
     if (runtime != nullptr) motion->pendingPage = motion->captureContent (*runtime);
+}
+
+void SkinLayoutHost::layoutNotification (NotificationLabel& label, juce::Component& close, const JuceSkinAdapter& skin)
+{
+    auto& layer = *label.getParentComponent();
+    const auto& notice = *runtime->layout.component ("app.status");
+    const auto original = notice.bounds.getSmallestIntegerContainer();
+    const juce::Point<int> base { original.getWidth(), original.getHeight() };
+    auto limit = base;
+    const auto action = close.isVisible() ? label.getLocalArea (&close, close.getLocalBounds()) : juce::Rectangle<int> {};
+    const bool inside = label.getLocalBounds().intersects (action);
+    label.setBorderSize ({ 0, 0, 0, inside ? label.getWidth() - action.getX() : 0 });
+
+    // Only an upper-right overlay can grow left and down without moving neighbouring controls.
+    if (runtime->entry != SkinLayoutEntry::mini && notice.zIndex > 0
+        && original.getCentreX() > runtime->bounds.getCentreX() && original.getCentreY() < runtime->bounds.getCentreY()
+        && (! close.isVisible() || inside))
+    {
+        limit.x = std::max (base.x, std::min (base.x * 4 / 3, layer.getRight()));
+        limit.y = std::max (base.y, layer.getParentHeight() - layer.getY());
+    }
+    const auto size = label.fit (skin, base, limit);
+    const auto centreOffset = size.y / 2 - layer.getHeight() / 2;
+    layer.setBounds (layer.getRight() - size.x, layer.getY(), size.x, size.y);
+    label.setBounds (layer.getLocalBounds());
+    if (inside && centreOffset != 0)
+    {
+        auto* button = close.getParentComponent();
+        button->setTopLeftPosition (button->getX(), button->getY() + centreOffset);
+    }
 }
 
 const juce::Component* SkinLayoutHost::queueDrawer() const

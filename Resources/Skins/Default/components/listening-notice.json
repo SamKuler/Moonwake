@@ -93,7 +93,7 @@
         "$ref": "colors.listening.text"
       },
       "align": "left",
-      "maxLines": 2,
+      "maxLines": 6,
       "overflow": "ellipsis"
     }
   ]
