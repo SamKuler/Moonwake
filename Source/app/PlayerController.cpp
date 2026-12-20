@@ -13,31 +13,6 @@
 
 namespace
 {
-thread_local const PlayerController* synchronousPluginStateCaptureOwner =
-    nullptr;
-
-class ScopedSynchronousPluginStateCapture final
-{
-public:
-    explicit ScopedSynchronousPluginStateCapture (
-        const PlayerController* owner)
-        : previousOwner (synchronousPluginStateCaptureOwner)
-    {
-        synchronousPluginStateCaptureOwner = owner;
-    }
-
-    ~ScopedSynchronousPluginStateCapture()
-    {
-        synchronousPluginStateCaptureOwner = previousOwner;
-    }
-
-private:
-    const PlayerController* previousOwner = nullptr;
-};
-} // namespace
-
-namespace
-{
 bool needsPreparedPcm (const TrackItem& track)
 {
     if (track.cueRange) return false;
@@ -2145,7 +2120,6 @@ void PlayerController::prepareChannelInsert (const ConsoleChannelId& id, const j
             }
 
             console.findChannel (id)->inserts = std::move (updatedChain);
-            if (auto* livePlugin = audioEngine.getChannelEffectPlugin (id, slotId)) livePlugin->addListener (this);
             ++effectChainRevision;
             ++stateRevision;
             pluginStateRevision.fetch_add (1, std::memory_order_relaxed);
@@ -2230,7 +2204,6 @@ void PlayerController::movePluginBetweenChannels (const ConsoleChannelId& from, 
                 }
                 origin->inserts.removeSlot (saved.id);
                 dest->inserts = std::move (inserts);
-                if (auto* plugin = audioEngine.getChannelEffectPlugin (to, newId)) plugin->addListener (this);
                 ++effectChainRevision;
                 ++stateRevision;
                 pluginStateRevision.fetch_add (1);
@@ -2972,7 +2945,7 @@ bool PlayerController::captureConsoleSnapshot (ConsoleState& snapshot,
                 auto* plugin = node->getProcessor();
                 auto& saved = *channel.inserts.getSlotById (slot.id);
                 saved.serializedState.reset();
-                const ScopedSynchronousPluginStateCapture suppressSynchronousNotification (this);
+                const auto suppressNotifications = audioEngine.effectStateChanges().suppressSynchronousNotifications();
                 const juce::ScopedLock callbackLock (plugin->getCallbackLock());
                 plugin->getStateInformation (saved.serializedState);
                 if (chainChanged()) return false;
@@ -3395,7 +3368,6 @@ void PlayerController::restoreNextEffect (std::shared_ptr<std::vector<RestoreSlo
             }
             if (installed)
             {
-                if (auto* livePlugin = audioEngine.getChannelEffectPlugin (id, savedSlot.id)) livePlugin->addListener (this);
                 pluginStateRevision.fetch_add (1, std::memory_order_relaxed);
             }
             else
@@ -3436,21 +3408,6 @@ void PlayerController::synchronizeNativeEffectBypass()
         ++effectChainRevision;
         ++stateRevision;
     }
-}
-
-void PlayerController::audioProcessorParameterChanged (
-    juce::AudioProcessor*, int, float)
-{
-    if (synchronousPluginStateCaptureOwner != this)
-        pluginStateRevision.fetch_add (1, std::memory_order_release);
-}
-
-void PlayerController::audioProcessorChanged (
-    juce::AudioProcessor*,
-    const juce::AudioProcessorListener::ChangeDetails&)
-{
-    if (synchronousPluginStateCaptureOwner != this)
-        pluginStateRevision.fetch_add (1, std::memory_order_release);
 }
 
 std::vector<int> PlayerController::getAvailableEffectSlotIds (const ConsoleChannelId& id) const

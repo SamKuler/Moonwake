@@ -184,7 +184,13 @@ public:
         expect (player.getConsoleState().findChannel ("master")->inserts.isEmpty());
         expect (player.savePreset (PlayerController::PresetKind::listening, "Mix").wasOk());
         const auto listeningId = player.getActiveListeningPresetId();
+        const auto groupSlot = player.getConsoleState().findChannel (group)->inserts.getSlot (0)->id;
+        const auto retainedGroup = player.retainChannelPluginForEditor (group, groupSlot);
+        if (! retainedGroup) { expect (false, "The group editor should retain its insert."); return; }
         expect (player.removeVirtualChannel (group).wasOk());
+        const auto afterRemoval = player.getStateRevision();
+        retainedGroup->getProcessor()->setCurrentProgram (0);
+        expectEquals (player.getStateRevision(), afterRemoval);
         await ([&] (auto cb) { expect (player.applyPreset (PlayerController::PresetKind::listening, listeningId, cb).wasOk()); });
         expectEquals (player.getConsoleState().selectedChannelId, group);
         native = player.getChannelPluginForEditor (group, 0);
@@ -223,8 +229,15 @@ public:
         const auto* replaced = master.getSlot (1);
         expect (replaced && replaced->id == replacedId && replaced->scope == stereoScope
                 && replaced->bypassed && replaced->pluginIdentifier == stereoOnly);
-        expect (player.retainChannelPluginForEditor ("master", replacedId) != original);
+        const auto replacement = player.retainChannelPluginForEditor ("master", replacedId);
+        if (! original || ! replacement) { expect (false, "Expected both retained processors."); return; }
+        expect (replacement != original);
         expect (player.retainChannelPluginForEditor ("master", siblingId) == sibling);
+        const auto afterReplacement = player.getStateRevision();
+        original->getProcessor()->setCurrentProgram (1);
+        expectEquals (player.getStateRevision(), afterReplacement);
+        replacement->getProcessor()->setCurrentProgram (1);
+        expect (player.getStateRevision() > afterReplacement);
 
         beginTest ("Removing an insert during asynchronous replacement leaves its sibling in place");
         await ([&] (auto cb)

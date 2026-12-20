@@ -25,7 +25,11 @@ public:
     }
     void prepareToPlay (double, int) override
     {
-        if (failsPreparation) throw std::runtime_error ("fixture preparation failure");
+        if (failsPreparation)
+        {
+            updateHostDisplay();
+            throw std::runtime_error ("fixture preparation failure");
+        }
     }
     void releaseResources() override {}
     bool isBusesLayoutSupported (const BusesLayout& layout) const override
@@ -48,8 +52,10 @@ public:
     void setCurrentProgram (int) override {}
     const juce::String getProgramName (int) override { return {}; }
     void changeProgramName (int, const juce::String&) override {}
+    std::function<void()> onStateRead;
     void getStateInformation (juce::MemoryBlock& state) override
     {
+        if (onStateRead) onStateRead();
         const int value = bypass->get() ? 1 : 0;
         state.replaceAll (&value, sizeof (value));
     }
@@ -182,6 +188,7 @@ public:
             expect (controller.setOutputLayout (layout).isEmpty());
             expect (insert (controller, plugins[0]));
             const auto revision = controller.getEffectChainRevision();
+            const auto stateRevision = controller.getStateRevision();
             const auto slotId = controller.getEffectChain().getSlot (0)->id;
             int completions = 0;
             bool accepted = true;
@@ -202,6 +209,7 @@ public:
             expectEquals (controller.audioEngine.getEffectPluginCount(), 1);
             expectEquals (controller.getEffectChain().getSlot (0)->id, slotId);
             expectEquals (controller.getEffectChainRevision(), revision);
+            expectEquals (controller.getStateRevision(), stateRevision);
             expect (insert (controller, plugins[0]));
             expect (controller.moveEffect (0, 1));
             expect (controller.removeEffectAtIndex (1));
@@ -232,6 +240,49 @@ public:
             expectEquals (controller.getRestoreDiagnostics().size(), 2);
             expect (controller.getLastStatusMessage().contains ("fixture state restore failure"));
             expect (insert (controller, plugins[0]));
+        }
+
+        beginTest ("notifications from an editor-retained effect stop when its slot is removed");
+        {
+            PlayerController controller (std::make_unique<LibraryAudioBackend>());
+            const auto plugins = installTestFormat (controller);
+            if (! insert (controller, plugins[0])) return;
+            const auto slot = controller.getEffectChain().getSlot (0)->id;
+            const auto retained = controller.retainChannelPluginForEditor ("master", slot);
+            expect (retained != nullptr);
+            if (! retained) return;
+            auto* processor = retained->getProcessor();
+            const auto before = controller.getStateRevision();
+            processor->updateHostDisplay();
+            expect (controller.getStateRevision() > before);
+            expect (controller.removeEffectAtIndex (0));
+            const auto removed = controller.getStateRevision();
+            processor->updateHostDisplay();
+            processor->getBypassParameter()->setValueNotifyingHost (1.0f);
+            expectEquals (controller.getStateRevision(), removed);
+        }
+
+        beginTest ("a snapshot suppresses synchronous plug-in notifications while preserving concurrent edits");
+        {
+            PlayerController controller (std::make_unique<LibraryAudioBackend>());
+            const auto plugins = installTestFormat (controller);
+            if (! insert (controller, plugins[0])) return;
+            auto* plugin = dynamic_cast<ControllerTestPlugin*> (controller.getEffectPluginForEditor (0));
+            expect (plugin != nullptr);
+            if (! plugin) return;
+            plugin->onStateRead = [plugin]
+            {
+                plugin->updateHostDisplay();
+                std::thread edit ([plugin] { plugin->updateHostDisplay(); });
+                edit.join();
+            };
+            const auto before = controller.getStateRevision();
+            ConsoleState snapshot;
+            juce::String error;
+            expect (controller.captureConsoleSnapshot (snapshot, error, true), error);
+            expectEquals (controller.getStateRevision(), before + 1);
+            plugin->updateHostDisplay();
+            expectEquals (controller.getStateRevision(), before + 2);
         }
 
         beginTest ("native bypass notifications synchronize on the control thread and survive snapshots and presets");

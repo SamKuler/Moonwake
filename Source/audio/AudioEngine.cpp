@@ -1217,7 +1217,7 @@ std::unique_ptr<EffectGraph> AudioEngine::prepareEffectGraph (
 {
     try
     {
-        auto graph = std::make_unique<EffectGraph>();
+        auto graph = std::make_unique<EffectGraph> (effectProcessingSource.stateChanges);
         graph->suspendReconfiguration();
         if (! graph->setChannelLayout (layout, error)) return {};
         graph->prepareToPlay (sampleRate > 0.0 ? sampleRate : 48000.0,
@@ -1328,6 +1328,7 @@ public:
     {
         jassert (swapped);
         fresh.reset();
+        owner.effectGraph->setStateTracking (true);
         owner.effectGraph->setReconfigurationCallbacks (std::move (candidateCallbacks));
         owner.stagedOutput = previousStaged;
         owner.replacingGraph = previousReplacing;
@@ -1582,9 +1583,10 @@ juce::String AudioEngine::applyListeningConfiguration (const ListeningOutputConf
     if (followSystemDefault) observedSystemDefaultOutput = deviceName;
     outputRouting.swap (nextRouting);
     updateOutputChannelMixTargets();
+    for (auto& [id, chain] : nextInserts) chain->setStateTracking (false);
     for (auto& [id, chain] : effectProcessingSource.stripInserts)
     {
-        chain->setReconfigurationCallbacks (effectProcessingSource.callbacksFor (chain.get()));
+        effectProcessingSource.bindGraph (*chain);
         chain->resumeReconfiguration();
     }
     graphReplacement->commit();
@@ -2719,6 +2721,9 @@ juce::Result AudioEngine::setConsoleState (const ConsoleState& state)
         }
         return result;
     }
+    // A previous render plan can still hold a removed strip during the transition.
+    for (auto& [id, chain] : previousInserts)
+        if (! source.stripInserts.contains (id)) chain->setStateTracking (false);
     for (auto& mix : outputChannelMix)
         if (const auto* c = state.findChannel (consoleSpeakerId (mix.channel)))
         {
@@ -2766,7 +2771,8 @@ juce::String AudioEngine::replaceChannelEffectPlugins (const ConsoleChannelId& i
         source.stripInserts.swap (old);
         return result.getErrorMessage();
     }
-    graph->setReconfigurationCallbacks (source.callbacksFor (graph.get()));
+    if (auto it = old.find (id); it != old.end()) it->second->setStateTracking (false);
+    source.bindGraph (*graph);
     graph->resumeReconfiguration();
     return {};
 }
@@ -2785,6 +2791,7 @@ bool AudioEngine::removeChannelEffectPlugin (const ConsoleChannelId& id, int slo
     auto* graph = effectProcessingSource.chainFor (id);
     return graph && graph->removeProcessor (slot);
 }
+
 bool AudioEngine::setChannelEffectBypassed (const ConsoleChannelId& id, int slot, bool bypassed)
 {
     auto* graph = effectProcessingSource.chainFor (id);
@@ -2941,7 +2948,7 @@ AudioEngine::EffectProcessingSource::EffectProcessingSource (
     smoothedGain.setCurrentAndTargetValue (outputGain.load (std::memory_order_relaxed));
     playback.setInputTap (&sourceMonitor);
     liveInput.setInputTap (&sourceMonitor);
-    bindGraph();
+    bindGraph (*effectGraph);
 }
 
 AudioEngine::EffectProcessingSource::~EffectProcessingSource()
@@ -3059,9 +3066,10 @@ EffectGraph::ReconfigurationCallbacks AudioEngine::EffectProcessingSource::callb
     };
 }
 
-void AudioEngine::EffectProcessingSource::bindGraph()
+void AudioEngine::EffectProcessingSource::bindGraph (EffectGraph& graph)
 {
-    effectGraph->setReconfigurationCallbacks (callbacksFor (effectGraph.get()));
+    graph.setStateTracking (true);
+    graph.setReconfigurationCallbacks (callbacksFor (&graph));
 }
 
 void AudioEngine::EffectProcessingSource::prepareToPlay (int samplesPerBlockExpected, double sampleRate)

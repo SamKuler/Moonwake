@@ -8,8 +8,10 @@
 #include <atomic>
 #include <chrono>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <vector>
 
 class EffectGraph : private juce::AudioProcessorListener,
@@ -18,7 +20,26 @@ class EffectGraph : private juce::AudioProcessorListener,
                     private juce::VST3PluginFormatHeadless::RestartHandler
 {
 public:
-    EffectGraph();
+    struct StateChanges
+    {
+        std::atomic<uint64_t> revision { 0 };
+
+        // getStateInformation may send synchronous notifications while serialising.
+        [[nodiscard]] auto suppressSynchronousNotifications() const
+        {
+            return juce::ScopedValueSetter<const StateChanges*> (capturing, this);
+        }
+
+        void notify() noexcept
+        {
+            if (capturing != this) revision.fetch_add (1, std::memory_order_release);
+        }
+
+    private:
+        inline static thread_local const StateChanges* capturing = nullptr;
+    };
+
+    explicit EffectGraph (std::shared_ptr<StateChanges> = {});
     ~EffectGraph() override;
 
     void prepareToPlay (double sampleRate,
@@ -41,6 +62,7 @@ public:
         std::function<juce::Result()> service;
     };
     void setReconfigurationCallbacks (ReconfigurationCallbacks callbacks);
+    void setStateTracking (bool active) noexcept { trackState.store (active && stateChanges); }
     ReconfigurationCallbacks takeReconfigurationCallbacks() noexcept { return std::move (reconfiguration); }
     void suspendReconfiguration() noexcept { ++reconfigurationSuspensions; }
     void resumeReconfiguration();
@@ -97,6 +119,8 @@ private:
     void recordConfiguration (bool clearHistory = false);
     void publishConfiguration();
     void collectRetiringNodes();
+    void removeDisconnectedNodes (std::span<SlotNode>);
+    void detachProcessor (juce::AudioProcessor&);
     void retireNode (juce::AudioProcessorGraph::Node::Ptr);
     void requestReconfiguration();
     void finishCompletedReconfiguration();
@@ -149,4 +173,6 @@ private:
     std::atomic<int> activeProcessCallbacks { 0 };
     std::atomic_bool latencyChanged { false };
     std::atomic_bool parameterChanged { false };
+    const std::shared_ptr<StateChanges> stateChanges;
+    std::atomic_bool trackState { false };
 };

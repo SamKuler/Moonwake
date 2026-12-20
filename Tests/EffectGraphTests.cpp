@@ -129,6 +129,48 @@ public:
 
     void runTest() override
     {
+        beginTest ("editor-retained processors release the graph playhead on removal and graph teardown");
+        for (const bool removeFirst : { true, false })
+        {
+            juce::AudioProcessorGraph::Node::Ptr retained;
+            {
+                EffectGraph graph;
+                graph.prepareToPlay (48000, 64, juce::AudioChannelSet::stereo());
+                juce::String error;
+                expect (graph.addProcessor (1, std::make_unique<TestEffect> (1.0f), error), error);
+                retained = graph.getProcessorNode (1);
+                if (! retained) return;
+                auto buffer = signal (2);
+                juce::MidiBuffer midi;
+                expect (graph.processBlock (buffer, midi).processed);
+                expect (retained->getProcessor()->getPlayHead() != nullptr);
+                if (removeFirst)
+                {
+                    expect (graph.removeProcessor (1));
+                    expect (retained->getProcessor()->getPlayHead() == nullptr);
+                }
+            }
+            expect (retained->getProcessor()->getPlayHead() == nullptr);
+        }
+
+        beginTest ("the first block after replacement uses only the new processor and its playhead");
+        {
+            EffectGraph graph;
+            graph.prepareToPlay (48000, 64, juce::AudioChannelSet::stereo());
+            juce::String error;
+            expect (graph.addProcessor (1, std::make_unique<TestEffect> (1.0f), error), error);
+            const auto original = graph.getProcessorNode (1);
+            if (! original) return;
+            juce::MidiBuffer midi;
+            auto buffer = signal (2);
+            expect (graph.processBlock (buffer, midi).processed);
+            expect (graph.replaceProcessor (1, std::make_unique<TestEffect> (2.0f), error), error);
+            expect (graph.processBlock (buffer, midi).processed);
+            expectEquals (buffer.getSample (0, 0), 2.0f);
+            expect (graph.getProcessor (1)->getPlayHead() != nullptr);
+            expect (original->getProcessor()->getPlayHead() == nullptr);
+        }
+
         beginTest ("a busy plug-in defers the complete insert chain without blocking audio");
         {
             EffectGraph graph;

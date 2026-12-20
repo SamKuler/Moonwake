@@ -212,6 +212,7 @@ public:
     bool replaceChannelEffectPlugin (const ConsoleChannelId&, int, std::unique_ptr<juce::AudioPluginInstance>,
                                      juce::String& error);
     bool removeChannelEffectPlugin (const ConsoleChannelId&, int);
+    EffectGraph::StateChanges& effectStateChanges() noexcept { return *effectProcessingSource.stateChanges; }
     bool setChannelEffectBypassed (const ConsoleChannelId&, int, bool);
     bool setChannelEffectOrder (const ConsoleChannelId&, const std::vector<int>&);
     bool setChannelEffectScope (const ConsoleChannelId&, int, const EffectScope&, juce::String&);
@@ -505,15 +506,16 @@ private:
         std::atomic<double> livePositionSeconds { 0.0 };
         double renderSampleRate = 0.0;
         PluginReconfigurationTransition transition;
+        const std::shared_ptr<EffectGraph::StateChanges> stateChanges = std::make_shared<EffectGraph::StateChanges>();
         EffectGraph::ReconfigurationCallbacks callbacksFor (EffectGraph*);
-        void bindGraph();
+        void bindGraph (EffectGraph&);
         void collectRetiringGraphs();
         std::vector<std::unique_ptr<EffectGraph>> retiringGraphs;
         bool collectingRetiringGraphs = false;
         uint64_t lastTransitionSerial = 0;
         PluginReconfigurationMode latchedMode = PluginReconfigurationMode::fadeToSilence;
         bool preparingOutput = false;
-        std::unique_ptr<EffectGraph> effectGraph = std::make_unique<EffectGraph>();
+        std::unique_ptr<EffectGraph> effectGraph = std::make_unique<EffectGraph> (stateChanges);
 
         struct StagedOutput
         {

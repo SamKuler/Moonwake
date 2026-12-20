@@ -15,7 +15,7 @@ private:
     bool ready = false;
 };
 
-EffectGraph::EffectGraph()
+EffectGraph::EffectGraph (std::shared_ptr<StateChanges> changes) : stateChanges (std::move (changes))
 {
     graph.setPlayHead (this);
     graph.setPlayConfigDetails (currentChannelLayout.size(),
@@ -42,12 +42,13 @@ EffectGraph::~EffectGraph()
     const auto retired = retireRestartHandlers();
     jassert (retired);
     juce::ignoreUnused (retired);
-    for (const auto& slot : slots) slot.node->getProcessor()->removeListener (this);
+    for (const auto& slot : slots) detachProcessor (*slot.node->getProcessor());
 }
 
 bool EffectGraph::retireRestartHandlers() noexcept
 {
     stopTimer();
+    setStateTracking (false);
     reconfiguration = {};
     reconfigurationHold.store (true);
     processingReady.store (false);
@@ -62,12 +63,19 @@ bool EffectGraph::retireRestartHandlers() noexcept
     return retired;
 }
 
+void EffectGraph::detachProcessor (juce::AudioProcessor& processor)
+{
+    // Editors and pending replacements may retain a processor beyond the graph.
+    processor.removeListener (this);
+    processor.setPlayHead (nullptr);
+}
+
 void EffectGraph::retireNode (juce::AudioProcessorGraph::Node::Ptr node)
 {
     auto retired = true;
     if (auto* plugin = dynamic_cast<juce::AudioPluginInstance*> (node->getProcessor()))
         retired = juce::VST3PluginFormatHeadless::retireRestartHandler (*plugin);
-    node->getProcessor()->removeListener (this);
+    detachProcessor (*node->getProcessor());
     // The final native destructor belongs to this control owner, after JUCE's
     // retired render sequence has released its independent Node reference.
     if (! retired || node->getReferenceCount() > 1) retiringNodes.push_back (std::move (node));
@@ -99,11 +107,13 @@ void EffectGraph::audioProcessorChanged (
 {
     if (details.latencyChanged)
         latencyChanged.store (true, std::memory_order_release);
+    if (trackState.load()) stateChanges->notify();
 }
 
 void EffectGraph::audioProcessorParameterChanged (juce::AudioProcessor*, int, float)
 {
     parameterChanged.store (true, std::memory_order_release);
+    if (trackState.load()) stateChanges->notify();
 }
 
 void EffectGraph::setReconfigurationCallbacks (ReconfigurationCallbacks callbacks)
@@ -503,7 +513,6 @@ bool EffectGraph::installProcessor (int slotId, std::unique_ptr<juce::AudioProce
 
     if (previous && node->isBypassed() != previous->bypassed)
         node->setBypassed (previous->bypassed);
-    node->getProcessor()->addListener (this);
     const bool bypassed = node->isBypassed();
     const bool suspend = bypassed && ! node->getProcessor()->isSuspended();
     if (suspend) node->getProcessor()->suspendProcessing (true);
@@ -514,11 +523,10 @@ bool EffectGraph::installProcessor (int slotId, std::unique_ptr<juce::AudioProce
         static_cast<void> (juce::VST3PluginFormatHeadless::setRestartHandler (*plugin, this));
     if (rebuildConnections())
     {
-        if (previous)
-        {
-            graph.removeNode (previous->node->nodeID, juce::AudioProcessorGraph::UpdateKind::async);
-            retireNode (std::move (previous->node));
-        }
+        // Preparation can notify the host even if the candidate ultimately fails.
+        node->getProcessor()->addListener (this);
+        if (node->isBypassed() != bypassed) parameterChanged.store (true, std::memory_order_release);
+        if (previous) removeDisconnectedNodes ({ &*previous, 1 });
         return true;
     }
 
@@ -532,6 +540,19 @@ bool EffectGraph::installProcessor (int slotId, std::unique_ptr<juce::AudioProce
         + "-channel audio path.";
     if (! restored) errorMessage += " The previous effect chain could not be restored; effects are suspended.";
     return false;
+}
+
+void EffectGraph::removeDisconnectedNodes (std::span<SlotNode> removed)
+{
+    // JUCE still renders disconnected nodes. Publish their removal before audio resumes.
+    for (const auto& slot : removed)
+        graph.removeNode (slot.node->nodeID, juce::AudioProcessorGraph::UpdateKind::none);
+    if (! rebuildGraph())
+    {
+        processingReady.store (false);
+        reconfigurationError = "The updated effect chain could not be prepared. Replace the chain to restore processing.";
+    }
+    for (auto& slot : removed) retireNode (std::move (slot.node));
 }
 
 bool EffectGraph::removeProcessor (int slotId)
@@ -553,13 +574,7 @@ bool EffectGraph::removeProcessor (int slotId)
         return false;
     }
 
-    graph.removeNode (removedSlot.node->nodeID, juce::AudioProcessorGraph::UpdateKind::none);
-    if (! rebuildGraph())
-    {
-        processingReady.store (false);
-        reconfigurationError = "The effect was removed, but the remaining chain could not be prepared. Clear effects or replace the chain to restore processing.";
-    }
-    retireNode (std::move (removedSlot.node));
+    removeDisconnectedNodes ({ &removedSlot, 1 });
     return true;
 }
 
@@ -579,14 +594,7 @@ bool EffectGraph::clearProcessors()
         return false;
     }
 
-    for (const auto& removed : removedSlots)
-        graph.removeNode (removed.node->nodeID, juce::AudioProcessorGraph::UpdateKind::none);
-    if (! rebuildGraph())
-    {
-        processingReady.store (false);
-        reconfigurationError = "Effects were cleared, but the remaining audio path could not be prepared. Replace the chain to restore processing.";
-    }
-    for (auto& removed : removedSlots) retireNode (std::move (removed.node));
+    removeDisconnectedNodes (removedSlots);
     return true;
 }
 

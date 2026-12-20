@@ -458,8 +458,6 @@ void PlayerController::prepareNextPresetEffect (std::shared_ptr<PendingPresetApp
                     for (const auto& request : pending->slots)
                     {
                         auto& inserts = console.findChannel (request.channelId)->inserts;
-                        if (auto* plugin = audioEngine.getChannelEffectPlugin (request.channelId, request.slot.id))
-                            plugin->addListener (this);
                         inserts.setAvailability (request.slot.id, true);
                     }
                     ++effectChainRevision;

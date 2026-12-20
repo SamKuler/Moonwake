@@ -46,7 +46,7 @@ struct PlaybackQueueEntry
     bool current = false;
 };
 
-class PlayerController : private juce::AudioProcessorListener
+class PlayerController
 {
     friend class PlayerEffectControllerTests;
     friend class ConsoleControllerTests;
@@ -130,7 +130,7 @@ public:
                       juce::File artworkCacheRoot = {}, juce::File remoteCacheRoot = {}, MusicSourceStore = {}, MusicSourceRuntime = {},
                       std::shared_ptr<SourceCredentials> = {},
                       std::function<std::unique_ptr<SystemPlaybackBackend>()> systemPlaybackFactory = AudioEngine::supportsSystemPlayback() ? &createSystemPlaybackBackend : nullptr);
-    ~PlayerController() override;
+    virtual ~PlayerController();
     PlayerMusicSources& musicSources() noexcept { return *sourceActions; }
 
     juce::String addFiles (const juce::Array<juce::File>& files);
@@ -532,6 +532,7 @@ private:
     std::optional<juce::String> pendingDefaultTarget, preparingDefaultTarget;
     bool usesPreparedPlayback (const TrackItem&) const;
     AudioEngine audioEngine;
+    std::atomic<uint64_t>& pluginStateRevision = audioEngine.effectStateChanges().revision;
     LiveInputDevice selectedAudioInput;
     juce::String heldFileTrackId;
     bool heldFileSystemPlayback = false;
@@ -587,7 +588,6 @@ private:
     std::shared_ptr<std::atomic_bool> lifetimeFlag { std::make_shared<std::atomic_bool> (true) };
     uint64_t effectChainRevision = 0, selectedChannelRevision = 0;
     uint64_t stateRevision = 0;
-    std::atomic<uint64_t> pluginStateRevision { 0 };
     uint64_t capturedPluginStateRevision = 0;
     uint64_t synchronizedPluginStateRevision = 0;
     void synchronizeNativeEffectBypass();
@@ -628,10 +628,6 @@ private:
     juce::String preloadPlanKey;
     bool synchronizePlayback (const AudioPlaybackProgress&, bool finishQueue, bool* preparationFailed);
     [[nodiscard]] juce::String getSelectedTrackId() const;
-    void audioProcessorParameterChanged (juce::AudioProcessor*, int, float) override;
-    void audioProcessorChanged (
-        juce::AudioProcessor*,
-        const juce::AudioProcessorListener::ChangeDetails&) override;
     [[nodiscard]] bool restoreStateSnapshot (PlayerAppState state);
     void restoreNextEffect (std::shared_ptr<std::vector<RestoreSlot>> slots, size_t index,
                             uint64_t generation);
