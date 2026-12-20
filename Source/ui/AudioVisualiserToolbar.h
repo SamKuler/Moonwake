@@ -14,6 +14,7 @@ public:
     std::function<void (VisualiserTap)> onPageTap;
     void setPanelActions (std::function<void (VisualiserPlot)> add, std::function<void()> freezeAll,
                           std::function<void()> clearAll, std::function<bool()> allFrozen);
+    void detachDashboard();
     void showAddPanelMenu (juce::Component* anchor = nullptr);
     void setWindowCreationAction (std::function<void (VisualiserPlot)>);
     void visibilityChanged() override { if (isShowing()) refresh(); }

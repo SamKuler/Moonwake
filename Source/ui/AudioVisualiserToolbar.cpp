@@ -250,6 +250,21 @@ void AudioVisualiserToolbar::setWindowCreationAction (std::function<void (Visual
     createWindow = std::move (action);
 }
 
+void AudioVisualiserToolbar::detachDashboard()
+{
+    // The navigation toolbar outlives the page and its skin layout.
+    onPageTap = {};
+    add = {};
+    createWindow = {};
+    freezeAll = {};
+    clearAll = {};
+    allFrozen = {};
+    window.onClick = {};
+    addPanel.setEnabled (false);
+    freeze.setEnabled (false);
+    clear.setEnabled (false);
+}
+
 void AudioVisualiserToolbar::showAddPanelMenu (juce::Component* anchor)
 {
     if (! isEnabled()) return;

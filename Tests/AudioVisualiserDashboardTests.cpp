@@ -70,6 +70,49 @@ void feedSignal (AudioVisualiser& analyser, AudioVisualiserFeed& feed, double hz
     feed.poll();
 }
 
+class VisualiserDashboardLifetimeTests final : public juce::UnitTest
+{
+public:
+    VisualiserDashboardLifetimeTests() : UnitTest ("Visualiser dashboard lifetime", "skin") {}
+    void runTest() override
+    {
+        beginTest ("Closing the dashboard releases navigation actions without querying the retired layout");
+        int layoutQueries = 0, windowRequests = 0;
+        SkinRenderer renderer;
+        JuceSkinAdapter adapter ([&] (const juce::Component&, SkinRenderTarget target, const juce::String& style)
+        {
+            if (target == SkinRenderTarget::visualizer && style == "default") ++layoutQueries;
+            return JuceSkinAdapter::RuntimeBinding {};
+        }, renderer);
+        AudioVisualiser analyser;
+        analyser.prepare (48000, juce::AudioChannelSet::stereo());
+        AudioVisualiserFeed feed (analyser);
+        juce::Component host;
+        AudioVisualiserToolbar navigation (feed, adapter);
+        host.addAndMakeVisible (navigation);
+        navigation.setSize (800, 32);
+        {
+            AudioVisualiserDashboard page (feed, adapter, &navigation);
+            host.addAndMakeVisible (page);
+            page.setSize (800, 500);
+            page.setWindowAction ("Manage windows", "Manage analysis windows", "openWindow", [&] { ++windowRequests; });
+            auto* window = dashboardButton (navigation, "Manage windows");
+            expect (window != nullptr);
+            if (! window) return;
+            window->triggerClick();
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+            expectEquals (windowRequests, 1);
+            expect (layoutQueries > 0);
+            window->triggerClick();
+            layoutQueries = 0;
+        }
+        expectEquals (layoutQueries, 0);
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+        expectEquals (windowRequests, 1);
+    }
+};
+static VisualiserDashboardLifetimeTests visualiserDashboardLifetimeTests;
+
 class AudioVisualiserDashboardTests final : public juce::UnitTest
 {
 public:
@@ -1270,10 +1313,10 @@ public:
         expectEquals (inkAlpha (*divider), 0, "Idle dividers leave the gap transparent");
         auto dividerPoint = host.getLocalPoint (divider, divider->getLocalBounds().getCentre());
         {
-            // JUCE checks the live desktop position when resolving mouse hover.
-            const auto originalPosition = juce::Desktop::getMousePosition();
-            juce::ScopeGuard restorePointer ([&] { juce::Desktop::setMousePosition (originalPosition); });
-            juce::Desktop::setMousePosition (host.localPointToGlobal (dividerPoint));
+            // Resolve JUCE's live hover check in the synthetic peer's coordinate space.
+            const auto originalPosition = host.getPosition();
+            juce::ScopeGuard restoreHost ([&] { host.setTopLeftPosition (originalPosition); });
+            host.setTopLeftPosition (juce::Desktop::getMousePosition() - dividerPoint);
             pointer (dividerPoint, false);
             expect (inkAlpha (*divider) > 0, "Hover reveals the resize handle");
         }

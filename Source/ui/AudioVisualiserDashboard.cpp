@@ -156,8 +156,7 @@ AudioVisualiserDashboard::~AudioVisualiserDashboard()
     stopTimer();
     cancelPendingUpdate();
     content.removeComponentListener (this);
-    for (auto* tools : { localTools.get(), navigationTools })
-        if (tools) { tools->onPageTap = {}; tools->setPanelActions ({}, {}, {}, {}); tools->setWindowCreationAction ({}); }
+    if (navigationTools) navigationTools->detachDashboard();
     tiles.clear();
     viewport.setViewedComponent (nullptr, false);
 }
