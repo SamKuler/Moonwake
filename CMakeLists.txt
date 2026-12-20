@@ -35,7 +35,7 @@ if (APPLE)
     set(MOONWAKE_NOW_PLAYING_SOURCE Source/app/MacNowPlayingBridge.mm)
     set(MOONWAKE_SYSTEM_PLAYBACK_SOURCE Source/audio/SystemPlayback_mac.mm Source/audio/SystemMediaAsset_mac.mm)
     set_source_files_properties(${MOONWAKE_SYSTEM_PLAYBACK_SOURCE} PROPERTIES COMPILE_FLAGS "-fobjc-arc")
-    set(MOONWAKE_DESKTOP_PLATFORM_SOURCES Source/app/DesktopIntegration.mm Source/app/MenuBarCaption_mac.mm Source/ui/AssociatedVideoWindow.mm)
+    set(MOONWAKE_DESKTOP_PLATFORM_SOURCES Source/app/DesktopIntegration.mm Source/ui/SessionBackupPrompt_mac.mm Source/app/MenuBarCaption_mac.mm Source/ui/AssociatedVideoWindow.mm)
     set_source_files_properties(${MOONWAKE_DESKTOP_PLATFORM_SOURCES} PROPERTIES COMPILE_FLAGS "-fobjc-arc")
     set(MOONWAKE_MAC_APP_SOURCES Source/ui/PlayerWindowMac.mm)
     set_source_files_properties(Source/app/MacNowPlayingBridge.mm Source/ui/PlayerWindowMac.mm Source/ui/NativeWindowAppearance.mm Source/audio/LiveAudioCapture_mac.mm
@@ -446,6 +446,7 @@ set(MOONWAKE_SOURCES
     Source/app/SupportDiagnostics.cpp
     Source/ui/HelpTopics.cpp
     Source/ui/HelpPanel.cpp
+    Source/ui/MainSupport.cpp
     ${MOONWAKE_MAC_SOURCES}
     ${MOONWAKE_NOW_PLAYING_SOURCE}
     ${MOONWAKE_MUSIC_SOURCE_FILES}
@@ -568,6 +569,7 @@ set(MOONWAKE_SOURCES
     Source/ui/PlaylistImportReview.cpp
     Source/ui/LibraryMetadataEditor.cpp
     Source/ui/SignalPath.cpp
+    Source/ui/MainDop.cpp
     Source/ui/SignalPathMenu.cpp
     Source/ui/settings/MusicDirectoriesPanel.cpp
     Source/ui/PlaylistGridComponent.cpp
@@ -1158,6 +1160,7 @@ add_executable(MoonwakeTests
         Source/ui/PlaylistImportReview.cpp
         Source/ui/LibraryMetadataEditor.cpp
         Source/ui/SignalPath.cpp
+        Source/ui/MainDop.cpp
         Source/ui/SignalPathMenu.cpp
         Source/ui/settings/MusicDirectoriesPanel.cpp
         Source/ui/PlaylistGridComponent.cpp
@@ -1180,6 +1183,7 @@ add_executable(MoonwakeTests
         Source/app/SupportDiagnostics.cpp
         Source/ui/HelpTopics.cpp
         Source/ui/HelpPanel.cpp
+        Source/ui/MainSupport.cpp
         Source/ui/MainListening.cpp
         Source/ui/OutputMixerComponent.cpp
         Source/ui/ConsoleKnob.cpp
@@ -1283,6 +1287,7 @@ add_executable(MoonwakeTests
         Tests/SignalPathTests.cpp
         Tests/SessionBackupTests.cpp
         Tests/ListeningStatsTests.cpp
+        Tests/LibraryMaintenanceTests.cpp
         Tests/CueSheetTests.cpp
         Tests/SpotifyPlaylistFileTests.cpp
         Tests/PlaylistModelTests.cpp
@@ -1309,6 +1314,7 @@ add_executable(MoonwakeTests
         Tests/SpatialMotionTests.cpp
         Tests/AppleSpatialMixerTests.cpp
         Tests/MonitorRendererTests.cpp
+        Tests/MonitorChainTests.cpp
         Tests/SpatialSpeakersTests.cpp
         Tests/SpatialUpmixTests.cpp
         Tests/SpatialBinauralTests.cpp

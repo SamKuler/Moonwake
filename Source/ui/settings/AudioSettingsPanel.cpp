@@ -1,7 +1,9 @@
 #include "AudioSettingsPanel.h"
+#include "ui/SkinMenu.h"
 
 #include "SettingsSkinContext.h"
 #include "ui/OutputLayoutMenu.h"
+#include "ui/OutputStageComponent.h"
 
 #include "audio/OutputLayout.h"
 
@@ -18,9 +20,12 @@ juce::StringArray channelNames (OutputLayout layout)
     return names;
 }
 
+constexpr int systemRate = 10001, sourceRate = 10002;
+constexpr int firstMonitorAction = 6;
+
 juce::String sampleRateLabel (double rate)
 {
-    return rate >= 1000.0 ? juce::String (rate / 1000.0, rate == 44100.0 ? 1 : 0) + " kHz"
+    return rate >= 1000.0 ? juce::String (rate / 1000.0, 3).trimCharactersAtEnd ("0").trimCharactersAtEnd (".") + " kHz"
                           : juce::String (rate, 0) + " Hz";
 }
 } // namespace
@@ -54,8 +59,8 @@ public:
 
     void setState (OutputLayout layoutToUse, const AudioDeviceSettingsView& settings)
     {
-        logicalLayout = layoutToUse;
-        names = channelNames (layoutToUse);
+        deviceLayout = layoutToUse;
+        names = settings.outputRouting.empty() ? juce::StringArray {} : channelNames (deviceLayout);
         outputs = settings.outputChannels;
         activeOutputs = settings.activeOutputChannels;
         routing = settings.outputRouting;
@@ -79,8 +84,8 @@ public:
         const auto editable = static_cast<bool> (onRouteChange);
         setName (editable ? "Output routing" : "Read-only output channel map");
         setDescription (editable
-            ? "Choose a physical output or disconnect each speaker using its output selector."
-            : "Shows how the selected multichannel layout maps to CoreAudio outputs.");
+            ? "Choose a physical output or disconnect each device channel using its output selector."
+            : "Shows how device channels map to CoreAudio outputs.");
         setWantsKeyboardFocus (false);
         setMouseClickGrabsKeyboardFocus (false);
         getViewport()->getViewedComponent()->setInterceptsMouseClicks (editable, editable);
@@ -245,12 +250,12 @@ private:
         void update (int index)
         {
             if (row != index || device != owner.deviceIdentifier
-                || layout != owner.logicalLayout || currentRouting != owner.routing)
+                || layout != owner.deviceLayout || currentRouting != owner.routing)
                 output.hidePopup();
             row = index;
             currentRouting = owner.routing;
             device = owner.deviceIdentifier;
-            layout = owner.logicalLayout;
+            layout = owner.deviceLayout;
             output.setTitle ("Output for " + owner.names[row]);
             output.setTooltip ("Choose the physical output for " + owner.names[row]);
             output.clear (juce::dontSendNotification);
@@ -346,7 +351,7 @@ private:
     std::vector<AudioDeviceOutputChannel> activeOutputs;
     std::vector<int> routing;
     juce::String deviceIdentifier;
-    OutputLayout logicalLayout = OutputLayout::stereo;
+    OutputLayout deviceLayout = OutputLayout::stereo;
 };
 
 AudioSettingsPanel::AudioSettingsPanel (PlayerController& controllerToUse,
@@ -360,7 +365,6 @@ AudioSettingsPanel::AudioSettingsPanel (PlayerController& controllerToUse,
     headingLabel.setTitle ("Audio and CoreAudio settings");
     headingLabel.setJustificationType (juce::Justification::centredLeft);
     playbackHeading.setText ("Playback", juce::dontSendNotification);
-    outputHeading.setText ("Output", juce::dontSendNotification);
 
     inputLabel.setText ("Audio source", juce::dontSendNotification);
     inputStatusLabel.setName ("Live input status");
@@ -395,19 +399,20 @@ AudioSettingsPanel::AudioSettingsPanel (PlayerController& controllerToUse,
     deviceLabel.setText ("Output device", juce::dontSendNotification);
     sampleRateFieldLabel.setText ("Sample rate", juce::dontSendNotification);
     bufferSizeLabel.setText ("Buffer size", juce::dontSendNotification);
-    channelLayoutLabel.setText ("Speaker layout", juce::dontSendNotification);
+    channelLayoutLabel.setText ("Mix layout", juce::dontSendNotification);
 
     deviceBox.setTextWhenNothingSelected ("Output device");
     sampleRateBox.setTextWhenNothingSelected ("Sample rate");
     bufferSizeBox.setTextWhenNothingSelected ("Buffer size");
-    channelLayoutBox.setTextWhenNothingSelected ("Channel layout");
+    channelLayoutBox.setTextWhenNothingSelected ("Mix layout");
 
     deviceBox.setTitle ("CoreAudio output device");
-    deviceConfigurationButton.setTitle ("Configure audio device");
-    deviceConfigurationButton.setTooltip ("Open this device's configuration application or Audio MIDI Setup.");
+    deviceConfigurationButton.setButtonText ("Output options");
+    deviceConfigurationButton.setTitle ("Output options");
+    deviceConfigurationButton.setTooltip ("Speaker and headphone monitoring, device profile, resampling, exclusive output and device settings.");
     sampleRateBox.setTitle ("Audio sample rate");
     bufferSizeBox.setTitle ("Audio buffer size");
-    channelLayoutBox.setTitle ("Multichannel output layout");
+    channelLayoutBox.setTitle ("Mix layout");
 
     deviceBox.onChange = [this] { applyDeviceSelection(); };
     sampleRateBox.onChange = [this] { applySampleRateSelection(); };
@@ -415,17 +420,72 @@ AudioSettingsPanel::AudioSettingsPanel (PlayerController& controllerToUse,
     channelLayoutBox.onChange = [this] { applyChannelLayoutSelection(); };
     deviceConfigurationButton.onClick = [this]
     {
-        const auto error = controller.openAudioDeviceConfiguration();
-        if (error.isNotEmpty()) reportStatus (error, true);
+        const auto device = controller.getAudioDeviceSettings();
+        const auto policy = controller.getOutputPolicy();
+        const auto saved = controller.hasDeviceProfile();
+        juce::PopupMenu menu;
+        menu.addSectionHeader (device.currentDevice + " · " + sampleRateLabel (device.currentSampleRate));
+        juce::PopupMenu monitoring;
+        monitoring.setLookAndFeel (&deviceConfigurationButton.getLookAndFeel());
+        addMonitoringChoices (monitoring, controller.getOutputLayout(), controller.getMonitorMode(),
+                              device.availableOutputChannels, firstMonitorAction, controller.getSpatialSettings().monitorBypassed,
+                              controller.isLiveInputSelected() && ! controller.isSpatialSourceAvailable());
+        menu.addSubMenu ("Speakers and headphones", std::move (monitoring));
+        menu.addSeparator();
+        menu.addItem (1, saved ? "Update device profile" : "Save as device profile", device.currentDeviceIdentifier.isNotEmpty());
+        if (saved) menu.addItem (2, "Stop restoring this profile");
+        menu.addSeparator();
+        menu.addItem (3, "High-quality resampling", true, policy.highQuality);
+       #if JUCE_MAC
+        menu.addItem (4, "Exclusive output during playback", ! controller.isLiveInputSelected(), policy.exclusive);
+       #endif
+        menu.addSeparator();
+        menu.addItem (5, juce::String::fromUTF8 ("Configure audio device…"));
+        SkinMenu::show (std::move (menu), juce::PopupMenu::Options().withTargetComponent (&deviceConfigurationButton),
+            [this, owner = juce::Component::SafePointer<juce::TextButton> (&deviceConfigurationButton),
+             uid = device.currentDeviceIdentifier] (int action)
+        {
+            if (! owner || ! owner->isEnabled() || action == 0) return;
+            if (uid != controller.getAudioDeviceSettings().currentDeviceIdentifier)
+                return reportStatus ("The output device changed. Open its options again.", true);
+            juce::String message, error;
+            if (action == 1)
+            {
+                error = controller.rememberDeviceProfile().getErrorMessage();
+                message = "Output, mix and playback settings will be restored when you switch to this device.";
+            }
+            else if (action == 2)
+            {
+                controller.forgetDeviceProfile();
+                message = "Automatic restore turned off. The listening preset is still available.";
+            }
+            else if (action == 5) error = controller.openAudioDeviceConfiguration();
+            else if (action >= firstMonitorAction)
+            {
+                const auto mode = static_cast<MonitorMode> (action - firstMonitorAction);
+                if (onMixChange) return onMixChange (controller.mixForMonitor (mode), mode);
+                error = controller.setMonitorMode (mode);
+                message = controller.getLastStatusMessage();
+            }
+            else
+            {
+                auto next = controller.getOutputPolicy();
+                if (action == 3) next.highQuality = ! next.highQuality;
+                if (action == 4) next.exclusive = ! next.exclusive;
+                error = controller.setOutputPolicy (next);
+            }
+            refresh();
+            if (error.isNotEmpty() || message.isNotEmpty()) reportStatus (error.isNotEmpty() ? error : message, error.isNotEmpty());
+        });
     };
     routing->setRouteChangeCallback ([this] (const std::vector<int>& requestedRouting,
                                            const juce::String& device, OutputLayout layout)
     {
         if (controller.getAudioDeviceSettings().currentDeviceIdentifier != device
-            || controller.getViewState().outputLayout != layout)
+            || controller.getDeviceOutputLayout() != layout)
         {
             refresh();
-            reportStatus ("The output device or speaker layout changed. Choose the output again.", true);
+            reportStatus ("The output device or port layout changed. Choose the output again.", true);
             return;
         }
         const auto error = controller.setOutputRouting (requestedRouting);
@@ -543,9 +603,15 @@ void AudioSettingsPanel::refresh()
     sampleRateBox.clear (juce::dontSendNotification);
     for (int index = 0; index < availableSampleRates.size(); ++index)
         sampleRateBox.addItem (sampleRateLabel (availableSampleRates[index]), index + 1);
-    sampleRateBox.setSelectedItemIndex (
-        availableSampleRates.indexOf (settings.currentSampleRate),
-        juce::dontSendNotification);
+    sampleRateBox.addSeparator();
+    sampleRateBox.addItem ("System", systemRate);
+    sampleRateBox.addItem ("Match source", sourceRate);
+    const auto mode = controller.getOutputPolicy().mode;
+    const auto selectedRate = mode == SampleRateMode::system ? systemRate
+        : mode == SampleRateMode::matchSource ? sourceRate : availableSampleRates.indexOf (settings.currentSampleRate) + 1;
+    sampleRateBox.setSelectedId (selectedRate, juce::dontSendNotification);
+    sampleRateBox.setTooltip (viewState.sampleRatePolicyStatus + " · " + sampleRateLabel (settings.currentSampleRate)
+        + ". Select a rate to keep it fixed.");
 
     availableBufferSizes = settings.bufferSizes;
     bufferSizeBox.clear (juce::dontSendNotification);
@@ -556,18 +622,32 @@ void AudioSettingsPanel::refresh()
         availableBufferSizes.indexOf (settings.currentBufferSize),
         juce::dontSendNotification);
 
-    updateOutputLayoutMenu (channelLayoutBox, settings.availableOutputChannels, "channels");
-    channelLayoutBox.setSelectedId (static_cast<int> (viewState.outputLayout) + 1, juce::dontSendNotification);
-    channelLayoutBox.setTooltip ("Speaker layout; this device provides "
-        + juce::String (settings.availableOutputChannels) + " output channels.");
-    channelMap->setState (viewState.outputLayout, settings);
-    routing->setState (viewState.outputLayout, settings);
+    lastMixLayout = viewState.outputLayout;
+    lastMonitorMode = viewState.monitorMode;
+    updateOutputLayoutMenu (channelLayoutBox, mixLayoutCapacity (settings.availableOutputChannels, lastMonitorMode), "channels");
+    channelLayoutBox.setSelectedId (static_cast<int> (lastMixLayout) + 1, juce::dontSendNotification);
+    const auto headphones = lastMonitorMode != MonitorMode::speakers;
+    lastMonitorBypass = headphones && controller.getSpatialSettings().monitorBypassed;
+    const auto route = OutputStageComponent::monitorDescription (viewState, lastMonitorBypass);
+    const auto heading = viewState.systemPlaybackActive ? juce::String ("Output") : juce::String::fromUTF8 ("Output · ") + route;
+    outputHeading.setText (heading, juce::dontSendNotification);
+    outputHeading.setTooltip (heading);
+    channelLayoutBox.setTooltip (viewState.systemPlaybackActive ? "System playback controls the output format."
+        : lastMonitorBypass ? route + "\nResume headphone rendering in Spatial > Monitor."
+        : lastMonitorMode == MonitorMode::before ? "HRTF feeds a stereo mixer. Choose a mix-first headphone mode for more channels."
+        : headphones ? route + "\nChoose Direct output for speaker calibration."
+        : "Choose a mix for the device's " + juce::String (settings.availableOutputChannels)
+            + " outputs. For headphones, choose Monitoring in Output options.");
+    channelMap->setState (viewState.deviceOutputLayout, settings);
+    routing->setState (viewState.deviceOutputLayout, settings);
     refreshLiveInputStatus();
 }
 
 void AudioSettingsPanel::refreshLiveInputStatus()
 {
-    if (lastDeviceRevision != controller.getAudioDeviceConfigurationRevision())
+    if (lastDeviceRevision != controller.getAudioDeviceConfigurationRevision()
+        || lastMixLayout != controller.getOutputLayout() || lastMonitorMode != controller.getMonitorMode()
+        || (lastMonitorMode != MonitorMode::speakers && lastMonitorBypass != controller.getSpatialSettings().monitorBypassed))
     {
         refresh();
         return;
@@ -606,9 +686,11 @@ void AudioSettingsPanel::refreshSystemPlaybackStatus()
     const auto liveInput = controller.isLiveInputSelected();
     const auto active = controller.isSystemPlaybackActive();
     const juce::String description = ! supported ? "System playback is unavailable on this platform."
+        : liveInput && lastMonitorBypass ? "Live input uses Moonwake's effects. Headphone rendering is bypassed."
+        : liveInput && lastMonitorMode != MonitorMode::speakers ? "Live input uses Moonwake's effects and headphone monitoring."
         : liveInput ? "Live input uses Moonwake's effects, speaker routing and calibration."
-        : active ? "The system manages audio format. Effects, speaker routing and calibration are bypassed."
-        : "Play music through the system, bypassing effects, speaker routing and calibration.";
+        : active ? "The system manages audio format. Effects, monitoring, routing and calibration are bypassed."
+        : "Play music through the system, bypassing effects, monitoring, routing and calibration.";
     systemPlaybackToggle.getToggleStateValue() = controller.isSystemPlaybackEnabled();
     systemPlaybackToggle.setEnabled (supported && ! liveInput);
     systemPlaybackToggle.setToggleState (controller.isSystemPlaybackEnabled(), juce::dontSendNotification);
@@ -651,6 +733,16 @@ void AudioSettingsPanel::applySampleRateSelection()
 {
     if (refreshing)
         return;
+    const auto selected = sampleRateBox.getSelectedId();
+    if (selected == systemRate || selected == sourceRate)
+    {
+        auto policy = controller.getOutputPolicy();
+        policy.mode = selected == sourceRate ? SampleRateMode::matchSource : SampleRateMode::system;
+        const auto result = controller.setOutputPolicy (policy);
+        refresh();
+        if (result.isNotEmpty()) reportStatus (result, true);
+        return;
+    }
     const auto index = sampleRateBox.getSelectedItemIndex();
     if (! juce::isPositiveAndBelow (index, availableSampleRates.size()))
         return;
@@ -683,7 +775,9 @@ void AudioSettingsPanel::applyChannelLayoutSelection()
         refresh();
         return;
     }
-    const auto error = controller.setOutputLayout (static_cast<OutputLayout> (selectedId - 1));
+    const auto layout = static_cast<OutputLayout> (selectedId - 1);
+    if (onMixChange) return onMixChange (layout, controller.getMonitorMode());
+    const auto error = controller.setOutputLayout (layout);
     refresh();
     reportStatus (error.isNotEmpty() ? error : controller.getLastStatusMessage(),
                   error.isNotEmpty());

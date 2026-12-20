@@ -1,6 +1,7 @@
 #pragma once
 
 #include "app/PlayerController.h"
+#include "audio/MonitorMode.h"
 #include "skin/SkinComponentBindings.h"
 #include "ui/JuceSkinAdapter.h"
 
@@ -19,6 +20,7 @@ public:
 
     void refresh();
     void refreshLiveInputStatus();
+    std::function<void (OutputLayout, MonitorMode)> onMixChange;
     void setStatusCallback (StatusCallback);
     void addTo (juce::Component&);
     void bind (SkinComponentBindings&, SkinValidationReport&);
@@ -44,6 +46,9 @@ private:
     void applyInputSelection();
     void refreshSystemPlaybackStatus();
     uint64_t lastDeviceRevision = 0;
+    OutputLayout lastMixLayout = OutputLayout::stereo;
+    MonitorMode lastMonitorMode = MonitorMode::speakers;
+    bool lastMonitorBypass = false;
     void applyDeviceSelection();
     void applySampleRateSelection();
     void applyBufferSizeSelection();

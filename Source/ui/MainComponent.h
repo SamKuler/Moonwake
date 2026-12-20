@@ -8,6 +8,7 @@
 #include "app/AutoSaveScheduler.h"
 #include "library/LibraryFilter.h"
 #include "library/LibraryImportService.h"
+#include "app/LibraryFileAccess.h"
 #include "state/StateSaveService.h"
 #include "state/StateRestoreService.h"
 #include "AlbumArtworkComponent.h"
@@ -24,6 +25,8 @@
 #include "DesktopLyricsWindow.h"
 #include "app/DesktopIntegration.h"
 #include "app/VideoAssociations.h"
+#include "HelpPanel.h"
+#include "state/SessionBackup.h"
 #if JUCE_MAC
  #include "AssociatedVideoWindow.h"
 #endif
@@ -35,6 +38,7 @@
 #include "SkinFallbackDiagnostic.h"
 #include "SkinLayoutHost.h"
 #include "StatusFeedback.h"
+#include "NotificationLabel.h"
 #include "UiValueAnimation.h"
 #include "SkinEffectChainViewport.h"
 #include "SkinTableListBox.h"
@@ -47,6 +51,8 @@
 #include "ui/settings/MusicDirectoriesPanel.h"
 #include "ui/JuceSkinAdapter.h"
 #include "ui/PlaybackMetadataLabel.h"
+#include "ui/SignalPathMenu.h"
+#include "ui/SignalPath.h"
 #include "ui/settings/AudioSettingsPanel.h"
 #include "ui/settings/PluginSettingsPanel.h"
 #include "ui/settings/SkinLibraryPanel.h"
@@ -54,6 +60,8 @@
 #include "ui/settings/DailyListeningSettingsPanel.h"
 
 #include <atomic>
+#include <future>
+#include <limits>
 #include <memory>
 
 class MainComponent final : public juce::Component,
@@ -88,7 +96,16 @@ public:
     void showSettings (SettingsSection section = SettingsSection::audio);
     bool isPlaybackActionEnabled (DesktopAction action) const;
     void performPlaybackAction (DesktopAction action) { performDesktopAction (action); }
+   #if JUCE_MAC
+    void chooseSessionBackup (bool importing, SessionBackup::Scope = SessionBackup::Scope::session);
+   #endif
     void checkForUpdates();
+    void copyAudioDiagnostics();
+    void showHelp (std::optional<HelpTopics::Id> topic = {}, bool welcome = false);
+    void exportDiagnostics();
+    void checkSignalPath();
+    juce::String selectedSystemPlayer() const { return systemNowPlayingService.selectedPlayer(); }
+    void chooseSystemPlayer (const juce::String&);
     void showVideoOptions();
     void showTransitionOptions();
     void showStatus (const juce::String&, bool isError = false);
@@ -106,7 +123,9 @@ public:
     std::function<void()> onRestoreRequested, onMiniSizeChanged;
     std::function<void (bool)> onAppearanceChanged;
 private:
+    uint64_t playerRequest = 0;
     friend class ConsoleMixerTests;
+    friend class HelpPanelTests;
     MainComponent (std::unique_ptr<IAudioDeviceBackend>, std::unique_ptr<NowPlayingBridge>);
     class EffectSlotRow;
     void refreshConsole();
@@ -120,8 +139,15 @@ private:
     void performDesktopAction (DesktopAction);
     void refreshDesktopSkin();
     juce::String currentVideoKey() const;
+   #if JUCE_MAC
+    std::optional<VideoAssociation> currentVideoAssociation (const juce::String& key) const;
+    void performVideoAction (const juce::String& key, ConsoleMixerComponent::VideoAction);
+    void updateVideo (bool reveal = false);
+    juce::String automaticVideoOccurrence;
+   #endif
     void darkModeSettingChanged() override;
     void refreshLyricsTrack();
+    void updateLyricsPlayback();
     void updateLyricsControls();
     [[nodiscard]] bool canSeekLyrics() const;
     struct LyricsPlaybackPosition
@@ -129,6 +155,12 @@ private:
         juce::String trackId;
         std::optional<double> seconds;
         double endSeconds = 0.0;
+
+        // LyricsDocument treats non-finite positions as having no active cue.
+        double displaySeconds (double offset = 0.0) const
+        {
+            return seconds ? *seconds + offset : -std::numeric_limits<double>::infinity();
+        }
     };
     LyricsPlaybackPosition lyricsPlaybackPosition (double offsetSeconds = 0.0);
     double systemPlaybackPosition (const SystemNowPlayingSnapshot&);
@@ -143,12 +175,22 @@ private:
     [[nodiscard]] SkinLayoutState layoutState() const;
     [[nodiscard]] bool isSystemMediaPending() const;
     void reloadLyrics (bool refreshOnline = false);
+    void selectSystemLyricsSource (LyricsService::SystemSource);
     void applyLyricsResult (const juce::String& key, LyricsLoadResult, uint64_t offsetRevision);
     LyricsService::LoadCallback lyricsActionCallback (const TrackItem&);
     void showLyricsActions();
     void showMiniOptions();
     void showArtworkActions();
+    void applyArtworkPresentation (ArtworkStyle, ArtworkPresentation);
     void showSourceEffects (juce::Component&);
+    SignalPath::Inputs signalInputs (const PlayerViewState&);
+    void showSignalPath (juce::Component&);
+    juce::PopupMenu signalResetMenu (juce::Component&);
+    void appendDopActions (juce::PopupMenu&, juce::Component&, const PlayerViewState&, const TrackItem*);
+    void confirmDop (juce::Component&, const DopOutput::Device&, const juce::String& trackId);
+    DopOutput::Progress pollDop (PlayerViewState&);
+    void reportDopAction (juce::String);
+    juce::String dopTrackId, dopDeviceName;
     juce::PopupMenu sourceEffectsMenu (juce::Component&);
     void applySourceEffects (SourceEffects);
     void updateSourceEffects();
@@ -176,7 +218,8 @@ private:
 
     void chooseFiles();
     void choosePlaylistImport();
-    void choosePlaylistExport (std::vector<TrackItem>);
+    void choosePlaylistExport (std::vector<TrackItem>, int format = 0);
+    std::unique_ptr<juce::Component> playlistReview;
     void chooseTrackRelocation (juce::String);
     void choosePlaylistArtwork (juce::String);
     void setQueueOpen (bool, bool updateLayout = true);
@@ -237,6 +280,10 @@ private:
     [[nodiscard]] juce::File getStateFile() const;
     [[nodiscard]] juce::File getPluginListFile() const;
 
+   #if JUCE_MAC && MOONWAKE_DISTRIBUTION_APPSTORE
+    LibraryFileAccess libraryFileAccess { getStateDirectory().getChildFile ("LibraryAccess.plist") };
+    void rememberFileAccess (const juce::File&);
+   #endif
     PlayerController controller;
     NowPlayingCoordinator nowPlayingCoordinator;
     SystemNowPlayingService systemNowPlayingService;
@@ -261,6 +308,16 @@ private:
     SkinRenderer skinRenderer;
     std::shared_ptr<SkinSession> appliedSkinSession;
     JuceSkinAdapter skinAdapter;
+    void closeHelp();
+    void performHelpAction (HelpPanel::Action);
+    std::unique_ptr<HelpWindow> helpWindow;
+    juce::Component::SafePointer<juce::Component> focusBeforeHelp;
+    std::unique_ptr<juce::FileChooser> diagnosticsChooser;
+   #if JUCE_MAC && ! MOONWAKE_DISTRIBUTION_APPSTORE
+    std::unique_ptr<juce::FileChooser> sourceGuideChooser;
+   #endif
+    std::future<void> diagnosticsJob;
+    bool diagnosticsBusy = false;
     AudioSettingsPanel audioSettingsPanel;
     LoudnessControls loudnessControls { controller };
     PluginSettingsPanel pluginSettingsPanel;
@@ -272,10 +329,18 @@ private:
     MusicSourcesPanel musicSourcesPanel { controller.musicSources(), skinAdapter, musicDirectoriesPanel };
     uint64_t sourceViewRevision = 0;
     juce::String contentTrackId, contentArtworkUrl, contentManualArtwork, artworkDependency, lyricsDependency;
-    juce::File currentSourceCover;
+    juce::File currentCoverFile;
+    juce::Image currentCoverPreview;
     void refreshSourceContent (const TrackItem*, bool sourcesChanged);
     std::unique_ptr<SmartPlaylistEditor> smartPlaylistEditor;
     bool hasAppliedSkinLayout = false;
+   #if JUCE_MAC
+    void promptForBackupPassword (bool importing, const juce::File&, SessionBackup::Scope);
+    void runSessionBackup (bool importing, const juce::File&, const juce::String& password, SessionBackup::Scope);
+    std::unique_ptr<juce::FileChooser> backupChooser;
+    std::future<void> backupJob;
+    bool backupBusy = false;
+   #endif
     std::unique_ptr<juce::FileChooser> fileChooser;
     std::vector<std::unique_ptr<EffectSlotRow>> effectRows, floatingRows;
     ConsoleChannelId displayedEffectChannel, browserChannel;
@@ -332,7 +397,7 @@ private:
     juce::TextButton systemPlayPauseButton { "Play source player" };
     juce::TextButton systemNextButton { "Next in source player" };
     juce::Slider systemSeekSlider;
-    juce::Label systemTimeLabel;
+    SignalPath::Link systemTimeLabel;
     juce::ToggleButton systemShuffleButton { "Shuffle source player" };
     juce::TextButton systemRepeatButton { "Repeat source player" };
     juce::ToggleButton shuffleButton { "Shuffle" };
@@ -342,7 +407,13 @@ private:
     juce::TextButton queueToggleButton { "Play Queue" };
     juce::TextButton queueOpenButton { "Up Next" };
     juce::TextButton repeatButton { "Repeat off" };
-    juce::ComboBox outputLayoutBox;
+    juce::ComboBox outputLayoutBox, monitoringBox;
+    juce::Label mixLabel { {}, "Mix" }, monitorLabel { {}, "Speakers" };
+    juce::Component consoleViews;
+    std::optional<MonitorMode> lastMonitorMode;
+    int lastMonitorCapacity = -1;
+    bool lastMonitorBypass = false, lastHardwareInput = false;
+    void requestMix (OutputLayout, MonitorMode);
     std::optional<RepeatMode> lastSyncedRepeatMode;
     std::optional<OutputLayout> lastSyncedOutputLayout;
     juce::Label titleLabel;
@@ -353,17 +424,17 @@ private:
     juce::Label emptyQueueLabel;
     PlaybackMetadataLabel nowPlayingLabel;
     juce::Label trackMetaLabel;
-    juce::Label artworkMetaLabel;
+    SignalPath::Link artworkMetaLabel;
     juce::Label effectsSummaryLabel;
     juce::Label settingsTitleLabel;
     juce::Label calibrationTitleLabel;
     juce::Label emptyRackLabel, effectsSystemPlaybackLabel, outputUnavailableLabel, visualizerUnavailableLabel;
     bool showingSystemPlayback = false;
-    juce::Label deviceStatusLabel;
+    SignalPath::Link deviceStatusLabel;
     juce::TextButton sourceStatus, sourceBypass { "Off" }, artworkSourceStatus, artworkSourceBypass { "Off" };
     juce::Label volumeLabel;
     juce::Label volumeValueLabel;
-    juce::Label timeLabel;
+    SignalPath::Link timeLabel;
     juce::Label liveSignalLabel, liveStatusLabel, liveOutputLabel;
     bool liveProcessing = false;
     OutputLayout liveOutputLayout = OutputLayout::stereo;
@@ -373,12 +444,14 @@ private:
     SkinTableListBox playlistTable;
     juce::Label effectRackTitleLabel, outputTitleLabel, appearanceHeading, themeHeading, appearanceModeLabel;
     juce::ComboBox appearanceModeBox, themeAccentBox;
+    juce::Label collectionLayoutLabel;
+    juce::ComboBox collectionLayoutBox;
     juce::Label themeAccentLabel;
     juce::TextButton themeAccentCustomButton { "Custom..." };
     std::unique_ptr<juce::DocumentWindow> themeColourWindow;
     void setThemeAccentColour (juce::Colour);
     void showThemeColourPicker();
-    juce::Label statusLabel;
+    NotificationLabel statusLabel;
     std::function<void (const juce::String&)> copyStatusText = juce::SystemClipboard::copyTextToClipboard;
     struct StatusActionsButton final : juce::TextButton
     {
@@ -404,6 +477,7 @@ private:
     OutputMixerComponent outputMixer;
     ConsoleMixerComponent consoleMixer { controller };
     SpeakerRoomComponent speakerRoom { consoleMixer };
+    void layoutSpatialView();
     ConsoleInspectorComponent consoleInspector { controller };
     juce::TextButton addConsoleChannel { "Channel" }, consoleRacks { "Racks" };
     juce::ComboBox effectsChannel;
@@ -419,7 +493,7 @@ private:
     std::unique_ptr<AssociatedVideoWindow> associatedVideo;
    #endif
     std::unique_ptr<juce::FileChooser> videoChooser;
-    AudioVisualiserFeed visualizerFeed { controller.getVisualiser(), &controller.getInputVisualiser() };
+    AudioVisualiserFeed visualizerFeed { controller.getVisualiser(), &controller.getInputVisualiser(), &controller.getMonitorVisualiser() };
     AudioVisualiserToolbar visualizerTools { visualizerFeed, skinAdapter };
     AudioVisualiserDashboard visualizerView { visualizerFeed, skinAdapter, &visualizerTools };
     AudioVisualiserWindows visualizerWindows { visualizerFeed, skinRenderer };
@@ -427,7 +501,9 @@ private:
     juce::TextButton artworkActionsButton { "Artwork options" };
     juce::TextButton fullscreenButton, miniButton, restorePlayerButton, pinPlayerButton, appearanceButton;
     PlaybackMetadataLabel nowPlayingArtistLabel;
-    juce::Label nowPlayingAlbumLabel, nowPlayingFormatLabel, nowPlayingPositionLabel;
+    juce::Label nowPlayingAlbumLabel, nowPlayingPositionLabel;
+    SignalPath::Link nowPlayingFormatLabel;
+    juce::String favouriteLibraryId, favouriteSessionIdentity;
     juce::ToggleButton nowPlayingFavourite { "Favourite" };
     std::array<juce::TextButton, listeningViewNames.size()> listeningViewButtons;
     std::array<juce::TextButton, settingsSectionNames.size()> settingsSectionButtons;

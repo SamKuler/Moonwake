@@ -1,5 +1,6 @@
 #include "app/PlayerController.h"
 #include "fixtures/LibraryAudioBackend.h"
+#include "fixtures/SystemAudioFeed.h"
 #include "fixtures/WavServer.h"
 #include "fixtures/TemporaryDirectoryCleanup.h"
 #include <juce_audio_formats/juce_audio_formats.h>
@@ -126,6 +127,51 @@ public:
         expect (player.isSystemPlaybackActive());
         expectWithinAbsoluteError (player.getCurrentPositionSeconds(), 4.0, 0.0001);
         expect (! player.isPlaying());
+
+        beginTest ("Switching a saved loop follows the system input clock and a spatial reset keeps its library");
+        {
+            SystemAudioFeed feed;
+            auto backend = std::make_unique<LibraryAudioBackend>();
+            auto& device = *backend;
+            PlayerController live (std::move (backend));
+            expect (live.selectAudioInput (moonwake::live::systemAudioDeviceID).isEmpty());
+            if (! live.setPlaying (true)) { expect (false, live.getLastStatusMessage()); return; }
+            Spatial::Settings scene;
+            scene.mode = Spatial::Mode::point;
+            scene.period = 4;
+            scene.path[0] = { -65.f, 10.f, 1.f };
+            scene.path[1] = { -130.f, 25.f, 1.5f };
+            scene.pathSize = 2;
+            live.setSpatialSettings (scene);
+            expect (live.saveSpatialPathPreset ("Sweep").wasOk());
+            const auto pathId = live.currentSpatialPathPresetId();
+            scene.motion = Spatial::Motion::custom;
+            scene.path[0].azimuth = 45.f;
+            scene.path[1].azimuth = 105.f;
+            scene.period = 12;
+            live.setSpatialSettings (scene);
+            const auto attachments = device.callbackAttachments;
+            juce::AudioBuffer<float> pcm (2, 256);
+            feed.push (8);
+            for (int i = 0; i < 64; ++i)
+            {
+                feed.push();
+                device.render (pcm);
+            }
+            const auto time = live.spatialPositionSeconds();
+            const auto before = Spatial::at (scene, time);
+            expect (time > Spatial::pathEntryDuration && live.applySpatialPathPreset (pathId).wasOk());
+            const auto after = live.getSpatialSettings();
+            expectEquals (after.pathEntry, time);
+            expect (Spatial::at (after, time) == before);
+            expect (Spatial::at (after, time + Spatial::pathEntryDuration).azimuth < 0.f);
+            expect (live.canResetStage (PlayerController::StageReset::spatial));
+            expect (live.resetStage (PlayerController::StageReset::spatial).wasOk());
+            expect (live.getSpatialSettings().mode == Spatial::Mode::direct && live.getSpatialSettings().pathSize == 0);
+            expect (live.applySpatialPathPreset (pathId).wasOk() && live.getSpatialSettings().mode == Spatial::Mode::point);
+            expectEquals (device.callbackAttachments, attachments);
+            expect (live.setPlaying (false));
+        }
 
 #if JUCE_MAC
         beginTest ("Unknown duration keeps its pending seek and source refresh stays on the native path");

@@ -234,6 +234,133 @@ public:
         }, false);
         expectEquals (master.size(), 1);
         expect (player.retainChannelPluginForEditor ("master", siblingId) == sibling);
+
+        beginTest ("Resetting one strip preserves inserts, sends, routing, the other strips and Master");
+        using Part = PlayerController::ChannelReset;
+        const auto bus = player.createVirtualChannel (ConsoleBusRole::aux, ConsoleBusFormat::stereo, "Room");
+        const auto mixBus = player.createVirtualChannel (ConsoleBusRole::group, ConsoleBusFormat::stereo);
+        expect (player.setChannelOutputRoute ("speaker.L", { mixBus }).wasOk());
+        ConsoleSendState reverb;
+        reverb.targetChannelId = bus;
+        reverb.gainDb = -8;
+        expect (player.addChannelSend ("speaker.L", reverb).wasOk());
+        expect (player.setChannelMix ("speaker.R", -3, false, false, false).wasOk());
+        expect (player.setChannelMix (bus, -5, true, false, false).wasOk());
+        expect (player.resetChannel (bus, Part::strip).wasOk());
+        expect (player.getConsoleState().findChannel (bus)->soloSafe);
+        OutputEqualizer boost;
+        boost.bands[2].gainDb = 4;
+        const auto beforeReset = device->callbackAttachments;
+        expect (player.setChannelPre ("speaker.L", -8, true).wasOk());
+        expect (player.setChannelMix ("speaker.L", -11, true, false, true).wasOk());
+        expect (player.setChannelEqualizer ("speaker.L", boost).wasOk());
+        expect (player.resetChannel ("speaker.L", Part::equalizer).wasOk());
+        expect (! player.canResetChannel ("speaker.L", Part::equalizer));
+        expect (player.getConsoleState().findChannel ("speaker.L")->muted);
+        expect (player.setChannelEqualizer ("speaker.L", boost).wasOk());
+        expect (player.resetChannel ("speaker.L", Part::strip).wasOk());
+        const auto& clean = *player.getConsoleState().findChannel ("speaker.L");
+        expect (clean.equalizer == OutputEqualizer {} && ! clean.polarityInverted && ! clean.muted && ! clean.soloSafe);
+        expectEquals (clean.faderDb, 0.f);
+        expectEquals (clean.trimDb, 0.f);
+        expectEquals (clean.outputRoute.targetChannelId, mixBus);
+        expect (clean.sends.size() == 1 && clean.sends.front().targetChannelId == bus);
+        expectEquals (player.getConsoleState().findChannel ("speaker.R")->faderDb, -3.f);
+        expectEquals (device->callbackAttachments, beforeReset);
+        const auto revision = player.getStateRevision();
+        expect (player.resetChannel ("speaker.L", Part::strip).wasOk());
+        expect (player.getStateRevision() == revision);
+        expect (player.resetChannel ("speaker.L", Part::routing).wasOk());
+        const auto& routed = *player.getConsoleState().findChannel ("speaker.L");
+        expect (routed.sends.empty() && routed.outputRoute.targetChannelId == "master");
+        expect (player.retainChannelPluginForEditor ("speaker.L", leftId) == oldLeft);
+        expect (player.retainChannelPluginForEditor ("master", siblingId) == sibling);
+
+        beginTest ("Clearing a chain removes its audio graph and cancels unfinished additions to that chain");
+        await ([&] (auto cb)
+        {
+            player.addPluginToChannelAsync ("speaker.L", adaptable, cb);
+            expect (player.resetChannel ("speaker.L", Part::inserts).wasOk());
+        }, false);
+        expect (player.getConsoleState().findChannel ("speaker.L")->inserts.isEmpty());
+        expect (player.retainChannelPluginForEditor ("speaker.L", leftId) == nullptr);
+        expect (player.retainChannelPluginForEditor ("master", siblingId) == sibling);
+        expect (player.resetChannel ("master", Part::inserts).wasOk());
+        expect (player.retainChannelPluginForEditor ("master", siblingId) == nullptr);
+        expect (! player.canResetChannel ("master", Part::routing));
+
+        beginTest ("Stage resets preserve unrelated source controls, speaker positions and volume");
+        using Stage = PlayerController::StageReset;
+        SourceEffects fx;
+        fx.enabled = fx.vinyl.fast = true;
+        fx.tape.speed = -4;
+        player.setSourceEffects (fx);
+        player.setVolume (.31);
+        player.setLoudnessPreferences ({ LoudnessMode::album, -14., false });
+        player.setSongTransitionSettings ({ SongTransitionMode::crossfade, 6, 4 });
+        auto field = player.getSpatialSettings();
+        field.mode = Spatial::Mode::pair;
+        field.headphones = true;
+        field.yaw = 28;
+        field.map (OutputLayout::stereo, true).assign (0, 1);
+        player.setSpatialSettings (field);
+        expect (player.resetStage (Stage::speed).wasOk());
+        expect (! player.getSourceEffects().enabled && ! player.getSourceEffects().vinyl.fast);
+        expectEquals (player.getSourceEffects().tape.speed, -4.f);
+        expect (player.getSpatialSettings().headphones);
+        expect (player.resetStage (Stage::spatial).wasOk());
+        const auto cleared = player.getSpatialSettings();
+        expect (cleared.mode == Spatial::Mode::direct && ! cleared.headphones);
+        expect (cleared.virtualRooms == field.virtualRooms);
+        expect (player.getLoudnessPreferences().mode == LoudnessMode::album);
+        expect (player.resetStage (Stage::normalization).wasOk());
+        expect (player.getLoudnessPreferences().mode == LoudnessMode::off);
+        expect (player.getSongTransitionSettings().mode == SongTransitionMode::crossfade);
+        expect (player.resetStage (Stage::transitions).wasOk());
+        expect (player.getSongTransitionSettings() == SongTransitionSettings {});
+        expectWithinAbsoluteError (player.getViewState().volume, .31, .00001);
+
+        beginTest ("Monitor checks, playback volume, room calibration and rate options reset independently");
+        player.setMasterDim (true);
+        player.setMasterMonoCheck (true);
+        player.setLoudnessComparisonEnabled (true);
+        expect (player.setOutputCalibration ({ juce::AudioChannelSet::left, -3, 10, true }).wasOk());
+        expect (player.resetStage (Stage::monitor).wasOk());
+        expect (! player.isMasterDim() && ! player.isMasterMonoCheck());
+        expect (player.getLoudnessComparisonStatus().enabled);
+        expect (player.resetStage (Stage::levelMatch).wasOk());
+        expect (! player.getLoudnessComparisonStatus().enabled);
+        expect (player.canResetStage (Stage::calibration));
+        expect (player.resetStage (Stage::calibration).wasOk());
+        expect (! player.canResetStage (Stage::calibration));
+        expectWithinAbsoluteError (player.getViewState().volume, .31, .00001);
+        expect (player.resetStage (Stage::volume).wasOk());
+        expectWithinAbsoluteError (player.getViewState().volume, PlayerAppState {}.volume, .00001);
+        expect (player.setOutputPolicy ({ SampleRateMode::fixed, true, false }).isEmpty());
+        expect (player.resetStage (Stage::ratePolicy).wasOk());
+        expect (player.getOutputPolicy().mode == SampleRateMode::system && player.getOutputPolicy().highQuality);
+        expect (player.resetStage (Stage::resampling).wasOk());
+        expect (player.getOutputPolicy() == OutputPolicy {});
+
+        beginTest ("Port and strip resets respect the current layout and ignore dormant speakers");
+        for (auto layout : { OutputLayout::stereo, OutputLayout::fiveOne, OutputLayout::fiveOneTwo,
+                             OutputLayout::sevenOneTwo, OutputLayout::nineOneSix })
+        {
+            expect (player.setOutputLayout (layout).isEmpty());
+            const auto outputs = toAudioChannelSet (layout);
+            const auto id = consoleSpeakerId (outputs.getTypeOfChannel (outputs.size() - 1));
+            expect (player.setChannelPre (id, -5, true).wasOk());
+            auto ports = player.getAudioDeviceSettings().outputRouting;
+            if (ports.size() != static_cast<size_t> (outputs.size())) { expect (false); continue; }
+            std::swap (ports.front(), ports.back());
+            expect (player.setOutputRouting (ports).isEmpty());
+            expect (player.resetChannel (id, Part::strip).wasOk());
+            expect (player.getAudioDeviceSettings().outputRouting == ports);
+            expect (player.resetStage (Stage::outputPorts).wasOk());
+            const auto restored = player.getAudioDeviceSettings().outputRouting;
+            for (int i = 0; i < outputs.size(); ++i) expectEquals (restored.at (static_cast<size_t> (i)), i);
+            if (layout == OutputLayout::stereo) expect (player.resetChannel (center, Part::strip).failed());
+        }
     }
 };
 

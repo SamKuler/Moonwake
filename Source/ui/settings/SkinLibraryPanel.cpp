@@ -1,4 +1,5 @@
 #include "SkinLibraryPanel.h"
+#include "ui/SkinMenu.h"
 
 #include "SettingsSkinContext.h"
 
@@ -733,8 +734,7 @@ juce::PopupMenu SkinLibraryPanel::createActionsMenu (bool recoveryOnly, CopyDeta
 void SkinLibraryPanel::showActions (juce::Component& anchor, bool recoveryOnly)
 {
     auto menu = createActionsMenu (recoveryOnly, juce::SystemClipboard::copyTextToClipboard);
-    menu.setLookAndFeel (&anchor.getLookAndFeel());
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&anchor).withDeletionCheck (anchor));
+    SkinMenu::show (std::move (menu), juce::PopupMenu::Options().withTargetComponent (&anchor).withDeletionCheck (anchor));
 }
 
 void SkinLibraryPanel::mouseUp (const juce::MouseEvent& event)

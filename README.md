@@ -27,29 +27,35 @@ Moonwake 是一款音乐播放器，可以播放本地文件和 WebDAV 上的音
 
 ### 曲库与来源
 
-- 按歌单、专辑、艺人和文件夹浏览，支持收藏、播放历史和搜索历史。
+- 按歌单、专辑、艺人和文件夹浏览，支持跨来源收藏、[Daily Mix 每日歌单](docs/music-sources.md#跨来源收藏与每日歌单)、播放历史和搜索历史。
 - 拖入文件或文件夹即可导入，也可设置自动扫描目录和排除规则。
-- 支持智能歌单，支持导入 M3U、M3U8、CSV、TXT、Apple Music 和 Spotify 歌单导出文件，并可导出本地 M3U8 歌单。
-- 浏览 WebDAV 上的音乐，并保存曲目、专辑和歌单供离线播放。在线音乐扩展可提供搜索、榜单、新发行、艺人和专辑页面，具体功能取决于所装扩展。
+- 支持智能歌单，支持导入 M3U、M3U8、CSV、TXT、Apple Music 和 Spotify 歌单导出文件，可人工核对重名、缺失曲目，导出 CSV、TXT 或本地 M3U8 歌单。
+- 浏览 WebDAV 上的音乐，并保存曲目、专辑和歌单供离线播放。macOS 直装版的[音乐源扩展](docs/music-source-api.md)可提供搜索、榜单、新发行、艺人和专辑页面，具体功能取决于所装扩展。
+
+支持 CUE 分轨、缺失文件批量定位、重复歌曲审阅、曲库信息批量编辑和听歌报告。macOS 可[加密备份和迁移曲库与设置](docs/daily-listening.md#备份与迁移)。
 
 本地曲库记录音乐文件的位置。移出歌单或停止扫描文件夹后，原文件仍保留在磁盘上。
 
 ### 播放与歌词
 
 - 支持无缝播放、交叉淡化和智能过渡。智能过渡根据节拍、调性等特征选择衔接方式，详见[歌曲过渡](docs/daily-listening.md#歌曲过渡)。
-- 读取 LRC、Enhanced LRC 和内嵌歌词，也可从 LRCLIB 或扩展获取歌词。支持逐字高亮、译文、读音显示和歌词时间调整。
+- 读取 LRC、Enhanced LRC 和内嵌歌词，也可从 LRCLIB 或扩展获取歌词。支持逐字高亮、译文、读音显示和歌词时间调整。macOS 两个版本均可切换[系统音频的歌词来源](docs/daily-listening.md#系统音频的歌词来源)。
 - 提供桌面歌词、菜单栏歌词、全屏和迷你播放器，可通过全局快捷键与系统媒体控件操作播放。
 - 恢复上次播放位置，也可为歌曲关联本地视频，随音乐同步播放。视频默认静音。
 
 ### 音频处理
 
+- 通过 [Signal Path](docs/daily-listening.md#播放链路与设备配置) 查看音频格式、重采样、空间渲染、插件、输出端口和设备。可保存设备专属配置，选择系统采样率、固定采样率或匹配音源，并开启高质量重采样。
+- 支持 DSF 和未压缩 DFF 的 DSD 转 PCM 播放。macOS 支持独占输出，并为符合条件的独立 USB DAC 提供[单曲 DoP 直通](docs/daily-listening.md#dsd-与-dop)。
+- 耳机渲染支持导入个人 SOFA 文件，可随时切回内置 MIT KEMAR。
 - 加载 VST3 / AU 效果器，打开插件自带的编辑器并使用预设。插件扫描在独立进程中运行。
-- 提供 17 种输出布局，最多 16 声道，包括 Stereo、5.1、5.1.2 和 7.1.2；实际可用声道取决于音频设备和插件。
-- Studio B 的 **Input** 显示解码后的源声道，**Output** 为每个输出声道提供独立推子、电平表、静音与独听。右侧 Master 显示混音结果。点击轨名下的频响曲线可调整前级、极性和五段参数均衡。
+- Studio B 的信号链按实际处理顺序显示音源、空间处理、混音、监听和输出设备。点击各环节可查看输入声道、插入效果和监听设置。顶栏的 **Mix** 决定混音台和 Master 插件的声道布局，最高支持 9.1.6。顶栏显示 **Speakers** 或 **Headphones**。电脑内置扬声器和外接音箱使用 Direct，耳机可以选择 Before Mix 或 After Mix。Before Mix 先用 Moonwake HRTF 渲染至双耳，再送入立体声混音台。After Mix 通过 Moonwake HRTF 或 Apple Spatial Mixer 监听 Master。在双声道设备上也可以用耳机监听 16 声道混音。
+- **Source** 可在支持的电影音轨中切换，并选择 JOC 对象解码或兼容声道。**Input** 分别显示基础声道、声床和动态对象的电平。立体声、5.1 和 7.1 可在 **Spatial** 按 `4` 打开渲染控制，选择 **Upmix**，为额外的扬声器生成环境声。
+- **Mixer** 为每个混音声道提供独立推子、电平表、静音与独听。右侧 Master 显示混音结果。点击轨名下的频响曲线可调整前级、极性和五段参数均衡。
 - 在轨名旁的 **…** 菜单中添加插入效果、设置发送或更改路由。**Racks → Show all controls** 可展开常用参数和添加按钮。支持 Group、Aux、推子前后发送和插件延迟补偿。Master 同时显示指针表和各路电平。扬声器延时与房间均衡在 Settings → Room Calibration 中调整。
-- 支持响度归一化，提供 LUFS / True Peak 仪表。每个 Visualizer 面板和独立窗口都能在 **Signal source** 中选择处理前的输入或 Master 输出，可并排对比。macOS 14.2 及以上可直接监听系统音频。
-- 在 Studio B 顶部选择 [Spatial](docs/daily-listening.md#空间音频与声道映射)，选择原始立体声、虚拟音箱或可移动声源。**Edit speakers** 可调整音箱方向、虚拟声道分配和设备输出端口。
-- macOS 支持用 LinkBuds S 和兼容的 AirPods 控制听者朝向。选中耳机作为 Stereo 输出，在 Spatial 选择 **Virtual pair** 或开启 **Headphones**。戴好两只耳机并面向前方，点击 **Track head**。需要重新设定正前方时点击 **Recenter**。
+- 支持响度归一化，提供 LUFS / True Peak 仪表。每个 Visualizer 面板和独立窗口都能在 **Signal source** 中选择源输入、Master 混音或监听输出，方便并排对比。macOS 14.2 及以上可直接监听系统音频。
+- 在 Studio B 顶部选择 [Spatial](docs/daily-listening.md#空间音频与声道映射)，选择原始立体声、虚拟音箱或可移动声源。点击空间图里的音箱或按 `6` 调整位置和声道映射。选择 **Objects** 可查看动态声源，支持独立信号的片段可逐对象静音、独听、调节增益和位置。
+- macOS 可通过 Core Motion 或与当前蓝牙音频输出匹配的 HID 头部追踪器控制听者朝向。在 Studio B 顶栏的监听菜单中选择一种 **Headphones** 渲染方式，再打开 **Spatial → Monitor**。戴好耳机并面向前方，点击 **Track head**。按钮显示 **Tracking** 时，转动头部可改变听者朝向。点击 **Recenter** 可重新设定正前方。
 
 对象音频需在构建时[单独启用](docs/object-audio-support.md)。选择 **Use system playback** 时，声音由系统播放器直接输出，跳过 Moonwake 的效果链、路由和校准。
 
@@ -68,6 +74,8 @@ Moonwake 是一款音乐播放器，可以播放本地文件和 WebDAV 上的音
 2. 在 Library 双击曲目播放，通过队列按钮查看待播歌曲。
 3. 在 **Settings → Audio** 选择输出设备；在 **Settings → Plug-ins** 扫描效果器。
 4. 歌词设置位于 **Settings → Appearance → Lyrics**，菜单栏设置位于 **Settings → Appearance → Menu Bar**。
+
+按 **F1** 打开独立的帮助窗口，可在操作播放器时查阅快捷键、权限和音频路由。macOS 上也可以通过 **Help → Moonwake Help** 打开。同一次运行中，重新打开帮助会保留搜索词、当前主题和阅读位置。播放时听不到声音，可按 **⌘⇧I**（Windows 为 **Ctrl+Shift+I**）查看当前信号链和排查建议。
 
 详细操作见[日常聆听](docs/daily-listening.md)和[音乐来源](docs/music-sources.md)。
 
@@ -98,9 +106,23 @@ cmake --build build --target Moonwake -j 8
 ctest --test-dir build -R '^MoonwakeBundleSignature' --output-on-failure
 ```
 
-Moonwake、两个内嵌辅助程序和启用的 MediaRemoteAdapter 使用同一签名身份，签名时关闭在线时间戳。指定身份无法签名时构建会失败。首次使用或切换证书类型后，macOS 可能再次请求授权，详见 [Apple 对代码身份的说明](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements/)。
+Moonwake 和随版本分发的内嵌辅助程序使用同一签名身份，签名时关闭在线时间戳。指定身份无法签名时构建会失败。首次使用或切换证书类型后，macOS 可能再次请求授权，详见 [Apple 对代码身份的说明](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements/)。
+
+macOS 的 `APPSTORE` 构建启用 App Sandbox，插件扫描器继承主程序的沙箱。用户选择的音乐文件和文件夹通过[本机书签](docs/music-sources.md#本地文件夹)恢复访问。两个渠道都支持[系统播放器选择](docs/system-audio-macos.md#系统播放信息)。
 
 CMake 会在该构建目录保存选择。用 `-DMOONWAKE_SIGNING_IDENTITY=` 清空身份后，`MOONWAKE_ADHOC_SIGN_LOCAL_BUILDS` 控制是否执行 ad hoc 签名，默认开启。
+
+需要验证签名进程的系统权限时，在独立的 Release 构建目录配置有效签名身份并开启 `-DMOONWAKE_SIGNED_CHECKS=ON`，构建 `Moonwake`。运行 `python3 scripts/check-signed-macos.py <构建目录> <模式>`。
+
+| 模式 | 检查内容 |
+| --- | --- |
+| `music` | 保持 Music 播放，检查手动选择和自动识别的曲目与进度。只读已有授权，仅输出状态和计数。 |
+| `music-authorise` | 与 `music` 相同，首次使用可弹出 Music 自动化许可请求。 |
+| `session` | 直装版独立检查系统媒体会话，记录播放器路径、曲目、播放状态与进度的可用性。关闭 Apple Events 回退，缺少可用曲目时返回失败。 |
+| `sandbox` | 商店版跨进程恢复书签，检查原子写入、本机 WebDAV 和独立扫描器。扫描对象为随验收构建附带的 VST3 与系统 AU。 |
+| `library` | 商店版弹出系统选择框，选择脚本生成的测试曲库，重启后通过书签再次解码测试文件。 |
+
+验收模式使用独立的临时数据。交付前关闭 `MOONWAKE_SIGNED_CHECKS` 并重新构建，移除验收入口和测试插件。
 
 </details>
 
@@ -178,7 +200,9 @@ ctest --test-dir build-windows -C Debug --output-on-failure
 
 ## 反馈与贡献
 
-通过 [Issues](https://github.com/SamKuler/Moonwake/issues) 报告问题，请附上系统版本、设备或插件信息、复现步骤和日志。公开日志前请移除凭据和私人路径。
+通过 **Help → Send Feedback…** 或 [Issues](https://github.com/SamKuler/Moonwake/issues) 报告问题。请说明复现步骤、预期结果和实际表现。**Export Diagnostics…** 将诊断摘要保存到本机，分享前请检查内容。GitHub 上的公开反馈和附件对所有人可见。
+
+帮助中的 **Privacy Policy** 介绍本地存储、联网场景和诊断数据。**Third-Party Licences** 可以打开当前安装包随附的许可文件。
 
 提交贡献前请阅读 [CONTRIBUTING.md](CONTRIBUTING.md) 和 [CLA.md](CLA.md)。
 

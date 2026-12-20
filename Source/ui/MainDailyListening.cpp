@@ -1,4 +1,5 @@
 #include "MainComponent.h"
+#include "ui/SkinMenu.h"
 #include "app/ProductIdentity.h"
 #include "app/ProductPaths.h"
 #include "audio/LiveAudioCapture.h"
@@ -20,16 +21,47 @@ void MainComponent::initialiseDailyListening()
         ProductPaths::applicationDataRoot().getChildFile ("DesktopPreferences.xml"), version,
         [this] (DesktopAction action) { performDesktopAction (action); });
     dailySettings = std::make_unique<DailyListeningSettingsPanel> (controller, *desktopIntegration, *desktopLyrics, skinAdapter);
+    dailySettings->onOpenHelp = [this] { showHelp(); };
+    dailySettings->onOpenLicences = [this] { showHelp (HelpTopics::Id::licences); };
     dailySettings->addTo (*this);
     videoAssociations = std::make_unique<VideoAssociations> (
         ProductPaths::applicationDataRoot().getChildFile ("video-associations.json"));
     const auto loaded = videoAssociations->load();
     if (loaded.failed()) showStatus (loaded.getErrorMessage(), true);
+   #if JUCE_MAC
+    consoleMixer.sourceVideo = [this]() -> ConsoleMixerComponent::SourceVideo
+    {
+        const auto key = currentVideoKey();
+        const auto video = currentVideoAssociation (key);
+        if (! video) return {};
+        const bool visible = associatedVideo && associatedVideo->isVisible();
+        return { key, video->file.getFileName(), video->offsetSeconds, video->embedded,
+                 visible, visible && associatedVideo->isFullScreen() };
+    };
+    consoleMixer.onVideoAction = [this] (const auto& key, auto action) { performVideoAction (key, action); };
+   #endif
 }
 
 void MainComponent::refreshDesktopSkin()
 {
     if (desktopLyrics) desktopLyrics->refreshSkin();
+}
+
+void MainComponent::chooseSystemPlayer (const juce::String& player)
+{
+    const auto request = ++playerRequest;
+    if (player.isEmpty())
+    {
+        systemNowPlayingService.selectPlayer ({});
+        return;
+    }
+    SystemPlayers::requestAccess (player, [safe = juce::Component::SafePointer<MainComponent> (this),
+                                           player, request] (juce::Result permission)
+    {
+        if (! safe || safe->playerRequest != request) return;
+        if (permission.failed()) safe->showStatus (permission.getErrorMessage(), true);
+        else safe->systemNowPlayingService.selectPlayer (player);
+    });
 }
 
 void MainComponent::toggleDesktopLyrics()
@@ -68,11 +100,40 @@ void MainComponent::showLyricsSettings()
     if (auto* control = skinBindings.find ("settings.desktop.visible")) skinLayoutHost.revealComponent (*control);
 }
 
+void MainComponent::copyAudioDiagnostics()
+{
+    auto report = juce::String ("Moonwake ") + MoonwakeIdentity::version + " | "
+        + juce::SystemStats::getOperatingSystemName() + "\n" + controller.audioDiagnostics();
+   #if JUCE_MAC
+    if (controller.isLiveInputSelected() && controller.getSelectedAudioInputId() == moonwake::live::systemAudioDeviceID)
+    {
+        const auto media = systemNowPlayingService.snapshot();
+        const auto& provider = media->diagnostics;
+        report << "\nSystem player " << (! media->availabilityResolved ? "pending" : ! media->hasMedia() ? "none"
+                                       : provider.sessionSelected ? "media session" : "Apple Events")
+               << " | Clock " << (media->hasPosition ? "available" : "unavailable")
+               << " | Apple Events " << SystemPlayers::statusName (provider.publicPlayer);
+       #if MOONWAKE_ENABLE_MEDIAREMOTE_ADAPTER
+        if (provider.session != SystemPlayerStatus::skipped)
+            report << "\nMedia session " << SystemPlayers::statusName (provider.session)
+                   << " | Player path " << int (provider.pathBased)
+                   << " | Item " << int (provider.hasSessionItem)
+                   << " | Metadata " << int (provider.hasSessionInfo)
+                   << " | Transport state " << int (provider.stateReported);
+       #endif
+    }
+   #endif
+    copyStatusText (report);
+    showStatus ("Audio diagnostics copied", false);
+}
+
 void MainComponent::checkForUpdates()
 {
     if (desktopIntegration)
     {
+       #if ! defined(MOONWAKE_USE_SPARKLE)
         showSettings (SettingsSection::about);
+       #endif
         desktopIntegration->checkForUpdates();
     }
 }
@@ -109,9 +170,9 @@ void MainComponent::performDesktopAction (DesktopAction action)
         const auto media = systemNowPlayingService.snapshot();
         if (controller.getSelectedAudioInputId() != moonwake::live::systemAudioDeviceID
             || ! media->availabilityResolved || ! media->hasMedia()) return;
-        if (action != DesktopAction::playPause && ! media->canSkip) return;
         const auto command = action == DesktopAction::playPause ? SystemMediaCommand::togglePlayback
             : action == DesktopAction::previous ? SystemMediaCommand::previous : SystemMediaCommand::next;
+        if (! media->supports (command)) return;
         if (! systemNowPlayingService.sendCommand (command))
             showStatus ("The source player could not accept this command.", true);
         return;
@@ -130,7 +191,7 @@ void MainComponent::updateDailyListening()
     if (playback.trackId != (lyricsTrack ? lyricsTrack->id : juce::String {})) refreshLyricsTrack();
     const auto sameTrack = lyricsTrack && lyricsTrack->id == playback.trackId;
     const auto document = sameTrack ? lyricsDocument : nullptr;
-    desktopLyrics->project (document, playback.trackId, playback.seconds.value_or (0.0), playback.endSeconds,
+    desktopLyrics->project (document, playback.trackId, playback.displaySeconds(), playback.endSeconds,
                            lyricsView.getStatusTitle(), lyricsView.getStatusDetail());
     const auto& state = dailyListeningState;
     DesktopSnapshot snapshot;
@@ -156,7 +217,7 @@ void MainComponent::updateDailyListening()
         const auto available = controller.getSelectedAudioInputId() == moonwake::live::systemAudioDeviceID
             && media->availabilityResolved && media->hasMedia();
         snapshot.playing = available && media->playing;
-        snapshot.canPlayPause = available;
+        snapshot.canPlayPause = available && media->canPlayPause;
         snapshot.canPrevious = snapshot.canNext = available && media->canSkip;
     }
     if (restoreStatus == RestoreStatus::loading)
@@ -165,13 +226,7 @@ void MainComponent::updateDailyListening()
     snapshot.lyricsLocked = desktopLyrics->preferences().locked || desktopLyrics->preferences().clickThrough;
     desktopIntegration->update (std::move (snapshot), lyricProgress);
    #if JUCE_MAC
-    if (associatedVideo && videoAssociations)
-    {
-        const auto key = currentVideoKey();
-        associatedVideo->update (key, videoAssociations->find (key), controller.getCurrentPositionSeconds(),
-                                ! state.liveInputSelected && controller.isPlaying() && ! state.loading,
-                                state.lengthSeconds, state.playbackRate);
-    }
+    updateVideo();
    #endif
 }
 
@@ -184,71 +239,135 @@ juce::String MainComponent::currentVideoKey() const
     return {};
 }
 
+#if JUCE_MAC
+namespace
+{
+const TrackItem* selectedMovie (const PlayerController& player)
+{
+    const auto* track = player.isLiveInputSelected() ? nullptr : player.getPlaylist().getSelectedTrack();
+    return track && track->hasVideo && ! track->source.isRemote() ? track : nullptr;
+}
+}
+
+std::optional<VideoAssociation> MainComponent::currentVideoAssociation (const juce::String& key) const
+{
+    if (! videoAssociations || key.isEmpty()) return {};
+    const auto* movie = selectedMovie (controller);
+    auto association = videoAssociations->resolve (key, movie ? movie->file : juce::File {});
+   #if MOONWAKE_DISTRIBUTION_APPSTORE
+    if (association && ! association->embedded)
+        association->file = libraryFileAccess.resolvedPath (association->file);
+   #endif
+    return association;
+}
+
+void MainComponent::updateVideo (bool reveal)
+{
+    if (! videoAssociations) return;
+    const auto* track = selectedMovie (controller);
+    if (! track || track->id != automaticVideoOccurrence) automaticVideoOccurrence.clear();
+    const bool automatic = track && automaticVideoOccurrence.isEmpty() && controller.isPlaying()
+                        && controller.getLoadedTrackId() == track->id;
+    if (automatic) automaticVideoOccurrence = track->id;
+    if (! associatedVideo && ! reveal && ! automatic) return;
+
+    const auto key = currentVideoKey();
+    const auto association = currentVideoAssociation (key);
+    if (! association)
+    {
+        if (associatedVideo && associatedVideo->isVisible()) associatedVideo->hide();
+        return;
+    }
+    if (! associatedVideo)
+    {
+        associatedVideo = std::make_unique<AssociatedVideoWindow>();
+        associatedVideo->onError = [this] (juce::String error) { showStatus (error, true); };
+    }
+    associatedVideo->update (key, association, controller.videoPositionSeconds(), controller.isPlaying(),
+                             controller.getLengthInSeconds(), controller.getPlaybackRate(),
+                             association->embedded && track && controller.getLoadedTrackId() == track->id
+                                 ? controller.getAudioPresentation().selectedStream : -1);
+    if (reveal || automatic) associatedVideo->show (reveal);
+}
+
+void MainComponent::performVideoAction (const juce::String& key, ConsoleMixerComponent::VideoAction action)
+{
+    using Action = ConsoleMixerComponent::VideoAction;
+    if (! videoAssociations || key != currentVideoKey()) return;
+    if (action == Action::associate)
+    {
+        videoChooser = std::make_unique<juce::FileChooser> ("Associate a video", juce::File {}, "*.mp4;*.m4v;*.mov");
+        videoChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+            [safe = juce::Component::SafePointer<MainComponent> (this), key] (const juce::FileChooser& chooser)
+            {
+                if (! safe || chooser.getResult() == juce::File {}) return;
+                const auto result = safe->videoAssociations->set (key, chooser.getResult(), 0.0);
+                if (result.failed()) safe->showStatus (result.getErrorMessage(), true);
+                else
+                {
+                   #if MOONWAKE_DISTRIBUTION_APPSTORE
+                    safe->rememberFileAccess (chooser.getResult());
+                   #endif
+                    if (key == safe->currentVideoKey()) safe->updateVideo (true);
+                }
+            });
+        return;
+    }
+    if (action == Action::hide)
+    {
+        if (associatedVideo) associatedVideo->hide();
+    }
+    else if (action == Action::show || action == Action::fullScreen)
+    {
+        const bool exitFullScreen = associatedVideo && associatedVideo->isVisible() && associatedVideo->isFullScreen();
+        updateVideo (true);
+        if (action == Action::fullScreen && associatedVideo && (exitFullScreen || ! associatedVideo->isFullScreen()))
+            associatedVideo->toggleFullScreen();
+    }
+    else if (const auto video = currentVideoAssociation (key))
+    {
+        const auto offset = action == Action::reset ? 0.0 : video->offsetSeconds + (action == Action::earlier ? 0.25 : -0.25);
+        const auto result = action == Action::remove || (action == Action::reset && video->embedded)
+            ? videoAssociations->clear (key) : videoAssociations->set (key, video->file, offset);
+        if (result.failed()) showStatus (result.getErrorMessage(), true);
+        else updateVideo();
+    }
+    consoleMixer.refreshSourceEffects();
+}
+#endif
+
 void MainComponent::showVideoOptions()
 {
    #if JUCE_MAC
+    using Action = ConsoleMixerComponent::VideoAction;
     if (! videoAssociations) return;
     const auto key = currentVideoKey();
-    const auto association = videoAssociations->find (key);
+    const auto association = currentVideoAssociation (key);
+    const bool visible = associatedVideo && associatedVideo->isVisible();
     juce::PopupMenu menu;
-    menu.setLookAndFeel (&lyricsActionsButton.getLookAndFeel());
-    menu.addItem (1, "Associate a local video...", key.isNotEmpty());
-    menu.addItem (2, "Show video", association.has_value());
-    menu.addItem (3, "Hide video", associatedVideo != nullptr);
-    menu.addItem (4, "Full screen", association.has_value());
+    const auto add = [&] (Action action, const char* text, bool enabled = true)
+    {
+        menu.addItem (text, enabled, false, [safe = juce::Component::SafePointer<MainComponent> (this), key, action]
+        {
+            if (safe) safe->performVideoAction (key, action);
+        });
+    };
+    add (Action::associate, "Associate a local video...", key.isNotEmpty());
+    add (Action::show, "Show video", association.has_value());
+    add (Action::hide, "Hide video", visible);
+    add (Action::fullScreen, visible && associatedVideo->isFullScreen() ? "Exit full screen" : "Full screen",
+         association.has_value());
     menu.addSeparator();
     menu.addItem (90, "Video audio is muted. Music uses the Moonwake audio chain.", false);
     if (association)
     {
         menu.addItem (91, "Video offset: " + juce::String (association->offsetSeconds, 2) + " s", false);
-        menu.addItem (5, "Video earlier (+0.25 s)");
-        menu.addItem (6, "Video later (-0.25 s)");
-        menu.addItem (7, "Reset video timing");
-        menu.addItem (8, "Remove association");
+        add (Action::earlier, "Video earlier (+0.25 s)");
+        add (Action::later, "Video later (-0.25 s)");
+        add (Action::reset, "Reset video timing");
+        if (! association->embedded) add (Action::remove, "Remove association");
     }
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this),
-        [safe = juce::Component::SafePointer<MainComponent> (this), key, association] (int choice)
-        {
-            if (! safe || choice <= 0) return;
-            const auto reveal = [safe]
-            {
-                if (! safe->associatedVideo)
-                {
-                    safe->associatedVideo = std::make_unique<AssociatedVideoWindow>();
-                    safe->associatedVideo->onError = [safe] (juce::String error)
-                    { if (safe) safe->showStatus (error, true); };
-                }
-                safe->updateDailyListening();
-                safe->associatedVideo->show();
-            };
-            if (choice == 1)
-            {
-                safe->videoChooser = std::make_unique<juce::FileChooser> (
-                    "Associate a video", juce::File {}, "*.mp4;*.m4v;*.mov");
-                safe->videoChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
-                    [safe, key, reveal] (const juce::FileChooser& chooser)
-                    {
-                        if (! safe || chooser.getResult() == juce::File {}) return;
-                        const auto result = safe->videoAssociations->set (key, chooser.getResult(), 0.0);
-                        if (result.failed()) safe->showStatus (result.getErrorMessage(), true);
-                        else if (key == safe->currentVideoKey()) reveal();
-                    });
-            }
-            else if (choice == 2 || choice == 4)
-            {
-                reveal();
-                if (choice == 4) safe->associatedVideo->toggleFullScreen();
-            }
-            else if (choice == 3 && safe->associatedVideo) safe->associatedVideo->hide();
-            else if (association && choice >= 5 && choice <= 8)
-            {
-                const auto offset = choice == 7 ? 0.0 : association->offsetSeconds + (choice == 5 ? 0.25 : -0.25);
-                const auto result = choice == 8 ? safe->videoAssociations->clear (key)
-                    : safe->videoAssociations->set (key, association->file, offset);
-                if (result.failed()) safe->showStatus (result.getErrorMessage(), true);
-                safe->updateDailyListening();
-            }
-        });
+    SkinMenu::show (std::move (menu), juce::PopupMenu::Options().withTargetComponent (this));
    #endif
 }
 

@@ -1,4 +1,5 @@
 #include "fixtures/TestComponentPeer.h"
+#include "app/ProductIdentity.h"
 #include "fixtures/SkinTestControl.h"
 #include "ui/settings/AudioSettingsPanel.h"
 #include "ui/settings/MusicDirectoriesPanel.h"
@@ -646,6 +647,45 @@ public:
             }
         }
 
+        beginTest ("Headphone monitoring keeps a 9.1.6 mix independent of the stereo device ports");
+        {
+            PlayerController controller (std::make_unique<PanelAudioBackend>());
+            AudioSettingsPanel panel (controller, &foundationSkin.adapter);
+            auto& layouts = panel.channelLayoutControl();
+            const auto surround = static_cast<int> (OutputLayout::nineOneSix) + 1;
+            expectEquals (layouts.indexOfItemId (surround), -1);
+
+            expect (controller.setMonitorMode (MonitorMode::binaural).isEmpty());
+            panel.refreshLiveInputStatus();
+            expect (layouts.isItemEnabled (surround));
+            layouts.setSelectedId (surround, juce::sendNotificationSync);
+            expect (controller.getOutputLayout() == OutputLayout::nineOneSix);
+            expectEquals (layouts.getSelectedId(), surround);
+            expectEquals (panel.displayedChannelCount(), 2);
+
+            auto& ports = dynamic_cast<juce::ListBox&> (panel.routingControl());
+            ports.setBounds (0, 0, 420, 180);
+            ports.setVisible (true);
+            expectEquals (ports.getListBoxModel()->getNumRows(), 2);
+            auto* right = routingSelector (ports, 1);
+            expect (right != nullptr);
+            if (right != nullptr)
+            {
+                right->setSelectedId (1, juce::sendNotificationSync);
+                expect (controller.getAudioDeviceSettings().outputRouting == std::vector<int> ({ 0, -1 }));
+                expectEquals (layouts.getSelectedId(), surround);
+                right->setSelectedId (3, juce::sendNotificationSync);
+                expect (controller.getAudioDeviceSettings().outputRouting == std::vector<int> ({ 0, 1 }));
+            }
+
+            expect (controller.setOutputLayout (OutputLayout::stereo).isEmpty());
+            panel.refreshLiveInputStatus();
+            expectEquals (layouts.getSelectedId(), static_cast<int> (OutputLayout::stereo) + 1);
+            expect (controller.setMonitorMode (MonitorMode::speakers).isEmpty());
+            panel.refreshLiveInputStatus();
+            expectEquals (layouts.indexOfItemId (surround), -1);
+        }
+
         beginTest ("Audio controls mirror capabilities and roll back rejected changes");
         {
             auto backend = std::make_unique<PanelAudioBackend>();
@@ -662,7 +702,7 @@ public:
 
             expectEquals (panel.deviceControl().getNumItems(), 2);
             expect (panel.deviceControl().getText().contains ("Built-in Output"));
-            expectEquals (panel.sampleRateControl().getNumItems(), 2);
+            expectEquals (panel.sampleRateControl().getNumItems(), 4);
             expectEquals (panel.bufferSizeControl().getNumItems(), 2);
             expectEquals (panel.displayedChannelCount(), 2);
             expect (panel.channelLayoutControl().isItemEnabled (static_cast<int> (OutputLayout::stereo) + 1));
@@ -680,7 +720,7 @@ public:
             expect (panel.deviceControl().getText().contains ("Aggregate 10ch"));
             expect (! notices.empty() && ! notices.back().second,
                     "A successful user device change is informational.");
-            expectEquals (panel.sampleRateControl().getNumItems(), 2);
+            expectEquals (panel.sampleRateControl().getNumItems(), 4);
             expectEquals (panel.bufferSizeControl().getNumItems(), 3);
             expect (panel.channelLayoutControl().isItemEnabled (static_cast<int> (OutputLayout::sevenOneTwo) + 1));
             expectEquals (panel.channelLayoutControl().indexOfItemId (static_cast<int> (OutputLayout::nineOneSix) + 1), -1);
@@ -1374,7 +1414,7 @@ public:
             MusicDirectoriesPanel music (foundationSkin.adapter);
             SkinLibraryPanel skins (manager, &foundationSkin.adapter);
             LyricsAppearancePanel lyricAppearance (foundationSkin.adapter);
-            DesktopIntegration desktop (rootDirectory.getChildFile ("desktop.xml"), "0.13.0-dev", {},
+            DesktopIntegration desktop (rootDirectory.getChildFile ("desktop.xml"), MoonwakeIdentity::version, {},
                 [] (DesktopIntegration&) { return std::make_unique<PanelDesktopBackend>(); });
             auto desktopPreferences = desktop.preferences();
             desktopPreferences.weekly = false;
@@ -1850,7 +1890,7 @@ public:
                 for (const auto size : { juce::Point<int> (1040, 700), juce::Point<int> (1240, 800) })
                     for (const auto workspace : { WorkspaceMode::studio, WorkspaceMode::listening })
                         for (const bool dark : { false, true })
-                        for (const auto section : { SettingsSection::plugins, SettingsSection::appearance, SettingsSection::lyrics, SettingsSection::menuBar, SettingsSection::loudness })
+                        for (const auto section : { SettingsSection::plugins, SettingsSection::appearance, SettingsSection::lyrics, SettingsSection::menuBar, SettingsSection::loudness, SettingsSection::about })
                             for (const bool active : { false, true })
                 {
                     root.setSize (size.x, size.y);
@@ -1858,6 +1898,7 @@ public:
                     state.settingsSection = section;
                     state.settingsTaskActive = active;
                     state.darkAppearance = dark;
+                    state.releaseNotesAvailable = section == SettingsSection::about && active;
                     SkinValidationReport result;
                     expect (host.apply (SkinLayoutEntry::settings, root.getLocalBounds(), 1.0f, result, workspace, state), result.toText());
                     lyricAppearance.refresh();
@@ -1894,6 +1935,21 @@ public:
                         expect (! bindings.find ("settings.appearance.lyrics.font")->isVisible());
                         expect (! bindings.find ("settings.desktop.visible")->isVisible());
                         expect (bindings.find ("settings.menuBar.enabled")->isVisible() == (section == SettingsSection::menuBar));
+                    }
+                    if (section == SettingsSection::about)
+                    {
+                        auto& notes = *dynamic_cast<juce::TextEditor*> (bindings.find ("settings.about.notes"));
+                        expect (notes.isVisible() == active);
+                        if (active)
+                        {
+                            foundationSkin.adapter.configureTextEditor (notes);
+                            expect (notes.isReadOnly() && notes.getJustificationType() == juce::Justification::topLeft);
+                            expect (bounds ("settings.about.weekly").getBottom() <= bounds ("settings.about.notes").getY());
+                        }
+                        auto* licences = bindings.find ("settings.about.licences");
+                        expect (licences->isVisible() && licences->getWidth() >= 88);
+                        expect (bounds ("settings.about.licences").getRight() <= bounds ("settings.about.release").getX());
+                        expect (bounds ("settings.about.check").getRight() <= bounds ("settings.about.download").getX());
                     }
                     const juce::String prefix = section == SettingsSection::plugins ? "settings.plugins."
                         : section == SettingsSection::appearance ? "settings.skins." : "settings.loudness.";
@@ -1943,6 +1999,8 @@ public:
                     }
                     if (captures.isNotEmpty() && skin.id == "builtin.default" && workspace == WorkspaceMode::listening && active == dark)
                     {
+                        status.setVisible (false);
+                        bindings.find ("app.statusActions")->setVisible (false);
                         for (size_t index = 0; index < sectionButtons.size(); ++index)
                             sectionButtons[index].setToggleState (index == static_cast<size_t> (section), juce::dontSendNotification);
                         const auto name = juce::String (settingsSectionNames[static_cast<size_t> (section)].data())
