@@ -174,7 +174,8 @@ public:
             expectEquals (first.metadataReads, count);
             expectEquals (static_cast<int> (first.updates.size()), count);
             expectEquals (first.preparedArtworkKeys.size(), count);
-            expect (first.errors.isEmpty() && first.artworkWarnings.isEmpty());
+            expect (first.errors.isEmpty() && first.artworkWarnings.isEmpty(),
+                    first.errors.joinIntoString ("\n") + first.artworkWarnings.joinIntoString ("\n"));
             std::vector<TrackItem> known;
             for (size_t index = 0; index < first.updates.size(); ++index)
             {

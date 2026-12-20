@@ -2,6 +2,8 @@
 
 #include "library/ArtworkStore.h"
 #include "platform/FilesystemPath.h"
+#include <array>
+#include <thread>
 
 namespace
 {
@@ -42,6 +44,28 @@ public:
 
     void runTest() override
     {
+        beginTest ("Parallel first imports publish every cover into a new cache directory");
+        {
+            const auto root = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                .getChildFile (juce::Uuid().toString());
+            const juce::ScopeGuard cleanup ([&] { root.deleteRecursively(); });
+            const auto image = makeCover (juce::Colours::red);
+            ArtworkStore store (root.getChildFile ("covers"));
+            juce::WaitableEvent start (true);
+            std::array<std::thread, 8> workers;
+            std::array<juce::String, 8> keys, errors;
+            for (size_t i = 0; i < workers.size(); ++i)
+                workers[i] = std::thread ([&, i]
+                {
+                    ArtworkStore worker (store.root());
+                    start.wait();
+                    keys[i] = worker.store (juce::String (static_cast<int> (i)), image, errors[i]);
+                });
+            start.signal();
+            for (auto& worker : workers) worker.join();
+            for (size_t i = 0; i < keys.size(); ++i) expect (store.isValid (keys[i]), errors[i]);
+        }
+
         beginTest ("stores a bounded PNG atomically using a safe key");
         {
             const auto root = juce::File::getSpecialLocation (

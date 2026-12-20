@@ -252,12 +252,6 @@ juce::String ArtworkStore::store (const juce::String& trackId,
         if (image.isNull()) return {};
     }
 
-    if (rootDirectory.isSymbolicLink() || (! rootDirectory.isDirectory() && ! rootDirectory.createDirectory()))
-    {
-        errorMessage = "Could not create artwork cache directory: " + rootDirectory.getFullPathName();
-        return {};
-    }
-
     juce::MemoryBlock encoded;
     if (! reused)
     {
@@ -279,9 +273,15 @@ juce::String ArtworkStore::store (const juce::String& trackId,
     const auto target = resolve (key);
     const auto digest = juce::SHA256 (bytes).toHexString();
     const std::lock_guard lock (index->mutex);
-    if (target.isSymbolicLink() || rootDirectory.isSymbolicLink())
+    if (rootDirectory.isSymbolicLink() || target.isSymbolicLink())
     {
         errorMessage = "Cannot write a linked artwork cache path.";
+        return {};
+    }
+    // First imports share the same directory and publication lock.
+    if (! rootDirectory.createDirectory())
+    {
+        errorMessage = "Could not create artwork cache directory: " + rootDirectory.getFullPathName();
         return {};
     }
     if (! index->linkDuplicate (target, bytes, digest) && ! publishImage (target, bytes))
