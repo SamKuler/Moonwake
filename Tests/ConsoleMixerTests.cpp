@@ -2245,6 +2245,33 @@ class ConsoleMixerTests final : public juce::UnitTest
             repeat ("Return from effects", [&] { library.showPlayer(); });
             expect (! main.effectsDrawerOpen);
         }
+        beginTest ("A pending playback change leaves the clicked queue occurrence in place until selection dispatch returns");
+        main.appliedSkinSession->animations().setReduceMotionEnabled (true);
+        main.setQueueOpen (true);
+        const auto folder = ProductPaths::applicationDataRoot();
+        const auto first = folder.getChildFile ("Queue A.wav");
+        const auto second = folder.getChildFile ("Queue B.wav");
+        std::unique_ptr<juce::OutputStream> out = first.createOutputStream();
+        auto writer = juce::WavAudioFormat().createWriterFor (out, juce::AudioFormatWriterOptions()
+            .withNumChannels (2).withSampleRate (48000).withBitsPerSample (16));
+        if (! writer) { expect (false); return; }
+        juce::AudioBuffer<float> audio (2, 4800);
+        audio.clear();
+        expect (writer->writeFromAudioSampleBuffer (audio, 0, audio.getNumSamples()));
+        writer.reset();
+        expect (first.copyFileTo (second));
+        main.controller.addFiles ({ first, second });
+        main.refreshPlaylist();
+        if (main.getNumRows() != 2) { expect (false); return; }
+        const auto clicked = main.queueEntryAtRow (0)->track.id;
+        const auto next = main.queueEntryAtRow (1)->track.id;
+        expect (main.controller.selectTrack (1));
+        main.playlistTable.selectRow (0);
+        const auto selected = main.selectedQueueTracks();
+        expect (selected.size() == 1 && selected.front().id == clicked && main.removeTrackButton.isEnabled());
+        main.updateTransportState();
+        expect (main.getNumRows() == 1 && main.queueEntryAtRow (0)->track.id == next);
+        expect (main.selectedQueueTracks().empty() && ! main.removeTrackButton.isEnabled());
         window.removeChildComponent (&main);
     }
 

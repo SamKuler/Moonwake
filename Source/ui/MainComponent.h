@@ -203,6 +203,7 @@ private:
     void paintCell (juce::Graphics& g, int rowNumber, int columnId, int width, int height, bool rowIsSelected) override;
     juce::String getCellTooltip (int rowNumber, int columnId) override;
     void selectedRowsChanged (int lastRowSelected) override;
+    void updateQueueSelectionActions();
     void cellDoubleClicked (int row, int column, const juce::MouseEvent&) override;
     void cellClicked (int row, int column, const juce::MouseEvent&) override;
     void returnKeyPressed (int row) override;

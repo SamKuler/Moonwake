@@ -85,6 +85,7 @@ private:
     bool browsing = false, tested = false, updating = false, cacheReadPending = false;
     PlayerMusicSources::BrowseRequest pendingWebDavListing;
     juce::String connectionFeedback, completedBeforeCache;
+    Area displayedArea = folders;
     std::vector<WebDavEntry> displayedEntries;
     std::vector<OfflineRecording> displayedOffline;
     juce::String displayedContent;

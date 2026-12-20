@@ -187,7 +187,9 @@ public:
             const auto deadline = juce::Time::getMillisecondCounterHiRes() + 10000;
             while (service.view().busy && juce::Time::getMillisecondCounterHiRes() < deadline)
                 juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
-            expect (! service.view().busy); online.refresh(); sources.refresh();
+            expect (! service.view().busy, "The catalogue request did not finish before the next action");
+            online.refresh();
+            sources.refresh();
         };
         const auto button = [&] (juce::Component& owner, const char* title) -> juce::Button&
         {
@@ -223,7 +225,22 @@ public:
             expect (b.isShowing() && b.isEnabled(), juce::String (title)
                 + " showing=" + juce::String (static_cast<int> (b.isShowing()))
                 + " enabled=" + juce::String (static_cast<int> (b.isEnabled())));
-            if (b.isShowing() && b.isEnabled()) { b.triggerClick(); juce::MessageManager::getInstance()->runDispatchLoopUntil (110); }
+            if (b.isShowing() && b.isEnabled())
+            {
+                struct ClickProbe final : juce::Button::Listener
+                {
+                    void buttonClicked (juce::Button*) override { delivered = true; }
+                    bool delivered = false;
+                } probe;
+                juce::Component::SafePointer<juce::Button> buttonRef (&b);
+                b.addListener (&probe);
+                const juce::ScopeGuard detach ([&] { if (buttonRef) buttonRef->removeListener (&probe); });
+                b.triggerClick();
+                const auto until = juce::Time::getMillisecondCounterHiRes() + 2000;
+                while (! probe.delivered && juce::Time::getMillisecondCounterHiRes() < until)
+                    juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
+                expect (probe.delivered, juce::String ("Click was not delivered to ") + title);
+            }
             completed();
         };
         const auto capture = [&] (juce::String name, juce::Component* component = nullptr)
@@ -748,7 +765,8 @@ public:
             if (! provider) { expect (false, "Missing provider selector"); return; }
             expect (forward && forward->isShowing() && forward->getScreenBounds().getRight() < provider->getScreenX()
                     && provider->getRight() < query->getX());
-            expect (online.toolbarComponent().getBottom() <= online.getY());
+            expect (online.toolbarComponent().getScreenBounds().getBottom() <= online.getScreenY(),
+                    "The toolbar must finish above the catalogue in the shared window");
             expect (query->getBounds().contains (search.getBounds()));
             expect (query->getBounds().getCentreY() == provider->getBounds().getCentreY());
             expect (button (online, "Actions").isShowing() && ! button (online, "Music Sources").isShowing());
@@ -833,7 +851,14 @@ public:
             expect (manager.activate (originalSkin, false, report), report.toText());
             session = manager.activeSession(); session->animations().setReduceMotionEnabled (true);
             page (false);
-            query->setText ("field"); click (online, "Search"); results->selectRow (0);
+            query->setText ("field");
+            click (online, "Search");
+            waitForService();
+            online.refresh();
+            expect (service.view().page && service.view().page->action == "search" && results->rowCount() > 0,
+                    "The search must replace the playlist before selecting a recording");
+            results->selectRow (0);
+            expect (results->getSelectedRow() == 0, "Select the first search result before starting playback");
         }
         click (online, "Play");
         juce::AudioBuffer<float> output (2, 256);
@@ -845,12 +870,13 @@ public:
             audio->render (output);
             heard = output.getMagnitude (0, 0, 256) > 0.001f;
         } while (! heard && juce::Time::getMillisecondCounterHiRes() < deadline);
-        expect (heard, player.getViewState().remotePlaybackError);
+        expect (heard, "Expected PCM after playing a catalogue result. " + player.getViewState().remotePlaybackError);
         button (online, "Actions").onClick();
         chooseAction ("Music Sources");
         expect (sources.isShowing());
         page (false);
-        expect (query->getText() == "field" && results->getSelectedRow() == 0);
+        expect (query->getText() == "field", "Returning from Music Sources restores the search");
+        expectEquals (results->getSelectedRow(), 0, "Returning from Music Sources restores the selected recording");
         openPlaylist ("field"); click (online, "Save playlist");
         expect (player.getLibrary().getPlaylists().size() == 1 && player.getLibrary().getPlaylists().front().entries.size() == 3);
         click (online, "Update playlist");
@@ -865,7 +891,7 @@ public:
         expect (service.acceptInspected().wasOk());
         const auto secondId = service.view().configuration.importedSources.back().id;
         expect (service.setEnabled (secondId, true).wasOk()); online.refresh();
-        auto* selector = named<juce::ComboBox> (online, "Catalogue provider and extension");
+        auto* selector = named<juce::ComboBox> (online.toolbarComponent(), "Catalogue provider and extension");
         if (! selector) { expect (false); return; }
         const auto selectProvider = [&] (const char* providerName)
         {
@@ -944,6 +970,8 @@ lx.send(lx.EVENT_NAMES.inited, {sources:{performances:{type:'music',name:'Record
         if (! installed || installed->getNumItems() < 2) return;
         installed->setSelectedItemIndex (installed->getNumItems() - 1, juce::sendNotificationSync);
         auto* updateLabel = named<juce::TextEditor> (sources, "Source update");
+        expect (updateLabel && ! updateLabel->isShowing());
+        click (sources, "Extension details");
         expect (updateLabel && updateLabel->isShowing() && updateLabel->getText().contains ("recording source update"));
         expect (named<juce::Button> (sources, "Homepage") && named<juce::Button> (sources, "Update link"));
         expect (openedLinks.isEmpty());
@@ -955,7 +983,8 @@ lx.send(lx.EVENT_NAMES.inited, {sources:{performances:{type:'music',name:'Record
             std::vector<juce::Component*> sequence;
             if (! pending)
                 sequence = { &button (sources, "Import extension"), installed,
-                             &button (sources, "Enable extension"), &button (sources, "Extension actions") };
+                             &button (sources, "Enable extension"), &button (sources, "Extension actions"),
+                             &button (sources, "Extension details") };
             sequence.insert (sequence.end(), { updateLabel, &button (sources, "Homepage"), &button (sources, "Update link") });
             if (pending)
                 sequence.insert (sequence.end(), { &button (sources, "Install"), &button (sources, "Cancel extension review") });
@@ -1199,6 +1228,7 @@ public:
         host.setLookAndFeel (&adapter);
         MusicDirectoriesPanel folders (adapter);
         MusicSourcesPanel panel (service, adapter, folders);
+        panel.getProperties().set (JuceSkinAdapter::styleProperty, "musicSources.listening");
         host.addAndMakeVisible (panel);
         host.setSize (1040, 700); panel.setBounds (0, 0, 660, 440);
         juce::ScopeGuard detach { [&] { host.setLookAndFeel (nullptr); } };
@@ -1235,32 +1265,31 @@ public:
         expectEquals (mode->getSelectedId(), 2);
         expectEquals (count->getSelectedId(), 3);
         const auto folder = juce::SystemStats::getEnvironmentVariable ("MOONWAKE_CACHE_CAPTURES", {});
-        for (const auto size : { juce::Point<int> { 340, 440 }, juce::Point<int> { 660, 440 }, juce::Point<int> { 860, 540 } })
+        for (const bool dark : { false, true })
         {
-            panel.setSize (size.x, size.y);
-            expect (mode->isVisible() && count->isVisible() && budget->isVisible());
-            expect (! mode->getBounds().isEmpty() && ! count->getBounds().isEmpty());
-            expect (! mode->getBounds().intersects (count->getBounds()));
-            expect (covers->isVisible() && ! covers->getBounds().intersects (budget->getBounds()));
-            expect (clean->isVisible() && online->isVisible() && ! clean->getBounds().intersects (online->getBounds()));
-            expect (mode->getExplicitFocusOrder() < count->getExplicitFocusOrder()
-                && count->getExplicitFocusOrder() < budget->getExplicitFocusOrder());
-            expect (clear->getY() >= budget->getBottom() && clean->getY() >= covers->getBottom());
-            if (size.x >= 660)
+            panel.getProperties().set (JuceSkinAdapter::styleProperty, dark ? "musicSources.studio" : "musicSources.listening");
+            for (const auto size : { juce::Point<int> { 340, 440 }, juce::Point<int> { 660, 440 }, juce::Point<int> { 860, 540 } })
             {
-                expectEquals (clear->getY(), clean->getY());
-                expectEquals (clear->getX(), budget->getX());
-                expectEquals (clean->getX(), covers->getX());
-            }
-            else expect (covers->getY() >= clear->getBottom());
-            if (folder.isNotEmpty())
-            {
-                const juce::File output (folder);
-                expect (output.createDirectory().wasOk());
-                for (const bool dark : { false, true })
+                panel.setSize (size.x, size.y);
+                expect (mode->isVisible() && count->isVisible() && budget->isVisible());
+                expect (! mode->getBounds().isEmpty() && ! count->getBounds().isEmpty());
+                expect (! mode->getBounds().intersects (count->getBounds()));
+                expect (covers->isVisible() && ! covers->getBounds().intersects (budget->getBounds()));
+                expect (clean->isVisible() && online->isVisible() && ! clean->getBounds().intersects (online->getBounds()));
+                expect (mode->getExplicitFocusOrder() < count->getExplicitFocusOrder()
+                    && count->getExplicitFocusOrder() < budget->getExplicitFocusOrder());
+                expect (clear->getY() >= budget->getBottom() && clean->getY() >= covers->getBottom());
+                if (size.x >= 660)
                 {
-                    panel.getProperties().set (JuceSkinAdapter::styleProperty, dark ? "musicSources.studio" : "musicSources.listening");
-                    panel.resized();
+                    expectEquals (clear->getY(), clean->getY());
+                    expectEquals (clear->getX(), budget->getX());
+                    expectEquals (clean->getX(), covers->getX());
+                }
+                else expect (covers->getY() >= clear->getBottom());
+                if (folder.isNotEmpty())
+                {
+                    const juce::File output (folder);
+                    expect (output.createDirectory().wasOk());
                     juce::Image shot (juce::Image::RGB, size.x, size.y, true);
                     juce::Graphics graphics (shot);
                     if (auto* colour = session->compiledSkin()->tokens.find<juce::Colour> (
@@ -1335,6 +1364,33 @@ public:
         expect (feedback->getText().isNotEmpty() && feedback->getText() != completed);
         settle();
         expect (downloads->isVisible() && downloads->getTableListBoxModel()->getNumRows() == 1);
+
+        beginTest ("The directory keeps its rows until a queued switch to offline recordings takes effect");
+        panel.setSize (380, 620);
+        area->setSelectedId (1, juce::sendNotificationSync);
+        auto* connections = named<juce::ComboBox> (panel, "Saved WebDAV connection");
+        auto* browse = named<juce::TextButton> (panel, "Browse");
+        expect (connections && browse);
+        if (! connections || ! browse) return;
+        connections->setSelectedItemIndex (1, juce::sendNotificationSync);
+        server.davListings = true;
+        server.davFiles = 50;
+        browse->onClick();
+        settle();
+        expect (area->isVisible() && downloads->isVisible() && downloads->rowCount() == 51);
+        auto* viewport = downloads->getViewport();
+        const int tail = downloads->getNumRowsOnScreen() + 3;
+        viewport->setViewPosition (0, (tail - 2) * downloads->getRowHeight());
+        juce::Component::SafePointer<juce::Component> row (downloads->getComponentForRowNumber (tail));
+        expect (row != nullptr);
+        area->setSelectedId (3, juce::sendNotificationAsync);
+        downloads->selectRow (tail, true);
+        expect (row && downloads->getComponentForRowNumber (tail) == row.getComponent());
+        expectEquals (downloads->rowCount(), 51);
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
+        settle();
+        expect (downloads->rowCount() == 1 && downloads->getNumSelectedRows() == 0);
+        downloads->selectRow (0);
 
         removeOffline->onClick();
         panel.refresh();

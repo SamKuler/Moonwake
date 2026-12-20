@@ -214,11 +214,11 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
     items.getViewport()->setScrollBarsShown (true, false);
     items.rowCount = [this]
     {
-        return static_cast<int> (area.getSelectedId() == cache ? displayedOffline.size() : displayedEntries.size());
+        return static_cast<int> (displayedArea == cache ? displayedOffline.size() : displayedEntries.size());
     };
     items.row = [this] (int i)
     {
-        if (area.getSelectedId() == cache)
+        if (displayedArea == cache)
         {
             const auto& recording = displayedOffline[static_cast<size_t> (i)];
             const auto detail = offlineDetail (recording);
@@ -235,13 +235,13 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
     items.selectionChanged = [this]
     {
         if (updating) return;
-        if (area.getSelectedId() == cache) updateOfflineActions();
+        if (displayedArea == cache) updateOfflineActions();
         else updateDirectoryActions();
         resized();
     };
     items.activate = [this] (int i)
     {
-        if (area.getSelectedId() == cache)
+        if (displayedArea == cache)
         {
             if (juce::isPositiveAndBelow (i, static_cast<int> (displayedOffline.size())))
             {
@@ -267,7 +267,7 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
     };
     open.onClick = [this]
     {
-        if (area.getSelectedId() == cache)
+        if (displayedArea == cache)
         {
             if (const auto* entry = offlineEntry())
             {
@@ -281,7 +281,7 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
     };
     add.onClick = [this]
     {
-        if (area.getSelectedId() == cache)
+        if (displayedArea == cache)
         {
             if (const auto* entry = offlineEntry())
             {
@@ -294,7 +294,7 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
     };
     cancel.onClick = [this]
     {
-        if (area.getSelectedId() == cache && sources.view().offlineProgress >= 0) sources.cancelOffline();
+        if (displayedArea == cache && sources.view().offlineProgress >= 0) sources.cancelOffline();
         else { sources.cancel(); resetWebDavListing(); }
         refresh();
     };
@@ -428,7 +428,7 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
 }
 void MusicSourcesPanel::timerCallback()
 {
-    if (! isShowing() || area.getSelectedId() != cache) return;
+    if (! isShowing() || displayedArea != cache) return;
     const auto text = sources.audioPreloadStatus();
     if (preloadStatus.getText() != text)
     {
@@ -542,11 +542,6 @@ bool MusicSourcesPanel::canImportSelection() const
 void MusicSourcesPanel::switchArea()
 {
     scroll.setViewPosition (0, 0);
-    if ((displayedContent.getIntValue() == cache) != (area.getSelectedId() == cache))
-    {
-        const juce::ScopedValueSetter<bool> guard (updating, true);
-        items.deselectAllRows();
-    }
     for (size_t i = 0; i < navigation.size(); ++i)
         navigation[i].setToggleState (area.getSelectedItemIndex() == static_cast<int> (i), juce::dontSendNotification);
     if (area.getSelectedId() != webDav && (tested || sources.isBrowsePending (pendingWebDavListing))) resetWebDavListing();
@@ -768,7 +763,7 @@ void MusicSourcesPanel::refresh()
         [this] (const auto& source) { return source.id == extensionId; });
     const auto nextExtension = selectedExtension != imported.end() ? extensionId
         : imported.empty() ? juce::String {} : imported.front().id;
-    const auto selectedArea = area.getSelectedId();
+    const auto selectedArea = static_cast<Area> (area.getSelectedId());
     auto identity = juce::String (selectedArea);
     if (selectedArea == webDav)
         identity += ":" + juce::String (static_cast<int> (browsing)) + ":" + connectionId + ":" + v.directory;
@@ -782,6 +777,14 @@ void MusicSourcesPanel::refresh()
     const auto update = [&]
     {
         if (changed) extensionDetails.setToggleState (false, juce::dontSendNotification);
+        // The selector can change before its queued notification. Keep the row model
+        // and its viewport on the same page until the content is replaced.
+        if ((displayedArea == cache) != (selectedArea == cache))
+        {
+            const juce::ScopedValueSetter<bool> guard (updating, true);
+            items.deselectAllRows();
+        }
+        displayedArea = selectedArea;
         displayedContent = identity;
         extensionId = nextExtension;
         if (! browsing) displayedEntries.clear();
@@ -856,7 +859,7 @@ void MusicSourcesPanel::refreshContent()
         }))
         lines.insert (0, "Update signs you out of My playlists.");
    #endif
-    if (MusicSourceRuntime::available && ! source && ! v.inspected && area.getSelectedId() == extensions)
+    if (MusicSourceRuntime::available && ! source && ! v.inspected && displayedArea == extensions)
         lines = { "Import a trusted .js file to browse playlists, find lyrics or play music.",
                   "Save an offline example from Developer guide to get started." };
     const auto log = detail ? detail->updateLog : juce::String {};
@@ -872,7 +875,7 @@ void MusicSourcesPanel::refreshContent()
     candidate.setText (replacementId.isEmpty() ? "Review extension" : "Review replacement", juce::dontSendNotification);
     accept.setButtonText (replacementId.isEmpty() ? "Install" : "Install replacement");
     updatePreferences();
-    const bool isCache = area.getSelectedId() == cache;
+    const bool isCache = displayedArea == cache;
     if (isCache)
     {
         const auto selected = offlineEntry() ? offlineEntry()->key : juce::String {};
@@ -908,8 +911,8 @@ void MusicSourcesPanel::refreshContent()
     }
     connectionActions.setEnabled (! v.busy && connectionId.isNotEmpty());
     juce::StringArray statusParts;
-    const bool isWebDav = area.getSelectedId() == webDav;
-    if (area.getSelectedId() == cache && completedBeforeCache.isNotEmpty()) statusParts.add (completedBeforeCache);
+    const bool isWebDav = displayedArea == webDav;
+    if (isCache && completedBeforeCache.isNotEmpty()) statusParts.add (completedBeforeCache);
     if (! isWebDav || (connectionFeedback.isEmpty() && (browsing || tested)))
     {
         if (v.message.isNotEmpty()) statusParts.add (v.message);
@@ -917,7 +920,7 @@ void MusicSourcesPanel::refreshContent()
     }
     if (v.busy && v.error.isEmpty())
         statusParts.add (v.processed > 0 ? "Processed " + juce::String (v.processed)
-            : juce::String::fromUTF8 (area.getSelectedId() == cache && ! cacheReadPending ? "Updating audio cache…" : "Working…"));
+            : juce::String::fromUTF8 (isCache && ! cacheReadPending ? "Updating audio cache…" : "Working…"));
     else if (isWebDav && ! v.busy)
     {
         if (connectionFeedback.isNotEmpty()) statusParts.add (connectionFeedback);
@@ -999,7 +1002,7 @@ void MusicSourcesPanel::lookAndFeelChanged() { resized(); }
 void MusicSourcesPanel::applyStyles()
 {
     const auto target = SkinRenderTarget::musicSources;
-    const bool isCache = area.getSelectedId() == cache;
+    const bool isCache = displayedArea == cache;
     for (auto* c : form.getChildren())
     {
         if (c == &folderContent) continue;
@@ -1050,10 +1053,10 @@ void MusicSourcesPanel::resized()
     const int groupGap = juce::jmax (12, 2 * gap);
     const int fieldHeight = 16 + gap + 32;
     const int available = juce::jmax (1, getWidth() - scroll.getScrollBarThickness() - 2 * pad);
-    const bool directoryVisible = area.getSelectedId() == webDav && browsing;
+    const bool directoryVisible = displayedArea == webDav && browsing;
     const bool busy = sources.view().busy;
-    const bool isFolders = area.getSelectedId() == folders;
-    const bool isCache = area.getSelectedId() == cache;
+    const bool isFolders = displayedArea == folders;
+    const bool isCache = displayedArea == cache;
     const bool offlineDownload = isCache && sources.view().offlineProgress >= 0;
     const bool hasFeedback = ! isFolders && (isCache || busy || status.getText().isNotEmpty());
     const int feedbackHeight = juce::jmax (32, 18 + gap + 6);
@@ -1132,7 +1135,7 @@ void MusicSourcesPanel::resized()
         localFolders.layoutInSources (folderContent, *this);
         y = folderContent.getBottom();
     }
-    else if (area.getSelectedId() == webDav)
+    else if (displayedArea == webDav)
     {
         const bool saved = connectionIds.size() > 1;
         const int editorHeight = (saved ? fieldHeight : 24) + 5 * (fieldHeight + gap) + 32 + groupGap;
@@ -1177,7 +1180,7 @@ void MusicSourcesPanel::resized()
             y = viewHeight - pad;
         }
     }
-    else if (MusicSourceRuntime::available && area.getSelectedId() == extensions)
+    else if (MusicSourceRuntime::available && displayedArea == extensions)
     {
         const bool reviewing = sources.view().inspected.has_value();
         if (reviewing)
@@ -1313,7 +1316,7 @@ void MusicSourcesPanel::resized()
             actions (offlineActions, { &open, &add });
         }
     }
-    if (area.getSelectedId() == extensions)
+    if (displayedArea == extensions)
     {
         std::vector<juce::Component*> focusable;
         for (auto* child : shown)

@@ -691,7 +691,7 @@ MainComponent::MainComponent (std::unique_ptr<IAudioDeviceBackend> device, std::
     mixLabel.setTooltip ("Channel layout for the mixer and Master plug-ins");
     monitorLabel.setTooltip ("Choose how the current audio device receives the mix");
     consoleViews.setTitle ("Studio views");
-    consoleViews.setFocusContainerType (juce::Component::FocusContainerType::keyboardFocusContainer);
+    consoleViews.setFocusContainerType (juce::Component::FocusContainerType::focusContainer);
     const auto initialOutputState = controller.getViewState();
     updateWorkspaceLayoutMenu (outputLayoutBox, mixLayoutCapacity (initialOutputState.availableOutputChannels, initialOutputState.monitorMode));
     outputLayoutBox.setSelectedId (static_cast<int> (initialOutputState.outputLayout) + 1,
@@ -2783,7 +2783,23 @@ void MainComponent::selectedRowsChanged (int lastRowSelected)
         if (const auto* entry = queueEntryAtRow (selected[i])) selectedQueueKeys.add (entry->key);
     if (const auto* entry = queueEntryAtRow (lastRowSelected)) selectedQueueAnchorKey = entry->key;
     else selectedQueueAnchorKey.clear();
-    updateTransportState();
+    // JUCE still dispatches the clicked column on this row after selection returns.
+    updateQueueSelectionActions();
+}
+
+void MainComponent::updateQueueSelectionActions()
+{
+    const auto selected = playlistTable.getSelectedRows();
+    bool removable = false;
+    for (int i = 0; i < selected.size(); ++i)
+        if (const auto* entry = queueEntryAtRow (selected[i]); entry && entry->track.id != controller.getLoadedTrackId())
+        {
+            removable = true;
+            break;
+        }
+    removeTrackButton.setEnabled (removable);
+    moveTrackUpButton.setEnabled (canMoveQueueSelection (-1));
+    moveTrackDownButton.setEnabled (canMoveQueueSelection (1));
 }
 
 std::vector<TrackItem> MainComponent::selectedQueueTracks() const
@@ -4358,15 +4374,8 @@ void MainComponent::updateTransportState()
     visualizerFeed.setTrack (transportTitleLabel.getText(), nowPlayingArtistLabel.getText());
     refreshPresetControls();
 
-    bool canRemoveSelection = false;
-    const auto selectedRows = playlistTable.getSelectedRows();
-    for (int i = 0; i < selectedRows.size(); ++i)
-        if (const auto* entry = queueEntryAtRow (selectedRows[i]))
-            canRemoveSelection |= entry->track.id != controller.getLoadedTrackId();
-    removeTrackButton.setEnabled (canRemoveSelection);
+    updateQueueSelectionActions();
     clearPlaylistButton.setEnabled (state.playlistSize > 0);
-    moveTrackUpButton.setEnabled (canMoveQueueSelection (-1));
-    moveTrackDownButton.setEnabled (canMoveQueueSelection (1));
     musicLibraryPanel.updatePlayback();
     if (indicatorPlaybackActive != state.isPlaying)
     {

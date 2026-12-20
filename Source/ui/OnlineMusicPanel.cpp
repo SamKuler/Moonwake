@@ -364,7 +364,7 @@ OnlineMusicPanel::OnlineMusicPanel (PlayerController& owner, JuceSkinAdapter& sk
         selectedResource = displayedPage && juce::isPositiveAndBelow (row, static_cast<int> (displayedPage->items.size()))
             ? displayedPage->items[static_cast<size_t> (row)].track.source.identity() : juce::String {};
         actionFeedback.clear();
-        updateActions();
+        updateActions (LayoutScope::selection);
     };
     results.activate = [this] (int row) { if (play.isEnabled()) playFromRow (row); };
     results.isLink = [this] (int row, int column)
@@ -692,6 +692,8 @@ void OnlineMusicPanel::refreshForProvider (const juce::String& preferredProvider
             artistAlbumList.repaint();
         }
         selectCollectionRow (p && p->action == "playlist" ? p->playlistId : juce::String {});
+        results.setAlbumTracks (p && p->action == "album");
+        results.rowOffset = p ? p->firstTrackIndex : 0;
         results.updateContent();
         results.repaint();
         matchingPlaylists.clear();
@@ -1124,7 +1126,7 @@ void OnlineMusicPanel::updatePlaylist (juce::Button& anchor)
             items.add (menu, p->name, [id] (auto& panel) { panel.savePlaylist (id); }, true, MenuActions::Scope::page);
     showMenu (menu, juce::PopupMenu::Options().withTargetComponent (&anchor), std::move (items));
 }
-void OnlineMusicPanel::updateActions()
+void OnlineMusicPanel::updateActions (LayoutScope layoutScope)
 {
     const auto& v = sources.view();
    #if JUCE_MAC && ! MOONWAKE_DISTRIBUTION_APPSTORE
@@ -1208,8 +1210,6 @@ void OnlineMusicPanel::updateActions()
 
     results.setVisible (populated && ! albumsMode && ! grouped);
     const bool albumPage = p && p->action == "album";
-    results.setAlbumTracks (albumPage);
-    results.rowOffset = p ? p->firstTrackIndex : 0;
     if (albumPage)
     {
         juce::StringArray names;
@@ -1372,7 +1372,7 @@ void OnlineMusicPanel::updateActions()
     next.setTitle (v.appendLimitReached ? "Continue with next set" : "Retry loading tracks");
     next.setTooltip (next.getTitle());
     pagePosition.setText (v.appendLimitReached ? "More" : "Retry", juce::dontSendNotification);
-    resized();
+    layoutControls (layoutScope);
 }
 void OnlineMusicPanel::browseCollections (bool loadMore)
 {
@@ -2170,8 +2170,13 @@ void OnlineMusicPanel::applyStyles()
 }
 void OnlineMusicPanel::resized()
 {
+    layoutControls (LayoutScope::page);
+}
+
+void OnlineMusicPanel::layoutControls (LayoutScope scope)
+{
     if (getLocalBounds().isEmpty()) return;
-    if (getParentComponent()) applyStyles();
+    if (scope == LayoutScope::page && getParentComponent()) applyStyles();
     const auto metrics = adapter.controlStyleFor (*this, SkinRenderTarget::onlineCatalog);
     const int gap = juce::roundToInt (metrics && metrics->itemGap ? *metrics->itemGap : 6);
     const int sectionGap = juce::jmax (16, gap * 3);
@@ -2381,8 +2386,6 @@ void OnlineMusicPanel::resized()
             artistAlbumsTab.setExplicitFocusOrder (order++);
         }
     }
-    // JUCE dispatches cellClicked on the selected row after selectionChanged returns.
-    // Resizing the viewport here can recycle that row before its column is read.
     const bool inlineCount = ! compact && displayedPage && displayedPage->action == "search" && heading.getWidth() >= 240;
     if (results.isVisible() && results.getNumSelectedRows() > 0 && ! compact && heading.getWidth() >= actionWidth + 140)
     {
@@ -2482,7 +2485,10 @@ void OnlineMusicPanel::resized()
     }
     artistAlbumList.setBounds (area);
     artistAlbumList.setExplicitFocusOrder (order++);
-    results.setBounds (area);
+    // JUCE reads the selected row's column after selectionChanged returns.
+    // A pending page update can shrink the viewport and destroy that row.
+    if (scope == LayoutScope::page) results.setBounds (area);
+    else if (area != results.getBounds()) scheduleRefresh();
     results.setExplicitFocusOrder (order++);
     if (reviseSearch.isVisible() && ! accountShortcut)
     {

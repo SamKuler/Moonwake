@@ -94,7 +94,9 @@ private:
     void refreshForProvider (const juce::String& preferredProvider);
     void changePage (bool forward);
     void applyStyles();
-    void updateActions();
+    enum class LayoutScope { page, selection };
+    void updateActions (LayoutScope = LayoutScope::page);
+    void layoutControls (LayoutScope);
     void searchCatalog (const juce::String& text, int group = 0);
     void browseTargets (bool artist, std::vector<CatalogEntityRef>, juce::Rectangle<int> anchor,
                         const juce::String& trackId = {});

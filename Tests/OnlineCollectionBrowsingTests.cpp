@@ -355,6 +355,101 @@ private:
 };
 static AccountPlaylistUiTests accountPlaylistUiTests;
 
+class OnlineResultRowLifetimeTests final : public juce::UnitTest
+{
+public:
+    OnlineResultRowLifetimeTests() : UnitTest ("Online result row lifetime", "ui") {}
+
+    void runTest() override
+    {
+        beginTest ("A pending retry footer leaves the selected row alive until column dispatch finishes");
+        const auto root = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile (juce::Uuid().toString());
+        expect (root.createDirectory().wasOk());
+        const juce::ScopeGuard cleanup ([&] { root.deleteRecursively(); });
+        const auto script = root.getChildFile ("paging.js");
+        expect (script.replaceWithText (R"JS(
+moonwake.register({name:'Paging',providers:[{id:'paged',name:'Paged',actions:['search']}]}, async ({params}) => {
+    if (params.cursor) throw Error('Page unavailable');
+    return {items:Array.from({length:50}, (_,i) => ({id:'song'+i,title:'Song '+i,artists:['Solo'],album:'Dawn',durationSeconds:88})),
+            nextCursor:'more'};
+});
+)JS"));
+        PluginScannerConfiguration scanner;
+        scanner.candidateProvider = [] (const juce::String&, const juce::FileSearchPath&) { return juce::StringArray {}; };
+        CollectionPlayer player (std::make_unique<LibraryAudioBackend>(), scanner, root.getChildFile ("art"),
+            root.getChildFile ("audio"), MusicSourceStore (root.getChildFile ("sources.xml")),
+            MusicSourceRuntime (juce::File (MOONWAKE_RUNNER_PATH)));
+        auto& api = player.musicSources();
+        const auto& state = api.view();
+        api.inspect (script);
+        expect (awaitCollections ([&] { return ! state.busy; }) && state.inspected.has_value(), state.error);
+        if (! state.inspected) return;
+        expect (api.acceptInspected().wasOk());
+        if (state.configuration.importedSources.empty()) return;
+        const auto source = state.configuration.importedSources.front().id;
+        expect (api.setEnabled (source, true).wasOk());
+        expect (api.selectCatalogue ("paged", source).wasOk());
+        api.search (source, "paged", "songs");
+        expect (awaitCollections ([&] { return ! state.busy; }) && state.page, state.error);
+        if (! state.page) return;
+
+        SkinManager manager;
+        SkinValidationReport report;
+        expect (manager.initialise (root.getChildFile ("skins"), report), report.toText());
+        auto session = manager.activeSession();
+        if (! session) return;
+        session->animations().setReduceMotionEnabled (true);
+        SkinRenderer renderer;
+        JuceSkinAdapter adapter ([&] (const juce::Component&, SkinRenderTarget target, const juce::String& style)
+        {
+            return JuceSkinAdapter::RuntimeBinding { session->compiledSkin()->resolveStyle (target, style),
+                &session->animations(), session.get(), false, session.get() };
+        }, renderer);
+        TestUiRoot host;
+        host.setLookAndFeel (&adapter);
+        host.setSize (900, 480);
+        host.addToDesktop (0);
+        host.setVisible (true);
+        OnlineMusicPanel panel (player, adapter);
+        panel.getProperties().set (JuceSkinAdapter::styleProperty, "onlineCatalog.listening");
+        host.addAndMakeVisible (panel);
+        panel.setBounds (host.getLocalBounds());
+        panel.refresh();
+        auto* table = collectionControl<SourceItemTable> (panel, "Catalogue results");
+        expect (table && table->isVisible());
+        if (! table) return;
+        api.appendPage();
+        expect (awaitCollections ([&] { return ! state.appending; }) && state.appendError.isNotEmpty());
+
+        auto* viewport = table->getViewport();
+        const auto tail = table->getNumRowsOnScreen() + 3;
+        viewport->setViewPosition (0, (tail - 2) * table->getRowHeight());
+        const auto bounds = table->getBounds();
+        juce::Component::SafePointer<juce::Component> row (table->getComponentForRowNumber (tail));
+        expect (row != nullptr);
+        table->selectRow (tail, true);
+        expect (row != nullptr && table->getComponentForRowNumber (tail) == row.getComponent(),
+                "JUCE reads the row and column after the selection callback returns");
+        expect (table->getBounds() == bounds);
+        if (! row || table->getBounds() != bounds) return;
+        table->deselectAllRows();
+        int clicked = -1;
+        table->contextMenu = [&] (int index, juce::Point<int>) { clicked = index; };
+        auto* peer = host.getPeer();
+        const auto point = host.getLocalPoint (table, table->getCellPosition (1, tail, true).getCentre()).toFloat();
+        const auto time = juce::Time::currentTimeMillis();
+        peer->handleMouseEvent (juce::MouseInputSource::InputSourceType::mouse, point, {}, 0, 0, time);
+        peer->handleMouseEvent (juce::MouseInputSource::InputSourceType::mouse, point,
+                                juce::ModifierKeys::rightButtonModifier, 0, 0, time + 1);
+        peer->handleMouseEvent (juce::MouseInputSource::InputSourceType::mouse, point, {}, 0, 0, time + 2);
+        expectEquals (clicked, tail);
+        expect (awaitCollections ([&] { return table->getHeight() < bounds.getHeight(); }));
+        expect (! row, "The retry footer releases the last row component after dispatch");
+        expect (table->isRowSelected (tail));
+    }
+};
+static OnlineResultRowLifetimeTests onlineResultRowLifetimeTests;
+
 class OnlineCollectionBrowsingTests final : public juce::UnitTest
 {
 public:
