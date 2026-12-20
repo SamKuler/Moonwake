@@ -1,4 +1,7 @@
 #include "PluginScannerWorker.h"
+#if JUCE_MAC && MOONWAKE_DISTRIBUTION_APPSTORE
+ #include "PluginScanAccess_mac.h"
+#endif
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
@@ -21,7 +24,17 @@ std::unique_ptr<juce::AudioPluginFormat> createFormat (
 
 int runPluginScannerWorker (const juce::StringArray& arguments)
 {
-    if (arguments.size() != 4 || arguments[0] != "--scan")
+    if (arguments.size() != 4)
+        return 2;
+   #if JUCE_MAC && MOONWAKE_DISTRIBUTION_APPSTORE
+    if (arguments[1] == "VST3")
+    {
+        if (arguments[0] != PluginScanAccess::scopedScan || ! PluginScanAccess::openCandidate (arguments[2]))
+            return PluginScanAccess::accessDenied;
+    }
+    else
+   #endif
+    if (arguments[0] != "--scan")
         return 2;
 
     auto format = createFormat (arguments[1]);

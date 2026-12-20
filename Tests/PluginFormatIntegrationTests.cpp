@@ -2,7 +2,7 @@
 #include <juce_core/juce_core.h>
 
 #include "plugins/PluginManager.h"
-#include "plugins/PluginScanProcess.h"
+#include "fixtures/PluginScan.h"
 #include "app/PlayerController.h"
 #include "app/AutoSaveScheduler.h"
 
@@ -39,45 +39,6 @@ struct ScopedTemporaryDirectory
 
     juce::File directory;
 };
-
-juce::Array<juce::PluginDescription> scanWithHelper (const juce::String& format,
-                                                     const juce::String& candidate,
-                                                     juce::String& error)
-{
-    ScopedTemporaryDirectory temporary {
-        juce::File::getSpecialLocation (juce::File::tempDirectory)
-            .getNonexistentChildFile ("moonwake-format-integration", juce::String())
-    };
-    if (! temporary.directory.createDirectory())
-    {
-        error = "Could not create an isolated plug-in scan result directory.";
-        return {};
-    }
-
-    const auto output = temporary.directory.getChildFile ("plugins.xml");
-    const auto result = PluginScanProcess::run (
-        { MOONWAKE_PLUGIN_SCANNER_PATH, "--scan", format, candidate,
-          output.getFullPathName() },
-        30000,
-        [] { return false; });
-
-    if (result.outcome != PluginScanProcessOutcome::completed)
-    {
-        error = result.diagnostic;
-        return {};
-    }
-
-    auto xml = juce::XmlDocument::parse (output);
-    if (xml == nullptr)
-    {
-        error = "The isolated scanner did not produce a valid plug-in list.";
-        return {};
-    }
-
-    juce::KnownPluginList known;
-    known.recreateFromXml (*xml);
-    return known.getTypes();
-}
 
 bool prepareChannelBuffer (juce::AudioPluginInstance& instance,
                            const juce::AudioChannelSet& channels,
@@ -480,14 +441,22 @@ public:
                 expect (instance != nullptr, error);
                 if (instance != nullptr)
                 {
-                    expect (processFixtureAcrossChannels (*instance, juce::AudioChannelSet::create7point1point2(), error), error);
-                    beginTest ("VST3 processes distinct samples on twelve named 7.1.4 channels");
-                    expect (processFixtureAcrossChannels (*instance, juce::AudioChannelSet::create7point1point4(), error), error);
+                    using Set = juce::AudioChannelSet;
+                    for (const auto& channels : { Set::stereo(), Set::create5point1(), Set::create5point1point2(),
+                                                  Set::create7point1point2(), Set::create7point1point4(), Set::create9point1point6() })
+                    {
+                        beginTest ("VST3 processes distinct samples on every channel of " + channels.getDescription());
+                        expect (processFixtureAcrossChannels (*instance, channels, error), error);
+                    }
+                    beginTest ("VST3 retains the active 9.1.6 bus after mismatched or oversized bus requests");
                     const auto accepted = instance->getBusesLayout();
-                    auto wider = accepted;
-                    wider.inputBuses.set (0, juce::AudioChannelSet::create9point1point6());
-                    wider.outputBuses.set (0, juce::AudioChannelSet::create9point1point6());
-                    expect (! instance->setBusesLayout (wider));
+                    auto unsupported = accepted;
+                    unsupported.inputBuses.set (0, Set::create9point1point6ITU());
+                    expect (! instance->setBusesLayout (unsupported));
+                    expect (instance->getBusesLayout() == accepted);
+                    unsupported.inputBuses.set (0, Set::ambisonic (4));
+                    unsupported.outputBuses.set (0, Set::ambisonic (4));
+                    expect (! instance->setBusesLayout (unsupported));
                     expect (instance->getBusesLayout() == accepted);
                     expect (clearNativeTails (std::move (instance), error), error);
                 }

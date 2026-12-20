@@ -1,4 +1,7 @@
 #include "PluginScanProcess.h"
+#if JUCE_MAC && MOONWAKE_DISTRIBUTION_APPSTORE
+ #include "PluginScanAccess_mac.h"
+#endif
 
 PluginScanProcessResult PluginScanProcess::run (
     const juce::StringArray& command,
@@ -12,6 +15,9 @@ PluginScanProcessResult PluginScanProcess::run (
         return result;
     }
 
+   #if JUCE_MAC && MOONWAKE_DISTRIBUTION_APPSTORE
+    return PluginScanAccess::run (command, timeoutMilliseconds, shouldCancel);
+   #else
     juce::ChildProcess process;
     if (! process.start (command, 0))
     {
@@ -57,4 +63,5 @@ PluginScanProcessResult PluginScanProcess::run (
     result.diagnostic = "Plug-in scanner exited with code "
                       + juce::String (static_cast<int> (result.exitCode)) + ".";
     return result;
+   #endif
 }

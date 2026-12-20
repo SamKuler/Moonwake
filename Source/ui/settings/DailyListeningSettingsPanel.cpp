@@ -1,4 +1,7 @@
 #include "DailyListeningSettingsPanel.h"
+#if defined(MOONWAKE_USE_SPARKLE)
+ #include "app/MacUpdater.h"
+#endif
 
 namespace
 {
@@ -171,6 +174,10 @@ DailyListeningSettingsPanel::DailyListeningSettingsPanel (PlayerController& c, D
     controls.push_back ({ "settings.about.status", &aboutStatus });
     controls.push_back ({ "settings.about.notes", &aboutNotes });
     aboutNotes.setTitle ("Release notes");
+    controls.push_back ({ "settings.about.licences", &aboutLicences });
+    aboutLicences.setTitle ("Third-party licences");
+    aboutLicences.setTooltip ("View component licences and acknowledgements");
+    aboutLicences.onClick = [this] { if (onOpenLicences) onOpenLicences(); };
     controls.push_back ({ "settings.about.release", &aboutRelease });
     aboutRelease.setButtonText ("Official releases");
     aboutRelease.setTitle ("Official releases");
@@ -239,7 +246,16 @@ DailyListeningSettingsPanel::DailyListeningSettingsPanel (PlayerController& c, D
             changeDesktop ([this] (auto& p) { p.captionWidth = juce::roundToInt (desktopWidth.getValue()); });
     });
     desktopMenuEnabled.onClick = [this] { changeDesktop ([this] (auto& p) { p.menuBar = desktopMenuEnabled.getToggleState(); }); };
-    aboutWeekly.onClick = [this] { changeDesktop ([this] (auto& p) { p.weekly = aboutWeekly.getToggleState(); }); };
+    aboutWeekly.setEnabled (! UpdateService::managedByStore);
+    if constexpr (UpdateService::managedByStore)
+    {
+        aboutWeekly.setButtonText ("Updates via the App Store");
+        aboutWeekly.setTitle (aboutWeekly.getButtonText());
+        aboutRelease.setButtonText ("Moonwake Help");
+        aboutRelease.setTitle (aboutRelease.getButtonText());
+        aboutRelease.setTooltip ("Open Moonwake Help");
+    }
+    else aboutWeekly.onClick = [this] { changeDesktop ([this] (auto& p) { p.weekly = aboutWeekly.getToggleState(); }); };
 
     const std::array<ShortcutRecorder*, 5> record { &shortcutsPlayPause, &shortcutsPrevious,
         &shortcutsNext, &shortcutsMain, &shortcutsLyrics };
@@ -286,6 +302,11 @@ DailyListeningSettingsPanel::DailyListeningSettingsPanel (PlayerController& c, D
     aboutCheck.onClick = [this] { desktop.checkForUpdates(); refresh(); };
     aboutRelease.onClick = [this]
     {
+        if constexpr (UpdateService::managedByStore)
+        {
+            if (onOpenHelp) onOpenHelp();
+            return;
+        }
         const auto link = desktop.release().releaseUrl;
         juce::URL (link.isNotEmpty() ? link : "https://github.com/SamKuler/Moonwake/releases").launchInDefaultBrowser();
     };
@@ -442,12 +463,25 @@ void DailyListeningSettingsPanel::refresh()
     desktopStatus.setTooltip (desktop.error());
     refreshShortcuts();
 
-    aboutVersion.setText ("Moonwake " + desktop.installedVersion() + "  |  by Sam Kuler", juce::dontSendNotification);
+    aboutVersion.setText ("Version " + desktop.installedVersion() + juce::String::fromUTF8 ("  ·  by Sam Kuler"), juce::dontSendNotification);
     aboutWeekly.setToggleState (prefs.weekly, juce::dontSendNotification);
     const auto& release = desktop.release();
-    aboutCheck.setEnabled (release.status != UpdateService::Status::checking);
-    aboutStatus.setText (release.description() + (desktop.error().isEmpty() ? "" : "\n" + desktop.error()), juce::dontSendNotification);
+   #if defined(MOONWAKE_USE_SPARKLE)
+    aboutCheck.setEnabled (MacUpdater::canCheckForUpdates());
+   #else
+    aboutCheck.setEnabled (! UpdateService::managedByStore && release.status != UpdateService::Status::checking);
+   #endif
+    auto updateStatus = release.status == UpdateService::Status::idle || release.status == UpdateService::Status::appStore
+        ? juce::String ("Software updates") : release.description();
+    if (desktop.error().isNotEmpty()) updateStatus = desktop.error();
+    aboutStatus.setText (updateStatus, juce::dontSendNotification);
+    aboutStatus.setTooltip (updateStatus);
     const auto notes = release.notes.trim();
-    if (aboutNotes.getText() != notes) aboutNotes.setText (notes, false);
+    if (aboutNotes.getText() != notes)
+    {
+        aboutNotes.setText (notes, false);
+        aboutNotes.setCaretPosition (0);
+        aboutNotes.scrollEditorToPositionCaret (0, 0);
+    }
     aboutDownload.setEnabled (release.assetUrl.isNotEmpty());
 }

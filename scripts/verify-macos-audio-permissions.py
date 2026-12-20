@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 
-def verify_process(bundle, expected_entitlements):
+def verify_process(bundle, expected_entitlements, *, require_runtime=True):
     info = plistlib.loads((bundle / "Contents/Info.plist").read_bytes())
     executable = bundle / "Contents/MacOS" / info["CFBundleExecutable"]
     architectures = subprocess.check_output(["/usr/bin/lipo", "-archs", executable], text=True).split()
@@ -19,7 +19,7 @@ def verify_process(bundle, expected_entitlements):
             capture_output=True, check=True)
         # kSecCodeSignatureRuntime is independent of the entitlements in the signature.
         flags = re.search(rb"\bflags=(0x[0-9a-fA-F]+)", signature.stderr)
-        if not flags or not int(flags[1], 16) & 0x10000:
+        if require_runtime and (not flags or not int(flags[1], 16) & 0x10000):
             sys.exit(f"{bundle} ({arch}) requires Hardened Runtime")
         entitlements = plistlib.loads(signature.stdout) if signature.stdout else {}
         if entitlements != expected_entitlements:
@@ -28,10 +28,42 @@ def verify_process(bundle, expected_entitlements):
 
 
 app = Path(sys.argv[1])
-player = verify_process(app, {
+expected = {
     "com.apple.security.cs.disable-library-validation": True,
     "com.apple.security.device.audio-input": True,
-})
+}
+resources = app / "Contents/Resources"
+expected["com.apple.security.automation.apple-events"] = True
+store = (resources / "licenses/THIRD_PARTY_NOTICES.md").exists()
+if store:
+    expected.update({
+        "com.apple.security.app-sandbox": True,
+        "com.apple.security.network.client": True,
+        "com.apple.security.device.microphone": True,
+        "com.apple.security.files.user-selected.read-write": True,
+        "com.apple.security.files.bookmarks.app-scope": True,
+    })
+    expected["com.apple.security.scripting-targets"] = {
+        "com.apple.Music": ["com.apple.Music.playback"],
+        "com.spotify.client": ["com.spotify.playback", "com.spotify.library"],
+    }
+player = verify_process(app, expected)
+media_service = app / "Contents/XPCServices/MoonwakeMediaSession.xpc"
+if store:
+    if media_service.exists():
+        sys.exit("Unexpected private media service in the App Store build")
+    verify_process(app / "Contents/Helpers/MoonwakePluginScanner.app", {
+        "com.apple.security.app-sandbox": True,
+        "com.apple.security.inherit": True,
+    }, require_runtime=False)
+else:
+    media = verify_process(media_service, {})
+    if (media.get("CFBundleIdentifier") != "com.samkuler.moonwake.media-session"
+            or media.get("CFBundlePackageType") != "XPC!"
+            or media.get("XPCService", {}).get("ServiceType") != "Application"):
+        sys.exit("The media service must be private to Moonwake")
+if not player.get("NSAppleEventsUsageDescription"):
+    sys.exit("Moonwake is missing NSAppleEventsUsageDescription")
 for key in ("NSMicrophoneUsageDescription", "NSAudioCaptureUsageDescription", "NSMotionUsageDescription"):
     if not player.get(key):
         sys.exit(f"Moonwake is missing {key}")

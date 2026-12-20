@@ -1,6 +1,8 @@
 #include <juce_gui_extra/juce_gui_extra.h>
 
 #include "app/ProductIdentity.h"
+#include "app/ProductPaths.h"
+#include "state/SessionBackup.h"
 #include "app/RemotePlaybackService.h"
 #include "plugins/PluginControlScope.h"
 #include "ui/PlayerWindow.h"
@@ -25,15 +27,39 @@ public:
         const auto identity = WindowsApplicationIdentity::initialise();
        #endif
        #if JUCE_MAC
+        const auto restored = SessionBackup::installPending (ProductPaths::applicationDataRoot());
+        if (! restored.canOpenSession)
+        {
+            juce::NativeMessageBox::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon,
+                "Restore Interrupted", restored.message, nullptr,
+                juce::ModalCallbackFunction::create ([] (int) { juce::JUCEApplicationBase::quit(); }));
+            return;
+        }
         commands.registerAllCommandsForTarget (this);
         commands.setFirstCommandTarget (this);
         applicationMenu.addItem (30, "About Moonwake");
         applicationMenu.addCommandItem (&commands, settingsCommand);
         applicationMenu.addSeparator();
+        applicationMenu.addItem (33, juce::String::fromUTF8 ("Export Workspace…"));
+        applicationMenu.addItem (34, juce::String::fromUTF8 ("Import Workspace…"));
+        applicationMenu.addSeparator();
+        applicationMenu.addItem (31, juce::String::fromUTF8 ("Export Encrypted Backup…"));
+        applicationMenu.addItem (32, juce::String::fromUTF8 ("Restore from Backup…"));
+        applicationMenu.addSeparator();
         juce::MenuBarModel::setMacMainMenu (this, &applicationMenu);
        #endif
+        const auto profile = ProductPaths::applicationDataRoot();
+        const bool firstLaunch = commandLine.trim().isEmpty()
+            && ! profile.getChildFile ("state.xml").exists()
+            && ! profile.getChildFile ("state.xml.bak").exists()
+            && ! profile.getChildFile ("DesktopPreferences.xml").exists();
         mainWindow = std::make_unique<PlayerWindow> (getApplicationName());
         mainWindow->importCommandLine (commandLine);
+        if (firstLaunch) mainWindow->showHelp (HelpTopics::Id::gettingStarted, true);
+       #if JUCE_MAC
+        if (restored.message.isNotEmpty())
+            mainWindow->showStatus (restored.message, restored.failed);
+       #endif
        #if JUCE_WINDOWS
         if (identity.failed())
         {
@@ -115,12 +141,23 @@ private:
             menu.addItem (41, "Previous", mainWindow && mainWindow->isPlaybackActionEnabled (DesktopAction::previous));
             menu.addItem (42, "Next", mainWindow && mainWindow->isPlaybackActionEnabled (DesktopAction::next));
             menu.addSeparator();
+            juce::PopupMenu players;
+            const auto selected = mainWindow ? mainWindow->selectedSystemPlayer() : juce::String{};
+            players.addItem (60, "Automatic", true, selected.isEmpty());
+            players.addSeparator();
+            int item = 61;
+            for (const auto& target : SystemPlayers::targets())
+                players.addItem (item++, target.name, true, selected == target.id);
+            menu.addSubMenu ("System player", players, mainWindow != nullptr);
             menu.addItem (24, juce::String::fromUTF8 ("Video for Current Song…"));
         }
         else if (index == 1)
         {
-            menu.addItem (2, "Online Catalogue");
-            menu.addSeparator();
+            if (MusicSourceRuntime::available)
+            {
+                menu.addItem (2, "Online Catalogue");
+                menu.addSeparator();
+            }
             menu.addItem (20, "Show / Hide Desktop Lyrics");
             menu.addItem (21, "Unlock Desktop Lyrics");
             menu.addSeparator();
@@ -131,7 +168,21 @@ private:
                                mainWindow != nullptr);
             menu.addSubMenu ("Analysis Windows", plots);
         }
-        else if (index == 2) menu.addItem (23, juce::String::fromUTF8 ("Check for Updates…"));
+        else if (index == 2)
+        {
+            menu.addItem (50, "Moonwake Help");
+            menu.addItem (51, "Keyboard Shortcuts");
+            menu.addSeparator();
+            menu.addItem (52, "Check Signal Path");
+            menu.addItem (53, juce::String::fromUTF8 ("Send Feedback…"));
+            menu.addItem (54, juce::String::fromUTF8 ("Export Diagnostics…"));
+            menu.addItem (25, "Copy Audio Diagnostics", mainWindow != nullptr);
+            menu.addSeparator();
+            menu.addItem (55, "Privacy Policy");
+            menu.addItem (56, "Third-Party Licences");
+            if (! UpdateService::managedByStore)
+                menu.addItem (23, juce::String::fromUTF8 ("Check for Updates…"));
+        }
         return menu;
     }
     void menuItemSelected (int item, int) override
@@ -145,7 +196,24 @@ private:
         if (item == 21) mainWindow->unlockDesktopLyrics();
         if (item == 23) mainWindow->checkForUpdates();
         if (item == 24) mainWindow->showVideoOptions();
+        if (item == 25) mainWindow->copyAudioDiagnostics();
         if (item == 30) mainWindow->showSettings (SettingsSection::about);
+        if (item == 31 || item == 32) mainWindow->chooseSessionBackup (item == 32);
+        if (item == 33 || item == 34) mainWindow->chooseSessionBackup (item == 34, SessionBackup::Scope::workspace);
+        if (item == 50) mainWindow->showHelp();
+        if (item == 51) mainWindow->showHelp (HelpTopics::Id::shortcuts);
+        if (item == 52) mainWindow->checkSignalPath();
+        if (item == 53) mainWindow->showHelp (HelpTopics::Id::support);
+        if (item == 54) mainWindow->exportDiagnostics();
+        if (item == 55) mainWindow->showHelp (HelpTopics::Id::privacy);
+        if (item == 56) mainWindow->showHelp (HelpTopics::Id::licences);
+        if (item == 60) mainWindow->chooseSystemPlayer ({});
+        if (item > 60)
+        {
+            const auto targets = SystemPlayers::targets();
+            if (static_cast<size_t> (item - 61) < targets.size())
+                mainWindow->chooseSystemPlayer (targets[static_cast<size_t> (item - 61)].id);
+        }
         if (item == 40) mainWindow->performPlaybackAction (DesktopAction::playPause);
         if (item == 41) mainWindow->performPlaybackAction (DesktopAction::previous);
         if (item == 42) mainWindow->performPlaybackAction (DesktopAction::next);
@@ -154,4 +222,17 @@ private:
     std::unique_ptr<PlayerWindow> mainWindow;
 };
 
+#if JUCE_MAC && defined (MOONWAKE_SIGNED_CHECKS)
+int runSignedBundleChecks (int, char**);
+
+int main (int argc, char** argv)
+{
+    // Run checks before JUCE forwards the command line to an existing player.
+    if (argc > 1 && std::strcmp (argv[1], "--moonwake-check") == 0)
+        return runSignedBundleChecks (argc, argv);
+    juce::JUCEApplicationBase::createInstance = [] () -> juce::JUCEApplicationBase* { return new MoonwakeApplication(); };
+    return juce::JUCEApplicationBase::main (JUCE_MAIN_FUNCTION_ARGS);
+}
+#else
 START_JUCE_APPLICATION (MoonwakeApplication)
+#endif

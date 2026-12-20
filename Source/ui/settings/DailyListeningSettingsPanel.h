@@ -14,6 +14,7 @@ public:
     void addTo (juce::Component&);
     void bind (SkinComponentBindings&, SkinValidationReport&);
     void refresh();
+    std::function<void()> onOpenHelp, onOpenLicences;
     void setActiveSection (std::optional<SettingsSection>);
 
 private:
@@ -101,4 +102,5 @@ private:
     juce::TextEditor aboutNotes;
     juce::TextButton aboutRelease;
     juce::TextButton aboutDownload;
+    juce::TextButton aboutLicences { "Licences" };
 };

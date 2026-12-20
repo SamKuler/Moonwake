@@ -138,14 +138,25 @@ public:
             auto families = juce::Font::findAllTypefaceNames();
             families.sort (true);
             expect (! families.isEmpty());
+            const auto dispatchUntil = [] (const auto& ready)
+            {
+                const auto deadline = juce::Time::getMillisecondCounterHiRes() + 3000.0;
+                while (! ready() && juce::Time::getMillisecondCounterHiRes() < deadline)
+                    juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
+                return ready();
+            };
             const auto chooseDesktopFont = [&] (const juce::String& query)
             {
                 auto& picker = combo ("settings.desktop.font");
                 expect (picker.keyPressed (juce::KeyPress (juce::KeyPress::returnKey)));
-                juce::MessageManager::getInstance()->runDispatchLoopUntil (30);
-                auto* dialog = juce::Component::getCurrentlyModalComponent();
-                expect (dialog != nullptr);
-                if (dialog == nullptr) return;
+                juce::Component* dialog = nullptr;
+                const auto opened = dispatchUntil ([&]
+                {
+                    dialog = juce::Component::getCurrentlyModalComponent();
+                    return dialog && host.isParentOf (dialog);
+                });
+                expect (opened, "The desktop font picker did not open in the settings host");
+                if (! opened) return;
                 juce::TextEditor* editor = nullptr;
                 juce::TableListBox* list = nullptr;
                 for (auto* child : dialog->getChildren())
@@ -155,10 +166,19 @@ public:
                 }
                 expect (editor != nullptr && list != nullptr);
                 if (editor == nullptr || list == nullptr) return;
+                auto* rows = list->getListBoxModel();
+                const auto unfiltered = rows->getNumRows();
                 editor->setText (query);
-                juce::MessageManager::getInstance()->runDispatchLoopUntil (30);
-                list->selectRow (0);
-                expect (list->keyPressed (juce::KeyPress (juce::KeyPress::returnKey)));
+                const auto filtered = dispatchUntil ([&]
+                {
+                    return rows->getNumRows() > 0 && rows->getNumRows() < unfiltered && rows->getNameForRow (0) == query;
+                });
+                expect (filtered, "The font list did not filter to " + query);
+                if (! filtered) return;
+                expect (editor->hasKeyboardFocus (false));
+                expect (host.getPeer()->handleKeyPress (juce::KeyPress (juce::KeyPress::downKey)));
+                expect (list->hasKeyboardFocus (true) && list->getSelectedRow() == 0);
+                expect (host.getPeer()->handleKeyPress (juce::KeyPress (juce::KeyPress::returnKey)));
                 expect (! picker.isPopupActive());
             };
             if (! families.isEmpty())
@@ -279,7 +299,7 @@ public:
             {
                 DesktopIntegration reopened (directory.getChildFile ("desktop.xml"), "0.13.0-dev", {},
                     [] (DesktopIntegration&) { return std::make_unique<SettingsDesktopBackend>(); });
-                expect (! reopened.preferences().menuBar && reopened.preferences().weekly);
+                expect (! reopened.preferences().menuBar && reopened.preferences().weekly == ! UpdateService::managedByStore);
                 expect (reopened.preferences().caption == DesktopPreferences::Caption::lyric);
                 expectEquals (reopened.preferences().captionWidth, 278);
             }
@@ -396,7 +416,14 @@ public:
             beginTest ("About shows installed version and keeps download unavailable before a release check");
             expect (label ("settings.about.version").getText().contains (desktop.installedVersion()));
             expect (! button ("settings.about.download").isEnabled());
+            expect (button ("settings.about.check").isEnabled() == ! UpdateService::managedByStore);
+            expect (toggle ("settings.about.weekly").isEnabled() == ! UpdateService::managedByStore);
             expect (control<juce::TextEditor> (host, "settings.about.notes").isReadOnly());
+            expect (control<juce::TextEditor> (host, "settings.about.notes").isEmpty());
+            int opened = 0;
+            panel.onOpenLicences = [&] { ++opened; };
+            button ("settings.about.licences").onClick();
+            expectEquals (opened, 1);
 
             beginTest ("Desktop preferences expose the storage error and clear it after retry");
             const auto blocked = directory.getChildFile ("blocked");
@@ -406,19 +433,19 @@ public:
             DailyListeningSettingsPanel failurePanel (controller, failing, lyrics, adapter);
             juce::Component failureHost;
             failurePanel.addTo (failureHost);
-            auto& weekly = control<juce::ToggleButton> (failureHost, "settings.about.weekly");
+            auto& menu = control<juce::ToggleButton> (failureHost, "settings.menuBar.enabled");
             auto& storageStatus = control<juce::Label> (failureHost, "settings.menuBar.status");
-            weekly.setToggleState (false, juce::sendNotificationSync);
-            expect (! failing.preferences().weekly);
+            menu.setToggleState (false, juce::sendNotificationSync);
+            expect (! failing.preferences().menuBar);
             expect (failing.error().isNotEmpty());
             expectEquals (storageStatus.getText(), failing.error());
 
             expect (blocked.deleteFile());
-            weekly.onClick();
+            menu.onClick();
             expect (failing.error().isEmpty());
             expect (storageStatus.getText().isEmpty());
             const auto saved = juce::XmlDocument::parse (blocked.getChildFile ("desktop.xml"));
-            expect (saved != nullptr && ! saved->getBoolAttribute ("weekly", true));
+            expect (saved != nullptr && ! saved->getBoolAttribute ("menuBar", true));
         }
         expect (directory.deleteRecursively());
     }

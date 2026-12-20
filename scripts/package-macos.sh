@@ -4,6 +4,10 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "$0")/.." && pwd)"
 build_dir="${1:-$repo_root/build-release}"
 app_bundle="$build_dir/Moonwake_artefacts/Release/Moonwake.app"
+if grep -q '^MOONWAKE_SIGNED_CHECKS:BOOL=ON$' "$build_dir/CMakeCache.txt" 2>/dev/null; then
+    echo "Rebuild with MOONWAKE_SIGNED_CHECKS=OFF before packaging." >&2
+    exit 1
+fi
 
 if [[ ! -d "$app_bundle" ]]; then
     echo "Release app not found: $app_bundle" >&2

@@ -366,6 +366,28 @@ if (APPLE AND NOT MOONWAKE_IS_APPSTORE_BUILD)
     set_source_files_properties(Source/app/media/MediaSessionReader.mm Source/app/media/MediaSessionMain.mm
         PROPERTIES COMPILE_FLAGS "-fobjc-arc")
     target_link_libraries(MoonwakeMediaSession PRIVATE "-framework AppKit")
+
+    set(moonwake_source_api_version "1.3.0")
+    set_property(SOURCE Source/ui/HelpTopics.cpp Source/sources/SourceScriptBridge.mm APPEND PROPERTY
+        COMPILE_DEFINITIONS MOONWAKE_SOURCE_API_VERSION="${moonwake_source_api_version}")
+    set(guide_source "${CMAKE_CURRENT_SOURCE_DIR}/docs/music-source-api.md")
+    set(account_example "${CMAKE_CURRENT_SOURCE_DIR}/docs/examples/MoonwakeAccount.js")
+    set(feeds_example "${CMAKE_CURRENT_SOURCE_DIR}/docs/examples/MoonwakeAccountFeeds.js")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${guide_source}" "${account_example}" "${feeds_example}")
+    file(READ "${guide_source}" guide_body)
+    file(READ "${account_example}" account_source)
+    file(READ "${feeds_example}" feeds_source)
+    string(APPEND guide_body "\n## 账号扩展示例\n\n### 个人歌单、喜欢与推荐\n\n```js\n${feeds_source}```\n"
+                             "\n### 基础歌单适配器\n\n```js\n${account_source}```\n")
+    set(guide_reference "${CMAKE_CURRENT_BINARY_DIR}/generated/MusicSourceAPI.md")
+    set(guide_version "${PROJECT_VERSION}")
+    if (NOT MOONWAKE_RELEASE_BUILD)
+        string(APPEND guide_version "-dev")
+    endif()
+    file(CONFIGURE OUTPUT "${guide_reference}"
+        CONTENT "Moonwake ${guide_version} · Source API ${moonwake_source_api_version} · macOS\n\n${guide_body}" @ONLY)
+    set(guide_files "${guide_reference}" "${CMAKE_CURRENT_SOURCE_DIR}/docs/examples/MoonwakeLyrics.js")
+    set_source_files_properties(${guide_files} PROPERTIES MACOSX_PACKAGE_LOCATION "Resources/ExtensionGuide")
     juce_add_gui_app(MoonwakeSourceRunner
         COMPANY_NAME "Sam Kuler" BUNDLE_ID "com.samkuler.moonwake.source-runner"
         PRODUCT_NAME "MoonwakeSourceRunner" VERSION "${PROJECT_VERSION}"
@@ -421,6 +443,9 @@ set(MOONWAKE_SOURCES
     Source/library/SearchHistory.cpp
     Source/ui/DesktopLyricsWindow.cpp
     Source/ui/MainDailyListening.cpp
+    Source/app/SupportDiagnostics.cpp
+    Source/ui/HelpTopics.cpp
+    Source/ui/HelpPanel.cpp
     ${MOONWAKE_MAC_SOURCES}
     ${MOONWAKE_NOW_PLAYING_SOURCE}
     ${MOONWAKE_MUSIC_SOURCE_FILES}
@@ -660,6 +685,11 @@ target_sources(Moonwake
         ${MOONWAKE_MAC_APP_SOURCES}
 )
 moonwake_add_spatial_audio(Moonwake)
+if (APPLE AND MOONWAKE_SIGNED_CHECKS)
+    target_sources(Moonwake PRIVATE Tests/SignedBundleChecks.mm)
+    set_property(SOURCE Source/Main.cpp APPEND PROPERTY COMPILE_DEFINITIONS MOONWAKE_SIGNED_CHECKS=1)
+    set_source_files_properties(Tests/SignedBundleChecks.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+endif()
 
 if (APPLE)
     set(MOONWAKE_BUNDLED_LICENSES_DIR "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Resources/licenses")
@@ -830,8 +860,12 @@ target_link_libraries(Moonwake
 add_dependencies(Moonwake MoonwakePluginScanner)
 
 if (APPLE)
-    add_dependencies(Moonwake MoonwakeSourceRunner)
-    set(moonwake_helpers MoonwakePluginScanner MoonwakeSourceRunner)
+    set(moonwake_helpers MoonwakePluginScanner)
+    if (TARGET MoonwakeSourceRunner)
+        add_dependencies(Moonwake MoonwakeSourceRunner)
+        list(APPEND moonwake_helpers MoonwakeSourceRunner)
+        target_sources(Moonwake PRIVATE ${guide_files})
+    endif()
     set(moonwake_bundle "$<TARGET_BUNDLE_DIR:Moonwake>")
     set(moonwake_helpers_dir "${moonwake_bundle}/Contents/Helpers")
     set(media_service "${moonwake_bundle}/Contents/XPCServices/MoonwakeMediaSession.xpc")
@@ -1143,6 +1177,9 @@ add_executable(MoonwakeTests
         Source/ui/NowPlayingFormatDisplay.cpp
         Source/ui/MainComponent.cpp
         Source/ui/MainDailyListening.cpp
+        Source/app/SupportDiagnostics.cpp
+        Source/ui/HelpTopics.cpp
+        Source/ui/HelpPanel.cpp
         Source/ui/MainListening.cpp
         Source/ui/OutputMixerComponent.cpp
         Source/ui/ConsoleKnob.cpp
@@ -1174,7 +1211,6 @@ add_executable(MoonwakeTests
         Tests/LyricsDocumentTests.cpp
         Tests/LyricsEmbeddedTests.cpp
         Tests/LyricsServiceTests.cpp
-        Tests/ExternalLyricsLookupTests.cpp
         Tests/ExternalLyricsServiceTests.cpp
         Tests/SystemTrackLyricsTests.cpp
         Tests/LyricsComponentTests.cpp
@@ -1184,6 +1220,9 @@ add_executable(MoonwakeTests
         Tests/PresetControlsTests.cpp
         Tests/OutputCalibrationTests.cpp
         Tests/OutputCalibrationComponentTests.cpp
+        Tests/SupportDiagnosticsTests.cpp
+        Tests/HelpTopicsTests.cpp
+        Tests/HelpPanelTests.cpp
         Tests/DailyListeningSettingsTests.cpp
         Tests/DesktopLyricsTests.cpp
         Tests/DesktopServicesTests.cpp
@@ -1230,12 +1269,8 @@ add_executable(MoonwakeTests
         Tests/LibraryProjectionTests.cpp
         Tests/SkinEditableComboTests.cpp
         Tests/MusicLibraryTests.cpp
-        Tests/OnlineMusicCatalogTests.cpp
-        Tests/OnlineCollectionBrowsingTests.cpp
         Tests/SourcePanelMotionTests.cpp
-        Tests/MusicSourcePageTests.cpp
         Tests/UnifiedSourcesTests.cpp
-        Tests/MusicSourceRuntimeTests.cpp
         Tests/SourceHttpTests.cpp
         Tests/MusicSourceTests.cpp
         Tests/RemotePlaybackTests.cpp
@@ -1297,7 +1332,6 @@ add_executable(MoonwakeTests
         Tests/FocusedTransportTests.cpp
         Tests/NavigationAlignmentTests.cpp
         Tests/LyricsMultilingualTests.cpp
-        Tests/SourceActionHierarchyTests.cpp
         Tests/AudioVisualiserInstanceTests.cpp
         Tests/AudioVisualiserDashboardTests.cpp
         Tests/VisualiserChannelTests.cpp
@@ -1334,14 +1368,35 @@ target_compile_definitions(MoonwakeTests
         JUCE_MODAL_LOOPS_PERMITTED=1
         MOONWAKE_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
         JUCE_ENABLE_ALLOCATION_HOOKS=1
+        MOONWAKE_TEST_LIVE_CAPTURE=1
         MOONWAKE_PLUGIN_SCANNER_PATH="$<TARGET_FILE:MoonwakePluginScanner>"
         MOONWAKE_ENABLE_MEDIAREMOTE_ADAPTER=$<BOOL:${MOONWAKE_ENABLE_MEDIAREMOTE_ADAPTER}>
         MOONWAKE_DISTRIBUTION_APPSTORE=$<BOOL:${MOONWAKE_IS_APPSTORE_BUILD}>
 )
 
-if (APPLE)
+if (NOT MOONWAKE_IS_APPSTORE_BUILD)
+    set(source_tests Tests/SourceActionHierarchyTests.cpp Tests/MusicSourceRuntimeTests.cpp Tests/OnlineMusicCatalogTests.cpp
+        Tests/MusicSourcePageTests.cpp Tests/OnlineCollectionBrowsingTests.cpp Tests/ExternalLyricsLookupTests.cpp)
+    if (APPLE)
+        list(APPEND source_tests Tests/AccountPlaylistTests.cpp Tests/AccountFeedsTests.cpp Tests/MusicAccountClientTests.cpp Tests/MusicAccountQRTests.mm
+            Tests/PlaylistWebsiteTests.mm Tests/WebsiteTrackPageTests.cpp)
+        set_source_files_properties(Tests/PlaylistWebsiteTests.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+    endif()
+    target_sources(MoonwakeTests PRIVATE ${source_tests})
+endif()
+if (APPLE AND MOONWAKE_IS_APPSTORE_BUILD)
+    target_sources(MoonwakeTests PRIVATE Tests/LibraryFileAccessTests.cpp)
+endif()
+if (TARGET MoonwakeMediaSession)
+    target_sources(MoonwakeTests PRIVATE Tests/MediaSessionTests.mm Source/app/media/MediaSessionReader.mm)
+    set_source_files_properties(Tests/MediaSessionTests.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+endif()
+if (TARGET MoonwakeSourceRunner)
     add_dependencies(MoonwakeTests MoonwakeSourceRunner)
-    set_property(SOURCE Tests/SourceActionHierarchyTests.cpp Tests/MusicSourceRuntimeTests.cpp Tests/OnlineMusicCatalogTests.cpp Tests/MusicSourcePageTests.cpp Tests/OnlineCollectionBrowsingTests.cpp Tests/ExternalLyricsLookupTests.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+    target_link_libraries(Moonwake PRIVATE "-framework WebKit")
+    target_link_libraries(MoonwakeTests PRIVATE "-framework WebKit")
+    target_sources(MoonwakeTests PRIVATE ${guide_files})
+    set_property(SOURCE ${source_tests} APPEND PROPERTY COMPILE_DEFINITIONS
         MOONWAKE_RUNNER_PATH="$<TARGET_FILE:MoonwakeSourceRunner>")
 endif()
 
@@ -1465,7 +1520,9 @@ if (APPLE)
         COMMAND ${CMAKE_COMMAND}
             -DBUNDLE_DIR=$<TARGET_BUNDLE_DIR:Moonwake>
             -DCHANNEL=${MOONWAKE_DISTRIBUTION_CHANNEL_UPPER}
-            -DMEDIAREMOTE=$<BOOL:${MOONWAKE_ENABLE_MEDIAREMOTE_ADAPTER}>
+            -DVERIFY_APP_CONTENTS=ON
+            -DOBJECT_AUDIO=$<BOOL:${MOONWAKE_OBJECT_AUDIO}>
+            -DSHARED_FFMPEG=$<BOOL:${moonwake_av_shared}>
             -DJUCE_SOURCE_DIR=${MOONWAKE_JUCE_DIR}
             -P ${CMAKE_CURRENT_SOURCE_DIR}/Tests/VerifyDistributionBundle.cmake)
     add_test(NAME MoonwakeDistributionNotices
@@ -1551,6 +1608,6 @@ if (APPLE)
 endif()
 
 if (APPLE)
-    target_link_libraries(Moonwake PRIVATE "-framework Carbon" "-framework AVFoundation" "-framework CoreMedia" "-framework QuartzCore")
-    target_link_libraries(MoonwakeTests PRIVATE "-framework Carbon" "-framework AVFoundation" "-framework CoreMedia" "-framework QuartzCore")
+    target_link_libraries(Moonwake PRIVATE "-framework Carbon" "-framework QuartzCore" -lAppleArchive)
+    target_link_libraries(MoonwakeTests PRIVATE "-framework Carbon" "-framework QuartzCore" -lAppleArchive)
 endif()

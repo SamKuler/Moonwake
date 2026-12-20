@@ -39,7 +39,7 @@ bool MoonwakeHostingFixtureProcessor::isBusesLayoutSupported (const BusesLayout&
 {
     const auto input = layouts.getMainInputChannelSet();
     const auto output = layouts.getMainOutputChannelSet();
-    return input == output && ! input.isDisabled() && input.size() <= 12;
+    return input == output && ! input.isDisabled() && input.size() <= 16;
 }
 
 void MoonwakeHostingFixtureProcessor::processBlock (juce::AudioBuffer<float>& buffer,

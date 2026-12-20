@@ -4,6 +4,10 @@
 #include "plugins/PluginManager.h"
 #include "plugins/PluginScanProcess.h"
 #include "plugins/PluginFilter.h"
+#include "fixtures/TestProfile.h"
+#if JUCE_MAC && MOONWAKE_DISTRIBUTION_APPSTORE
+ #include "plugins/PluginScanAccess_mac.h"
+#endif
 
 namespace
 {
@@ -29,10 +33,7 @@ bool waitForFile (const juce::File& file, int timeoutMilliseconds = 3000)
 
 juce::File freshPluginTestDirectory (juce::StringRef name)
 {
-    const auto directory = juce::File::getCurrentWorkingDirectory()
-        .getChildFile ("build")
-        .getChildFile (name);
-    static_cast<void> (directory.deleteRecursively());
+    const auto directory = ProductPaths::testProfileRoot().getNonexistentChildFile (name, {});
     static_cast<void> (directory.createDirectory());
     return directory;
 }
@@ -93,6 +94,8 @@ public:
 
     void runTest() override
     {
+        const auto profile = ProductPaths::isolatedProfile();
+        const juce::ScopeGuard cleanup ([] { ProductPaths::testProfileRoot().deleteRecursively(); });
         beginTest ("plug-in facets combine reported type, manufacturer, format and search terms");
         {
             juce::PluginDescription plugin;
@@ -324,9 +327,9 @@ public:
             expect (manager.startScan (root));
             expect (waitForScanToFinish (manager, 3000));
             const auto status = manager.getScanStatus();
-            expectEquals (manager.getKnownPlugins().size(), 1);
-            expectEquals (status.discovered, 1);
-            expectEquals (status.failed, 0);
+            expectEquals (manager.getKnownPlugins().size(), 1, status.message);
+            expectEquals (status.discovered, 1, status.message);
+            expectEquals (status.failed, 0, status.message);
             static_cast<void> (root.deleteRecursively());
         }
 
@@ -518,12 +521,9 @@ public:
 
         beginTest ("known plug-in cache is written and read atomically");
         {
-            const auto directory = juce::File::getCurrentWorkingDirectory()
-                                       .getChildFile ("build")
-                                       .getChildFile ("plugin-manager-tests");
-            expect (directory.createDirectory());
+            const auto directory = freshPluginTestDirectory ("plugin-manager-tests");
+            expect (directory.isDirectory());
             const auto cacheFile = directory.getChildFile ("plugins.xml");
-            static_cast<void> (cacheFile.deleteFile());
 
             PluginManager writer;
             juce::PluginDescription description;
@@ -560,12 +560,9 @@ public:
 
         beginTest ("scan shutdown barrier joins a live worker before cache serialization");
         {
-            const auto directory = juce::File::getCurrentWorkingDirectory()
-                                       .getChildFile ("build")
-                                       .getChildFile ("empty-plugin-scan");
-            expect (directory.createDirectory());
+            const auto directory = freshPluginTestDirectory ("empty-plugin-scan");
+            expect (directory.isDirectory());
             const auto cacheFile = directory.getChildFile ("plugins.xml");
-            static_cast<void> (cacheFile.deleteFile());
 
             PluginManager manager;
             expect (manager.startScan (directory));
@@ -579,4 +576,54 @@ public:
 };
 
 PluginManagerTests pluginManagerTests;
+
+#if JUCE_MAC && MOONWAKE_DISTRIBUTION_APPSTORE
+class SandboxScannerTests final : public juce::UnitTest
+{
+public:
+    SandboxScannerTests() : UnitTest ("Sandbox plug-in scanner", "plugins") {}
+
+    void runTest() override
+    {
+        beginTest ("A single VST3 bookmark survives the process boundary and leaves no scan files");
+        const auto root = juce::File::getSpecialLocation (juce::File::tempDirectory)
+            .getNonexistentChildFile (juce::String::fromUTF8 ("Moonwake 插件 "), {});
+        const juce::ScopeGuard clean ([&] { root.deleteRecursively(); });
+        const juce::File source (MOONWAKE_TEST_VST3_PATH);
+        const auto folder = root.getChildFile ("Custom VST3");
+        const auto fixture = folder.getChildFile (source.getFileName());
+        if (! folder.createDirectory() || ! source.copyDirectoryTo (fixture))
+        {
+            expect (false, "Could not copy the bundled VST3 fixture.");
+            return;
+        }
+
+        PluginScannerConfiguration config;
+        config.resultDirectory = root.getChildFile ("Results");
+        PluginManager manager (config);
+        expect (manager.startScan (folder, PluginScanScope::vst3));
+        expect (waitForScanToFinish (manager, 20000));
+        expect (manager.cancelAndWaitForScan());
+        const auto status = manager.getScanStatus();
+        expectEquals (status.failed, 0, status.message);
+        const auto plugins = manager.getKnownPlugins();
+        expectEquals (plugins.size(), 1, status.message);
+        if (! plugins.isEmpty())
+        {
+            expect (plugins[0].pluginFormatName == "VST3" && juce::File (plugins[0].fileOrIdentifier) == fixture);
+            expect (! plugins[0].isInstrument);
+        }
+        expect (config.resultDirectory.getNumberOfChildFiles (juce::File::findFilesAndDirectories) == 0);
+
+        beginTest ("The scoped protocol refuses a readable candidate when the bookmark is absent");
+        const auto output = root.getChildFile ("missing-access.xml");
+        const auto response = PluginScanProcess::run (
+            { PluginManager::getDefaultScannerExecutable().getFullPathName(), PluginScanAccess::scopedScan,
+              "VST3", fixture.getFullPathName(), output.getFullPathName() }, 15000, {});
+        expect (response.outcome == PluginScanProcessOutcome::failed
+                && response.exitCode == PluginScanAccess::accessDenied && ! output.exists(), response.diagnostic);
+    }
+};
+SandboxScannerTests sandboxScannerTests;
+#endif
 } // namespace

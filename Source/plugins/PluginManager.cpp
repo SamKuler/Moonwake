@@ -1,4 +1,9 @@
 #include "PluginManager.h"
+#if JUCE_MAC && MOONWAKE_DISTRIBUTION_APPSTORE
+ #include "PluginScanAccess_mac.h"
+ #include <cerrno>
+ #include <unistd.h>
+#endif
 
 namespace
 {
@@ -84,7 +89,7 @@ bool PluginManager::startScan (const juce::File& customVst3Directory, PluginScan
         return false;
     }
 
-    if (customPath && ! customVst3Directory.isDirectory())
+    if (customPath && (! customVst3Directory.isDirectory() || ! customVst3Directory.hasReadAccess()))
     {
         updateScanStatus ([&] (auto& status)
         {
@@ -102,13 +107,26 @@ bool PluginManager::startScan (const juce::File& customVst3Directory, PluginScan
             scanVst3Directories.add (customVst3Directory);
         else
         {
-            for (const auto& path : getDefaultVst3Directories())
-                scanVst3Directories.addIfNotAlreadyThere (juce::File (path));
+            auto paths = getDefaultVst3Directories();
             for (const auto& path : customVst3Directories)
+                if (! paths.contains (path))
+                {
+                    if (juce::File (path).isDirectory()) paths.add (path);
+                    else unavailableScanDirectories.add (path);
+                }
+            for (const auto& path : paths)
             {
                 const juce::File directory (path);
-                if (directory.isDirectory()) scanVst3Directories.addIfNotAlreadyThere (directory);
-                else unavailableScanDirectories.add (path);
+               #if JUCE_MAC && MOONWAKE_DISTRIBUTION_APPSTORE
+                // A saved folder can also be a default search path. Keep a
+                // denied directory out of the recursive search in either case.
+                if (access (path.toRawUTF8(), R_OK | X_OK) != 0 && (errno == EACCES || errno == EPERM))
+                {
+                    unavailableScanDirectories.add (path);
+                    continue;
+                }
+               #endif
+                scanVst3Directories.addIfNotAlreadyThere (directory);
             }
         }
     }
@@ -310,12 +328,23 @@ bool PluginManager::setCustomVst3Directories (juce::StringArray directories)
 juce::StringArray PluginManager::getDefaultVst3Directories() const
 {
     juce::StringArray result;
+   #if JUCE_MAC && MOONWAKE_DISTRIBUTION_APPSTORE
+    const auto userDirectory = PluginScanAccess::userVst3Directory();
+    const auto containerDirectory = juce::File::getSpecialLocation (juce::File::userHomeDirectory)
+        .getChildFile ("Library/Audio/Plug-Ins/VST3");
+   #endif
     for (int index = 0; index < formatManager.getNumFormats(); ++index)
         if (auto* format = formatManager.getFormat (index); format != nullptr && format->getName() == "VST3")
         {
             const auto paths = format->getDefaultLocationsToSearch();
             for (int pathIndex = 0; pathIndex < paths.getNumPaths(); ++pathIndex)
-                result.add (paths[pathIndex].getFullPathName());
+            {
+                auto path = paths[pathIndex];
+               #if JUCE_MAC && MOONWAKE_DISTRIBUTION_APPSTORE
+                if (path == containerDirectory && userDirectory != juce::File()) path = userDirectory;
+               #endif
+                result.addIfNotAlreadyThere (path.getFullPathName());
+            }
         }
     return result;
 }

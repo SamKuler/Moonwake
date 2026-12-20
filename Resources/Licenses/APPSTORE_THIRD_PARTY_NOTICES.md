@@ -48,13 +48,10 @@ The full copyright and license text is included alongside this notice in `libebu
 
 ---
 
-## 3. Excluded Copyleft / Optional Components
+## 3. Optional components
 
-The following optional or external components are **not** included in this commercial / Mac App Store distribution:
-
-- **OpenObjectAudio** / **FFmpeg** (`LGPL-2.1-or-later`) — excluded (`MOONWAKE_OBJECT_AUDIO=OFF`).
+- Local object-audio evaluation builds include OpenObjectAudio (Apache-2.0) and the modified shared FFmpeg 9.0.2 libraries (© the FFmpeg developers, LGPL-2.1-or-later). See `object-audio/manifest.json`, `object-audio/ffmpeg/COPYING.LGPLv2.1`, `object-audio/etsi/NOTICE.md` and `object-audio/NOTICE.md` for exact inputs and notices. The default App Store configuration omits this optional decoder.
 - **Moonwake Virtual Audio Device** (customized from **BlackHole**, `GPL-3.0`) — distributed and built separately outside this application bundle.
-- **mediaremote-adapter** (`BSD-3-Clause`) — excluded when `MOONWAKE_BUNDLE_MEDIAREMOTE_ADAPTER` is disabled for sandboxed / App Store builds; if explicitly bundled in a commercial build, its license notice is included in `mediaremote-adapter/LICENSE`.
 
 ## CSV Parser
 
@@ -63,3 +60,7 @@ Moonwake uses Alexander Shaduri’s CSV Parser 1.1.0 under the zlib License. The
 ## Signalsmith Stretch and Linear
 
 Signalsmith Stretch 1.3.0 and Signalsmith Linear 0.1.2 provide pitch-preserving time stretching and spectral transforms. Both are distributed under the MIT License. Complete copyright and license text accompanies this notice in `signalsmith-stretch/LICENSE.txt` and `signalsmith-linear/LICENSE.txt`.
+
+## libmysofa
+
+Moonwake uses the SOFA reader from libmysofa 1.3.5 under the BSD 3-Clause License. The copyright and license text are included in `libmysofa.txt`.
