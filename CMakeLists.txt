@@ -702,7 +702,8 @@ set(MOONWAKE_APPSTORE_NOTICES_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/Resources/Lice
 set(MOONWAKE_BUNDLE_NOTICES_SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/cmake/BundleDistributionNotices.cmake")
 include("${MOONWAKE_BUNDLE_NOTICES_SCRIPT}")
 set(MOONWAKE_KEMAR_NOTICE "${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty/mit-kemar/NOTICE.txt")
-set(MOONWAKE_DISTRIBUTION_NOTICE_INPUTS "${MOONWAKE_KEMAR_NOTICE}" "${MOONWAKE_BUNDLE_NOTICES_SCRIPT}" "${MOONWAKE_APPSTORE_NOTICES_SOURCE}")
+set(MOONWAKE_DISTRIBUTION_NOTICE_INPUTS ${MOONWAKE_SIGNALSMITH_NOTICES}
+    "${MOONWAKE_KEMAR_NOTICE}" "${MOONWAKE_BUNDLE_NOTICES_SCRIPT}" "${MOONWAKE_APPSTORE_NOTICES_SOURCE}")
 foreach(relative IN LISTS MOONWAKE_JUCE_DEPENDENCY_NOTICES)
     list(APPEND MOONWAKE_DISTRIBUTION_NOTICE_INPUTS "${MOONWAKE_JUCE_DIR}/${relative}")
 endforeach()
@@ -800,7 +801,8 @@ if (MOONWAKE_OBJECT_AUDIO)
         set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
             "${OpenObjectAudio_NOTICES_DIR}/manifest.json" "${ooa_binary}")
         set_property(TARGET Moonwake APPEND PROPERTY LINK_DEPENDS "${OpenObjectAudio_NOTICES_DIR}/manifest.json"
-            "${CMAKE_CURRENT_SOURCE_DIR}/docs/object-audio-packaging.md")
+            "${CMAKE_CURRENT_SOURCE_DIR}/docs/object-audio-packaging.md"
+            "${CMAKE_CURRENT_SOURCE_DIR}/Resources/Licenses/OBJECT_AUDIO_NOTICE.md")
         set_target_properties(Moonwake PROPERTIES BUILD_WITH_INSTALL_RPATH TRUE INSTALL_RPATH "@executable_path/../Frameworks")
         # Retain the host after LTO, before FFmpeg is linked. LLVM bitcode records
         # absolute source filenames even when compiler prefix maps are enabled.
@@ -829,6 +831,8 @@ if (MOONWAKE_OBJECT_AUDIO)
                 "${OpenObjectAudio_NOTICES_DIR}"
                 "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Resources/licenses/object-audio"
             COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_CURRENT_SOURCE_DIR}/docs/object-audio-packaging.md"
+                "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Resources/licenses/object-audio/BUILDING.md"
+            COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_CURRENT_SOURCE_DIR}/Resources/Licenses/OBJECT_AUDIO_NOTICE.md"
                 "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Resources/licenses/object-audio/NOTICE.md"
             COMMAND ${CMAKE_COMMAND} -E copy "$<TARGET_FILE:OOA::ooa>"
                 "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Frameworks/$<TARGET_SONAME_FILE_NAME:OOA::ooa>"
@@ -889,12 +893,6 @@ if (APPLE)
     set_source_files_properties(ThirdParty/ashaduri-csv-parser/LICENSE
         PROPERTIES MACOSX_PACKAGE_LOCATION "Resources/licenses/ashaduri-csv-parser")
     target_sources(Moonwake PRIVATE ThirdParty/ashaduri-csv-parser/LICENSE)
-    set_source_files_properties(ThirdParty/signalsmith-stretch/LICENSE.txt
-        PROPERTIES MACOSX_PACKAGE_LOCATION "Resources/licenses/signalsmith-stretch")
-    set_source_files_properties(ThirdParty/signalsmith-stretch/signalsmith-linear/LICENSE.txt
-        PROPERTIES MACOSX_PACKAGE_LOCATION "Resources/licenses/signalsmith-linear")
-    target_sources(Moonwake PRIVATE ThirdParty/signalsmith-stretch/LICENSE.txt
-        ThirdParty/signalsmith-stretch/signalsmith-linear/LICENSE.txt)
     set_source_files_properties(ThirdParty/libebur128/COPYING PROPERTIES
         MACOSX_PACKAGE_LOCATION "Resources/licenses/libebur128")
     target_link_libraries(Moonwake PRIVATE

@@ -27,8 +27,17 @@ set(MOONWAKE_JUCE_DEPENDENCY_NOTICES
     modules/juce_graphics/unicode/sheenbidi/JUCE_UPSTREAM.txt
     modules/juce_audio_processors_headless/format_types/pslextensions/ipslviewembedding.h)
 
+set(MOONWAKE_SIGNALSMITH_NOTICES
+    "${CMAKE_CURRENT_LIST_DIR}/../ThirdParty/signalsmith-stretch/LICENSE.txt"
+    "${CMAKE_CURRENT_LIST_DIR}/../ThirdParty/signalsmith-stretch/signalsmith-linear/LICENSE.txt")
+
 function(moonwake_bundle_distribution_notices juce_source provenance appstore_notice destination channel)
     file(MAKE_DIRECTORY "${destination}")
+    foreach(notice IN LISTS MOONWAKE_SIGNALSMITH_NOTICES)
+        get_filename_component(parent "${notice}" DIRECTORY)
+        get_filename_component(component "${parent}" NAME)
+        file(COPY "${notice}" DESTINATION "${destination}/${component}")
+    endforeach()
     file(REMOVE_RECURSE "${destination}/juce-dependencies")
     foreach(relative IN LISTS MOONWAKE_JUCE_DEPENDENCY_NOTICES)
         get_filename_component(parent "${relative}" DIRECTORY)
