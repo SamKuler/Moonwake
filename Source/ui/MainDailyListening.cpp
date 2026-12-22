@@ -22,6 +22,7 @@ void MainComponent::initialiseDailyListening()
         [this] (DesktopAction action) { performDesktopAction (action); });
     dailySettings = std::make_unique<DailyListeningSettingsPanel> (controller, *desktopIntegration, *desktopLyrics, skinAdapter);
     dailySettings->onOpenHelp = [this] { showHelp(); };
+    dailySettings->onOpenPrivacy = [this] { showHelp (HelpTopics::Id::privacy); };
     dailySettings->onOpenLicences = [this] { showHelp (HelpTopics::Id::licences); };
     dailySettings->addTo (*this);
     videoAssociations = std::make_unique<VideoAssociations> (

@@ -1589,6 +1589,8 @@ MainComponent::~MainComponent()
     speakerRoom.dismiss();
     smartPlaylistEditor.reset();
     helpWindow.reset();
+    privacyWindow.reset();
+    licencesWindow.reset();
     static_cast<void> (stateSaveService.waitForPendingWrite());
     controller.checkpointPlaybackPosition();
     skinManager.removeListener (this);
@@ -2099,8 +2101,9 @@ void MainComponent::resized()
         smartPlaylistEditor->setBounds (getLocalBounds());
         smartPlaylistEditor->toFront (false);
     }
-    if (helpWindow && helpWindow->isVisible())
-        helpWindow->applySkin (appliedSkinSession, controller.isDarkAppearance());
+    for (auto* window : { helpWindow.get(), privacyWindow.get(), licencesWindow.get() })
+        if (window && window->isVisible())
+            window->applySkin (appliedSkinSession, controller.isDarkAppearance());
     repaint();
 }
 

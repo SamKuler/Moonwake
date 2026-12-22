@@ -770,6 +770,7 @@ const std::vector<SkinComponentDescriptor>& catalog()
              value.dimensions = SkinComponentDimensions { 28, 28, 32, 32 }; return value; }(),
         [] { auto value = version013Descriptor (makeSectionDescriptor (makeIconDescriptor ("settings.about.download", "import"), SettingsSection::about));
              value.dimensions = SkinComponentDimensions { 28, 28, 32, 32 }; return value; }(),
+        version014Descriptor (makeDescriptor ("settings.about.privacy", Kind::textButton), { 88, 28, 114, 32 }),
         version014Descriptor (makeDescriptor ("settings.about.licences", Kind::textButton), { 88, 28, 114, 32 }),
         [] { auto value = version013Descriptor (makeLabelDescriptor ("settings.playback.overlapValue", "right")); value.dimensions = SkinComponentDimensions { 48, 20, 64, 20 }; return value; }(),
         [] { auto value = version013Descriptor (makeLabelDescriptor ("settings.playback.tempoValue", "right")); value.dimensions = SkinComponentDimensions { 48, 20, 64, 20 }; return value; }(),

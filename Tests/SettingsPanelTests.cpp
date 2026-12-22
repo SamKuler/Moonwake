@@ -1975,9 +1975,12 @@ public:
                                     skin.id + " release notes must be read-only and top-aligned");
                             expect (bounds ("settings.about.weekly").getBottom() <= bounds ("settings.about.notes").getY());
                         }
+                        auto* privacy = bindings.find ("settings.about.privacy");
+                        expect (privacy->isVisible() && privacy->getWidth() >= 88);
+                        expect (bounds ("settings.about.privacy").getRight() <= bounds ("settings.about.licences").getX());
                         auto* licences = bindings.find ("settings.about.licences");
                         expect (licences->isVisible() && licences->getWidth() >= 88);
-                        expect (bounds ("settings.about.licences").getRight() <= bounds ("settings.about.release").getX());
+                        expect (bounds ("settings.about.version").getBottom() <= bounds ("settings.about.licences").getY());
                         expect (bounds ("settings.about.check").getRight() <= bounds ("settings.about.download").getX());
                     }
                     const juce::String prefix = section == SettingsSection::plugins ? "settings.plugins."

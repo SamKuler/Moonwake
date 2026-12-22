@@ -1,4 +1,6 @@
 #include "ui/HelpTopics.h"
+#include "app/ProductPaths.h"
+#include "fixtures/TestProfile.h"
 
 #include <algorithm>
 
@@ -16,7 +18,7 @@ public:
         const auto all = search ({});
         expect (! all.empty() && all.front()->id == Id::gettingStarted);
         expect (search (" \t \n ") == all);
-        for (const auto id : { Id::gettingStarted, Id::shortcuts, Id::privacy, Id::support, Id::licences })
+        for (const auto id : { Id::gettingStarted, Id::shortcuts, Id::support })
             expect (std::count_if (all.begin(), all.end(), [id] (const Topic* item) { return item->id == id; }) == 1);
 
         beginTest ("Terms can match the group, a synonym and instructions in any order");
@@ -26,10 +28,52 @@ public:
         expect (search ("vst3 troubleshooting lyrics").empty());
 
         beginTest ("Title matches precede incidental references without changing the catalogue");
-        const auto privacy = search ("privacy");
-        expect (privacy.size() >= 2 && privacy.front()->id == Id::privacy);
-        expect (! privacy.empty() && std::find (all.begin(), all.end(), privacy.front()) != all.end());
+        expect (std::none_of (all.begin(), all.end(), [] (const Topic* item)
+        {
+            return item->id == Id::licences || item->id == Id::privacy;
+        }));
+        const auto matches = search ("audio");
+        expect (matches.size() >= 2 && matches.front()->id == Id::audioSetup);
+        expect (! matches.empty() && std::find (all.begin(), all.end(), matches.front()) != all.end());
         expect (search ({}) == all);
+
+        beginTest ("Reader selects the attribution material and deduplicates only identical notices within a component");
+        auto isolated = ProductPaths::isolatedProfile();
+        const auto root = ProductPaths::applicationDataRoot();
+        const auto write = [&] (const juce::String& path, const juce::String& contents)
+        {
+            auto file = root.getChildFile (path);
+            expect (file.getParentDirectory().createDirectory().wasOk() && file.replaceWithText (contents));
+        };
+        write ("object-audio/BUILDING.md", "Build instructions");
+        write ("object-audio/adm/boost/README.md", "Developer manual");
+        expect (licenceCatalogue (root).empty());
+        write ("object-audio/adm/boost/LICENSE_1_0.txt", "Grant A");
+        write ("object-audio/libear/boost/LICENSE_1_0.txt", "Grant A");
+        write ("object-audio/oar/pffft/LICENSE-header.h", "/* Grant A */\n\n/* Implementation notes */\n#ifndef HEADER\n");
+        write ("juce-dependencies/modules/juce_graphics/image_formats/jpglib/README",
+               "Contents\nLEGAL ISSUES   Licence\n\nLEGAL ISSUES\n============\n\nGrant J\n\nREFERENCES\n==========\nAPI");
+        const auto components = licenceCatalogue (root);
+        const auto boost = search ("boost", components);
+        const auto header = search ("pffft", components);
+        const auto jpeg = search ("JPEG", components);
+        if (boost.size() != 1 || header.size() != 1 || jpeg.size() != 1) { expect (false); return; }
+        expect (boost.front()->documents.size() == 2);
+        expectEquals (licenceText (*boost.front()), juce::String ("Grant A"));
+        expectEquals (licenceText (*header.front()), juce::String ("Grant A"));
+        expectEquals (licenceText (*jpeg.front()), juce::String ("This software is based in part on the work of the Independent JPEG Group.\n\nGrant J"));
+        write ("object-audio/libear/boost/LICENSE_1_0.txt", "Grant B");
+        expectEquals (licenceText (*boost.front()), juce::String ("Grant A\n\nGrant B"));
+
+        beginTest ("SPDX templates contribute terms alongside their component's attribution");
+        write ("object-audio/qmf-kissfft/COPYING", "Copyright (c) 2026 Example");
+        write ("object-audio/qmf-kissfft/BSD-3-Clause",
+               "Valid-License-Identifier: BSD-3-Clause\nUsage-Guide:\n  Use this tag\nLicense-Text:\n\n"
+               "Copyright (c) <year> <owner> . All rights reserved.\n\nGrant C");
+        const auto catalogue = licenceCatalogue (root);
+        const auto fft = search ("kiss fft", catalogue);
+        if (fft.size() != 1) { expect (false); return; }
+        expectEquals (licenceText (*fft.front()), juce::String ("Copyright (c) 2026 Example\n\nBSD-3-Clause\n\nGrant C"));
     }
 };
 

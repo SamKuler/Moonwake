@@ -6,27 +6,20 @@ namespace
 {
 using Id = HelpTopics::Id;
 constexpr int rowHeight = 34;
+constexpr int groupHeight = 28;
 constexpr int buttonHeight = 32;
 
 void style (juce::Component& component, const juce::String& name)
 {
     component.getProperties().set (JuceSkinAdapter::styleProperty, name);
 }
-
-void setButton (juce::TextButton& button, const juce::String& label, std::function<void()> action)
-{
-    button.setButtonText (label);
-    button.setTitle (label);
-    button.setVisible (true);
-    button.onClick = std::move (action);
-}
 }
 
-HelpPanel::HelpPanel (JuceSkinAdapter& skin, std::function<void (Action)> action, juce::File directory)
-    : adapter (skin), perform (std::move (action)), licenceDirectory (std::move (directory))
+HelpPanel::HelpPanel (JuceSkinAdapter& skin, Section page, std::function<void (Action)> action, juce::File directory)
+    : adapter (skin), perform (std::move (action)), section (page)
 {
     setComponentID ("help");
-    setTitle ("Moonwake Help");
+    setTitle (section == Section::guide ? "Moonwake Help" : section == Section::privacy ? "Privacy Policy" : "Third-Party Licences");
     setOpaque (true);
     setFocusContainerType (FocusContainerType::keyboardFocusContainer);
     const auto add = [this] (juce::Component& item, const char* name, int order)
@@ -35,47 +28,92 @@ HelpPanel::HelpPanel (JuceSkinAdapter& skin, std::function<void (Action)> action
         item.setExplicitFocusOrder (order);
         addAndMakeVisible (item);
     };
+    add (reading, "article", 3);
+    reading.setViewedComponent (&article, false);
+    reading.setWantsKeyboardFocus (true);
+    reading.setScrollBarsShown (true, false);
+    reading.setScrollOnDragMode (juce::Viewport::ScrollOnDragMode::never);
+    if (section == Section::privacy)
+    {
+        results = { &HelpTopics::privacyPolicy() };
+        return;
+    }
+
+    const bool components = section == Section::licences;
     add (search, "search", 1);
     add (topics, "topics", 2);
-    add (reading, "article", 3);
-    add (licence, "licence", 3);
-    licence.setVisible (false);
-    licence.setMultiLine (true);
-    licence.setReadOnly (true);
-    licence.setCaretVisible (false);
-    add (primary, "primary", 4);
-    add (secondary, "secondary", 5);
+    topics.setViewedComponent (&navigation, false);
+    topics.setScrollBarsShown (true, false);
+    topics.setScrollOnDragMode (juce::Viewport::ScrollOnDragMode::never);
+    topics.setTitle (components ? "Licence components" : "Help topics");
+    search.setTitle (components ? "Search components" : "Search help");
+    if (components)
+    {
+        licenceTopics = HelpTopics::licenceCatalogue (directory);
+        catalogue = licenceTopics;
+        add (licence, "licence", 3);
+        licence.setMultiLine (true);
+        licence.setReadOnly (true);
+        licence.setCaretVisible (false);
+        add (secondary, "files", 4);
+        setAction (secondary, Action::showLicenceFiles, "Show original files");
+        secondary.setEnabled (directory.isDirectory());
+    }
+    else
+    {
+        catalogue = HelpTopics::guides();
+        add (primary, "primary", 4);
+        add (secondary, "secondary", 5);
+       #if ! JUCE_MAC
+        // Without the macOS Help menu these links remain available with older skins.
+        add (privacyLink, "privacy", 6);
+        add (licencesLink, "licences", 7);
+        setAction (privacyLink, Action::privacy, "Privacy");
+        setAction (licencesLink, Action::licences, "Licences");
+       #endif
+    }
     search.setSelectAllWhenFocused (true);
     search.setMultiLine (false);
     search.setInputRestrictions (160);
-    search.onTextChange = [this] { filter ({}); };
+    search.addKeyListener (this);
+    search.onTextChange = [this]
+    {
+        if (search.getText() != appliedQuery) filter ({});
+    };
     search.onEscapeKey = [this]
     {
-        if (search.isEmpty()) perform (Action::close);
-        else search.clear();
+        if (! search.isEmpty())
+        {
+            search.setText ({}, false);
+            filter ({});
+        }
+        else if (onClose) onClose();
     };
     search.onReturnKey = [this]
     {
         if (selection < 0) return;
-        if (! browsingLicences && results[(size_t) selection]->id == Id::licences) open (Id::licences, false);
-        else if (licence.isVisible()) licence.grabKeyboardFocus();
+        if (licence.isVisible()) licence.grabKeyboardFocus();
         else reading.grabKeyboardFocus();
     };
-    topics.setViewedComponent (&navigation, false);
-    reading.setViewedComponent (&article, false);
-    reading.setWantsKeyboardFocus (true);
-    for (auto* view : { &topics, &reading })
+    for (const auto& topic : catalogue)
     {
-        view->setScrollBarsShown (true, false);
-        view->setScrollOnDragMode (juce::Viewport::ScrollOnDragMode::never);
+        if (! components && (headings.empty() || headings.back()->getText() != topic.group))
+        {
+            auto& label = *headings.emplace_back (std::make_unique<juce::Label> (topic.group, topic.group));
+            label.setJustificationType (juce::Justification::centredLeft);
+            navigation.addChildComponent (label);
+        }
+        auto& row = *rows.emplace_back (std::make_unique<juce::TextButton> (topic.title));
+        row.setTitle (topic.title);
+        row.addKeyListener (this);
+        row.setComponentID (components ? "help.licence." + topic.title : "help.topic." + juce::String (static_cast<int> (topic.id)));
+        row.onClick = [this, &row]
+        {
+            const auto found = std::find (visibleRows.begin(), visibleRows.end(), &row);
+            if (found != visibleRows.end()) select (static_cast<int> (found - visibleRows.begin()));
+        };
+        navigation.addChildComponent (row);
     }
-}
-
-void HelpPanel::updateSearchPrompt()
-{
-    topics.setTitle (browsingLicences ? "Licence components" : "Help topics");
-    search.setTitle (browsingLicences ? "Search components" : "Search help");
-    search.setTextToShowWhenEmpty (search.getTitle(), muted);
 }
 
 void HelpPanel::applySkin (const std::shared_ptr<SkinSession>& next, bool dark)
@@ -113,12 +151,17 @@ void HelpPanel::applySkin (const std::shared_ptr<SkinSession>& next, bool dark)
     heading = font ("fonts.workspaceTitle", metric ("metrics.textSettingsTitle", 22), juce::Font::bold);
     style (search, "textEditor." + family);
     adapter.configureTextEditor (search);
-    updateSearchPrompt();
+    search.setTextToShowWhenEmpty (search.getTitle(), muted);
     style (licence, "textEditor." + family + "ReadOnlyNotice");
     adapter.configureTextEditor (licence);
+    for (auto& label : headings) style (*label, "label." + family + "Section");
     for (auto& row : rows) style (*row, "textButton." + family + "SettingsCategory");
     style (primary, "textButton." + family + "Primary");
     style (secondary, "textButton." + family);
+   #if ! JUCE_MAC
+    style (privacyLink, "textButton." + family);
+    style (licencesLink, "textButton." + family);
+   #endif
     resized();
     repaint();
 }
@@ -126,85 +169,49 @@ void HelpPanel::applySkin (const std::shared_ptr<SkinSession>& next, bool dark)
 void HelpPanel::open (std::optional<Id> id, bool welcome)
 {
     introduction = welcome;
-    if (id == Id::licences)
+    if (section == Section::privacy)
     {
-        if (! browsingLicences) helpQuery = search.getText();
-        if (licenceTopics.empty()) licenceTopics = HelpTopics::licenceCatalogue (licenceDirectory);
-        browsingLicences = true;
-        updateSearchPrompt();
-        search.setText ({}, false);
-        filter ({});
+        if (selection < 0) select (0);
         return;
     }
-    if (browsingLicences)
-    {
-        if (! id) return backToHelp();
-        browsingLicences = false;
-        updateSearchPrompt();
-    }
-    if ((selection < 0 && search.isEmpty())
-        || (id && (search.getText().isNotEmpty() || selection < 0 || results[static_cast<size_t> (selection)]->id != *id)))
+    if (section == Section::guide && id && (! search.isEmpty() || selection < 0 || results[(size_t) selection]->id != *id))
     {
         search.setText ({}, false);
-        filter (id.value_or (Id::gettingStarted));
+        filter (id);
     }
+    else if (selection < 0 && search.isEmpty()) filter ({});
     repaint();
-}
-
-void HelpPanel::backToHelp()
-{
-    browsingLicences = false;
-    updateSearchPrompt();
-    search.setText (helpQuery, false);
-    filter (Id::licences);
 }
 
 void HelpPanel::focusSearch()
 {
+    if (section == Section::privacy)
+    {
+        reading.grabKeyboardFocus();
+        return;
+    }
     search.grabKeyboardFocus();
     search.selectAll();
 }
 
 void HelpPanel::filter (std::optional<Id> id)
 {
-    const auto query = search.getText();
-    if (browsingLicences)
+    appliedQuery = search.getText();
+    results = HelpTopics::search (appliedQuery, catalogue);
+    for (auto* row : visibleRows)
     {
-        auto components = std::span<const HelpTopics::Topic> (licenceTopics);
-        if (query.trim().isNotEmpty()) components = components.subspan (1);
-        results = HelpTopics::search (query, components);
+        row->setToggleState (false, juce::dontSendNotification);
+        row->setVisible (false);
     }
-    else results = HelpTopics::search (query);
-
-    static const auto guides = HelpTopics::search ({});
+    visibleRows.clear();
     int index = results.empty() ? -1 : 0;
-    for (size_t i = 0; i < guides.size() + licenceTopics.size(); ++i)
+    for (const auto* item : results)
     {
-        const bool guide = i < guides.size();
-        const auto* item = guide ? guides[i] : &licenceTopics[i - guides.size()];
-        if (i == rows.size())
-        {
-            const auto label = ! guide && item->documents.empty() ? "Overview" : item->title;
-            auto& row = *rows.emplace_back (std::make_unique<juce::TextButton> (label));
-            row.setTitle (label);
-            row.setComponentID (guide ? "help.topic." + juce::String (static_cast<int> (item->id)) : "help.licence." + label);
-            style (row, isDark ? "textButton.studioSettingsCategory" : "textButton.listeningSettingsCategory");
-            row.onClick = [this, item, guide]
-            {
-                const auto found = std::find (results.begin(), results.end(), item);
-                if (found == results.end()) return;
-                if (guide && item->id == Id::licences) open (Id::licences, false);
-                else select (static_cast<int> (found - results.begin()));
-            };
-            navigation.addChildComponent (row);
-        }
-
-        const auto it = std::find (results.begin(), results.end(), item);
-        rows[i]->setVisible (it != results.end());
-        if (it == results.end()) continue;
-        const auto n = static_cast<int> (it - results.begin());
-        rows[i]->setExplicitFocusOrder (n + 1);
-        if (item->id == id) index = n;
+        auto& row = *rows[static_cast<size_t> (item - catalogue.data())];
+        if (item->id == id) index = static_cast<int> (visibleRows.size());
+        visibleRows.push_back (&row);
+        row.setExplicitFocusOrder (static_cast<int> (visibleRows.size()));
+        row.setVisible (true);
     }
     topics.setViewPosition (0, 0);
     select (index);
@@ -212,33 +219,32 @@ void HelpPanel::filter (std::optional<Id> id)
 
 void HelpPanel::setAction (juce::TextButton& button, Action kind, const juce::String& label)
 {
-    setButton (button, label, [this, kind] { perform (kind); });
+    button.setButtonText (label);
+    button.setTitle (label);
+    button.setVisible (true);
+    button.onClick = [this, kind] { perform (kind); };
 }
 
 void HelpPanel::select (int index)
 {
     selection = index;
     const auto* selected = index >= 0 ? results[(size_t) index] : nullptr;
-    for (auto& row : rows)
-        row->setToggleState (selected && row->getExplicitFocusOrder() == index + 1 && row->isVisible(), juce::dontSendNotification);
-    primary.setVisible (false);
-    secondary.setVisible (false);
-    if (browsingLicences)
+    for (size_t i = 0; i < visibleRows.size(); ++i)
+        visibleRows[i]->setToggleState (static_cast<int> (i) == index, juce::dontSendNotification);
+    if (section == Section::guide)
     {
-        setAction (primary, Action::licences, "Show licence files");
-        primary.setEnabled (licenceTopics.size() > 1);
-        setButton (secondary, "Back to Help", [this] { backToHelp(); });
+        primary.setVisible (false);
+        secondary.setVisible (false);
     }
-    else if (selected)
+    if (selected && section == Section::guide)
     {
-        primary.setEnabled (true);
         switch (selected->id)
         {
-            case Id::gettingStarted:
+            case Id::gettingStarted: case Id::playing:
                 setAction (primary, Action::addMusic, juce::String::fromUTF8 ("Add music…"));
                 setAction (secondary, Action::audio, "Audio settings");
                 break;
-            case Id::permissions: setAction (primary, Action::audio, "Audio settings"); break;
+            case Id::audioSetup: case Id::permissions: setAction (primary, Action::audio, "Audio settings"); break;
             case Id::musicSources: setAction (primary, Action::sources, "Music sources"); break;
             case Id::noSound: case Id::spatialAudio:
                 setAction (primary, Action::signalPath, "Check signal path");
@@ -254,10 +260,6 @@ void HelpPanel::select (int index)
                 setAction (primary, Action::feedback, "Open GitHub");
                 setAction (secondary, Action::diagnostics, juce::String::fromUTF8 ("Export diagnostics…"));
                 break;
-            case Id::licences:
-                setButton (primary, "Browse licences", [this] { open (Id::licences, false); });
-                setAction (secondary, Action::licences, "Show licence files");
-                break;
             case Id::workspace:
                 setAction (primary, Action::exportWorkspace, juce::String::fromUTF8 ("Export workspace…"));
                 setAction (secondary, Action::importWorkspace, juce::String::fromUTF8 ("Import workspace…"));
@@ -272,14 +274,14 @@ void HelpPanel::select (int index)
                 setAction (secondary, Action::saveSourceReference, juce::String::fromUTF8 ("Save API guide…"));
                #endif
                 break;
-            case Id::privacy: break;
+            case Id::privacy: case Id::licences: break;
         }
     }
     licence.setVisible (selected && ! selected->documents.empty());
     if (licence.isVisible())
     {
         licence.setTitle (selected->title);
-        licence.setText (HelpTopics::licenceText (*selected, licenceDirectory), false);
+        licence.setText (HelpTopics::licenceText (*selected), false);
         licence.setCaretPosition (0);
         licence.scrollEditorToPositionCaret (0, 0);
     }
@@ -288,35 +290,75 @@ void HelpPanel::select (int index)
     reading.setDescription (selected ? selected->body : juce::String{});
     reading.setViewPosition (0, 0);
     resized();
-    if (selected)
-    {
-        const int top = index * rowHeight;
-        if (top < topics.getViewPositionY()) topics.setViewPosition (0, top);
-        else if (top + rowHeight > topics.getViewArea().getBottom())
-            topics.setViewPosition (0, top + rowHeight - topics.getViewHeight());
-    }
     repaint();
+}
+
+void HelpPanel::layoutNavigation()
+{
+    const int width = juce::jmax (1, topics.getWidth() - topics.getScrollBarThickness());
+    // TextEditor posts changes asynchronously. Grouping belongs to the displayed results.
+    const bool grouped = section == Section::guide && appliedQuery.trim().isEmpty();
+    for (auto& label : headings) label->setVisible (grouped);
+    int y = 0;
+    size_t group = 0;
+    const auto startsGroup = [&] (size_t i)
+    {
+        return grouped && (i == 0 || results[i]->group != results[i - 1]->group);
+    };
+    for (size_t i = 0; i < visibleRows.size(); ++i)
+    {
+        if (startsGroup (i))
+        {
+            if (i > 0) y += inset;
+            headings[group++]->setBounds (inset, y, width - inset, groupHeight);
+            y += groupHeight;
+        }
+        visibleRows[i]->setBounds (0, y, width, rowHeight);
+        y += rowHeight;
+    }
+    navigation.setSize (width, juce::jmax (1, y));
+    if (selection < 0) return;
+    const auto index = static_cast<size_t> (selection);
+    auto bounds = visibleRows[index]->getBounds();
+    if (startsGroup (index))
+        bounds = bounds.withTop (bounds.getY() - groupHeight);
+    if (bounds.getY() < topics.getViewPositionY()) topics.setViewPosition (0, bounds.getY());
+    else if (bounds.getBottom() > topics.getViewArea().getBottom())
+        topics.setViewPosition (0, bounds.getBottom() - topics.getViewHeight());
 }
 
 void HelpPanel::resized()
 {
     auto area = getLocalBounds();
-    sidebarBounds = area.removeFromLeft (juce::jlimit (238, 284, getWidth() / 4));
-    auto side = sidebarBounds.reduced (inset);
-    side.removeFromTop (inset);
-    search.setBounds (side.removeFromTop (buttonHeight));
-    side.removeFromTop (inset);
-    topics.setBounds (side);
-    navigation.setSize (juce::jmax (1, side.getWidth() - topics.getScrollBarThickness()),
-                        juce::jmax (1, static_cast<int> (results.size()) * rowHeight));
-    for (auto& row : rows)
-        if (row->isVisible())
-            row->setBounds (0, (row->getExplicitFocusOrder() - 1) * rowHeight, navigation.getWidth(), rowHeight);
+    if (section != Section::privacy)
+    {
+        sidebarBounds = area.removeFromLeft (juce::jlimit (238, 284, getWidth() / 4));
+        auto side = sidebarBounds.reduced (inset);
+        side.removeFromTop (inset);
+        search.setBounds (side.removeFromTop (buttonHeight));
+        side.removeFromTop (inset);
+        if (section == Section::licences)
+        {
+            secondary.setBounds (side.removeFromBottom (buttonHeight));
+            side.removeFromBottom (inset);
+        }
+       #if ! JUCE_MAC
+        else
+        {
+            auto links = side.removeFromBottom (buttonHeight);
+            privacyLink.setBounds (links.removeFromLeft (links.getWidth() / 2));
+            licencesLink.setBounds (links);
+            side.removeFromBottom (inset);
+        }
+       #endif
+        topics.setBounds (side);
+        layoutNavigation();
+    }
     content = area.withSizeKeepingCentre (juce::jmin (720, juce::jmax (1, area.getWidth() - 4 * inset)), area.getHeight());
     content.removeFromTop (2 * inset);
     content.removeFromBottom (2 * inset);
     auto page = content;
-    page.removeFromTop (76);
+    page.removeFromTop (section == Section::privacy ? 34 + inset : 56 + inset);
     if (primary.isVisible())
     {
         actions = page.removeFromBottom (buttonHeight + 2 * inset);
@@ -390,25 +432,39 @@ void HelpPanel::Article::paint (juce::Graphics& g)
 void HelpPanel::paint (juce::Graphics& g)
 {
     g.fillAll (background);
-    g.setColour (sidebar);
-    g.fillRect (sidebarBounds);
-    g.setColour (border);
-    g.drawVerticalLine (sidebarBounds.getRight() - 1, 0.0f, (float) getHeight());
-    g.setFont (medium);
+    if (section != Section::privacy)
+    {
+        g.setColour (sidebar);
+        g.fillRect (sidebarBounds);
+        g.setColour (border);
+        g.drawVerticalLine (sidebarBounds.getRight() - 1, 0.0f, (float) getHeight());
+    }
     const auto* current = selection >= 0 ? results[(size_t) selection] : nullptr;
     auto title = content;
-    g.setColour (muted);
-    g.drawText (current ? current->group : "Search", title.removeFromTop (22), juce::Justification::centredLeft);
+    if (section == Section::guide)
+    {
+        g.setColour (muted);
+        g.setFont (medium);
+        g.drawText (current ? current->group : "Search", title.removeFromTop (22), juce::Justification::centredLeft);
+    }
     g.setColour (text);
     g.setFont (heading);
     const auto name = current && introduction && current->id == Id::gettingStarted ? "Welcome to Moonwake"
-                    : current ? current->title : browsingLicences ? "No matching components" : "No matching topics";
+                    : current ? current->title : section != Section::licences ? "No matching topics"
+                    : catalogue.empty() ? "Licences unavailable" : "No matching components";
     g.drawText (name, title.removeFromTop (34), juce::Justification::centredLeft);
+    if (current && section == Section::licences)
+    {
+        g.setFont (body);
+        g.setColour (muted);
+        g.drawText (current->body, title.removeFromTop (22), juce::Justification::centredLeft);
+    }
     if (! current)
     {
         g.setColour (muted);
         g.setFont (body);
-        g.drawText ("Try a shorter search or clear the search field.", title.removeFromTop (32), juce::Justification::centredLeft);
+        g.drawText (catalogue.empty() ? "This installation has no readable licence files."
+                                      : "Try a shorter search or clear the search field.", title.removeFromTop (32), juce::Justification::centredLeft);
     }
     if (primary.isVisible())
     {
@@ -417,14 +473,28 @@ void HelpPanel::paint (juce::Graphics& g)
     }
 }
 
+bool HelpPanel::keyPressed (const juce::KeyPress& key, juce::Component* source)
+{
+    if (key != juce::KeyPress::downKey && key != juce::KeyPress::upKey) return false;
+    if (source == &search && search.getText() != appliedQuery) filter ({});
+    if (visibleRows.empty()) return true;
+
+    const auto from = source == &search ? selection : source->getExplicitFocusOrder() - 1;
+    const auto next = juce::jlimit (0, static_cast<int> (visibleRows.size()) - 1,
+                                    from + (key == juce::KeyPress::downKey ? 1 : -1));
+    if (next != selection) select (next);
+    if (source != &search) visibleRows[(size_t) next]->grabKeyboardFocus();
+    return true;
+}
+
 bool HelpPanel::keyPressed (const juce::KeyPress& key)
 {
-    if (key == juce::KeyPress::escapeKey) { perform (Action::close); return true; }
-    if (key == juce::KeyPress::downKey || key == juce::KeyPress::upKey)
+    if (key == juce::KeyPress::escapeKey && onClose) { onClose(); return true; }
+    if (section == Section::privacy) return false;
+    if (licence.hasKeyboardFocus (true))
     {
-        if (results.empty()) return true;
-        select (juce::jlimit (0, (int) results.size() - 1, selection + (key == juce::KeyPress::downKey ? 1 : -1)));
-        return true;
+        if (key == juce::KeyPress::downKey) return licence.scrollUp();
+        if (key == juce::KeyPress::upKey) return licence.scrollDown();
     }
     if (key.getModifiers().isCommandDown() && key.getKeyCode() == 'F')
     {
@@ -434,17 +504,19 @@ bool HelpPanel::keyPressed (const juce::KeyPress& key)
     return false;
 }
 
-HelpWindow::HelpWindow (JuceSkinAdapter& skin, std::function<void (HelpPanel::Action)> action)
+HelpWindow::HelpWindow (JuceSkinAdapter& skin, HelpPanel::Section section, std::function<void (HelpPanel::Action)> action)
     : DocumentWindow ("Moonwake Help", juce::Colours::black, allButtons, false),
-      perform (std::move (action)), panel (skin, perform)
+      panel (skin, section, std::move (action))
 {
+    setName (panel.getTitle());
+    panel.onClose = [this] { closeButtonPressed(); };
     setUsingNativeTitleBar (true);
     setResizable (true, false);
     setResizeLimits (720, 460, 4096, 4096);
     panel.setLookAndFeel (&skin);
     tooltip.setLookAndFeel (&skin);
     setContentNonOwned (&panel, false);
-    setSize (880, 600);
+    setSize (section == HelpPanel::Section::privacy ? 720 : 880, 600);
 }
 
 HelpWindow::~HelpWindow()
@@ -468,6 +540,9 @@ void HelpWindow::applySkin (const std::shared_ptr<SkinSession>& next, bool dark)
 
 void HelpWindow::show (juce::Component& owner, std::optional<HelpTopics::Id> topic, bool welcome)
 {
+    if (auto* focus = juce::Component::getCurrentlyFocusedComponent(); focus && focus != this && ! isParentOf (focus))
+        previousFocus = focus;
+    else if (! isVisible()) previousFocus = &owner;
     if (! isOnDesktop() && owner.getPeer() != nullptr)
     {
         addToDesktop();
@@ -489,7 +564,14 @@ void HelpWindow::show (juce::Component& owner, std::optional<HelpTopics::Id> top
 void HelpWindow::closeButtonPressed()
 {
     tooltip.hideTip();
-    perform (HelpPanel::Action::close);
+    const bool restore = isActiveWindow();
+    setVisible (false);
+    if (restore && previousFocus && previousFocus->isShowing() && previousFocus->getPeer())
+    {
+        previousFocus->getTopLevelComponent()->toFront (true);
+        if (previousFocus && previousFocus->isEnabled()) previousFocus->grabKeyboardFocus();
+    }
+    previousFocus = nullptr;
 }
 
 bool HelpWindow::keyPressed (const juce::KeyPress& key)

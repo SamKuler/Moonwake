@@ -309,10 +309,8 @@ private:
     SkinRenderer skinRenderer;
     std::shared_ptr<SkinSession> appliedSkinSession;
     JuceSkinAdapter skinAdapter;
-    void closeHelp();
     void performHelpAction (HelpPanel::Action);
-    std::unique_ptr<HelpWindow> helpWindow;
-    juce::Component::SafePointer<juce::Component> focusBeforeHelp;
+    std::unique_ptr<HelpWindow> helpWindow, privacyWindow, licencesWindow;
     std::unique_ptr<juce::FileChooser> diagnosticsChooser;
    #if JUCE_MAC && ! MOONWAKE_DISTRIBUTION_APPSTORE
     std::unique_ptr<juce::FileChooser> sourceGuideChooser;

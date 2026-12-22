@@ -202,7 +202,7 @@ ctest --test-dir build-windows -C Debug --output-on-failure
 
 通过 **Help → Send Feedback…** 或 [Issues](https://github.com/SamKuler/Moonwake/issues) 报告问题。请说明复现步骤、预期结果和实际表现。**Export Diagnostics…** 将诊断摘要保存到本机，分享前请检查内容。GitHub 上的公开反馈和附件对所有人可见。
 
-帮助中的 **Privacy Policy** 介绍本地存储、联网场景和诊断数据。**Third-Party Licences** 可以打开当前安装包随附的许可文件。
+在 **Settings → About & Updates** 中，选择 **Privacy Policy** 阅读隐私政策，或选择 **Licences** 按组件查阅许可和署名。许可窗口中的 **Show original files** 可打开安装包随附的原始材料。macOS 的 **Help** 菜单也提供这两个独立窗口的入口。Windows 上可按 **F1**，从帮助侧栏底部打开 **Privacy** 或 **Licences**。
 
 提交贡献前请阅读 [CONTRIBUTING.md](CONTRIBUTING.md) 和 [CLA.md](CLA.md)。
 

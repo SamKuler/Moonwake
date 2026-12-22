@@ -2945,6 +2945,7 @@ macOS 的 View 菜单提供桌面歌词、解锁与分析视图；Playback 菜�
 | settings.about.notes | textEditor | Release notes | 240×64 |
 | settings.about.release | textButton | Official releases | 28×28 |
 | settings.about.download | textButton | Download update | 28×28 |
+| settings.about.privacy | textButton | Privacy Policy，0.14.0 起可选，打开独立的隐私政策窗口。内置布局焦点顺序为 496，紧邻 Licences 之前 | 88×28 |
 | settings.about.licences | textButton | Licences，0.14.0 起可选，打开独立的第三方许可列表 | 88×28 |
 | settings.playback.overlapValue | label | 对应滑块的当前数值与单位 | 48×20 |
 | settings.playback.tempoValue | label | 对应滑块的当前数值与单位 | 48×20 |

@@ -2,6 +2,7 @@
 #include "app/ProductPaths.h"
 #include "fixtures/LibraryAudioBackend.h"
 #include "fixtures/TestProfile.h"
+#include "fixtures/TestComponentPeer.h"
 #include "fixtures/NativeTestWindow.h"
 
 class HelpPanelTests final : public juce::UnitTest
@@ -73,6 +74,36 @@ public:
         main.showHelp();
         expect (main.helpWindow.get() == &window && window.isVisible());
         expect (search->getText() == "vst3 troubleshooting" && article->getTitle() == filteredTopic);
+
+        beginTest ("About opens independent readers without replacing the filtered help page");
+        main.showSettings (SettingsSection::about);
+        main.finishPresentationAnimations();
+        auto* privacy = dynamic_cast<juce::Button*> (main.skinBindings.find ("settings.about.privacy"));
+        auto* licences = dynamic_cast<juce::Button*> (main.skinBindings.find ("settings.about.licences"));
+        if (! privacy || ! licences) { expect (false); return; }
+        privacy->onClick();
+        licences->onClick();
+        if (! main.privacyWindow || ! main.licencesWindow) { expect (false); return; }
+        expect (window.isVisible() && main.privacyWindow->isVisible() && main.licencesWindow->isVisible());
+        expect (main.privacyWindow->getContentComponent()->findChildWithID ("help.topics") == nullptr);
+        main.privacyWindow->closeButtonPressed();
+        main.licencesWindow->closeButtonPressed();
+       #if ! JUCE_MAC
+        for (auto id : { "help.privacy", "help.licences" })
+        {
+            auto* link = dynamic_cast<juce::Button*> (help.findChildWithID (id));
+            if (! link || ! link->isVisible()) { expect (false); return; }
+            link->onClick();
+        }
+        expect (main.privacyWindow->isVisible() && main.licencesWindow->isVisible());
+        main.privacyWindow->closeButtonPressed();
+        main.licencesWindow->closeButtonPressed();
+       #endif
+        main.showHelp();
+        expect (window.isVisible() && ! main.licencesWindow->isVisible() && ! main.privacyWindow->isVisible());
+        expect (search->getText() == "vst3 troubleshooting" && article->getTitle() == filteredTopic);
+
+        beginTest ("A guide shortcut clears filtering and restores the article scroll position on reopen");
         main.showHelp (Id::shortcuts);
         window.setBounds (80, 80, 720, 460);
         expect (search->isEmpty() && article->getViewedComponent()->getHeight() > article->getHeight());
@@ -90,7 +121,7 @@ public:
         expect (main.controller.getOutputLayout() == mix && device->callbackAttachments == callbacks);
 
         beginTest ("The sources guide and catalogue follow the edition and library navigation stays local");
-        main.closeHelp();
+        window.closeButtonPressed();
         main.showMusicSources();
         main.finishPresentationAnimations();
         auto& sources = main.musicSourcesPanel;
@@ -114,7 +145,7 @@ public:
             expect (guide->isVisible() && sources.isVisible() && ! guide->getBounds().isEmpty());
             guide->onClick();
             expect (window.isVisible() && primary->isVisible() && secondary->isVisible());
-            main.closeHelp();
+            window.closeButtonPressed();
             expect (guide->isVisible() && sources.isVisible() && main.settingsSection == SettingsSection::sources);
         }
         main.showOnlineCatalogue();
@@ -148,9 +179,10 @@ public:
             {
                 main.setSize (width, width == 1040 ? 700 : 800);
                 main.finishPresentationAnimations();
+                if (! main.appliedSkinSession) { expect (false, "Help requires an active skin session"); return; }
                 main.appliedSkinSession->animations().setReduceMotionEnabled (true);
                 window.setSize (width == 1040 ? 720 : 880, width == 1040 ? 460 : 600);
-                const auto capture = [&] (const juce::String& name)
+                const auto capture = [&] (juce::Component& target, const juce::String& name)
                 {
                     if (captures.isEmpty()) return;
                     main.finishPresentationAnimations();
@@ -158,24 +190,41 @@ public:
                         + juce::String (width) + "-" + name.replaceCharacter (' ', '-') + ".png");
                     juce::FileOutputStream out (file);
                     expect (out.openedOk() && out.setPosition (0) && out.truncate().wasOk());
-                    auto& target = window.isVisible() ? help : static_cast<juce::Component&> (main);
                     const auto snapshot = target.createComponentSnapshot (target.getLocalBounds(), true, 1.0f);
                     expect (juce::PNGImageFormat().writeImageToStream (snapshot, out));
                 };
                 main.musicLibraryPanel.selectCollection ("daily");
-                capture ("Daily Mix");
+                capture (main, "Daily Mix");
                 main.showMusicSources();
-                capture ("Sources");
+                capture (main, "Sources");
+                main.showSettings (SettingsSection::about);
+                main.finishPresentationAnimations();
+                for (auto* control : { privacy, licences })
+                {
+                    const auto centre = main.getLocalPoint (control, control->getLocalBounds().getCentre());
+                    expect (main.getComponentAt (centre) == control, control->getComponentID() + " must receive clicks");
+                }
+                capture (main, "About");
+                privacy->onClick();
+                main.privacyWindow->setSize (window.getWidth(), window.getHeight());
+                capture (*main.privacyWindow->getContentComponent(), "Privacy Policy");
+                main.privacyWindow->closeButtonPressed();
                 for (const auto* topic : HelpTopics::search ({}))
                 {
                     main.showHelp (topic->id, topic->id == Id::gettingStarted);
                     expect (search->isEmpty() && article->isVisible() && ! article->getBounds().isEmpty());
                     expect (article->getViewPositionY() == 0);
+                    expect (article->getTitle() == topic->title);
+                    if (topic->id == Id::gettingStarted)
+                        expect (article->getViewedComponent()->getHeight() <= article->getHeight(), "Welcome fits at minimum size");
                     expect (! topics->getBounds().intersects (article->getBounds()));
                     int selected = 0;
                     for (auto* row : topics->getViewedComponent()->getChildren())
                         if (auto* button = dynamic_cast<juce::TextButton*> (row); button && button->getToggleState())
+                        {
+                            expect (topics->getViewArea().contains (button->getBounds()));
                             ++selected;
+                        }
                     expectEquals (selected, 1);
                     for (auto* button : { primary, secondary })
                         if (button->isVisible())
@@ -184,12 +233,61 @@ public:
                             expect (! button->getBounds().intersects (article->getBounds()));
                         }
                     if (captures.isNotEmpty() && (topic->id == Id::gettingStarted || topic->id == Id::shortcuts
-                        || topic->id == Id::support || topic->id == Id::privacy || topic->id == Id::noSound || topic->id == Id::extensions))
-                        capture (topic->title);
+                        || topic->id == Id::support || topic->id == Id::noSound || topic->id == Id::extensions))
+                        capture (help, topic->title);
                 }
+                main.showHelp (Id::gettingStarted);
+                int headings = 0;
+                int bottom = 0;
+                for (auto* item : topics->getViewedComponent()->getChildren())
+                {
+                    if (! item->isVisible()) continue;
+                    if (dynamic_cast<juce::Label*> (item)) ++headings;
+                    expect (item->getY() >= bottom);
+                    bottom = item->getBottom();
+                }
+                expectEquals (headings, hasGuide ? 5 : 4);
                 expect (help.keyPressed (juce::KeyPress (juce::KeyPress::escapeKey)));
                 expect (! window.isVisible());
             }
+        }
+        beginTest ("Clearing ranked matches restores all groups and the guide order through keyboard dispatch");
+        {
+            TestUiRoot host;
+            HelpPanel guidePanel (main.skinAdapter, HelpPanel::Section::guide, [] (auto) {});
+            host.setSize (720, 460);
+            host.addAndMakeVisible (guidePanel);
+            host.addToDesktop (0);
+            host.setVisible (true);
+            guidePanel.setBounds (host.getLocalBounds());
+            guidePanel.applySkin (main.appliedSkinSession, false);
+            guidePanel.open ({}, false);
+            guidePanel.focusSearch();
+            auto* field = dynamic_cast<juce::TextEditor*> (guidePanel.findChildWithID ("help.search"));
+            auto* page = guidePanel.findChildWithID ("help.article");
+            if (! field || ! page) { expect (false); return; }
+            const auto typeQuery = [&]
+            {
+                host.getPeer()->handleKeyPress (juce::KeyPress ('A', {}, 'a'));
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
+                expect (page->getTitle() != topicsForEdition.front()->title);
+            };
+            typeQuery();
+            host.getPeer()->handleKeyPress (juce::KeyPress (juce::KeyPress::escapeKey));
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
+            expect (field->isEmpty() && page->getTitle() == topicsForEdition.front()->title);
+            typeQuery();
+            const auto ranked = page->getTitle();
+            field->setText ({});
+            guidePanel.setSize (880, 600);
+            expect (page->getTitle() == ranked);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
+            for (const auto* topic : topicsForEdition)
+            {
+                expect (page->getTitle() == topic->title);
+                host.getPeer()->handleKeyPress (juce::KeyPress (juce::KeyPress::downKey));
+            }
+            host.removeFromDesktop();
         }
        #if JUCE_MAC || JUCE_WINDOWS
         if (juce::SystemStats::getEnvironmentVariable ("MOONWAKE_HELP_NATIVE", {}) == "1")
@@ -248,20 +346,19 @@ public:
         {
             expect (single.getParentDirectory().createDirectory().wasOk() && webp.createDirectory().wasOk());
             expect (single.replaceWithText ("Example licence"));
-            expect (webp.getChildFile ("COPYING").replaceWithText ("Example copyright"));
+            expect (webp.getChildFile ("COPYING").replaceWithText (juce::String::repeatedString ("Example copyright\n", 48)));
             expect (webp.getChildFile ("PATENTS").replaceWithText ("Example patent grant"));
             expect (folder.getChildFile ("manifest.json").replaceWithText ("{}"));
         }
         std::optional<HelpPanel::Action> dispatched;
-        HelpPanel panel (adapter, [&] (auto action) { dispatched = action; }, folder);
+        HelpPanel panel (adapter, HelpPanel::Section::licences, [&] (auto action) { dispatched = action; }, folder);
         panel.setLookAndFeel (&adapter);
         auto* search = dynamic_cast<juce::TextEditor*> (panel.findChildWithID ("help.search"));
         auto* topics = dynamic_cast<juce::Viewport*> (panel.findChildWithID ("help.topics"));
         auto* article = panel.findChildWithID ("help.article");
         auto* licence = dynamic_cast<juce::TextEditor*> (panel.findChildWithID ("help.licence"));
-        auto* files = dynamic_cast<juce::TextButton*> (panel.findChildWithID ("help.primary"));
-        auto* back = dynamic_cast<juce::TextButton*> (panel.findChildWithID ("help.secondary"));
-        if (! search || ! topics || ! article || ! licence || ! files || ! back) { expect (false); return; }
+        auto* files = dynamic_cast<juce::TextButton*> (panel.findChildWithID ("help.files"));
+        if (! search || ! topics || ! article || ! licence || ! files) { expect (false); return; }
         const auto filter = [&] (const juce::String& query)
         {
             search->setText (query, false);
@@ -292,13 +389,13 @@ public:
                     expect (out.openedOk() && out.setPosition (0) && out.truncate().wasOk());
                     expect (juce::PNGImageFormat().writeImageToStream (panel.createComponentSnapshot (panel.getLocalBounds()), out));
                 };
+                filter ({});
                 panel.open (HelpTopics::Id::licences, false);
-                expect (article->isVisible() && ! licence->isVisible() && files->isEnabled());
-                expect (panel.getLocalBounds().contains (files->getBounds()) && panel.getLocalBounds().contains (back->getBounds()));
-                expect (! files->getBounds().intersects (back->getBounds()));
+                expect (! article->isVisible() && licence->isVisible() && files->isEnabled());
+                expect (panel.getLocalBounds().contains (files->getBounds()));
+                expect (! files->getBounds().intersects (topics->getBounds()));
                 expect ((row ("FFmpeg") != nullptr) == folder.getChildFile ("object-audio/ffmpeg").isDirectory());
-                expect ((row ("Distribution notices") != nullptr) == folder.getChildFile ("THIRD_PARTY_NOTICES.md").existsAsFile());
-                capture ("overview");
+                capture ("catalogue");
                 auto* component = row ("Signalsmith Linear");
                 if (! component) { expect (false); return; }
                 component->onClick();
@@ -308,16 +405,29 @@ public:
                 capture ("component");
                 licence->selectAll();
                 expectEquals (licence->getHighlightedText(), single.loadFileAsString().replace ("\r\n", "\n"));
+                if (input.isNotEmpty())
+                {
+                    filter ("VST3 SDK");
+                    const auto sdk = folder.getChildFile ("juce-dependencies/modules/juce_audio_processors_headless/format_types/VST3_SDK");
+                    const auto terms = sdk.getChildFile ("LICENSE.txt").loadFileAsString().replace ("\r\n", "\n");
+                    expect (terms.isNotEmpty() && licence->getText() == terms, "The VST3 SDK terms should appear once");
+                    capture ("vst3");
+                    filter ("JUCE");
+                    capture ("juce");
+                    filter ({});
+                }
                 if (row ("FFmpeg"))
                 {
                     filter ("FFmpeg");
-                    expectEquals (licence->getText(), folder.getChildFile ("object-audio/ffmpeg/COPYING.LGPLv2.1").loadFileAsString());
+                    const auto notice = folder.getChildFile ("object-audio/NOTICE.md").loadFileAsString();
+                    const auto terms = folder.getChildFile ("object-audio/ffmpeg/COPYING.LGPLv2.1").loadFileAsString();
+                    expect (notice.isNotEmpty() && terms.isNotEmpty() && licence->getText() == notice + "\n\n" + terms);
                     capture ("ffmpeg");
                 }
             }
         }
 
-        beginTest ("Search groups related notices and keeps the folder and return actions available");
+        beginTest ("Search keeps related notices and the original folder accessible");
         filter ("WEBP");
         expect (row ("libwebp") && row ("libwebp")->getToggleState() && ! row ("Signalsmith Linear"));
         for (auto* name : { "COPYING", "PATENTS" })
@@ -326,15 +436,52 @@ public:
             expect (notice.isNotEmpty() && licence->getText().contains (notice));
         }
         filter ("missing component");
-        expect (! article->isVisible() && ! licence->isVisible() && back->isVisible() && files->isVisible());
+        expect (! article->isVisible() && ! licence->isVisible() && files->isVisible());
         files->onClick();
-        expect (dispatched == HelpPanel::Action::licences);
-        back->onClick();
-        filter ("third-party licences");
-        search->onReturnKey();
-        expect (row ("Signalsmith Linear") && search->isEmpty());
-        back->onClick();
-        expect (search->getText() == "third-party licences" && ! row ("Signalsmith Linear"));
+        expect (dispatched == HelpPanel::Action::showLicenceFiles);
+        beginTest ("Escape restores matching rows and keyboard navigation follows the focused control");
+        TestUiRoot host;
+        host.setSize (panel.getWidth(), panel.getHeight());
+        host.addAndMakeVisible (panel);
+        host.addToDesktop (0);
+        host.setVisible (true);
+        panel.focusSearch();
+        const auto press = [&] (int code)
+        {
+            host.getPeer()->handleKeyPress (juce::KeyPress (code));
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
+        };
+        expect (search->hasKeyboardFocus (true));
+        press (juce::KeyPress::escapeKey);
+        expect (search->isEmpty() && row ("Signalsmith Linear") && licence->isVisible(), "Escape clears both filter and field");
+
+        filter ({});
+        const auto entries = HelpTopics::licenceCatalogue (folder);
+        if (entries.size() < 2) { expect (false); return; }
+        auto* first = row (entries.front().title);
+        auto* second = row (entries[1].title);
+        if (! first || ! second) { expect (false); return; }
+        press (juce::KeyPress::downKey);
+        expect (second->getToggleState() && search->hasKeyboardFocus (true), "Down in search selects the next match");
+        first->onClick();
+        first->grabKeyboardFocus();
+        press (juce::KeyPress::downKey);
+        expect (second->getToggleState() && second->hasKeyboardFocus (true), "Down in the list moves selection and focus together");
+        auto* longNotice = row ("libwebp");
+        if (! longNotice) { expect (false); return; }
+        longNotice->onClick();
+        panel.focusSearch();
+        press (juce::KeyPress::returnKey);
+        expect (licence->hasKeyboardFocus (true));
+        const auto firstLine = [&] { return licence->getCaretRectangleForCharIndex (0).getY(); };
+        const auto top = firstLine();
+        press (juce::KeyPress::downKey);
+        expect (firstLine() < top && longNotice->getToggleState() && licence->hasKeyboardFocus (true),
+                "Down scrolls the current notice without changing component");
+        press (juce::KeyPress::upKey);
+        expect (firstLine() == top && longNotice->getToggleState() && licence->hasKeyboardFocus (true),
+                "Up restores the first line of the same notice");
+        host.removeFromDesktop();
         panel.setLookAndFeel (nullptr);
     }
 };

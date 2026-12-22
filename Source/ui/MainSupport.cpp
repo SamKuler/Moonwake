@@ -3,28 +3,19 @@
 
 void MainComponent::showHelp (std::optional<HelpTopics::Id> topic, bool welcome)
 {
-    if (! helpWindow)
-        helpWindow = std::make_unique<HelpWindow> (skinAdapter, [this] (auto action) { performHelpAction (action); });
-    if (auto* focus = juce::Component::getCurrentlyFocusedComponent(); focus && isParentOf (focus))
-        focusBeforeHelp = focus;
+    using Section = HelpPanel::Section;
+    const auto show = [&] (std::unique_ptr<HelpWindow>& window, Section section)
+    {
+        if (! window)
+            window = std::make_unique<HelpWindow> (skinAdapter, section, [this] (auto action) { performHelpAction (action); });
+        window->applySkin (appliedSkinSession ? appliedSkinSession : skinManager.activeSession(), controller.isDarkAppearance());
+        window->show (*this, topic, welcome);
+    };
     tooltipWindow.hideTip();
     if (desktopIntegration) desktopIntegration->cancelShortcutRecording();
-    helpWindow->applySkin (appliedSkinSession ? appliedSkinSession : skinManager.activeSession(), controller.isDarkAppearance());
-    helpWindow->show (*this, topic, welcome);
-}
-
-void MainComponent::closeHelp()
-{
-    if (! helpWindow || ! helpWindow->isVisible()) return;
-    const bool restore = helpWindow->isActiveWindow();
-    helpWindow->setVisible (false);
-    if (restore && isShowing() && getPeer())
-    {
-        getTopLevelComponent()->toFront (true);
-        if (focusBeforeHelp && focusBeforeHelp->isShowing() && focusBeforeHelp->isEnabled())
-            focusBeforeHelp->grabKeyboardFocus();
-    }
-    focusBeforeHelp = nullptr;
+    if (topic == HelpTopics::Id::privacy) show (privacyWindow, Section::privacy);
+    else if (topic == HelpTopics::Id::licences) show (licencesWindow, Section::licences);
+    else show (helpWindow, Section::guide);
 }
 
 void MainComponent::performHelpAction (HelpPanel::Action action)
@@ -32,7 +23,6 @@ void MainComponent::performHelpAction (HelpPanel::Action action)
     using Action = HelpPanel::Action;
     switch (action)
     {
-        case Action::close: closeHelp(); break;
         case Action::saveSourceExample:
         case Action::saveSourceReference:
         {
@@ -69,7 +59,9 @@ void MainComponent::performHelpAction (HelpPanel::Action action)
             }
             break;
         }
-        case Action::licences:
+        case Action::privacy: showHelp (HelpTopics::Id::privacy); break;
+        case Action::licences: showHelp (HelpTopics::Id::licences); break;
+        case Action::showLicenceFiles:
         {
             const auto folder = HelpTopics::licenceDirectory();
             if (! folder.isDirectory())

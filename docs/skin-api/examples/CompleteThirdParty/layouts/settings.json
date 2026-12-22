@@ -2677,23 +2677,13 @@
                                       "grow": 1
                                     },
                                     {
-                                      "id": "room-settings-85-daily-about-licences",
-                                      "type": "component",
-                                      "component": "settings.about.licences",
-                                      "height": 32,
-                                      "shrink": 0,
-                                      "width": 114,
-                                      "focusOrder": 497,
-                                      "style": "textButton.default"
-                                    },
-                                    {
                                       "id": "room-settings-85-daily-settings-about-release",
                                       "type": "component",
                                       "component": "settings.about.release",
                                       "style": "textButton.default",
                                       "height": 32,
                                       "shrink": 0,
-                                      "focusOrder": 498,
+                                      "focusOrder": 495,
                                       "width": 154
                                     }
                                   ]
@@ -2705,6 +2695,35 @@
                                   "style": "label.default",
                                   "height": 22,
                                   "shrink": 0
+                                },
+                                {
+                                  "id": "room-settings-85-daily-about-legal",
+                                  "type": "row",
+                                  "height": 32,
+                                  "shrink": 0,
+                                  "gap": 8,
+                                  "children": [
+                                    {
+                                      "id": "room-settings-85-daily-about-privacy",
+                                      "type": "component",
+                                      "component": "settings.about.privacy",
+                                      "height": 32,
+                                      "shrink": 0,
+                                      "width": 132,
+                                      "focusOrder": 496,
+                                      "style": "textButton.default"
+                                    },
+                                    {
+                                      "id": "room-settings-85-daily-about-licences",
+                                      "type": "component",
+                                      "component": "settings.about.licences",
+                                      "height": 32,
+                                      "shrink": 0,
+                                      "width": 132,
+                                      "focusOrder": 497,
+                                      "style": "textButton.default"
+                                    }
+                                  ]
                                 }
                               ]
                             },
@@ -5541,23 +5560,13 @@
                                           "grow": 1
                                         },
                                         {
-                                          "id": "room-settings-192-daily-about-licences",
-                                          "type": "component",
-                                          "component": "settings.about.licences",
-                                          "height": 32,
-                                          "shrink": 0,
-                                          "width": 114,
-                                          "focusOrder": 497,
-                                          "style": "textButton.default"
-                                        },
-                                        {
                                           "id": "room-settings-192-daily-settings-about-release",
                                           "type": "component",
                                           "component": "settings.about.release",
                                           "style": "textButton.default",
                                           "height": 32,
                                           "shrink": 0,
-                                          "focusOrder": 498,
+                                          "focusOrder": 495,
                                           "width": 154
                                         }
                                       ]
@@ -5569,6 +5578,35 @@
                                       "style": "label.default",
                                       "height": 22,
                                       "shrink": 0
+                                    },
+                                    {
+                                      "id": "room-settings-192-daily-about-legal",
+                                      "type": "row",
+                                      "height": 32,
+                                      "shrink": 0,
+                                      "gap": 8,
+                                      "children": [
+                                        {
+                                          "id": "room-settings-192-daily-about-privacy",
+                                          "type": "component",
+                                          "component": "settings.about.privacy",
+                                          "height": 32,
+                                          "shrink": 0,
+                                          "width": 132,
+                                          "focusOrder": 496,
+                                          "style": "textButton.default"
+                                        },
+                                        {
+                                          "id": "room-settings-192-daily-about-licences",
+                                          "type": "component",
+                                          "component": "settings.about.licences",
+                                          "height": 32,
+                                          "shrink": 0,
+                                          "width": 132,
+                                          "focusOrder": 497,
+                                          "style": "textButton.default"
+                                        }
+                                      ]
                                     }
                                   ]
                                 },

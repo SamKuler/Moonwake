@@ -2512,60 +2512,17 @@
                               "padding": 0,
                               "visibleWhen": "view.settingsSection == 'about'",
                               "children": [
-                                {
-                                  "id": "room-settings-85-daily-about-identity",
-                                  "type": "column",
-                                  "gap": 6,
-                                  "shrink": 0,
-                                  "children": [
-                                    {
-                                      "id": "room-settings-85-daily-about-title",
-                                      "type": "row",
-                                      "height": 32,
-                                      "shrink": 0,
-                                      "gap": 8,
-                                      "children": [
-                                        {
-                                          "id": "room-settings-85-daily-settings-about-heading",
-                                          "type": "component",
-                                          "component": "settings.about.heading",
-                                          "style": "label.listeningSettingsTitle",
-                                          "height": 32,
-                                          "shrink": 0,
-                                          "grow": 1
-                                        },
-                                        {
-                                          "id": "room-settings-85-daily-about-licences",
-                                          "type": "component",
-                                          "component": "settings.about.licences",
-                                          "height": 32,
-                                          "shrink": 0,
-                                          "width": 114,
-                                          "focusOrder": 497,
-                                          "style": "textButton.listeningFieldAction"
-                                        },
-                                        {
-                                          "id": "room-settings-85-daily-settings-about-release",
-                                          "type": "component",
-                                          "component": "settings.about.release",
-                                          "style": "textButton.listeningFieldAction",
-                                          "height": 32,
-                                          "shrink": 0,
-                                          "focusOrder": 498,
-                                          "width": 154
-                                        }
-                                      ]
-                                    },
-                                    {
-                                      "id": "room-settings-85-daily-settings-about-version",
-                                      "type": "component",
-                                      "component": "settings.about.version",
-                                      "style": "label.listeningFieldLabel",
-                                      "height": 22,
-                                      "shrink": 0
-                                    }
-                                  ]
-                                },
+                                { "id": "room-settings-85-daily-about-identity", "type": "column", "gap": 6, "shrink": 0, "children": [
+                                  { "id": "room-settings-85-daily-about-title", "type": "row", "height": 32, "shrink": 0, "gap": 8, "children": [
+                                    { "id": "room-settings-85-daily-settings-about-heading", "type": "component", "component": "settings.about.heading", "style": "label.listeningSettingsTitle", "height": 32, "shrink": 0, "grow": 1 },
+                                    { "id": "room-settings-85-daily-settings-about-release", "type": "component", "component": "settings.about.release", "style": "textButton.listeningFieldAction", "height": 32, "shrink": 0, "focusOrder": 495, "width": 154 }
+                                  ] },
+                                  { "id": "room-settings-85-daily-settings-about-version", "type": "component", "component": "settings.about.version", "style": "label.listeningFieldLabel", "height": 22, "shrink": 0 },
+                                  { "id": "room-settings-85-daily-about-legal", "type": "row", "height": 32, "shrink": 0, "gap": 8, "children": [
+                                    { "id": "room-settings-85-daily-about-privacy", "type": "component", "component": "settings.about.privacy", "height": 32, "shrink": 0, "width": 132, "focusOrder": 496, "style": "textButton.listeningFieldAction" },
+                                    { "id": "room-settings-85-daily-about-licences", "type": "component", "component": "settings.about.licences", "height": 32, "shrink": 0, "width": 132, "focusOrder": 497, "style": "textButton.listeningFieldAction" }
+                                  ] }
+                                ] },
                                 {
                                   "id": "room-settings-85-daily-about-updates",
                                   "type": "column",
@@ -5590,60 +5547,17 @@
                                   "padding": 0,
                                   "visibleWhen": "view.settingsSection == 'about'",
                                   "children": [
-                                    {
-                                      "id": "system-live-branch-00--room-settings-192-daily-about-identity",
-                                      "type": "column",
-                                      "gap": 6,
-                                      "shrink": 0,
-                                      "children": [
-                                        {
-                                          "id": "system-live-branch-00--room-settings-192-daily-about-title",
-                                          "type": "row",
-                                          "height": 32,
-                                          "shrink": 0,
-                                          "gap": 8,
-                                          "children": [
-                                            {
-                                              "id": "system-live-branch-00--room-settings-192-daily-settings-about-heading",
-                                              "type": "component",
-                                              "component": "settings.about.heading",
-                                              "style": "label.listeningSettingsTitle",
-                                              "height": 32,
-                                              "shrink": 0,
-                                              "grow": 1
-                                            },
-                                            {
-                                              "id": "system-live-branch-00--room-settings-192-daily-about-licences",
-                                              "type": "component",
-                                              "component": "settings.about.licences",
-                                              "height": 32,
-                                              "shrink": 0,
-                                              "width": 114,
-                                              "focusOrder": 497,
-                                              "style": "textButton.listeningFieldAction"
-                                            },
-                                            {
-                                              "id": "system-live-branch-00--room-settings-192-daily-settings-about-release",
-                                              "type": "component",
-                                              "component": "settings.about.release",
-                                              "style": "textButton.listeningFieldAction",
-                                              "height": 32,
-                                              "shrink": 0,
-                                              "focusOrder": 498,
-                                              "width": 154
-                                            }
-                                          ]
-                                        },
-                                        {
-                                          "id": "system-live-branch-00--room-settings-192-daily-settings-about-version",
-                                          "type": "component",
-                                          "component": "settings.about.version",
-                                          "style": "label.listeningFieldLabel",
-                                          "height": 22,
-                                          "shrink": 0
-                                        }
-                                      ]
-                                    },
+                                    { "id": "system-live-branch-00--room-settings-192-daily-about-identity", "type": "column", "gap": 6, "shrink": 0, "children": [
+                                      { "id": "system-live-branch-00--room-settings-192-daily-about-title", "type": "row", "height": 32, "shrink": 0, "gap": 8, "children": [
+                                        { "id": "system-live-branch-00--room-settings-192-daily-settings-about-heading", "type": "component", "component": "settings.about.heading", "style": "label.listeningSettingsTitle", "height": 32, "shrink": 0, "grow": 1 },
+                                        { "id": "system-live-branch-00--room-settings-192-daily-settings-about-release", "type": "component", "component": "settings.about.release", "style": "textButton.listeningFieldAction", "height": 32, "shrink": 0, "focusOrder": 495, "width": 154 }
+                                      ] },
+                                      { "id": "system-live-branch-00--room-settings-192-daily-settings-about-version", "type": "component", "component": "settings.about.version", "style": "label.listeningFieldLabel", "height": 22, "shrink": 0 },
+                                      { "id": "system-live-branch-00--room-settings-192-daily-about-legal", "type": "row", "height": 32, "shrink": 0, "gap": 8, "children": [
+                                        { "id": "system-live-branch-00--room-settings-192-daily-about-privacy", "type": "component", "component": "settings.about.privacy", "height": 32, "shrink": 0, "width": 132, "focusOrder": 496, "style": "textButton.listeningFieldAction" },
+                                        { "id": "system-live-branch-00--room-settings-192-daily-about-licences", "type": "component", "component": "settings.about.licences", "height": 32, "shrink": 0, "width": 132, "focusOrder": 497, "style": "textButton.listeningFieldAction" }
+                                      ] }
+                                    ] },
                                     {
                                       "id": "system-live-branch-00--room-settings-192-daily-about-updates",
                                       "type": "column",
@@ -8667,60 +8581,17 @@
                                   "padding": 0,
                                   "visibleWhen": "view.settingsSection == 'about'",
                                   "children": [
-                                    {
-                                      "id": "live-branch-00--room-settings-192-daily-about-identity",
-                                      "type": "column",
-                                      "gap": 6,
-                                      "shrink": 0,
-                                      "children": [
-                                        {
-                                          "id": "live-branch-00--room-settings-192-daily-about-title",
-                                          "type": "row",
-                                          "height": 32,
-                                          "shrink": 0,
-                                          "gap": 8,
-                                          "children": [
-                                            {
-                                              "id": "live-branch-00--room-settings-192-daily-settings-about-heading",
-                                              "type": "component",
-                                              "component": "settings.about.heading",
-                                              "style": "label.listeningSettingsTitle",
-                                              "height": 32,
-                                              "shrink": 0,
-                                              "grow": 1
-                                            },
-                                            {
-                                              "id": "live-branch-00--room-settings-192-daily-about-licences",
-                                              "type": "component",
-                                              "component": "settings.about.licences",
-                                              "height": 32,
-                                              "shrink": 0,
-                                              "width": 114,
-                                              "focusOrder": 497,
-                                              "style": "textButton.listeningFieldAction"
-                                            },
-                                            {
-                                              "id": "live-branch-00--room-settings-192-daily-settings-about-release",
-                                              "type": "component",
-                                              "component": "settings.about.release",
-                                              "style": "textButton.listeningFieldAction",
-                                              "height": 32,
-                                              "shrink": 0,
-                                              "focusOrder": 498,
-                                              "width": 154
-                                            }
-                                          ]
-                                        },
-                                        {
-                                          "id": "live-branch-00--room-settings-192-daily-settings-about-version",
-                                          "type": "component",
-                                          "component": "settings.about.version",
-                                          "style": "label.listeningFieldLabel",
-                                          "height": 22,
-                                          "shrink": 0
-                                        }
-                                      ]
-                                    },
+                                    { "id": "live-branch-00--room-settings-192-daily-about-identity", "type": "column", "gap": 6, "shrink": 0, "children": [
+                                      { "id": "live-branch-00--room-settings-192-daily-about-title", "type": "row", "height": 32, "shrink": 0, "gap": 8, "children": [
+                                        { "id": "live-branch-00--room-settings-192-daily-settings-about-heading", "type": "component", "component": "settings.about.heading", "style": "label.listeningSettingsTitle", "height": 32, "shrink": 0, "grow": 1 },
+                                        { "id": "live-branch-00--room-settings-192-daily-settings-about-release", "type": "component", "component": "settings.about.release", "style": "textButton.listeningFieldAction", "height": 32, "shrink": 0, "focusOrder": 495, "width": 154 }
+                                      ] },
+                                      { "id": "live-branch-00--room-settings-192-daily-settings-about-version", "type": "component", "component": "settings.about.version", "style": "label.listeningFieldLabel", "height": 22, "shrink": 0 },
+                                      { "id": "live-branch-00--room-settings-192-daily-about-legal", "type": "row", "height": 32, "shrink": 0, "gap": 8, "children": [
+                                        { "id": "live-branch-00--room-settings-192-daily-about-privacy", "type": "component", "component": "settings.about.privacy", "height": 32, "shrink": 0, "width": 132, "focusOrder": 496, "style": "textButton.listeningFieldAction" },
+                                        { "id": "live-branch-00--room-settings-192-daily-about-licences", "type": "component", "component": "settings.about.licences", "height": 32, "shrink": 0, "width": 132, "focusOrder": 497, "style": "textButton.listeningFieldAction" }
+                                      ] }
+                                    ] },
                                     {
                                       "id": "live-branch-00--room-settings-192-daily-about-updates",
                                       "type": "column",
@@ -11599,60 +11470,17 @@
                                   "padding": 0,
                                   "visibleWhen": "view.settingsSection == 'about'",
                                   "children": [
-                                    {
-                                      "id": "room-settings-192-daily-about-identity",
-                                      "type": "column",
-                                      "gap": 6,
-                                      "shrink": 0,
-                                      "children": [
-                                        {
-                                          "id": "room-settings-192-daily-about-title",
-                                          "type": "row",
-                                          "height": 32,
-                                          "shrink": 0,
-                                          "gap": 8,
-                                          "children": [
-                                            {
-                                              "id": "room-settings-192-daily-settings-about-heading",
-                                              "type": "component",
-                                              "component": "settings.about.heading",
-                                              "style": "label.listeningSettingsTitle",
-                                              "height": 32,
-                                              "shrink": 0,
-                                              "grow": 1
-                                            },
-                                            {
-                                              "id": "room-settings-192-daily-about-licences",
-                                              "type": "component",
-                                              "component": "settings.about.licences",
-                                              "height": 32,
-                                              "shrink": 0,
-                                              "width": 114,
-                                              "focusOrder": 497,
-                                              "style": "textButton.listeningFieldAction"
-                                            },
-                                            {
-                                              "id": "room-settings-192-daily-settings-about-release",
-                                              "type": "component",
-                                              "component": "settings.about.release",
-                                              "style": "textButton.listeningFieldAction",
-                                              "height": 32,
-                                              "shrink": 0,
-                                              "focusOrder": 498,
-                                              "width": 154
-                                            }
-                                          ]
-                                        },
-                                        {
-                                          "id": "room-settings-192-daily-settings-about-version",
-                                          "type": "component",
-                                          "component": "settings.about.version",
-                                          "style": "label.listeningFieldLabel",
-                                          "height": 22,
-                                          "shrink": 0
-                                        }
-                                      ]
-                                    },
+                                    { "id": "room-settings-192-daily-about-identity", "type": "column", "gap": 6, "shrink": 0, "children": [
+                                      { "id": "room-settings-192-daily-about-title", "type": "row", "height": 32, "shrink": 0, "gap": 8, "children": [
+                                        { "id": "room-settings-192-daily-settings-about-heading", "type": "component", "component": "settings.about.heading", "style": "label.listeningSettingsTitle", "height": 32, "shrink": 0, "grow": 1 },
+                                        { "id": "room-settings-192-daily-settings-about-release", "type": "component", "component": "settings.about.release", "style": "textButton.listeningFieldAction", "height": 32, "shrink": 0, "focusOrder": 495, "width": 154 }
+                                      ] },
+                                      { "id": "room-settings-192-daily-settings-about-version", "type": "component", "component": "settings.about.version", "style": "label.listeningFieldLabel", "height": 22, "shrink": 0 },
+                                      { "id": "room-settings-192-daily-about-legal", "type": "row", "height": 32, "shrink": 0, "gap": 8, "children": [
+                                        { "id": "room-settings-192-daily-about-privacy", "type": "component", "component": "settings.about.privacy", "height": 32, "shrink": 0, "width": 132, "focusOrder": 496, "style": "textButton.listeningFieldAction" },
+                                        { "id": "room-settings-192-daily-about-licences", "type": "component", "component": "settings.about.licences", "height": 32, "shrink": 0, "width": 132, "focusOrder": 497, "style": "textButton.listeningFieldAction" }
+                                      ] }
+                                    ] },
                                     {
                                       "id": "room-settings-192-daily-about-updates",
                                       "type": "column",
@@ -14671,60 +14499,17 @@
                                   "padding": 0,
                                   "visibleWhen": "view.settingsSection == 'about'",
                                   "children": [
-                                    {
-                                      "id": "system-live-branch-02--room-settings-192-dark-daily-about-identity",
-                                      "type": "column",
-                                      "gap": 6,
-                                      "shrink": 0,
-                                      "children": [
-                                        {
-                                          "id": "system-live-branch-02--room-settings-192-dark-daily-about-title",
-                                          "type": "row",
-                                          "height": 32,
-                                          "shrink": 0,
-                                          "gap": 8,
-                                          "children": [
-                                            {
-                                              "id": "system-live-branch-02--room-settings-192-dark-daily-settings-about-heading",
-                                              "type": "component",
-                                              "component": "settings.about.heading",
-                                              "style": "label.studioSettingsTitle",
-                                              "height": 32,
-                                              "shrink": 0,
-                                              "grow": 1
-                                            },
-                                            {
-                                              "id": "system-live-branch-02--room-settings-192-dark-daily-about-licences",
-                                              "type": "component",
-                                              "component": "settings.about.licences",
-                                              "height": 32,
-                                              "shrink": 0,
-                                              "width": 114,
-                                              "focusOrder": 497,
-                                              "style": "textButton.studioFieldAction"
-                                            },
-                                            {
-                                              "id": "system-live-branch-02--room-settings-192-dark-daily-settings-about-release",
-                                              "type": "component",
-                                              "component": "settings.about.release",
-                                              "style": "textButton.studioFieldAction",
-                                              "height": 32,
-                                              "shrink": 0,
-                                              "focusOrder": 498,
-                                              "width": 154
-                                            }
-                                          ]
-                                        },
-                                        {
-                                          "id": "system-live-branch-02--room-settings-192-dark-daily-settings-about-version",
-                                          "type": "component",
-                                          "component": "settings.about.version",
-                                          "style": "label.studioFieldLabel",
-                                          "height": 22,
-                                          "shrink": 0
-                                        }
-                                      ]
-                                    },
+                                    { "id": "system-live-branch-02--room-settings-192-dark-daily-about-identity", "type": "column", "gap": 6, "shrink": 0, "children": [
+                                      { "id": "system-live-branch-02--room-settings-192-dark-daily-about-title", "type": "row", "height": 32, "shrink": 0, "gap": 8, "children": [
+                                        { "id": "system-live-branch-02--room-settings-192-dark-daily-settings-about-heading", "type": "component", "component": "settings.about.heading", "style": "label.studioSettingsTitle", "height": 32, "shrink": 0, "grow": 1 },
+                                        { "id": "system-live-branch-02--room-settings-192-dark-daily-settings-about-release", "type": "component", "component": "settings.about.release", "style": "textButton.studioFieldAction", "height": 32, "shrink": 0, "focusOrder": 495, "width": 154 }
+                                      ] },
+                                      { "id": "system-live-branch-02--room-settings-192-dark-daily-settings-about-version", "type": "component", "component": "settings.about.version", "style": "label.studioFieldLabel", "height": 22, "shrink": 0 },
+                                      { "id": "system-live-branch-02--room-settings-192-dark-daily-about-legal", "type": "row", "height": 32, "shrink": 0, "gap": 8, "children": [
+                                        { "id": "system-live-branch-02--room-settings-192-dark-daily-about-privacy", "type": "component", "component": "settings.about.privacy", "height": 32, "shrink": 0, "width": 132, "focusOrder": 496, "style": "textButton.studioFieldAction" },
+                                        { "id": "system-live-branch-02--room-settings-192-dark-daily-about-licences", "type": "component", "component": "settings.about.licences", "height": 32, "shrink": 0, "width": 132, "focusOrder": 497, "style": "textButton.studioFieldAction" }
+                                      ] }
+                                    ] },
                                     {
                                       "id": "system-live-branch-02--room-settings-192-dark-daily-about-updates",
                                       "type": "column",
@@ -17748,60 +17533,17 @@
                                   "padding": 0,
                                   "visibleWhen": "view.settingsSection == 'about'",
                                   "children": [
-                                    {
-                                      "id": "live-branch-02--room-settings-192-dark-daily-about-identity",
-                                      "type": "column",
-                                      "gap": 6,
-                                      "shrink": 0,
-                                      "children": [
-                                        {
-                                          "id": "live-branch-02--room-settings-192-dark-daily-about-title",
-                                          "type": "row",
-                                          "height": 32,
-                                          "shrink": 0,
-                                          "gap": 8,
-                                          "children": [
-                                            {
-                                              "id": "live-branch-02--room-settings-192-dark-daily-settings-about-heading",
-                                              "type": "component",
-                                              "component": "settings.about.heading",
-                                              "style": "label.studioSettingsTitle",
-                                              "height": 32,
-                                              "shrink": 0,
-                                              "grow": 1
-                                            },
-                                            {
-                                              "id": "live-branch-02--room-settings-192-dark-daily-about-licences",
-                                              "type": "component",
-                                              "component": "settings.about.licences",
-                                              "height": 32,
-                                              "shrink": 0,
-                                              "width": 114,
-                                              "focusOrder": 497,
-                                              "style": "textButton.studioFieldAction"
-                                            },
-                                            {
-                                              "id": "live-branch-02--room-settings-192-dark-daily-settings-about-release",
-                                              "type": "component",
-                                              "component": "settings.about.release",
-                                              "style": "textButton.studioFieldAction",
-                                              "height": 32,
-                                              "shrink": 0,
-                                              "focusOrder": 498,
-                                              "width": 154
-                                            }
-                                          ]
-                                        },
-                                        {
-                                          "id": "live-branch-02--room-settings-192-dark-daily-settings-about-version",
-                                          "type": "component",
-                                          "component": "settings.about.version",
-                                          "style": "label.studioFieldLabel",
-                                          "height": 22,
-                                          "shrink": 0
-                                        }
-                                      ]
-                                    },
+                                    { "id": "live-branch-02--room-settings-192-dark-daily-about-identity", "type": "column", "gap": 6, "shrink": 0, "children": [
+                                      { "id": "live-branch-02--room-settings-192-dark-daily-about-title", "type": "row", "height": 32, "shrink": 0, "gap": 8, "children": [
+                                        { "id": "live-branch-02--room-settings-192-dark-daily-settings-about-heading", "type": "component", "component": "settings.about.heading", "style": "label.studioSettingsTitle", "height": 32, "shrink": 0, "grow": 1 },
+                                        { "id": "live-branch-02--room-settings-192-dark-daily-settings-about-release", "type": "component", "component": "settings.about.release", "style": "textButton.studioFieldAction", "height": 32, "shrink": 0, "focusOrder": 495, "width": 154 }
+                                      ] },
+                                      { "id": "live-branch-02--room-settings-192-dark-daily-settings-about-version", "type": "component", "component": "settings.about.version", "style": "label.studioFieldLabel", "height": 22, "shrink": 0 },
+                                      { "id": "live-branch-02--room-settings-192-dark-daily-about-legal", "type": "row", "height": 32, "shrink": 0, "gap": 8, "children": [
+                                        { "id": "live-branch-02--room-settings-192-dark-daily-about-privacy", "type": "component", "component": "settings.about.privacy", "height": 32, "shrink": 0, "width": 132, "focusOrder": 496, "style": "textButton.studioFieldAction" },
+                                        { "id": "live-branch-02--room-settings-192-dark-daily-about-licences", "type": "component", "component": "settings.about.licences", "height": 32, "shrink": 0, "width": 132, "focusOrder": 497, "style": "textButton.studioFieldAction" }
+                                      ] }
+                                    ] },
                                     {
                                       "id": "live-branch-02--room-settings-192-dark-daily-about-updates",
                                       "type": "column",
@@ -20680,60 +20422,17 @@
                                   "padding": 0,
                                   "visibleWhen": "view.settingsSection == 'about'",
                                   "children": [
-                                    {
-                                      "id": "room-settings-192-dark-daily-about-identity",
-                                      "type": "column",
-                                      "gap": 6,
-                                      "shrink": 0,
-                                      "children": [
-                                        {
-                                          "id": "room-settings-192-dark-daily-about-title",
-                                          "type": "row",
-                                          "height": 32,
-                                          "shrink": 0,
-                                          "gap": 8,
-                                          "children": [
-                                            {
-                                              "id": "room-settings-192-dark-daily-settings-about-heading",
-                                              "type": "component",
-                                              "component": "settings.about.heading",
-                                              "style": "label.studioSettingsTitle",
-                                              "height": 32,
-                                              "shrink": 0,
-                                              "grow": 1
-                                            },
-                                            {
-                                              "id": "room-settings-192-dark-daily-about-licences",
-                                              "type": "component",
-                                              "component": "settings.about.licences",
-                                              "height": 32,
-                                              "shrink": 0,
-                                              "width": 114,
-                                              "focusOrder": 497,
-                                              "style": "textButton.studioFieldAction"
-                                            },
-                                            {
-                                              "id": "room-settings-192-dark-daily-settings-about-release",
-                                              "type": "component",
-                                              "component": "settings.about.release",
-                                              "style": "textButton.studioFieldAction",
-                                              "height": 32,
-                                              "shrink": 0,
-                                              "focusOrder": 498,
-                                              "width": 154
-                                            }
-                                          ]
-                                        },
-                                        {
-                                          "id": "room-settings-192-dark-daily-settings-about-version",
-                                          "type": "component",
-                                          "component": "settings.about.version",
-                                          "style": "label.studioFieldLabel",
-                                          "height": 22,
-                                          "shrink": 0
-                                        }
-                                      ]
-                                    },
+                                    { "id": "room-settings-192-dark-daily-about-identity", "type": "column", "gap": 6, "shrink": 0, "children": [
+                                      { "id": "room-settings-192-dark-daily-about-title", "type": "row", "height": 32, "shrink": 0, "gap": 8, "children": [
+                                        { "id": "room-settings-192-dark-daily-settings-about-heading", "type": "component", "component": "settings.about.heading", "style": "label.studioSettingsTitle", "height": 32, "shrink": 0, "grow": 1 },
+                                        { "id": "room-settings-192-dark-daily-settings-about-release", "type": "component", "component": "settings.about.release", "style": "textButton.studioFieldAction", "height": 32, "shrink": 0, "focusOrder": 495, "width": 154 }
+                                      ] },
+                                      { "id": "room-settings-192-dark-daily-settings-about-version", "type": "component", "component": "settings.about.version", "style": "label.studioFieldLabel", "height": 22, "shrink": 0 },
+                                      { "id": "room-settings-192-dark-daily-about-legal", "type": "row", "height": 32, "shrink": 0, "gap": 8, "children": [
+                                        { "id": "room-settings-192-dark-daily-about-privacy", "type": "component", "component": "settings.about.privacy", "height": 32, "shrink": 0, "width": 132, "focusOrder": 496, "style": "textButton.studioFieldAction" },
+                                        { "id": "room-settings-192-dark-daily-about-licences", "type": "component", "component": "settings.about.licences", "height": 32, "shrink": 0, "width": 132, "focusOrder": 497, "style": "textButton.studioFieldAction" }
+                                      ] }
+                                    ] },
                                     {
                                       "id": "room-settings-192-dark-daily-about-updates",
                                       "type": "column",
@@ -23751,60 +23450,17 @@
                                   "padding": 0,
                                   "visibleWhen": "view.settingsSection == 'about'",
                                   "children": [
-                                    {
-                                      "id": "system-live-branch-04--room-settings-85-dark-daily-about-identity",
-                                      "type": "column",
-                                      "gap": 6,
-                                      "shrink": 0,
-                                      "children": [
-                                        {
-                                          "id": "system-live-branch-04--room-settings-85-dark-daily-about-title",
-                                          "type": "row",
-                                          "height": 32,
-                                          "shrink": 0,
-                                          "gap": 8,
-                                          "children": [
-                                            {
-                                              "id": "system-live-branch-04--room-settings-85-dark-daily-settings-about-heading",
-                                              "type": "component",
-                                              "component": "settings.about.heading",
-                                              "style": "label.studioSettingsTitle",
-                                              "height": 32,
-                                              "shrink": 0,
-                                              "grow": 1
-                                            },
-                                            {
-                                              "id": "system-live-branch-04--room-settings-85-dark-daily-about-licences",
-                                              "type": "component",
-                                              "component": "settings.about.licences",
-                                              "height": 32,
-                                              "shrink": 0,
-                                              "width": 114,
-                                              "focusOrder": 497,
-                                              "style": "textButton.studioFieldAction"
-                                            },
-                                            {
-                                              "id": "system-live-branch-04--room-settings-85-dark-daily-settings-about-release",
-                                              "type": "component",
-                                              "component": "settings.about.release",
-                                              "style": "textButton.studioFieldAction",
-                                              "height": 32,
-                                              "shrink": 0,
-                                              "focusOrder": 498,
-                                              "width": 154
-                                            }
-                                          ]
-                                        },
-                                        {
-                                          "id": "system-live-branch-04--room-settings-85-dark-daily-settings-about-version",
-                                          "type": "component",
-                                          "component": "settings.about.version",
-                                          "style": "label.studioFieldLabel",
-                                          "height": 22,
-                                          "shrink": 0
-                                        }
-                                      ]
-                                    },
+                                    { "id": "system-live-branch-04--room-settings-85-dark-daily-about-identity", "type": "column", "gap": 6, "shrink": 0, "children": [
+                                      { "id": "system-live-branch-04--room-settings-85-dark-daily-about-title", "type": "row", "height": 32, "shrink": 0, "gap": 8, "children": [
+                                        { "id": "system-live-branch-04--room-settings-85-dark-daily-settings-about-heading", "type": "component", "component": "settings.about.heading", "style": "label.studioSettingsTitle", "height": 32, "shrink": 0, "grow": 1 },
+                                        { "id": "system-live-branch-04--room-settings-85-dark-daily-settings-about-release", "type": "component", "component": "settings.about.release", "style": "textButton.studioFieldAction", "height": 32, "shrink": 0, "focusOrder": 495, "width": 154 }
+                                      ] },
+                                      { "id": "system-live-branch-04--room-settings-85-dark-daily-settings-about-version", "type": "component", "component": "settings.about.version", "style": "label.studioFieldLabel", "height": 22, "shrink": 0 },
+                                      { "id": "system-live-branch-04--room-settings-85-dark-daily-about-legal", "type": "row", "height": 32, "shrink": 0, "gap": 8, "children": [
+                                        { "id": "system-live-branch-04--room-settings-85-dark-daily-about-privacy", "type": "component", "component": "settings.about.privacy", "height": 32, "shrink": 0, "width": 132, "focusOrder": 496, "style": "textButton.studioFieldAction" },
+                                        { "id": "system-live-branch-04--room-settings-85-dark-daily-about-licences", "type": "component", "component": "settings.about.licences", "height": 32, "shrink": 0, "width": 132, "focusOrder": 497, "style": "textButton.studioFieldAction" }
+                                      ] }
+                                    ] },
                                     {
                                       "id": "system-live-branch-04--room-settings-85-dark-daily-about-updates",
                                       "type": "column",
@@ -26827,60 +26483,17 @@
                                   "padding": 0,
                                   "visibleWhen": "view.settingsSection == 'about'",
                                   "children": [
-                                    {
-                                      "id": "live-branch-04--room-settings-85-dark-daily-about-identity",
-                                      "type": "column",
-                                      "gap": 6,
-                                      "shrink": 0,
-                                      "children": [
-                                        {
-                                          "id": "live-branch-04--room-settings-85-dark-daily-about-title",
-                                          "type": "row",
-                                          "height": 32,
-                                          "shrink": 0,
-                                          "gap": 8,
-                                          "children": [
-                                            {
-                                              "id": "live-branch-04--room-settings-85-dark-daily-settings-about-heading",
-                                              "type": "component",
-                                              "component": "settings.about.heading",
-                                              "style": "label.studioSettingsTitle",
-                                              "height": 32,
-                                              "shrink": 0,
-                                              "grow": 1
-                                            },
-                                            {
-                                              "id": "live-branch-04--room-settings-85-dark-daily-about-licences",
-                                              "type": "component",
-                                              "component": "settings.about.licences",
-                                              "height": 32,
-                                              "shrink": 0,
-                                              "width": 114,
-                                              "focusOrder": 497,
-                                              "style": "textButton.studioFieldAction"
-                                            },
-                                            {
-                                              "id": "live-branch-04--room-settings-85-dark-daily-settings-about-release",
-                                              "type": "component",
-                                              "component": "settings.about.release",
-                                              "style": "textButton.studioFieldAction",
-                                              "height": 32,
-                                              "shrink": 0,
-                                              "focusOrder": 498,
-                                              "width": 154
-                                            }
-                                          ]
-                                        },
-                                        {
-                                          "id": "live-branch-04--room-settings-85-dark-daily-settings-about-version",
-                                          "type": "component",
-                                          "component": "settings.about.version",
-                                          "style": "label.studioFieldLabel",
-                                          "height": 22,
-                                          "shrink": 0
-                                        }
-                                      ]
-                                    },
+                                    { "id": "live-branch-04--room-settings-85-dark-daily-about-identity", "type": "column", "gap": 6, "shrink": 0, "children": [
+                                      { "id": "live-branch-04--room-settings-85-dark-daily-about-title", "type": "row", "height": 32, "shrink": 0, "gap": 8, "children": [
+                                        { "id": "live-branch-04--room-settings-85-dark-daily-settings-about-heading", "type": "component", "component": "settings.about.heading", "style": "label.studioSettingsTitle", "height": 32, "shrink": 0, "grow": 1 },
+                                        { "id": "live-branch-04--room-settings-85-dark-daily-settings-about-release", "type": "component", "component": "settings.about.release", "style": "textButton.studioFieldAction", "height": 32, "shrink": 0, "focusOrder": 495, "width": 154 }
+                                      ] },
+                                      { "id": "live-branch-04--room-settings-85-dark-daily-settings-about-version", "type": "component", "component": "settings.about.version", "style": "label.studioFieldLabel", "height": 22, "shrink": 0 },
+                                      { "id": "live-branch-04--room-settings-85-dark-daily-about-legal", "type": "row", "height": 32, "shrink": 0, "gap": 8, "children": [
+                                        { "id": "live-branch-04--room-settings-85-dark-daily-about-privacy", "type": "component", "component": "settings.about.privacy", "height": 32, "shrink": 0, "width": 132, "focusOrder": 496, "style": "textButton.studioFieldAction" },
+                                        { "id": "live-branch-04--room-settings-85-dark-daily-about-licences", "type": "component", "component": "settings.about.licences", "height": 32, "shrink": 0, "width": 132, "focusOrder": 497, "style": "textButton.studioFieldAction" }
+                                      ] }
+                                    ] },
                                     {
                                       "id": "live-branch-04--room-settings-85-dark-daily-about-updates",
                                       "type": "column",
@@ -29758,60 +29371,17 @@
                                   "padding": 0,
                                   "visibleWhen": "view.settingsSection == 'about'",
                                   "children": [
-                                    {
-                                      "id": "room-settings-85-dark-daily-about-identity",
-                                      "type": "column",
-                                      "gap": 6,
-                                      "shrink": 0,
-                                      "children": [
-                                        {
-                                          "id": "room-settings-85-dark-daily-about-title",
-                                          "type": "row",
-                                          "height": 32,
-                                          "shrink": 0,
-                                          "gap": 8,
-                                          "children": [
-                                            {
-                                              "id": "room-settings-85-dark-daily-settings-about-heading",
-                                              "type": "component",
-                                              "component": "settings.about.heading",
-                                              "style": "label.studioSettingsTitle",
-                                              "height": 32,
-                                              "shrink": 0,
-                                              "grow": 1
-                                            },
-                                            {
-                                              "id": "room-settings-85-dark-daily-about-licences",
-                                              "type": "component",
-                                              "component": "settings.about.licences",
-                                              "height": 32,
-                                              "shrink": 0,
-                                              "width": 114,
-                                              "focusOrder": 497,
-                                              "style": "textButton.studioFieldAction"
-                                            },
-                                            {
-                                              "id": "room-settings-85-dark-daily-settings-about-release",
-                                              "type": "component",
-                                              "component": "settings.about.release",
-                                              "style": "textButton.studioFieldAction",
-                                              "height": 32,
-                                              "shrink": 0,
-                                              "focusOrder": 498,
-                                              "width": 154
-                                            }
-                                          ]
-                                        },
-                                        {
-                                          "id": "room-settings-85-dark-daily-settings-about-version",
-                                          "type": "component",
-                                          "component": "settings.about.version",
-                                          "style": "label.studioFieldLabel",
-                                          "height": 22,
-                                          "shrink": 0
-                                        }
-                                      ]
-                                    },
+                                    { "id": "room-settings-85-dark-daily-about-identity", "type": "column", "gap": 6, "shrink": 0, "children": [
+                                      { "id": "room-settings-85-dark-daily-about-title", "type": "row", "height": 32, "shrink": 0, "gap": 8, "children": [
+                                        { "id": "room-settings-85-dark-daily-settings-about-heading", "type": "component", "component": "settings.about.heading", "style": "label.studioSettingsTitle", "height": 32, "shrink": 0, "grow": 1 },
+                                        { "id": "room-settings-85-dark-daily-settings-about-release", "type": "component", "component": "settings.about.release", "style": "textButton.studioFieldAction", "height": 32, "shrink": 0, "focusOrder": 495, "width": 154 }
+                                      ] },
+                                      { "id": "room-settings-85-dark-daily-settings-about-version", "type": "component", "component": "settings.about.version", "style": "label.studioFieldLabel", "height": 22, "shrink": 0 },
+                                      { "id": "room-settings-85-dark-daily-about-legal", "type": "row", "height": 32, "shrink": 0, "gap": 8, "children": [
+                                        { "id": "room-settings-85-dark-daily-about-privacy", "type": "component", "component": "settings.about.privacy", "height": 32, "shrink": 0, "width": 132, "focusOrder": 496, "style": "textButton.studioFieldAction" },
+                                        { "id": "room-settings-85-dark-daily-about-licences", "type": "component", "component": "settings.about.licences", "height": 32, "shrink": 0, "width": 132, "focusOrder": 497, "style": "textButton.studioFieldAction" }
+                                      ] }
+                                    ] },
                                     {
                                       "id": "room-settings-85-dark-daily-about-updates",
                                       "type": "column",
@@ -32829,60 +32399,17 @@
                                   "padding": 0,
                                   "visibleWhen": "view.settingsSection == 'about'",
                                   "children": [
-                                    {
-                                      "id": "system-live-branch-06--room-settings-85-daily-about-identity",
-                                      "type": "column",
-                                      "gap": 6,
-                                      "shrink": 0,
-                                      "children": [
-                                        {
-                                          "id": "system-live-branch-06--room-settings-85-daily-about-title",
-                                          "type": "row",
-                                          "height": 32,
-                                          "shrink": 0,
-                                          "gap": 8,
-                                          "children": [
-                                            {
-                                              "id": "system-live-branch-06--room-settings-85-daily-settings-about-heading",
-                                              "type": "component",
-                                              "component": "settings.about.heading",
-                                              "style": "label.listeningSettingsTitle",
-                                              "height": 32,
-                                              "shrink": 0,
-                                              "grow": 1
-                                            },
-                                            {
-                                              "id": "system-live-branch-06--room-settings-85-daily-about-licences",
-                                              "type": "component",
-                                              "component": "settings.about.licences",
-                                              "height": 32,
-                                              "shrink": 0,
-                                              "width": 114,
-                                              "focusOrder": 497,
-                                              "style": "textButton.listeningFieldAction"
-                                            },
-                                            {
-                                              "id": "system-live-branch-06--room-settings-85-daily-settings-about-release",
-                                              "type": "component",
-                                              "component": "settings.about.release",
-                                              "style": "textButton.listeningFieldAction",
-                                              "height": 32,
-                                              "shrink": 0,
-                                              "focusOrder": 498,
-                                              "width": 154
-                                            }
-                                          ]
-                                        },
-                                        {
-                                          "id": "system-live-branch-06--room-settings-85-daily-settings-about-version",
-                                          "type": "component",
-                                          "component": "settings.about.version",
-                                          "style": "label.listeningFieldLabel",
-                                          "height": 22,
-                                          "shrink": 0
-                                        }
-                                      ]
-                                    },
+                                    { "id": "system-live-branch-06--room-settings-85-daily-about-identity", "type": "column", "gap": 6, "shrink": 0, "children": [
+                                      { "id": "system-live-branch-06--room-settings-85-daily-about-title", "type": "row", "height": 32, "shrink": 0, "gap": 8, "children": [
+                                        { "id": "system-live-branch-06--room-settings-85-daily-settings-about-heading", "type": "component", "component": "settings.about.heading", "style": "label.listeningSettingsTitle", "height": 32, "shrink": 0, "grow": 1 },
+                                        { "id": "system-live-branch-06--room-settings-85-daily-settings-about-release", "type": "component", "component": "settings.about.release", "style": "textButton.listeningFieldAction", "height": 32, "shrink": 0, "focusOrder": 495, "width": 154 }
+                                      ] },
+                                      { "id": "system-live-branch-06--room-settings-85-daily-settings-about-version", "type": "component", "component": "settings.about.version", "style": "label.listeningFieldLabel", "height": 22, "shrink": 0 },
+                                      { "id": "system-live-branch-06--room-settings-85-daily-about-legal", "type": "row", "height": 32, "shrink": 0, "gap": 8, "children": [
+                                        { "id": "system-live-branch-06--room-settings-85-daily-about-privacy", "type": "component", "component": "settings.about.privacy", "height": 32, "shrink": 0, "width": 132, "focusOrder": 496, "style": "textButton.listeningFieldAction" },
+                                        { "id": "system-live-branch-06--room-settings-85-daily-about-licences", "type": "component", "component": "settings.about.licences", "height": 32, "shrink": 0, "width": 132, "focusOrder": 497, "style": "textButton.listeningFieldAction" }
+                                      ] }
+                                    ] },
                                     {
                                       "id": "system-live-branch-06--room-settings-85-daily-about-updates",
                                       "type": "column",
@@ -35898,60 +35425,17 @@
                                   "padding": 0,
                                   "visibleWhen": "view.settingsSection == 'about'",
                                   "children": [
-                                    {
-                                      "id": "live-branch-06--room-settings-85-daily-about-identity",
-                                      "type": "column",
-                                      "gap": 6,
-                                      "shrink": 0,
-                                      "children": [
-                                        {
-                                          "id": "live-branch-06--room-settings-85-daily-about-title",
-                                          "type": "row",
-                                          "height": 32,
-                                          "shrink": 0,
-                                          "gap": 8,
-                                          "children": [
-                                            {
-                                              "id": "live-branch-06--room-settings-85-daily-settings-about-heading",
-                                              "type": "component",
-                                              "component": "settings.about.heading",
-                                              "style": "label.listeningSettingsTitle",
-                                              "height": 32,
-                                              "shrink": 0,
-                                              "grow": 1
-                                            },
-                                            {
-                                              "id": "live-branch-06--room-settings-85-daily-about-licences",
-                                              "type": "component",
-                                              "component": "settings.about.licences",
-                                              "height": 32,
-                                              "shrink": 0,
-                                              "width": 114,
-                                              "focusOrder": 497,
-                                              "style": "textButton.listeningFieldAction"
-                                            },
-                                            {
-                                              "id": "live-branch-06--room-settings-85-daily-settings-about-release",
-                                              "type": "component",
-                                              "component": "settings.about.release",
-                                              "style": "textButton.listeningFieldAction",
-                                              "height": 32,
-                                              "shrink": 0,
-                                              "focusOrder": 498,
-                                              "width": 154
-                                            }
-                                          ]
-                                        },
-                                        {
-                                          "id": "live-branch-06--room-settings-85-daily-settings-about-version",
-                                          "type": "component",
-                                          "component": "settings.about.version",
-                                          "style": "label.listeningFieldLabel",
-                                          "height": 22,
-                                          "shrink": 0
-                                        }
-                                      ]
-                                    },
+                                    { "id": "live-branch-06--room-settings-85-daily-about-identity", "type": "column", "gap": 6, "shrink": 0, "children": [
+                                      { "id": "live-branch-06--room-settings-85-daily-about-title", "type": "row", "height": 32, "shrink": 0, "gap": 8, "children": [
+                                        { "id": "live-branch-06--room-settings-85-daily-settings-about-heading", "type": "component", "component": "settings.about.heading", "style": "label.listeningSettingsTitle", "height": 32, "shrink": 0, "grow": 1 },
+                                        { "id": "live-branch-06--room-settings-85-daily-settings-about-release", "type": "component", "component": "settings.about.release", "style": "textButton.listeningFieldAction", "height": 32, "shrink": 0, "focusOrder": 495, "width": 154 }
+                                      ] },
+                                      { "id": "live-branch-06--room-settings-85-daily-settings-about-version", "type": "component", "component": "settings.about.version", "style": "label.listeningFieldLabel", "height": 22, "shrink": 0 },
+                                      { "id": "live-branch-06--room-settings-85-daily-about-legal", "type": "row", "height": 32, "shrink": 0, "gap": 8, "children": [
+                                        { "id": "live-branch-06--room-settings-85-daily-about-privacy", "type": "component", "component": "settings.about.privacy", "height": 32, "shrink": 0, "width": 132, "focusOrder": 496, "style": "textButton.listeningFieldAction" },
+                                        { "id": "live-branch-06--room-settings-85-daily-about-licences", "type": "component", "component": "settings.about.licences", "height": 32, "shrink": 0, "width": 132, "focusOrder": 497, "style": "textButton.listeningFieldAction" }
+                                      ] }
+                                    ] },
                                     {
                                       "id": "live-branch-06--room-settings-85-daily-about-updates",
                                       "type": "column",

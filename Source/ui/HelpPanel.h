@@ -6,13 +6,16 @@
 #include "SkinInputScope.h"
 #include "skin/SkinSession.h"
 
-class HelpPanel final : public juce::Component
+class HelpPanel final : public juce::Component, private juce::KeyListener
 {
 public:
-    enum class Action { close, addMusic, audio, sources, signalPath, plugins, shortcuts,
-                        exportWorkspace, importWorkspace, backup, restore, feedback, diagnostics, licences, saveSourceExample, saveSourceReference };
-    explicit HelpPanel (JuceSkinAdapter&, std::function<void (Action)>,
-                        juce::File licenceDirectory = HelpTopics::licenceDirectory());
+    enum class Section { guide, privacy, licences };
+    enum class Action { addMusic, audio, sources, signalPath, plugins, shortcuts,
+                        exportWorkspace, importWorkspace, backup, restore, feedback, diagnostics,
+                        privacy, licences, showLicenceFiles, saveSourceExample, saveSourceReference };
+    HelpPanel (JuceSkinAdapter&, Section, std::function<void (Action)>,
+               juce::File licenceDirectory = HelpTopics::licenceDirectory());
+    std::function<void()> onClose;
     void applySkin (const std::shared_ptr<SkinSession>&, bool dark);
     void open (std::optional<HelpTopics::Id>, bool welcome);
     void focusSearch();
@@ -35,9 +38,9 @@ private:
         };
         std::vector<Run> runs;
     };
+    bool keyPressed (const juce::KeyPress&, juce::Component*) override;
     void filter (std::optional<HelpTopics::Id>);
-    void updateSearchPrompt();
-    void backToHelp();
+    void layoutNavigation();
     void select (int);
     void layoutArticle();
     void setAction (juce::TextButton&, Action, const juce::String&);
@@ -45,18 +48,23 @@ private:
     std::function<void (Action)> perform;
     std::shared_ptr<SkinSession> session;
     bool isDark = false, introduction = false;
-    const juce::File licenceDirectory;
+    const Section section;
     std::vector<HelpTopics::Topic> licenceTopics;
-    bool browsingLicences = false;
-    juce::String helpQuery;
+    std::span<const HelpTopics::Topic> catalogue;
     juce::TextEditor search, licence;
     juce::Viewport topics, reading;
     juce::Component navigation;
     std::vector<std::unique_ptr<juce::TextButton>> rows;
+    std::vector<std::unique_ptr<juce::Label>> headings;
+    std::vector<juce::TextButton*> visibleRows;
+    juce::String appliedQuery;
     std::vector<const HelpTopics::Topic*> results;
     int selection = -1;
     Article article;
     juce::TextButton primary, secondary;
+   #if ! JUCE_MAC
+    juce::TextButton privacyLink, licencesLink;
+   #endif
     juce::Colour background, sidebar, border, text, muted;
     juce::Font body { juce::FontOptions() }, medium { juce::FontOptions() }, heading { juce::FontOptions() };
     int inset = 12;
@@ -66,7 +74,7 @@ private:
 class HelpWindow final : public juce::DocumentWindow
 {
 public:
-    HelpWindow (JuceSkinAdapter&, std::function<void (HelpPanel::Action)>);
+    HelpWindow (JuceSkinAdapter&, HelpPanel::Section, std::function<void (HelpPanel::Action)>);
     ~HelpWindow() override;
     void show (juce::Component& owner, std::optional<HelpTopics::Id>, bool welcome);
     void applySkin (const std::shared_ptr<SkinSession>&, bool dark);
@@ -74,7 +82,7 @@ public:
     bool keyPressed (const juce::KeyPress&) override;
 
 private:
-    std::function<void (HelpPanel::Action)> perform;
+    juce::Component::SafePointer<juce::Component> previousFocus;
     HelpPanel panel;
     AppTooltipWindow tooltip { *this };
     SkinInputScope input { *this, false };

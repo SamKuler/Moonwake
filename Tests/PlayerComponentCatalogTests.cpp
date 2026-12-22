@@ -116,6 +116,7 @@ juce::StringArray exactIds()
         "settings.about.notes",
         "settings.about.release",
         "settings.about.download",
+        "settings.about.privacy",
         "settings.about.licences",
         "settings.playback.overlapValue",
         "settings.playback.tempoValue",

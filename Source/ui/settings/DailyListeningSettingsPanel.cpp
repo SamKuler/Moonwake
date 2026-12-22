@@ -174,6 +174,10 @@ DailyListeningSettingsPanel::DailyListeningSettingsPanel (PlayerController& c, D
     controls.push_back ({ "settings.about.status", &aboutStatus });
     controls.push_back ({ "settings.about.notes", &aboutNotes });
     aboutNotes.setTitle ("Release notes");
+    controls.push_back ({ "settings.about.privacy", &aboutPrivacy });
+    aboutPrivacy.setTitle ("Privacy Policy");
+    aboutPrivacy.setTooltip ("Read how Moonwake uses your data");
+    aboutPrivacy.onClick = [this] { if (onOpenPrivacy) onOpenPrivacy(); };
     controls.push_back ({ "settings.about.licences", &aboutLicences });
     aboutLicences.setTitle ("Third-party licences");
     aboutLicences.setTooltip ("View component licences and acknowledgements");
