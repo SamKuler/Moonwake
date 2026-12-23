@@ -147,6 +147,39 @@ public:
         expect (moved != nullptr);
         if (moved) expectEquals (moved->getCurrentProgram(), 2);
 
+        beginTest ("Copies retain the source processor and snapshot, with independent programs and bypass");
+        if (! moved) return;
+        constexpr auto copyInsert = PlayerController::InsertTransfer::copy;
+        expect (player.setPluginBypassedInChannel ("speaker.L", 0, true));
+        await ([&] (auto cb) { player.movePluginBetweenChannels ("speaker.L", 0, "speaker.L", 0, cb, copyInsert); });
+        auto* local = player.getChannelPluginForEditor ("speaker.L", 0);
+        expect (local && local != moved && player.getChannelPluginForEditor ("speaker.L", 1) == moved);
+        if (! local || local == moved) return;
+        expectEquals (local->getCurrentProgram(), 2);
+        expect (player.getConsoleState().findChannel ("speaker.L")->inserts.getSlot (0)->bypassed);
+        local->setCurrentProgram (1);
+        expectEquals (moved->getCurrentProgram(), 2);
+        await ([&] (auto cb) { player.movePluginBetweenChannels ("speaker.L", 0, group, 0, cb, copyInsert); });
+        auto* copied = player.getChannelPluginForEditor (group, 0);
+        expect (copied && copied != local && player.getChannelPluginForEditor ("speaker.L", 0) == local);
+        if (! copied) return;
+        expectEquals (copied->getCurrentProgram(), 1);
+        expect (player.setPluginBypassedInChannel (group, 0, false));
+        expect (player.getConsoleState().findChannel ("speaker.L")->inserts.getSlot (0)->bypassed);
+        expect (player.removePluginFromChannel (group, 0));
+        expect (player.removePluginFromChannel ("speaker.L", 0));
+        expect (player.setPluginBypassedInChannel ("speaker.L", 0, false));
+
+        beginTest ("A copy to an incompatible channel leaves both chains intact");
+        await ([&] (auto cb) { player.addPluginToChannelAsync (group, stereoOnly, cb); });
+        auto* stereo = player.getChannelPluginForEditor (group, 0);
+        expect (stereo != nullptr);
+        await ([&] (auto cb) { player.movePluginBetweenChannels (group, 0, "speaker.L", 0, cb, copyInsert); }, false);
+        expect (player.getChannelPluginForEditor (group, 0) == stereo);
+        expect (player.getChannelPluginForEditor ("speaker.L", 0) == moved);
+        expectEquals (player.getConsoleState().findChannel ("speaker.L")->inserts.size(), 1);
+        expect (player.removePluginFromChannel (group, 0));
+
         beginTest ("Output layout changes unload dormant speakers and reactivate the saved native state");
         expect (player.setOutputLayout (OutputLayout::fiveOne).isEmpty());
         const auto center = consoleSpeakerId (juce::AudioChannelSet::centre);

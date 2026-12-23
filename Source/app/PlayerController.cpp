@@ -2130,9 +2130,10 @@ void PlayerController::prepareChannelInsert (const ConsoleChannelId& id, const j
 }
 
 void PlayerController::movePluginBetweenChannels (const ConsoleChannelId& from, int fromIndex,
-    const ConsoleChannelId& to, int toIndex, PluginInsertionCallback completion)
+    const ConsoleChannelId& to, int toIndex, PluginInsertionCallback completion, InsertTransfer transfer)
 {
-    if (from == to)
+    const bool move = transfer == InsertTransfer::move;
+    if (move && from == to)
     {
         const bool success = movePluginInChannel (from, fromIndex, toIndex);
         completion (success, success ? "Effect reordered." : "Choose a valid insert position.");
@@ -2154,14 +2155,14 @@ void PlayerController::movePluginBetweenChannels (const ConsoleChannelId& from, 
     auto description = pluginManager.findPluginByIdentifier (saved.pluginIdentifier);
     if (! description || ! pluginManager.getFormatPreferences().allows (description->pluginFormatName))
     {
-        completion (false, "Enable and rescan the plug-in before moving this insert.");
+        completion (false, "Enable and rescan the plug-in to transfer this insert.");
         return;
     }
     const auto revision = effectChainRevision, generation = effectRestoreGeneration;
     const auto parameters = pluginStateRevision.load();
     const auto alive = lifetimeFlag;
     pluginManager.createPluginInstanceAsync (*description, audioEngine.getCurrentAudioSampleRate(), audioEngine.getCurrentAudioBufferSize(),
-        [this, alive, from, to, saved, toIndex, revision, generation, parameters, finished = std::move (completion)]
+        [this, alive, from, to, saved, toIndex, move, revision, generation, parameters, finished = std::move (completion)]
         (std::unique_ptr<juce::AudioPluginInstance> instance, juce::String error)
         {
             if (! alive->load()) return;
@@ -2179,7 +2180,7 @@ void PlayerController::movePluginBetweenChannels (const ConsoleChannelId& from, 
             if (generation != effectRestoreGeneration || revision != effectChainRevision
                 || parameters != pluginStateRevision.load() || restoringEffects || publishingInserts || ! dest || ! origin
                 || ! channelActive (*dest, audioEngine.getOutputLayout()))
-                return reject ("The inserts changed before the move was ready.");
+                return reject ("The inserts changed before the transfer was ready.");
             const auto publish = [&]() -> juce::String
             {
                 const juce::ScopedValueSetter<bool> publication (publishingInserts, true);
@@ -2197,17 +2198,17 @@ void PlayerController::movePluginBetweenChannels (const ConsoleChannelId& from, 
                     if (slot.available) order.push_back (slot.id);
                 if (! audioEngine.setChannelEffectBypassed (to, newId, saved.bypassed)
                     || ! audioEngine.setChannelEffectOrder (to, order)
-                    || (saved.available && ! audioEngine.removeChannelEffectPlugin (from, saved.id)))
+                    || (move && saved.available && ! audioEngine.removeChannelEffectPlugin (from, saved.id)))
                 {
                     audioEngine.removeChannelEffectPlugin (to, newId);
-                    return "The insert could not be moved to the destination.";
+                    return "The insert could not be transferred to the destination.";
                 }
-                origin->inserts.removeSlot (saved.id);
+                if (move) origin->inserts.removeSlot (saved.id);
                 dest->inserts = std::move (inserts);
                 ++effectChainRevision;
                 ++stateRevision;
                 pluginStateRevision.fetch_add (1);
-                lastStatusMessage = "Insert moved to " + dest->name + ".";
+                lastStatusMessage = (move ? "Insert moved to " : "Insert copied to ") + dest->name + ".";
                 return {};
             };
             if (auto reason = publish(); reason.isNotEmpty()) return reject (std::move (reason));
@@ -2293,6 +2294,17 @@ bool PlayerController::movePluginInChannel (const ConsoleChannelId& id, int from
 bool PlayerController::setEffectBypassedAtIndex (int effectIndex, bool shouldBypass)
 {
     return setPluginBypassedInChannel (console.selectedChannelId, effectIndex, shouldBypass);
+}
+
+bool PlayerController::toggleInsertBypass (const ConsoleChannelId& id, int index)
+{
+    const auto* channel = console.findChannel (id);
+    const auto* slot = channel ? channel->inserts.getSlot (index) : nullptr;
+    if (! slot) return false;
+    if (! areAllEffectsBypassed()) return setPluginBypassedInChannel (id, index, ! slot->bypassed);
+    if (slot->bypassed && ! setPluginBypassedInChannel (id, index, false)) return false;
+    setAllEffectsBypassed (false);
+    return true;
 }
 
 bool PlayerController::setPluginBypassedInChannel (const ConsoleChannelId& id, int effectIndex, bool shouldBypass)

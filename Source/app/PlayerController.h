@@ -88,8 +88,10 @@ public:
                                       const juce::String& identifier, PluginInsertionCallback);
     bool removePluginFromChannel (const ConsoleChannelId&, int index);
     bool movePluginInChannel (const ConsoleChannelId&, int fromIndex, int toIndex);
+    enum class InsertTransfer { move, copy };
     void movePluginBetweenChannels (const ConsoleChannelId& from, int index, const ConsoleChannelId& to,
-                                    int toIndex, PluginInsertionCallback);
+                                    int toIndex, PluginInsertionCallback, InsertTransfer = InsertTransfer::move);
+    bool toggleInsertBypass (const ConsoleChannelId&, int index);
     bool setPluginBypassedInChannel (const ConsoleChannelId&, int index, bool bypassed);
     juce::AudioPluginInstance* getChannelPluginForEditor (const ConsoleChannelId&, int index) const;
     juce::AudioProcessorGraph::Node::Ptr retainChannelPluginForEditor (const ConsoleChannelId&, int slotId) const;
