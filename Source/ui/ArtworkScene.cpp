@@ -504,6 +504,110 @@ juce::String timeText (double time)
     return juce::String (seconds / 60).paddedLeft ('0', 2) + ":" + juce::String (seconds % 60).paddedLeft ('0', 2);
 }
 
+constexpr float tensionOffset = 122;
+const auto steel = juce::Colour (0xff6c6864);
+const auto steelHighlight = juce::Colour (0xffb5aa9c);
+
+// Local origin is midway between the two tension rollers. The bridge,
+// head shoe and ribbon travel together when the transport engages.
+struct TapeHeadProfile
+{
+    juce::Path crown, bridge, base, ribbon;
+
+    TapeHeadProfile()
+    {
+        crown.startNewSubPath (-164, 12);
+        crown.cubicTo (-141, 11, -144, -18, -tensionOffset, -18);
+        crown.cubicTo (-103, -18, -103, 5, -79, 5);
+        crown.cubicTo (-53, 5, -43, -23, 0, -23);
+        crown.cubicTo (43, -23, 53, 5, 79, 5);
+        crown.cubicTo (103, 5, 103, -18, tensionOffset, -18);
+        crown.cubicTo (144, -18, 141, 11, 164, 12);
+        bridge = crown;
+        bridge.lineTo (112, 15);
+        bridge.cubicTo (69, 16, 55, -1, 0, -1);
+        bridge.cubicTo (-55, -1, -69, 16, -112, 15);
+        bridge.closeSubPath();
+
+        base = crown;
+        base.cubicTo (134, 26, 113, 17, 76, 24);
+        base.cubicTo (48, 29, 34, 34, 0, 34);
+        base.cubicTo (-34, 34, -48, 29, -76, 24);
+        base.cubicTo (-113, 17, -134, 26, -164, 12);
+        base.closeSubPath();
+
+        ribbon.startNewSubPath (-tensionOffset, 15);
+        ribbon.cubicTo (-58, 17, -55, 27, 0, 27);
+        ribbon.cubicTo (55, 27, 58, 17, tensionOffset, 15);
+    }
+};
+
+void drawTapeHead (juce::Graphics& g, Point centre, juce::Colour indicator, juce::Colour tape)
+{
+    static const TapeHeadProfile profile;
+    juce::Graphics::ScopedSaveState save (g);
+    g.addTransform (Transform::translation (centre));
+
+    const auto black = juce::Colours::black;
+    {
+        juce::Graphics::ScopedSaveState contact (g);
+        g.addTransform (Transform::scale (172, 22).translated (0, 22));
+        g.setGradientFill ({ black.withAlpha (.66f), {}, juce::Colours::transparentBlack, Point (1, 0), true });
+        g.fillEllipse (-1, -1, 2, 2);
+    }
+    juce::ColourGradient cavity (enamel, 0, 0, graphite, 0, 34, false);
+    cavity.addColour (.58, juce::Colour (0xff302f30));
+    cavity.addColour (.94, juce::Colour (0xff404042));
+    g.setGradientFill (cavity);
+    g.fillPath (profile.base);
+    g.setColour (enamel);
+    g.strokePath (profile.base, juce::PathStrokeType (1.2f));
+
+    // Recessed brass shoe, with a narrow highlight along its upper edge.
+    const Rect socket (-29, 4, 58, 18);
+    g.setColour (engraving.withAlpha (.10f));
+    g.fillRoundedRectangle (socket.expanded (1.5f), 7);
+    g.setColour (enamel.darker (.65f));
+    g.fillRoundedRectangle (socket, 6);
+    juce::ColourGradient brass (juce::Colour (0xffdabc8f), 0, 14, juce::Colour (0xff332416), 25, 14, true);
+    brass.addColour (.77, juce::Colour (0xff80613f));
+    g.setGradientFill (brass);
+    g.fillRoundedRectangle ({ -25, 9, 50, 9.5f }, 2.5f);
+    g.setGradientFill ({ paper, 0, 10, paper.withAlpha (0.f), 24, 10, true });
+    g.fillRect (-24.f, 9.f, 48.f, 1.5f);
+
+    const auto face = juce::Colour (0xff48494a);
+    g.setColour (black.withAlpha (.36f));
+    g.fillPath (profile.bridge, Transform::translation (0, 1.5f));
+    g.setGradientFill ({ face, 0, -8, graphite.brighter (.09f), tensionOffset, -8, true });
+    g.fillPath (profile.bridge);
+    juce::ColourGradient rim (juce::Colour (0xffd8cdbd), 0, -23, engraving.withAlpha (0.f), 168, -23, true);
+    rim.addColour (.32, steel);
+    rim.addColour (.71, steelHighlight);
+    g.setGradientFill (rim);
+    g.strokePath (profile.crown, juce::PathStrokeType (3.2f));
+
+    g.setGradientFill ({ paper.withAlpha (.65f), 0, -23, paper.withAlpha (0.f), 52, -23, true });
+    g.strokePath (profile.crown, juce::PathStrokeType (1.5f), Transform::translation (0, -1));
+
+    // The tape passes behind the front lip at the centre of the bridge.
+    juce::ColourGradient band (juce::Colour (0xff84807b), 0, 27, tape, tensionOffset, 27, true);
+    band.addColour (.35, tape.darker (.32f));
+    band.addColour (.80, tape);
+    g.setGradientFill (band);
+    g.strokePath (profile.ribbon, juce::PathStrokeType (3.6f));
+    g.setGradientFill ({ juce::Colour (0xff3d3e40), 0, 27, juce::Colour (0x003d3e40), 71, 27, true });
+    g.strokePath (profile.ribbon, juce::PathStrokeType (3), Transform::translation (0, 2));
+
+    const Point lamp (0, -11);
+    g.setColour (engraving.withAlpha (.18f));
+    g.fillEllipse (centred (lamp, 15));
+    g.setColour (enamel);
+    g.fillEllipse (centred (lamp, 13));
+    g.setColour (indicator);
+    g.fillEllipse (centred (lamp, 8));
+}
+
 void drawGauge (juce::Graphics& g, float x, float ratio, const char* channel, juce::Colour accent)
 {
     const Point pivot (x, 119);
@@ -1011,20 +1115,28 @@ void ArtworkScene::drawFlatTape (juce::Graphics& g, Rect area, const TapeMachine
     const auto highlight = printColour (colour());
     const auto oxide = juce::Colour (0xff6e4839);
     typeset (g, "M O O N W A K E", { 420, 39, 160, 22 }, 14, ink);
-    const auto rollerY = 337 - 14 * frame.engagement;
-    const auto roller = [&] (Point c, float radius)
+    const auto rollerY = 333 - 8 * frame.engagement;
+    const auto tape = dark ? juce::Colour (0xffcf9e83) : oxide;
+    drawTapeHead (g, { 500, rollerY }, frame.playing ? highlight : engraving.withAlpha (.44f), tape);
+    const auto roller = [&] (Point c)
     {
-        g.setColour (graphite);
-        g.fillEllipse (centred (c, 2 * radius));
-        g.setColour (paper);
-        g.drawEllipse (centred (c, radius * 1.44f), 1.2f);
-        g.fillEllipse (centred (c, radius * .6f));
+        g.setColour (enamel);
+        g.fillEllipse (centred (c, 33));
+        g.setGradientFill ({ juce::Colour (0xff2e3033), c.translated (-6, -14), enamel, c.translated (6, 14), false });
+        g.fillEllipse (centred (c, 30));
+
+        const auto cap = centred (c, 22);
+        g.setColour (juce::Colour (0xff3f4143));
+        g.fillEllipse (cap);
+        g.setGradientFill ({ steelHighlight, c.translated (-3.5f, -10),
+                             steelHighlight.withAlpha (0.f), c.translated (-1, -3), false });
+        g.drawEllipse (cap, 1.2f);
     };
     for (const auto supply : { true, false })
     {
         const auto direction = supply ? -1.0f : 1.0f;
         const Point reelCentre { 500 + 242 * direction, 182 };
-        const Point guide { 500 + 440 * direction, 307 }, tension { 500 + 125 * direction, rollerY };
+        const Point guide { 500 + 440 * direction, 308 }, tension { 500 + tensionOffset * direction, rollerY };
         constexpr float plateRadius = 158;
         geometry.reels[supply ? 0 : 1] = Transform::scale (plateRadius).translated (reelCentre).followedBy (placement);
         const auto radius = static_cast<float> (TapeMachineArtwork::tapeRadius (frame.progress, supply)) * 788;
@@ -1036,12 +1148,11 @@ void ArtworkScene::drawFlatTape (juce::Graphics& g, Rect area, const TapeMachine
         path.startNewSubPath (reelCentre + normal * radius);
         path.lineTo (guide + normal * 16);
         path.addCentredArc (guide.x, guide.y, 16, 16, 0, theta + pi * .5f, pi);
-        path.lineTo (tension.translated (0, 14));
-        path.lineTo (500, 345);
-        g.setColour (dark ? juce::Colour (0xffb68a72) : oxide);
+        path.lineTo (tension.translated (0, 15));
+        g.setColour (tape);
         g.strokePath (path, juce::PathStrokeType (3.6f));
-        roller (guide, 17);
-        roller (tension, 15);
+        roller (guide);
+        roller (tension);
         g.setColour (enamel);
         g.fillEllipse (centred (reelCentre, 2 * plateRadius));
         g.setColour (oxide);
@@ -1089,11 +1200,4 @@ void ArtworkScene::drawFlatTape (juce::Graphics& g, Rect area, const TapeMachine
         g.setColour (highlight);
         g.fillEllipse (centred (reelCentre.getPointOnCircumference (84, angle), 6));
     }
-    g.setColour (graphite);
-    g.fillRoundedRectangle ({ 432, 290, 136, 65 }, 9);
-    g.setColour (enamel);
-    g.fillRoundedRectangle ({ 442, 331, 116, 13 }, 4);
-    g.setColour (frame.playing ? highlight : engraving.withAlpha (.44f));
-    g.fillRoundedRectangle ({ 481, 309, 38, 4 }, 2);
-    for (const auto x : { 419.f, 581.f }) roller ({ x, 322 }, 10);
 }
