@@ -19,7 +19,8 @@ inline constexpr auto monitorBypassText = "Monitor bypassed";
 enum class Stage
 {
     source, decoding, conversion, ratePolicy, channels, normalization, spatial, speed, transition,
-    strips, inserts, master, comparison, volume, monitoring, calibration, headphoneEq, routing, device, systemPlayback, dop
+    channelPre, inserts, strips, masterPre, masterInserts, master, comparison, volume, monitoring,
+    calibration, headphoneEq, routing, device, systemPlayback, dop
 };
 
 enum class Impact { neutral, mayAlterSamples, unverified };

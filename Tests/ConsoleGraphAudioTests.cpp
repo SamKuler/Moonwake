@@ -24,8 +24,10 @@ public:
     void prepareToPlay (double, int) override
     { history.setSize (getMainBusNumInputChannels(), juce::jmax (latency, 1)); history.clear(); cursor = 0; }
     void releaseResources() override {}
+    float firstInput = 0;
     void processBlock (juce::AudioBuffer<float>& audio, juce::MidiBuffer&) override
     {
+        firstInput = audio.getSample (0, 0);
         if (latency == 0) { audio.applyGain (multiplier); return; }
         for (int i = 0; i < audio.getNumSamples(); ++i)
         {
@@ -171,6 +173,34 @@ public:
                                    OutputLayout::sevenOneTwo, OutputLayout::nineOneSix })
         {
             const auto channels = getChannelCount (layout);
+            beginTest ("Speaker and Master inserts receive trim and polarity before EQ and fader on "
+                       + juce::String (channels) + " channels");
+            for (const bool onMaster : { false, true })
+            {
+                auto state = makeDefaultConsoleState();
+                ensureConsoleSpeakersForLayout (state, layout);
+                auto* strip = state.findChannel (onMaster ? "master" : "speaker.L");
+                strip->trimDb = -6;
+                strip->polarityInverted = true;
+                strip->equalizer.bands[2].gainDb = 12;
+                strip->faderDb = -12;
+                auto insert = std::make_shared<EffectGraph>();
+                insert->prepareToPlay (48000, block, onMaster ? toAudioChannelSet (layout) : juce::AudioChannelSet::mono());
+                auto probe = std::make_unique<ConsoleDelay> (0, 1.0f);
+                auto* tap = probe.get();
+                juce::String error;
+                if (! insert->addProcessor (1, std::move (probe), error)) { expect (false, error); return; }
+                ConsoleGraph::Inserts chains;
+                if (! onMaster) chains.emplace (strip->id, insert);
+                ConsoleGraph graph (state, layout, 48000, block, chains, onMaster ? insert.get() : nullptr);
+                juce::AudioBuffer<float> input (channels, block), output (channels, block);
+                input.clear();
+                input.setSample (0, 0, 1.0f);
+                expect (graph.render (input, output, false, 0, false).processed);
+                expectWithinAbsoluteError (tap->firstInput, -juce::Decibels::decibelsToGain (-6.f), 0.00001f, strip->id);
+                expect (output.getMagnitude (0, 1, block - 1) > 0.001f && output.getMagnitude (0, 0, block) < 0.2f, strip->id);
+            }
+
             beginTest ("512-sample parallel PDC on " + juce::String (channels) + " channels");
             auto chain = std::make_shared<EffectGraph>();
             chain->prepareToPlay (48000, block, toAudioChannelSet (layout));

@@ -246,29 +246,44 @@ void addSpeed (Report& path, const Inputs& input)
 struct InsertCount
 {
     int enabled = 0, bypassed = 0, unavailable = 0;
-};
 
-InsertCount countInserts (const Inputs& input, const juce::AudioChannelSet& layout, juce::StringArray* names = nullptr)
-{
-    InsertCount count;
-    for (const auto& strip : input.console.channels)
+    void include (const ConsoleChannelState& strip, bool bypassAll, juce::StringArray* names = nullptr)
     {
-        if (strip.kind == ConsoleChannelKind::speaker && layout.getChannelIndexForType (strip.speaker) < 0) continue;
         for (const auto& slot : strip.inserts.getSlots())
         {
-            if (! slot.available) ++count.unavailable;
-            else if (input.state.allEffectsBypassed || slot.bypassed) ++count.bypassed;
+            if (! slot.available) ++unavailable;
+            else if (bypassAll || slot.bypassed) ++bypassed;
             else
             {
-                ++count.enabled;
+                ++enabled;
                 if (names)
-                    names->add ((strip.kind == ConsoleChannelKind::master ? "Master" : strip.name)
-                                + juce::String (" / ") + slot.pluginName);
+                    names->add (strip.kind == ConsoleChannelKind::master ? slot.pluginName
+                                                                         : strip.name + " / " + slot.pluginName);
             }
         }
     }
-    return count;
-}
+};
+
+struct ConsoleStages
+{
+    juce::StringArray pre, effects, mix;
+    InsertCount inserts;
+
+    void append (Report& path, Stage preStage, Stage insertStage, Stage mixStage) const
+    {
+        path.steps.push_back ({ preStage, pre.isEmpty() ? "Unity" : pre.joinIntoString (separator),
+                                processing (! pre.isEmpty()) });
+        juce::StringArray summary;
+        if (inserts.enabled) summary.add (juce::String (inserts.enabled) + " enabled");
+        if (inserts.bypassed) summary.add (juce::String (inserts.bypassed) + " bypassed");
+        if (inserts.unavailable) summary.add (juce::String (inserts.unavailable) + " unavailable");
+        if (! effects.isEmpty()) summary.add (effects.joinIntoString (", "));
+        path.steps.push_back ({ insertStage, summary.isEmpty() ? "None" : summary.joinIntoString (separator),
+                                processing (inserts.enabled > 0) });
+        path.steps.push_back ({ mixStage, mix.isEmpty() ? "Unity" : mix.joinIntoString (separator),
+                                processing (! mix.isEmpty()) });
+    }
+};
 
 void addConsole (Report& path, const Inputs& input, const juce::AudioChannelSet& layout, bool renderedToStereo)
 {
@@ -284,20 +299,21 @@ void addConsole (Report& path, const Inputs& input, const juce::AudioChannelSet&
     path.steps.push_back ({ Stage::channels, mapping, renderedToStereo ? Impact::neutral : channels <= 0 ? Impact::unverified
         : processing (input.monitor.input == Spatial::Input::objects || channels != layout.size() || mix == OutputLayout::dualMono) });
 
-    juce::StringArray strips, master, effects;
-    const auto inserts = countInserts (input, layout, &effects);
+    ConsoleStages channelsAndBuses, master;
     for (const auto& strip : input.console.channels)
     {
         if (strip.kind == ConsoleChannelKind::speaker && layout.getChannelIndexForType (strip.speaker) < 0) continue;
         const auto bus = strip.kind == ConsoleChannelKind::master;
-        auto& details = bus ? master : strips;
-        if (strip.muted) details.addIfNotAlreadyThere ("Mute");
-        if (strip.solo) details.addIfNotAlreadyThere ("Solo");
-        if (strip.polarityInverted) details.addIfNotAlreadyThere ("Polarity");
-        if (! juce::exactlyEqual (strip.trimDb, 0.0f)) details.addIfNotAlreadyThere ("Trim");
+        auto& stages = bus ? master : channelsAndBuses;
+        if (! juce::exactlyEqual (strip.trimDb, 0.0f)) stages.pre.addIfNotAlreadyThere ("Trim");
+        if (strip.polarityInverted) stages.pre.addIfNotAlreadyThere ("Polarity");
+        stages.inserts.include (strip, input.state.allEffectsBypassed, &stages.effects);
+        auto& details = stages.mix;
+        if (eqActive (strip.equalizer)) details.addIfNotAlreadyThere ("EQ");
         if (! juce::exactlyEqual (strip.faderDb, 0.0f))
             details.addIfNotAlreadyThere (bus ? juce::String (strip.faderDb, 1) + " dB" : "Fader");
-        if (eqActive (strip.equalizer)) details.addIfNotAlreadyThere ("EQ");
+        if (strip.muted) details.addIfNotAlreadyThere ("Mute");
+        if (strip.solo) details.addIfNotAlreadyThere ("Solo");
         if (! bus && (strip.outputRoute.targetChannelId != "master" || ! juce::exactlyEqual (strip.outputRoute.pan, 0.f)
                      || strip.outputRoute.targetSlot != -1
                      || strip.outputRoute.targetRightSlot != -1))
@@ -305,17 +321,8 @@ void addConsole (Report& path, const Inputs& input, const juce::AudioChannelSet&
         for (const auto& send : strip.sends)
             if (send.enabled && send.gainDb > -60.0f) details.addIfNotAlreadyThere ("Sends");
     }
-    path.steps.push_back ({ Stage::strips, strips.isEmpty() ? "Unity" : strips.joinIntoString (separator),
-                            processing (! strips.isEmpty()) });
-    juce::StringArray summary;
-    if (! effects.isEmpty()) summary.add (juce::String (effects.size()) + " enabled");
-    if (inserts.bypassed) summary.add (juce::String (inserts.bypassed) + " bypassed");
-    if (inserts.unavailable) summary.add (juce::String (inserts.unavailable) + " unavailable");
-    if (! effects.isEmpty()) summary.add (effects.joinIntoString (", "));
-    path.steps.push_back ({ Stage::inserts, summary.isEmpty() ? "None" : summary.joinIntoString (separator),
-                            processing (! effects.isEmpty()) });
-    path.steps.push_back ({ Stage::master, master.isEmpty() ? "Unity" : master.joinIntoString (separator),
-                            processing (! master.isEmpty()) });
+    channelsAndBuses.append (path, Stage::channelPre, Stage::inserts, Stage::strips);
+    master.append (path, Stage::masterPre, Stage::masterInserts, Stage::master);
 
     const auto& match = input.comparison;
     if (match.enabled)
@@ -446,7 +453,10 @@ Overview overview (const Inputs& input, const SourceMonitorReadings& levels, int
         }
     }
 
-    const auto fx = countInserts (input, layout);
+    InsertCount fx;
+    for (const auto& strip : input.console.channels)
+        if (strip.kind != ConsoleChannelKind::speaker || layout.getChannelIndexForType (strip.speaker) >= 0)
+            fx.include (strip, state.allEffectsBypassed);
     const auto total = fx.enabled + fx.bypassed + fx.unavailable;
     path.mix = { mix + " mix", {}, mix };
     if (fx.enabled && fx.enabled < total)

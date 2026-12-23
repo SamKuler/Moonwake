@@ -72,8 +72,11 @@ const char* label (Stage stage)
         case Stage::spatial:        return "Scene";
         case Stage::speed:          return "Playback speed";
         case Stage::transition:     return "Transitions";
-        case Stage::strips:         return "Channel strips";
-        case Stage::inserts:        return "Plug-ins";
+        case Stage::channelPre:     return "Channel preamp";
+        case Stage::inserts:        return "Channel inserts";
+        case Stage::strips:         return "Channel EQ / mix";
+        case Stage::masterPre:      return "Master preamp";
+        case Stage::masterInserts:  return "Master inserts";
         case Stage::master:         return "Master";
         case Stage::comparison:     return "Level match";
         case Stage::volume:         return "Volume";

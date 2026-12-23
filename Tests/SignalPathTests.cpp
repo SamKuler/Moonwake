@@ -116,7 +116,7 @@ public:
 
         beginTest ("Dormant speakers stay out of the path and global insert bypass leaves strip and Master DSP intact");
         auto* centre = console.findChannel (consoleSpeakerId (juce::AudioChannelSet::centre));
-        centre->inserts.addSlot ("Limiter", "test");
+        const int limiter = centre->inserts.addSlot ("Limiter", "test");
         centre->equalizer.bands[0].gainDb = 4;
         console.findChannel ("master")->faderDb = -3;
         inputs.calibration.push_back ({ juce::AudioChannelSet::centre, 0, 15 });
@@ -137,6 +137,27 @@ public:
             expect (impact (report, Stage::inserts) == Impact::neutral);
             for (auto stage : { Stage::channels, Stage::strips, Stage::calibration }) expect (impact (report, stage) == expected);
             expect (impact (report, Stage::master) == Impact::mayAlterSamples);
+        }
+
+        beginTest ("Channel and Master inserts follow their own preamps and precede EQ and gain");
+        {
+            auto* master = console.findChannel ("master");
+            master->trimDb = -3;
+            master->inserts.addSlot ("Master compressor", "compressor");
+            state.allEffectsBypassed = false;
+            centre->inserts.setBypassed (limiter, true);
+            const auto graph = describe (inputs);
+            const auto step = [&] (Stage stage) { return std::ranges::find (graph.steps, stage, &Step::stage); };
+            expect (step (Stage::channelPre) < step (Stage::inserts) && step (Stage::inserts) < step (Stage::strips));
+            expect (step (Stage::strips) < step (Stage::masterPre) && step (Stage::masterPre) < step (Stage::masterInserts)
+                    && step (Stage::masterInserts) < step (Stage::master));
+            expect (impact (graph, Stage::inserts) == Impact::neutral);
+            expect (impact (graph, Stage::masterInserts) == Impact::mayAlterSamples);
+            expect (impact (graph, Stage::masterPre) == Impact::mayAlterSamples);
+            expect (impact (graph, Stage::channelPre) == Impact::neutral);
+            master->trimDb = 0;
+            master->inserts = {};
+            centre->inserts.setBypassed (limiter, false);
         }
 
         beginTest ("Headphone monitoring follows the full Master and routes only the stereo device pair");
