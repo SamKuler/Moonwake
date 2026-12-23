@@ -5317,9 +5317,9 @@
                           },
                           {
                             "id": "live-branch-04--room-immersive-184-console-console-mixer-area",
-                            "type": "column",
+                            "type": "row",
                             "grow": 1,
-                            "gap": 4,
+                            "gap": 10,
                             "children": [
                               {
                                 "id": "live-branch-04--room-immersive-184-console-console-mixer",
@@ -5337,7 +5337,7 @@
                                 "minHeight": 32,
                                 "shrink": 0,
                                 "focusOrder": 25,
-                                "presentation": "autoDock"
+                                "presentation": "rightDock"
                               }
                             ]
                           }
@@ -6191,9 +6191,9 @@
                           },
                           {
                             "id": "room-immersive-184-console-console-mixer-area",
-                            "type": "column",
+                            "type": "row",
                             "grow": 1,
-                            "gap": 4,
+                            "gap": 10,
                             "children": [
                               {
                                 "id": "room-immersive-184-console-console-mixer",
@@ -6211,7 +6211,7 @@
                                 "minHeight": 32,
                                 "shrink": 0,
                                 "focusOrder": 25,
-                                "presentation": "autoDock"
+                                "presentation": "rightDock"
                               }
                             ]
                           }

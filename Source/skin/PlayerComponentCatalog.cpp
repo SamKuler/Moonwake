@@ -550,7 +550,7 @@ const std::vector<SkinComponentDescriptor>& catalog()
             Slot { "strip.action", "textButton", false }, Slot { "strip.route", "textButton", false },
             Slot { "strip.insertSlot", "textButton", false }, Slot { "strip.sendSlot", "textButton", false },
             Slot { "master.surface", "surface", false }, Slot { "master.vu", "outputStage", false },
-            Slot { "master.surround", "outputStage", false },
+            Slot { "master.levels", "outputStage", false }, Slot { "master.surround", "outputStage", false },
             Slot { "master.map", "textButton", false }, Slot { "master.groups", "textButton", false },
             Slot { "master.expand", "textButton", false }, Slot { "master.speakers", "textButton", false },
             Slot { "master.objects", "textButton", false }, Slot { "master.combined", "textButton", false },
@@ -558,7 +558,7 @@ const std::vector<SkinComponentDescriptor>& catalog()
             Slot { "master.closeView", "textButton", false }
         }), { 260, 180, 848, 384 }),
         version014Descriptor (makeDescriptor ("console.inspector", Kind::surface, {},
-            { "autoDock" }, { { "autoDock", "surface" } }, {
+            { "autoDock", "rightDock" }, { { "autoDock", "surface" }, { "rightDock", "surface" } }, {
             Slot { "inspector.surface", "surface", false }, Slot { "inspector.knob", "rotarySlider", false },
             Slot { "inspector.plot", "surface", false }, Slot { "inspector.button", "textButton", false },
             Slot { "inspector.field", "textEditor", false }, Slot { "inspector.label", "label", false }

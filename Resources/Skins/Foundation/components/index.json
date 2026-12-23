@@ -349,6 +349,7 @@
     "default": "components/output-stage.json",
     "liveLevel": "components/live-level.json",
     "consoleMaster": "components/console-master-vu.json",
+    "consoleLevels": "components/console-levels.json",
     "consoleSurround": "components/console-surround.json"
   },
   "channelMap": {
@@ -442,6 +443,7 @@
         "strip.mute": "toggleButton.consoleMute",
         "strip.solo": "toggleButton.consoleSolo",
         "master.vu": "outputStage.consoleMaster",
+        "master.levels": "outputStage.consoleLevels",
         "master.surround": "outputStage.consoleSurround",
         "master.map": "textButton.speakerMap",
         "master.groups": "textButton.speakerGroups",

@@ -28,6 +28,7 @@ struct SkinResolvedLayout
     SkinResolvedNode root;
     std::map<juce::String, juce::String> ancillaryStyles;
     float scrollBarWidth = 8.0f;
+    bool inspectorOpensOnLeft = false;
     [[nodiscard]] const SkinResolvedNode* component (const juce::String&) const;
 };
 

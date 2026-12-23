@@ -84,8 +84,8 @@
 | COMPONENT002 | error | Component kind 与 renderer target 不匹配 |
 | COMPONENT003 | error | singleton Component ID 在一个布局重复 |
 | COMPONENT004 | error | 独立 required Component ID 缺失，或必需替代组中没有任何组件。可见的 visualizer.view 选择 plotsOnly 时，同一布局须提供 visualizer.toolbar |
-| COMPONENT005 | error | composite slot 未知或 slot target 不匹配 |
-| COMPONENT006 | error | presentation 未知或没有 target 映射 |
+| COMPONENT005 | error | composite slot 未知或 slot target 不匹配（例如 `master.levels` 需要 `outputStage`） |
+| COMPONENT006 | error | presentation 未知或没有 target 映射（例如 `rightDock` 适用于 `console.inspector`） |
 | COMPONENT007 | error | 运行时 binding 缺失、重复或 JUCE 类型错误 |
 
 ## Layout

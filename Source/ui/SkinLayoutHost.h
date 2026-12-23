@@ -26,6 +26,7 @@ public:
     void revealComponent (juce::Component&);
     void layoutNotification (NotificationLabel&, juce::Component& close, const JuceSkinAdapter&);
     [[nodiscard]] const juce::Component* queueDrawer() const;
+    [[nodiscard]] bool inspectorOpensOnLeft() const;
     [[nodiscard]] PluginEditorOcclusion* occludingOverlay() const;
     void animateNextContentChange();
     void finishAnimations();

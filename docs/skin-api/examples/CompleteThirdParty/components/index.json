@@ -101,6 +101,7 @@
         "strip.mute": "toggleButton.consoleMute",
         "strip.solo": "toggleButton.consoleSolo",
         "master.vu": "outputStage.consoleMaster",
+        "master.levels": "outputStage.consoleLevels",
         "master.surround": "outputStage.consoleSurround",
         "master.map": "textButton.speakerMap",
         "master.groups": "textButton.speakerGroups",

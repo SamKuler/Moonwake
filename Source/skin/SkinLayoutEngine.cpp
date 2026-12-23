@@ -139,7 +139,7 @@ public:
         }
         auto root = resolveNode (activeRoot, bounds, bounds);
         if (! root || failed) return std::nullopt;
-        return SkinResolvedLayout { std::move (*root), std::move (ancillaryStyles), scrollBarWidth };
+        return SkinResolvedLayout { std::move (*root), std::move (ancillaryStyles), scrollBarWidth, inspectorOpensOnLeft };
     }
 
 private:
@@ -176,7 +176,11 @@ private:
                 : PlayerComponentCatalog::dimensionsForTarget (componentTarget (node));
             result = { dimensions.minimumWidth, dimensions.minimumHeight,
                        dimensions.preferredWidth, dimensions.preferredHeight };
-            if (component.componentId == "console.inspector")
+            if (component.componentId == "console.inspector" && component.presentation == "rightDock")
+            {
+                result.minimumWidth = result.preferredWidth = 36.0f;
+            }
+            else if (component.componentId == "console.inspector")
             {
                 const auto expanded = juce::jmap (juce::jlimit (700.0f, 800.0f, windowHeight),
                                                   700.0f, 800.0f, 220.0f, dimensions.preferredHeight);
@@ -290,6 +294,10 @@ private:
         const auto measured = measure (node);
         auto width = resolveLength (node.common.width, parentWidth, measured.preferredWidth);
         auto height = resolveLength (node.common.height, parentHeight, measured.preferredHeight);
+        if (const auto* component = std::get_if<SkinComponentLayout> (&node.payload);
+            component && component->presentation == "rightDock" && node.common.width.unit == SkinLength::Unit::automatic
+            && state.consoleInspectorExpanded && parentWidth >= 700.0f)
+            width = juce::jlimit (340.0f, 456.0f, std::round (parentWidth * 0.319f));
         if (node.common.aspectRatio > 0)
         {
             if (node.common.width.unit != SkinLength::Unit::automatic
@@ -377,12 +385,15 @@ private:
         const auto horizontal = node.type() == SkinLayoutNodeType::row;
         // An opt-in mixer/inspector column can use the same two controls side by side.
         // Resolve against the space left by the tool row and any open drawers.
-        if (! horizontal && layout.children.size() == 2 && state.consoleInspectorExpanded && state.consoleSmallBank
+        if (! horizontal && layout.children.size() == 2 && state.consoleSmallBank
             && content.getWidth() >= 760 && content.getHeight() > 400)
         {
             const auto* bank = std::get_if<SkinComponentLayout> (&layout.children.front().payload);
             const auto* editor = std::get_if<SkinComponentLayout> (&layout.children.back().payload);
-            if (bank && bank->componentId == "console.mixer" && editor && editor->presentation == "autoDock")
+            // The collapsed header still needs the destination of the next expansion.
+            const bool left = bank && bank->componentId == "console.mixer" && editor && editor->presentation == "autoDock";
+            if (left) inspectorOpensOnLeft = true;
+            if (left && state.consoleInspectorExpanded)
             {
                 auto row = node;
                 row.nodeType = SkinLayoutNodeType::row;
@@ -826,6 +837,7 @@ private:
     const SkinLayoutState& state;
     const std::map<juce::String, float>& listHeights;
     float scrollBarWidth = static_cast<float> (SkinLayoutEngine::scrollBarThickness);
+    bool inspectorOpensOnLeft = false;
     bool failed = false;
 };
 

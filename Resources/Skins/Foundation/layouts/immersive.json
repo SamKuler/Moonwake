@@ -618,9 +618,9 @@
                       },
                       {
                         "id": "live-branch-00--studio-body-console-console-mixer-area",
-                        "type": "column",
+                        "type": "row",
                         "grow": 1,
-                        "gap": 4,
+                        "gap": 10,
                         "children": [
                           {
                             "id": "live-branch-00--studio-body-console-console-mixer",
@@ -638,7 +638,7 @@
                             "minHeight": 32,
                             "shrink": 0,
                             "focusOrder": 22,
-                            "presentation": "autoDock"
+                            "presentation": "rightDock"
                           }
                         ]
                       }
@@ -1341,9 +1341,9 @@
                       },
                       {
                         "id": "studio-body-console-console-mixer-area",
-                        "type": "column",
+                        "type": "row",
                         "grow": 1,
-                        "gap": 4,
+                        "gap": 10,
                         "children": [
                           {
                             "id": "studio-body-console-console-mixer",
@@ -1361,7 +1361,7 @@
                             "minHeight": 32,
                             "shrink": 0,
                             "focusOrder": 22,
-                            "presentation": "autoDock"
+                            "presentation": "rightDock"
                           }
                         ]
                       }

@@ -415,7 +415,38 @@ public:
                 expect (! sink.failed);
             }
 
-            beginTest ("Master keeps each output visible below the front gauges and loudness readouts");
+            beginTest ("Vertical Master indicators distinguish calibrated VU, overload and loudness");
+            const auto* levels = skin->resolveStyle (SkinRenderTarget::outputStage, "outputStage.consoleLevels");
+            expect (levels != nullptr);
+            if (! levels) return;
+            for (const auto layout : { OutputLayout::mono, OutputLayout::stereo })
+            {
+                OutputFaultSink sink;
+                OutputMeterReadings readings;
+                readings.available = true;
+                readings.channels = getChannelCount (layout);
+                const auto draw = [&] (Mode mode)
+                {
+                    return drawOutput (*levels, layout, {}, 59, 83, sink, background, mode, readings);
+                };
+                const auto silent = draw (Mode::rms);
+                readings.vu[0] = juce::Decibels::decibelsToGain (-18.f);
+                const auto reference = draw (Mode::rms);
+                expect (changedPixels (reference, silent) > 0);
+                readings.truePeak[0] = 1.1f;
+                expect (changedPixels (draw (Mode::rms), reference) > 0);
+                auto prior = draw (Mode::loudness);
+                for (auto* value : { &readings.momentaryLufs, &readings.shortTermLufs, &readings.integratedLufs })
+                {
+                    *value = -16.2;
+                    const auto current = draw (Mode::loudness);
+                    expect (changedPixels (current, prior) > 0);
+                    prior = current;
+                }
+                expect (! sink.failed);
+            }
+
+            beginTest ("Horizontal Master skins keep each output visible below the front gauges and loudness readouts");
             for (const auto* packageSkin : { foundation.get(), skin.get() })
             {
                 const auto* master = packageSkin->resolveStyle (SkinRenderTarget::outputStage, "outputStage.consoleMaster");

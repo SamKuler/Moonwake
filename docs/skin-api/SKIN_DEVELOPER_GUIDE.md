@@ -1705,7 +1705,7 @@ transport.seek 仅允许 linearHorizontal。皮肤不能改变值域或步进。
 
 | 组件 | 渲染目标 | 最小尺寸（逻辑像素） | 用途 |
 |---|---|---|---|
-| `console.mixLabel` | `label` | 26 × 24 | 混音布局选择器的只读标题 Mix |
+| `console.mixLabel` | `label` | 26 × 24 | 混音布局选择器的只读标题，双行导航显示 Layout，单行显示 Mix |
 | `console.monitorLabel` | `label` | 68 × 24 | 当前监听去向 Speakers 或 Headphones，建议为较长的名称预留至少 88 个逻辑像素 |
 | `console.monitoring` | `comboBox` | 152 × 26 | 选择音箱直出，或在混音前、Master 后进行耳机渲染 |
 | `console.views` | `surface` | 260 × 28 | 容纳 Source、Input、Spatial 和 Mixer 标签及信号链导航 |
@@ -1715,13 +1715,19 @@ transport.seek 仅允许 linearHorizontal。皮肤不能改变值域或步进。
 | `console.racksMenu` | `textButton` | 52 × 26 | 选择通道条上显示的前级、EQ、插入、发送与输出路由 |
 | `effects.channelSelect` | `comboBox` | 96 × 26 | 切换当前通道及 Effects 页停靠的原生插件编辑器 |
 
-Studio 的全局工具栏在四个视图中保持可见。按顺序放置 `console.mixLabel`、`effects.outputLayout`、`console.monitorLabel` 和 `console.monitoring`。Mix 决定混音声道数。Speakers 选择 Direct 时，设备按混音布局输出。Before Mix 在进入立体声混音台前进行双耳渲染，After Mix 将 Master 渲染为双声道耳机信号。可选项由应用根据设备和平台能力提供。
+Studio 的全局工具栏在四个视图中保持可见。按顺序放置 `console.mixLabel`、`effects.outputLayout`、`console.monitorLabel` 和 `console.monitoring`。布局选择器决定混音声道数。Speakers 选择 Direct 时，设备按混音布局输出。Before Mix 在进入立体声混音台前进行双耳渲染，After Mix 将 Master 渲染为双声道耳机信号。可选项由应用根据设备和平台能力提供。
 
-工具栏下方用一个 `row` 放置 `console.views`、`console.addChannel` 和 `console.racksMenu`。为 `console.views` 设置 `grow: 1`，右侧的 + Channel 和 Racks 只在 Mixer 页占用空间。标签按钮使用 `console.mixer` 的 `view.tab` 样式槽，缺省时回退到 `strip.action`。标签右侧的信号链按钮使用 `strip.route`，回退到 `view.tab`。标签和信号链共用一行，建议高度为 28 个逻辑像素。信号链按音频流向排列，键盘焦点与画面顺序一致。源格式和声道布局之间显示间隔点，处理环节之间用箭头表示流向。空间不足时优先保留混音与监听顺序，最窄时收成一个 Signal Path 入口。省略 `console.views` 时，应用将标签放在 `console.mixer` 顶部。
+默认皮肤的 Studio 与 Listening 共用侧栏、页面标题栏和底部播放栏。Studio 将 `console.views` 放在标题栏下方的信号链工具栏中，通道条和检查器沿用当前主题的画布背景。高度达到 38 个逻辑像素时，每个信号链按钮分两行显示视图名称和信号状态，两行共用点击区域和键盘焦点。单行布局的标签按钮使用 `console.mixer` 的 `view.tab` 样式槽，缺省时回退到 `strip.action`。信号链按钮使用 `strip.route`，回退到 `view.tab`。混音台上方显示通道概览，右端为通道操作和仪表控件预留 340 个逻辑像素。左右箭头切换可见通道，Master 与检查器保持原位。
 
-标签行下方用一个 `column` 依次放置 `console.mixer` 和 `console.inspector`。调音台设置 `grow: 1`，检查器设置 `minHeight: 32`、`shrink: 0` 并使用自动高度。按工具栏、标签行、调音台、检查器的顺序分配 `focusOrder`。两个只读标题跳过键盘焦点。
+单行布局可在工具栏下方用一个 `row` 放置 `console.views`、`console.addChannel` 和 `console.racksMenu`。为 `console.views` 设置 `grow: 1`，建议高度为 28 个逻辑像素。空间不足时优先保留混音与监听顺序，最窄时收成一个 Signal Path 入口。省略 `console.views` 时，应用将标签放在 `console.mixer` 顶部。
 
-给检查器设置 `presentation: "autoDock"` 可以启用自适应停靠。展开时，混音声道与虚拟总线合计最多三条、列内可用宽度至少 760 px 且高度大于 400 px，检查器占左侧 45% 的宽度，间距为 10 px。其余场景使用底部检查器，自动高度随窗口高度从 220 px 变化至 244 px。收起后底部保留 32 px 标题栏。省略 `presentation` 可保留皮肤定义的排列。完整示例见 `layouts/studio.json` 与 `layouts/immersive.json`。
+内置布局在标签行下方用一个 `row` 依次放置 `console.mixer` 和 `console.inspector`，间距为 8 px。调音台设置 `grow: 1`，检查器设置 `presentation: "rightDock"`、`shrink: 0` 并使用自动宽度。按工具栏、标签行、调音台、检查器的顺序分配 `focusOrder`。只读标题跳过键盘焦点。
+
+`rightDock` 将通道检查器固定在右侧，自动宽度取可用宽度的 31.9%，限制在 340–456 px。收起时仅保留 36 px 的展开入口。队列或插件选择器打开后，若剩余宽度小于 700 px，检查器暂时收起，抽屉关闭后恢复。声道数变化时，通道条在固定的 Master 左侧横向滚动。完整示例见 `layouts/studio.json` 与 `layouts/immersive.json`。
+
+检查器的 Channel 页按信号顺序排列 Pre、Inserts 和 EQ，各模块独立折叠。点击插件名可调整前四个可自动化的控制参数。Rack 页允许同时展开多个插件，列表可单独滚动。插件参数、编辑器实例和焦点由应用管理。
+
+既有布局可继续在 `column` 中使用 `autoDock`。通道数较少且空间充足时检查器停靠在左侧，其余情况位于底部。省略 `presentation` 可保留皮肤定义的排列。
 
 Source 页在播放控制区上方显示可用音轨和解码方式。存在多条可播放音轨时，音轨按钮使用 `strip.action`，菜单列出轨名、语言、编码和声道数。单条音轨显示封面、标题和只读的 `strip.gain` 格式摘要。带对象的音轨可选择解码方式。Auto 优先解码对象，Objects 要求当前音轨提供对象场景，Channels 使用声道混音。三个按钮使用 `strip.action`，`state.selected` 标记选定的模式，`strip.peak` 显示实际解码状态。键盘焦点依次经过音轨、解码方式和播放控制。
 
@@ -1729,9 +1735,9 @@ Playback mode 的 Adjust 和视频 Sync 按钮沿用 `strip.route`，折叠时�
 
 Input 页在对象解码时按 Channels、Bed、Objects 的顺序显示三个带数量的 `strip.action` 按钮。普通声道播放只显示声道表。切换视图只改变电平表的显示内容。Channels 显示混音前的源声道，Bed 显示固定扬声器信号，Objects 显示带源坐标和峰值的动态对象列表。应用根据当前帧提供的独立信号启用 Bed 和 Objects。每路电平表复用 `strip.surface`、`strip.name`、`strip.meter` 和 `strip.gain`，峰值单位为 dBFS。表头和读数均跳过键盘焦点。
 
-默认模式在电平表上方显示保持峰值（dBFS），在下方显示推子增益（dB）。轨名旁的菜单提供插入效果、发送和路由操作，已有的插入效果、发送及自定义路由直接出现在通道条上。
+通道条依次处理前级增益与极性、插入效果、均衡器和推子。默认皮肤将推子前发送放在 EQ 下方，推子后发送放在静音与独奏按钮下方。峰值（dBFS）与推子增益（dB）并排显示在推子下方。Inserts 行可显示名称或紧凑图标，左侧按钮切换显示方式。点击 **+** 可直接添加插件，点击剩余数量可查看完整列表。
 
-通过 `Racks → Show all controls` 可以在当前会话中展开更多控件。详细模式把峰值和增益并排显示，电平表增加分段刻线。两种模式共用通道状态，宽度不足时可用轨名旁的菜单。Master 的指针表显示前置声道，各输出电平显示在表盘下方。Studio 的插入槽打开浮动编辑器，Effects 页由 `effects.channelSelect` 选择通道，`effects.chain` 停靠插件编辑器。扬声器延时、房间 EQ 与声学校准由 Settings 的 `output.calibration` 编辑。
+通过 `View → Show all controls` 可以在当前会话中展开更多控件。详细模式在每条通道内显示可滚动的插件和发送列表，并增加电平表刻线。两种模式共用通道状态，宽度不足时可用轨名旁的菜单。双击 Studio 的插入槽可打开浮动编辑器，Effects 页由 `effects.channelSelect` 选择通道，`effects.chain` 停靠插件编辑器。扬声器延时、房间 EQ 与声学校准由 Settings 的 `output.calibration` 编辑。
 
 | 所属组件 | 样式槽 | 渲染目标 |
 |---|---|---|
@@ -1740,7 +1746,7 @@ Input 页在对象解码时按 Channels、Bed、Objects 的顺序显示三个带
 | | `strip.fader`、`strip.meter` | `linearSlider`、`progressBar` |
 | | `strip.mute`、`strip.solo` | `toggleButton` |
 | | `strip.action`、`strip.route`、`strip.insertSlot`、`strip.sendSlot` | `textButton` |
-| | `master.vu`、`master.surround` | `outputStage` |
+| | `master.vu`、`master.levels`、`master.surround` | `outputStage` |
 | | `master.map`、`master.groups` | `textButton` |
 | | `view.tab`、`master.speakers`、`master.objects`、`master.combined` | `textButton` |
 | | `master.resetView` | `textButton` |
@@ -1748,29 +1754,33 @@ Input 页在对象解码时按 Channels、Bed、Objects 的顺序显示三个带
 | | `inspector.knob`、`inspector.field` | `rotarySlider`、`textEditor` |
 | | `inspector.button`、`inspector.label` | `textButton`、`label` |
 
-在组件索引的 `slots` 中为上述子控件选择样式。生成的 `component-index.schema.json` 通过 `x-slotTargetsByComponent` 提供逐组件的槽位名称和目标类型，供编辑器补全样式引用。推子和电平表的 `value.normalized` 共用 −60 至 +6 dB 的刻度，−12 dB 位于行程中点。推帽的交互区域高 34 px，轨道上下各留 17 px。皮肤可在交互区域内居中绘制更薄的推帽。电平表的边界与推帽中心的行程一致。`progressBar.consoleLed` 按 −6 和 0 dBFS 区分正常、警示和过载，应用在详细模式下绘制分段线，并在两种模式下绘制保持峰值和削波提示。输入和 EQ 旋钮的精确数值通过可编辑字段输入，曲线和控制点由应用根据五段均衡参数生成。Foundation 提供 `colors.console.glass`、`grid`、`ink`、`ledWell`、`ledNominal`、`ledUpper`、`ledWarn`、`ledClip`、`ledHold` 及 `eqLowShelf`、`eqPeak1`、`eqPeak2`、`eqPeak3`、`eqHighShelf`；浅色面板通过 `eqLightLowShelf`、`eqLightPeak1`、`eqLightPeak2`、`eqLightPeak3`、`eqLightHighShelf` 调整各频段的对比度，旋钮指针和刻度使用 `dialPointer` 和 `dialTick`。这些颜色名称共用 `colors.console.` 前缀。既有皮肤可继续绑定 `output.mixer`、`output.stage` 与 `output.calibration`。
+在组件索引的 `slots` 中为上述子控件选择样式。生成的 `component-index.schema.json` 通过 `x-slotTargetsByComponent` 提供逐组件的槽位名称和目标类型，供编辑器补全样式引用。推子和电平表的 `value.normalized` 共用 −60 至 +6 dB 的刻度，−12 dB 位于行程中点。推帽的交互区域高 34 px，轨道上下各留 17 px。皮肤可在交互区域内居中绘制更薄的推帽。电平表的边界与推帽中心的行程一致。`progressBar.consoleLed` 按 −6 和 0 dBFS 区分正常、警示和过载，应用绘制分段线、保持峰值和削波提示。输入和 EQ 旋钮的精确数值通过可编辑字段输入，曲线和控制点由应用根据五段均衡参数生成。Foundation 提供 `colors.console.glass`、`grid`、`ink`、`ledWell`、`ledNominal`、`ledUpper`、`ledWarn`、`ledClip`、`ledHold` 及 `eqLowShelf`、`eqPeak1`、`eqPeak2`、`eqPeak3`、`eqHighShelf`；浅色面板通过 `eqLightLowShelf`、`eqLightPeak1`、`eqLightPeak2`、`eqLightPeak3`、`eqLightHighShelf` 调整各频段的对比度，旋钮指针和刻度使用 `dialPointer` 和 `dialTick`。这些颜色名称共用 `colors.console.` 前缀。既有皮肤可继续绑定 `output.mixer`、`output.stage` 与 `output.calibration`。
 
-多声道 Master（0.14.0 起）可绑定 `master.surround`。当输出超过两个声道时，表头左侧按顺序提供 `master.map` 和 `master.groups` 两个互斥按钮，每个按钮的最小区域为 24 × 24，`state.selected` 表示当前视图。两者使用 `strip.action` 作为样式回退。默认显示空间图，切换输出布局和工作区时保留当前窗口的选择。单声道、双声道或只绑定了 `master.vu` 的皮肤继续使用原有表头和 VU 参考电平按钮。
+绑定 `master.levels` 后，Mixer 在通道区宽度至少 370 px、高度至少 460 px 时显示对齐的通道行，Master 推子旁按输出声道绘制竖向电平条。每条复用 `strip.meter` 与推子刻度。单声道和双声道的条宽为 10 px，中心距 14 px，下方标注声道名。多声道布局按实际声道数分配宽度，最多显示 16 路。Peak 和 Loudness 模式显示样本峰值。TP/RMS 模式用正弦校准 RMS 驱动条身，短横线标记真峰值。
 
-Studio B 的四个标签按 **Source / Input / Spatial / Mixer** 排列。标准布局每个按钮的点击范围为 72 × 28，焦点顺序与显示顺序一致。`text.primary` 为应用提供的名称，`state.selected` 标记当前视图。Source 选择音轨、解码方式和播放速度，Input 展示混音前的源电平，Spatial 展开声场和参数，Mixer 提供轨道与 Master。`console.inspector` 随 Mixer 一起显示。
+`master.levels` 使用 `outputStage` 渲染器。内置样式 `outputStage.consoleLevels` 在单声道和双声道电平条上方显示 VU 参考电平指示和过载提示。条身上下各留 17 px。Loudness 模式在 Master 的 Sends 行横向显示 M、S、I 响度，详细模式在电平条左侧纵向显示。皮肤可根据 `bounds.height` 区分紧凑读数区和纵向叠加层。省略该槽时，单声道和双声道 Master 使用 `master.vu` 横向表盘。
+
+多声道 Master（0.14.0 起）可绑定 `master.surround`。在 Master 菜单选择 **Speaker map** 或 **Grouped speaker levels** 可进入详细模式。表头左侧按顺序提供 `master.map` 和 `master.groups` 两个互斥按钮，`state.selected` 表示当前视图。两者使用 `strip.action` 作为样式回退。切换输出布局和工作区时保留当前窗口的选择。
+
+Studio B 的四个标签按 **Source / Input / Spatial / Mixer** 排列。标签按可用宽度分配空间。`text.primary` 为应用提供的名称，`state.selected` 标记当前视图。Source 选择音轨、解码方式和播放速度，Input 展示混音前的源电平，Spatial 展开声场和参数，Mixer 提供轨道与 Master。`console.inspector` 随 Mixer 一起显示。
 
 Spatial 沿用调音台配色。侧栏标题使用 `strip.name`，分组标题和旋钮说明使用 `inspector.label`。场景标签沿用 `master.speakers` 的字体，角度和峰值读数分别使用 `strip.gain` 和 `strip.peak`。侧栏的模式选择使用 `master.speakers`，操作按钮使用 `strip.action`。
 
-播放对象音频时，Spatial 的三个观察模式显示在声场上方。Bypass、Speaker setup、Controls 和 Expand 共用 `master.speakers` 的文字按钮样式。下列工具栏按钮均可回退到 `strip.action`。
+播放对象音频时，Spatial 的三个观察模式显示在声场上方。Scene、Monitor、Placement 复用 `view.tab`，回退样式为 `master.speakers`。侧栏开关使用紧凑图标按钮，回退样式为 `strip.action`。
 
 | 样式槽 | 快捷键 | 功能 |
 |---|---|---|
 | `master.speakers` | 1 | Speakers，显示扬声器与输出电平 |
 | `master.objects` | 2 | Objects，按播放时间显示动态对象位置 |
 | `master.combined` | 3 | Combined，叠加扬声器、电平和动态对象 |
-| `master.speakers` | 4 | 显示或收起渲染和听者参数 |
+| `strip.action` | 4 | 收起或恢复右侧参数栏，声场在工作区内自动缩放 |
 | `master.objects` | 5 | 查看对象列表和逐对象编辑 |
-| `master.speakers` | 6 | Physical speakers 分配声卡端口与房间摆位，Virtual speakers 设置耳机模拟音箱和声道分配 |
+| `view.tab` | 6 | Physical speakers 分配声卡端口与房间摆位，Virtual speakers 设置耳机模拟音箱和声道分配 |
 | `master.resetView` | Home | 复位视角 |
 
 Upmixer 根据源与目标声道显示相应旋钮，复用 `inspector.knob`、`inspector.field` 和 `inspector.label`。Master mix 折叠时保留电平入口。
 
-在场景中拖动或按方向键旋转视角，滚轮缩放，双击复位。Esc 先退出对象或扬声器编辑，再收起展开的声场，最后返回上一次选中的视图。位置、轨迹和播放时间由应用提供，皮肤负责按钮样式。视图切换与视角调整只影响显示。旧版样式槽 `master.expand` 和 `master.closeView` 保留解析兼容性。
+在场景中拖动或按方向键旋转视角，滚轮缩放，双击复位。Esc 先恢复收起的参数栏，再退出对象或扬声器编辑，最后返回上一次选中的视图。位置、轨迹和播放时间由应用提供，皮肤负责按钮样式。视图切换与视角调整只影响显示。旧版样式槽 `master.expand` 和 `master.closeView` 保留解析兼容性。
 
 effects.chain 内部动态槽使用固定 style slots：
 

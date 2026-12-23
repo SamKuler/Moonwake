@@ -38,7 +38,7 @@ Effects、Settings、Library 与 Collection 的基础 root 用于 Listening；`w
 
 Studio 与 Listening 使用 `library.collections` 切换全部歌曲、专辑、艺术家、收藏、命名歌单与播放队列，并用 `library.tracks` 展示当前集合。集合选择器支持歌单名称编辑；`library.newPlaylist` 和 `library.actions` 提供创建、批量编辑与 M3U/M3U8 交换入口。单击选择与当前播放标记相互独立。旧皮肤可继续使用 `queue.table`，每个工作区至少保留一个可见的曲库或队列表格。
 
-Studio 使用 `channelMixer.exampleConsole` 绑定扬声器、Group、Aux 和固定 Master。`surface.exampleInspector` 随选中通道显示前级、EQ 与插入效果。检查器采用 `autoDock`，通道较少时停靠左侧，多声道时移至下方。收起后腾出的高度用于通道条。Effects 通过 `effects.channelSelect` 切换通道，`effects.chain` 停靠原生插件编辑器。
+Studio 使用 `channelMixer.exampleConsole` 绑定扬声器、Group、Aux 和固定 Master。`surface.exampleInspector` 随选中通道显示前级、插入效果与 EQ。检查器采用 `rightDock` 固定在右侧，各模块独立折叠。收起检查器后，调音台获得更多横向空间。Effects 通过 `effects.channelSelect` 切换通道，`effects.chain` 停靠原生插件编辑器。
 
 听音方案选择与操作位于 Studio 主区和 Settings Audio 区域；效果链预设位于 Studio 主区及 Effects 页面。选择器支持直接命名与保存失败重试，操作菜单提供保存、覆盖、恢复保存值、重命名、复制、删除和导入导出。Settings Audio 下方的 Speaker calibration 卡片按扬声器身份编辑 trim、delay、polarity，并提供具名声道的 Start test / Stop test；Reset 停止测试并恢复默认校准。
 

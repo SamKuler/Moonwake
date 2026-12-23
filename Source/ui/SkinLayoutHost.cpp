@@ -1880,6 +1880,11 @@ void SkinLayoutHost::layoutNotification (NotificationLabel& label, juce::Compone
     }
 }
 
+bool SkinLayoutHost::inspectorOpensOnLeft() const
+{
+    return runtime && runtime->layout.inspectorOpensOnLeft;
+}
+
 const juce::Component* SkinLayoutHost::queueDrawer() const
 {
     if (runtime != nullptr)
