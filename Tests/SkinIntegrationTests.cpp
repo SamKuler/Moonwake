@@ -1748,7 +1748,9 @@ public:
                             expect (mixer && inspector && queue && drawer);
                             if (mixer && inspector && queue && drawer)
                             {
-                                expect (mixer->bounds.getWidth() < closed->component ("console.mixer")->bounds.getWidth());
+                                const auto* closedInspector = closed->component ("console.inspector");
+                                expect (closedInspector && inspector->bounds.getRight() < closedInspector->bounds.getRight());
+                                expect (mixer->bounds.getRight() <= inspector->bounds.getX());
                                 expect (queue->bounds.getWidth() >= 280 && queue->bounds.getHeight() >= 240);
                                 expectWithinAbsoluteError (drawer->bounds.getRight(), bounds.getRight(), 0.1f);
                                 expect (mixer->bounds.getRight() <= drawer->bounds.getX());
@@ -1928,7 +1930,7 @@ public:
                 }
             }
 
-        beginTest ("sidebar and transport remain anchored while switching pages and workspaces");
+        beginTest ("Studio and the other pages share navigation and transport anchors");
         if (defaultSkin)
             for (const auto bounds : { juce::Rectangle<float> (0, 0, 1040, 700), juce::Rectangle<float> (0, 0, 1240, 800) })
             {
@@ -3444,7 +3446,7 @@ public:
 
     void runTest() override
     {
-        beginTest ("workspace switches and shared header controls stay fixed across A/B and appearance changes");
+        beginTest ("workspace controls stay aligned across appearance changes");
         SkinValidationReport report;
         const auto foundationPackage = SkinBuiltInPackages::create (SkinBuiltInPackages::Package::foundation, report);
         const auto foundation = foundationPackage ? SkinCompiler::compile (*foundationPackage, {}, report) : nullptr;
@@ -3484,14 +3486,14 @@ public:
             const auto* add = layout.component ("console.addChannel");
             const auto* racks = layout.component ("console.racksMenu");
             const auto channel = expectTextFits (add, SkinRenderTarget::textButton, "Channel");
-            const auto rackLabel = expectTextFits (racks, SkinRenderTarget::textButton, "Racks");
+            const auto rackLabel = expectTextFits (racks, SkinRenderTarget::textButton, "View");
             expect (mix && views);
             if (! mix || ! views || ! channel || ! rackLabel) return;
-            expect (mix->bounds.getBottom() <= views->bounds.getY());
-            expect (views->bounds.getRight() <= add->bounds.getX() && add->bounds.getRight() <= racks->bounds.getX());
+            expect (views->bounds.getRight() <= mix->bounds.getX());
+            expect (views->bounds.getBottom() <= add->bounds.getY() && add->bounds.getRight() <= racks->bounds.getX());
             expect (views->focusOrder < add->focusOrder && add->focusOrder < racks->focusOrder);
             expect (channel->font == rackLabel->font);
-            expectWithinAbsoluteError (add->bounds.getCentreY(), views->bounds.getCentreY(), 0.5f);
+            expectWithinAbsoluteError (add->bounds.getCentreY(), racks->bounds.getCentreY(), 0.5f);
             expectWithinAbsoluteError (add->bounds.getY() + channel->bounds.getCentreY(),
                                        racks->bounds.getY() + rackLabel->bounds.getCentreY(), 0.5f);
             const auto expectToolbarText = [&] (const char* id, SkinRenderTarget target, const juce::String& text)
@@ -3499,11 +3501,14 @@ public:
                 const auto* node = layout.component (id);
                 const auto label = expectTextFits (node, target, text);
                 if (! label) return;
-                expect (channel->font == label->font, id);
-                expectWithinAbsoluteError (node->bounds.getY() + label->bounds.getCentreY(),
-                                           mix->bounds.getCentreY(), 0.5f, id);
+                const juce::String key (id);
+                const auto* aligned = key == "output.mode" ? add : key == "effects.preset.select" ? views
+                                    : target == SkinRenderTarget::label ? mix : layout.component ("effects.outputLayout");
+                expect (aligned != nullptr, key);
+                if (aligned) expectWithinAbsoluteError (node->bounds.getY() + label->bounds.getCentreY(),
+                                                        aligned->bounds.getCentreY(), 1.f, key);
             };
-            expectToolbarText ("console.mixLabel", SkinRenderTarget::label, "Mix");
+            expectToolbarText ("console.mixLabel", SkinRenderTarget::label, "Layout");
             expectToolbarText ("effects.outputLayout", SkinRenderTarget::comboBox, outputLayoutDisplayName (OutputLayout::dualMono));
             expectToolbarText ("console.monitorLabel", SkinRenderTarget::label, "Headphones");
             expectToolbarText ("console.monitoring", SkinRenderTarget::comboBox, monitorModeDisplayName (MonitorMode::apple));
@@ -3729,22 +3734,28 @@ public:
                                 expect (otherView->component (id) == nullptr, id);
                             const auto* tabs = layout->component ("console.views");
                             const auto* otherTabs = otherView->component ("console.views");
-                            expect (tabs && otherTabs && tabs->bounds == otherTabs->bounds);
+                            expect (tabs && otherTabs && otherTabs->bounds == tabs->bounds);
                             expect (otherView->component ("console.inspector") == nullptr);
                         }
-                        for (const auto* id : { "nowPlaying.eyebrow", "workspace.listening", "workspace.studio",
-                                               "library.add", "player.mini", "player.appearance",
-                                               fullscreen ? "player.restore" : "player.fullscreen" })
+                        const auto shared = [&] (const char* id)
                         {
-                            if (fullscreen && juce::String (id) == "library.add") continue;
                             const auto* node = layout->component (id);
                             expect (node != nullptr, id);
-                            if (! node) continue;
-                            if (const auto existing = anchors.find (id); existing != anchors.end())
-                                expect (node->bounds == existing->second, juce::String (id) + " moved: "
-                                    + existing->second.toString() + " -> " + node->bounds.toString());
-                            else anchors.emplace (id, node->bounds);
-                        }
+                            if (! node) return;
+                            const auto [pos, added] = anchors.emplace (id, node->bounds);
+                            expect (added || pos->second == node->bounds, juce::String (id) + " moved from "
+                                    + pos->second.toString() + " to " + node->bounds.toString());
+                        };
+                        for (const auto* id : { "nowPlaying.eyebrow", "workspace.listening", "workspace.studio",
+                                               "player.mini", "player.appearance", fullscreen ? "player.restore" : "player.fullscreen",
+                                               "transport.artwork", "transport.title", "transport.artist", "transport.playPause",
+                                               "transport.previous", "transport.next", "transport.seek", "transport.volume",
+                                               "transport.volumeValue", "queue.toggle" })
+                            shared (id);
+                        if (! fullscreen)
+                            for (const auto* id : { "app.brand.title", "library.back", "library.forward", "library.add",
+                                                   "library.open", "player.open", "settings.open", "app.deviceStatus" })
+                                shared (id);
                     }
             }
         beginTest ("room views keep aligned rack headings, compact focus transport and reachable Mini artwork controls");
@@ -3774,7 +3785,12 @@ public:
                         {
                             const auto* before = studio->component (id);
                             const auto* after = drawer->component (id);
-                            expect (before && after && before->bounds == after->bounds, id);
+                            const auto* stripBank = drawer->component ("console.mixer");
+                            if (juce::String (id) == "console.addChannel" || juce::String (id) == "console.racksMenu")
+                                expect (before && after && stripBank && stripBank->bounds.contains (after->bounds)
+                                        && before->bounds.withX (after->bounds.getX()) == after->bounds, id);
+                            else
+                                expect (before && after && before->bounds == after->bounds, id);
                         }
                         const auto* table = drawer->component (queue ? "queue.table" : "effects.browser.list");
                         const auto* mixer = drawer->component ("console.mixer");
@@ -3911,7 +3927,7 @@ public:
                         }
                     }
 
-        beginTest ("Effects titles follow the page gutter and expanded Effects preserves the window controls");
+        beginTest ("Studio and Effects keep window controls above their content");
         for (const auto bounds : { juce::Rectangle<float> (0, 0, 1040, 700), juce::Rectangle<float> (0, 0, 1240, 800) })
             for (const auto dark : { false, true })
                 for (const auto fullscreen : { false, true })
@@ -3941,13 +3957,14 @@ public:
                         expect (effectsBack != nullptr);
                         expect (expanded->component ("library.back") == nullptr);
                         expect (pageTitle->bounds.getBottom() <= mixer->bounds.getY());
-                        expectEquals (effectsTitle->bounds.getCentreY(), pageTitle->bounds.getCentreY());
+                        expect (pageTitle->bounds.getBottom() <= 64 && effectsTitle->bounds.getBottom() <= 64);
                         if (effectsBack)
                         {
                             expectEquals (effectsTitle->bounds.getX(), effectsBack->bounds.getRight() + 8.0f);
                             expect (effectsBack->focusOrder < effectsTitle->focusOrder || effectsTitle->focusOrder == 0);
                             if (! fullscreen)
-                                expectEquals (effectsBack->bounds.getX(), (back ? back : pageTitle)->bounds.getX());
+                                expect (back && back->bounds.getRight() <= pageTitle->bounds.getX()
+                                        && juce::approximatelyEqual (back->bounds.getCentreY(), pageTitle->bounds.getCentreY()));
                         }
                         for (const auto* id : { fullscreen ? "player.restore" : "player.fullscreen", "player.mini", "player.appearance" })
                         {
@@ -3993,7 +4010,7 @@ public:
                 expect (layout->component ("output.stage") == nullptr);
             }
 
-        beginTest ("the mixer gains the expanded inspector's height when it collapses");
+        beginTest ("The inspector stays on the right across channel counts and returns its width when collapsed");
         for (const auto size : { juce::Point<float> (1040, 700), juce::Point<float> (1240, 800) })
             for (const auto dark : { false, true })
                 for (const auto entry : { SkinLayoutEntry::studio, SkinLayoutEntry::immersive })
@@ -4009,35 +4026,34 @@ public:
                     };
                     const auto expanded = resolve();
                     state.consoleSmallBank = true;
-                    const auto side = resolve();
-                    expect (side.has_value(), layoutReport.toText());
-                    if (side)
-                    {
-                        const auto* mixer = side->component ("console.mixer");
-                        const auto* editor = side->component ("console.inspector");
-                        expect (mixer && editor);
-                        if (mixer && editor)
-                        {
-                            expect (editor->bounds.getRight() <= mixer->bounds.getX());
-                            expectWithinAbsoluteError (editor->bounds.getHeight(), mixer->bounds.getHeight(), 0.1f);
-                            expect (editor->bounds.getWidth() >= 340 && mixer->bounds.getWidth() >= 400);
-                        }
-                    }
+                    const auto stereo = resolve();
                     state.consoleInspectorExpanded = false;
                     const auto collapsed = resolve();
-                    expect (expanded && collapsed, layoutReport.toText());
-                    if (! expanded || ! collapsed) continue;
+                    state.consoleInspectorExpanded = true;
+                    state.effectsBrowserOpen = true;
+                    const auto browser = resolve();
+                    expect (expanded && stereo && collapsed && browser, layoutReport.toText());
+                    if (!expanded || !stereo || !collapsed || !browser) continue;
+                    for (auto* view : { &*expanded, &*stereo, &*collapsed, &*browser })
+                    {
+                        const auto* bank = view->component ("console.mixer");
+                        const auto* inspector = view->component ("console.inspector");
+                        expect (bank && inspector);
+                        if (!bank || !inspector) continue;
+                        expect (bank->bounds.getRight() <= inspector->bounds.getX() && bank->bounds.getWidth() >= 340);
+                        expectWithinAbsoluteError (inspector->bounds.getHeight(), bank->bounds.getHeight(), 0.1f);
+                        if (view == &*expanded || view == &*stereo) expect (inspector->bounds.getWidth() >= 340);
+                    }
                     const auto* bank = expanded->component ("console.mixer");
                     const auto* inspector = expanded->component ("console.inspector");
-                    const auto* taller = collapsed->component ("console.mixer");
-                    const auto* header = collapsed->component ("console.inspector");
-                    expect (bank && inspector && taller && header);
-                    if (! bank || ! inspector || ! taller || ! header) continue;
-                    expect (bank->bounds.getBottom() <= inspector->bounds.getY());
-                    expect (inspector->bounds.getHeight() >= 220.0f);
-                    expectWithinAbsoluteError (header->bounds.getHeight(), 32.0f, 0.1f);
-                    expectWithinAbsoluteError (taller->bounds.getHeight() - bank->bounds.getHeight(),
-                                               inspector->bounds.getHeight() - header->bounds.getHeight(), 0.1f);
+                    const auto* wider = collapsed->component ("console.mixer");
+                    const auto* rail = collapsed->component ("console.inspector");
+                    const auto* small = stereo->component ("console.inspector");
+                    if (!bank || !inspector || !wider || !rail || !small) continue;
+                    expect (small->bounds == inspector->bounds);
+                    expectWithinAbsoluteError (rail->bounds.getWidth(), 36.0f, 0.1f);
+                    expectWithinAbsoluteError (wider->bounds.getWidth() - bank->bounds.getWidth(),
+                                               inspector->bounds.getWidth() - rail->bounds.getWidth(), 0.1f);
                 }
     }
 } workspaceHeaderTests;

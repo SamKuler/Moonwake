@@ -862,7 +862,8 @@
     "studio": "components/studio-progress-bar.json",
     "consoleLedLight": "components/console-led-light.json",
     "studioStripMeter": "components/studio-strip-meter.json",
-    "listeningStripMeter": "components/listening-strip-meter.json"
+    "listeningStripMeter": "components/listening-strip-meter.json",
+    "consoleLedDark": "components/console-led-dark.json"
   },
   "scrollBar": {
     "default": "components/listening-scroll-bar.json",
@@ -1458,7 +1459,7 @@
         "strip.gain": "label.studioStripGain",
         "strip.peak": "label.studioStripPeak",
         "strip.fader": "linearSlider.consoleFaderDark",
-        "strip.meter": "progressBar.consoleLed",
+        "strip.meter": "progressBar.consoleLedDark",
         "strip.mute": "toggleButton.studioMixerMute",
         "strip.solo": "toggleButton.studioMixerSolo",
         "master.vu": "outputStage.consoleMaster",

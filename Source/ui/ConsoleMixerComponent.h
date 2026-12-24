@@ -2,6 +2,7 @@
 
 #include "app/PlayerController.h"
 #include "OutputStageComponent.h"
+#include "RackIconButton.h"
 #include "SkinScrollViewport.h"
 #include "skin/SkinTokenStore.h"
 
@@ -9,7 +10,7 @@ class ConsoleStripComponent;
 class SpeakerRoomComponent;
 namespace SignalPath { struct Overview; }
 
-class ConsoleMixerComponent final : public juce::Component
+class ConsoleMixerComponent final : public juce::Component, private juce::ScrollBar::Listener
 {
   public:
     explicit ConsoleMixerComponent (PlayerController&);
@@ -52,14 +53,19 @@ class ConsoleMixerComponent final : public juce::Component
     juce::PopupMenu audioTrackMenu();
     juce::PopupMenu channelResetMenu (const ConsoleChannelId&);
     void setDetailedRacks (bool);
+    void revealInsert (const ConsoleChannelId&, int slotId);
+    void setMasterMeterMode (OutputStageComponent::MeterMode);
     OutputStageComponent& masterMeter ()
     {
         return masterVu;
     }
     void attachRoom (SpeakerRoomComponent&);
     std::function<void()> onViewChanged;
-    std::function<void (const ConsoleChannelId&, bool expandEq)> onSelect;
+    enum class Section { none, preamp, inserts, equalizer };
+    std::function<void (const ConsoleChannelId&, Section)> onSelect;
     std::function<void (const ConsoleChannelId&, int slotId)> onOpenInsert;
+    std::function<void (const ConsoleChannelId&, int slotId)> onFloatInsert;
+    std::function<bool (const ConsoleChannelId&, int slotId)> isEditingInsert;
     std::function<void (const ConsoleChannelId&, int replaceSlot)> onAddInsert;
     std::function<void (const juce::String&)> onError;
     std::function<void ()> onChanged;
@@ -69,19 +75,44 @@ class ConsoleMixerComponent final : public juce::Component
     class Route;
     class InputBank;
     class SourcePanel;
+    class ChannelJump;
+    class StageButton : public juce::TextButton
+    {
+      public:
+        using juce::TextButton::TextButton;
+        void paintButton (juce::Graphics&, bool over, bool down) override;
+        ConsoleMixerComponent* header = nullptr;
+        juce::String shortened, stage;
+    };
     enum class Bank { source, input, output };
     Bank bankView = Bank::output;
     void changed (juce::Result);
     void showBank (Bank);
+    void openRoom (juce::Button&);
     void updateView();
     void refreshInputs();
     void revealSelection();
     void refreshMasterView();
+    void scrollBarMoved (juce::ScrollBar*, double) override;
+    void pageChannels (int direction);
+    void updatePage();
+    void setInsertTiles (bool);
+    void layoutGutter();
+    void layoutNavigation (juce::Rectangle<int>);
+    juce::Rectangle<int> rowLabels;
+    juce::String outputDestination;
+    juce::TextButton previousPage, nextPage;
+    juce::Label channelRange;
+    RackIconButton insertNames { "Plug-in names" }, insertIcons { "Compact icons" };
+    std::vector<std::unique_ptr<ChannelJump>> jumps;
+    bool insertTiles = false, narrowStrips = false;
+    int stripWidth = 0, masterWidth = 0;
+    int pageSize = 1;
     ConsoleChannelId lastSelection;
     juce::Colour ink (const char* token, juce::Colour fallback) const;
     PlayerController& controller;
     OutputLayout layout = OutputLayout::stereo;
-    bool detailedRacks = false;
+    bool detailedRacks = false, preampAdjusted = false, verticalMasterMeters = false, loudness = false;
     double rate = 48000;
     juce::TextButton sourceView { "Source" }, inputView { "Input" }, spatialView { "Spatial" }, outputView { "Mixer" };
     juce::Component* viewBar = nullptr;

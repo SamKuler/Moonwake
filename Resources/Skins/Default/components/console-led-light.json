@@ -4,40 +4,18 @@
   "layers": [
     {
       "id": "well",
-      "type": "rect",
+      "type": "roundedRect",
       "frame": {
         "anchor": "bounds"
       },
       "fill": {
-        "$ref": "colors.listening.strip.well"
-      }
-    },
-    {
-      "id": "nominal-unlit",
-      "type": "rect",
-      "frame": {
-        "x": 0,
-        "y": {
-          "$expr": "bounds.height * (1 - 0.6461133)"
-        },
-        "width": {
-          "$expr": "bounds.width"
-        },
-        "height": {
-          "$expr": "bounds.height * (0.6461133 - 0)"
-        }
+        "$ref": "colors.console.light.sink"
       },
-      "fill": {
-        "$ref": "colors.console.eqLightPeak2"
-      },
-      "opacity": 0.05
+      "radius": 2
     },
     {
       "id": "nominal",
       "type": "rect",
-      "visible": {
-        "$expr": "value.normalized > 0"
-      },
       "frame": {
         "x": 0,
         "y": {
@@ -51,35 +29,15 @@
         }
       },
       "fill": {
-        "$ref": "colors.console.eqLightPeak2"
+        "$ref": "colors.console.light.go"
+      },
+      "visible": {
+        "$expr": "value.normalized > 0"
       }
-    },
-    {
-      "id": "warn-unlit",
-      "type": "rect",
-      "frame": {
-        "x": 0,
-        "y": {
-          "$expr": "bounds.height * (1 - 0.8126519)"
-        },
-        "width": {
-          "$expr": "bounds.width"
-        },
-        "height": {
-          "$expr": "bounds.height * (0.8126519 - 0.6461133)"
-        }
-      },
-      "fill": {
-        "$ref": "colors.console.eqLightPeak1"
-      },
-      "opacity": 0.05
     },
     {
       "id": "warn",
       "type": "rect",
-      "visible": {
-        "$expr": "value.normalized > 0.6461133"
-      },
       "frame": {
         "x": 0,
         "y": {
@@ -93,35 +51,15 @@
         }
       },
       "fill": {
-        "$ref": "colors.console.eqLightPeak1"
+        "$ref": "colors.console.light.warn"
+      },
+      "visible": {
+        "$expr": "value.normalized > 0.6461133"
       }
-    },
-    {
-      "id": "clip-unlit",
-      "type": "rect",
-      "frame": {
-        "x": 0,
-        "y": {
-          "$expr": "bounds.height * (1 - 1)"
-        },
-        "width": {
-          "$expr": "bounds.width"
-        },
-        "height": {
-          "$expr": "bounds.height * (1 - 0.8126519)"
-        }
-      },
-      "fill": {
-        "$ref": "colors.console.eqLightLowShelf"
-      },
-      "opacity": 0.05
     },
     {
       "id": "clip",
       "type": "rect",
-      "visible": {
-        "$expr": "value.normalized > 0.8126519"
-      },
       "frame": {
         "x": 0,
         "y": {
@@ -135,7 +73,10 @@
         }
       },
       "fill": {
-        "$ref": "colors.console.eqLightLowShelf"
+        "$ref": "colors.console.light.clip"
+      },
+      "visible": {
+        "$expr": "value.normalized > 0.8126519"
       }
     }
   ]

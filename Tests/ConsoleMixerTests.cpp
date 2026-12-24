@@ -18,6 +18,12 @@
 
 namespace
 {
+juce::Button* signalStage (juce::Component& views, const juce::String& name)
+{
+    auto* path = views.findChildWithID ("console.path");
+    return path ? dynamic_cast<juce::Button*> (path->findChildWithID ("console.path." + name)) : nullptr;
+}
+
 class OfflineNowPlayingBridge final : public NowPlayingBridge
 {
 public:
@@ -285,7 +291,7 @@ class ConsoleMixerTests final : public juce::UnitTest
             main.updateStatus();
         }
 
-        beginTest ("Compact channels keep access to the rack and expose changed input settings");
+        beginTest ("Compact channels keep the preamp and insert actions aligned as settings change");
         main.setSize (1240, 800);
         main.finishPresentationAnimations();
         const auto childOf = [] (const juce::Component& parent, const juce::String& title) -> juce::Component*
@@ -300,11 +306,19 @@ class ConsoleMixerTests final : public juce::UnitTest
         auto* send = childOf (*left, "Add send");
         expect (input && menu && insert && send);
         if (!input || !menu || !insert || !send) return;
-        expect (placed (*menu) && !placed (*input) && !placed (*insert) && !placed (*send));
+        expect (placed (*menu) && placed (*input) && placed (*insert) && !placed (*send));
+        auto* masterInsert = dynamic_cast<juce::TextButton*> (childOf (*master, "Add insert"));
+        expect (masterInsert && placed (*masterInsert));
+        if (!masterInsert) return;
+        player.setConsoleRackVisibility (true, true, false, true, true);
+        main.refreshConsole();
+        expect (!placed (*insert) && !placed (*masterInsert));
+        player.setConsoleRackVisibility (true, true, true, true, true);
+        main.refreshConsole();
         const auto revision = player.getStateRevision();
         main.consoleMixer.setDetailedRacks (true);
         expect (placed (*input) && placed (*insert) && placed (*send) && placed (*menu));
-        expect (!insert->getBounds().intersects (send->getBounds()));
+        expect (input->getBottom() <= insert->getY() && insert->getBottom() <= send->getY());
         main.consoleMixer.setDetailedRacks (false);
         expect (player.getStateRevision() == revision);
         expect (player.setChannelPre ("speaker.L", -2.0f, false).wasOk());
@@ -312,8 +326,8 @@ class ConsoleMixerTests final : public juce::UnitTest
         expect (placed (*input) && placed (*menu));
         expect (player.setChannelPre ("speaker.L", 0.0f, false).wasOk());
         main.refreshConsole();
-        expect (!placed (*input));
-        beginTest ("Every physical output fits beside Master, with aligned faders and a movable inspector");
+        expect (placed (*input));
+        beginTest ("Output banks scroll beside Master with aligned faders and a right-hand inspector");
         const auto boundsInMain = [&] (const juce::Component& part)
         {
             return main.getLocalArea (&part, part.getLocalBounds());
@@ -336,19 +350,18 @@ class ConsoleMixerTests final : public juce::UnitTest
             for (int width : {1040, 1127, 1240})
             {
                 main.setSize (width, width == 1040 ? 700 : 800);
-                main.selectConsoleStrip ("speaker.L", true);
+                main.selectConsoleStrip ("speaker.L", ConsoleMixerComponent::Section::equalizer);
                 main.finishPresentationAnimations();
                 const auto bank = boundsInMain (main.consoleMixer);
                 const auto editor = boundsInMain (main.consoleInspector);
+                expect (bank.getRight() <= editor.getX() && editor.getHeight() == bank.getHeight());
+                expect (editor.getWidth() >= 340, editor.toString());
                 if (layout == OutputLayout::stereo)
-                {
-                    expect (editor.getRight() <= bank.getX() && editor.getHeight() == bank.getHeight());
-                    expect (faderArea (*left).getHeight() > bank.getHeight() / 2 - 10, "Fader travel: " + faderArea (*left).toString());
-                    auto* source = main.consoleViews.findChildWithID ("console.sourceView");
-                    expect (source && placed (*source) && boundsInMain (*source).getBottom() <= bank.getY());
-                }
-                else
-                    expect (editor.getY() >= bank.getBottom());
+                    expect (faderArea (*left).getHeight() >= bank.getHeight() * 2 / 5, faderArea (*left).toString());
+                auto* source = signalStage (main.consoleViews, "source");
+                expect (source && placed (*source) && boundsInMain (*source).getBottom() <= bank.getY());
+                if (layout == OutputLayout::stereo && width != 1127)
+                    saveImage ("inspector-right-" + juce::String (width) + ".png");
                 const auto verifyStrip = [&] (const ConsoleStripComponent& strip)
                 {
                     std::vector<juce::Rectangle<int>> occupied;
@@ -370,7 +383,10 @@ class ConsoleMixerTests final : public juce::UnitTest
                             expect (style.has_value(), button.getTitle());
                             if (!style) continue;
                             const auto labelWidth = juce::GlyphArrangement::getStringWidth (style->font, button.getButtonText());
-                            expect (labelWidth > 0 && labelWidth <= style->bounds.getWidth(), button.getTitle());
+                            if (button.getButtonText().isEmpty())
+                                expect (child == insert && button.getWidth() >= 18 && button.getHeight() >= 18, button.getBounds().toString());
+                            else
+                                expect (labelWidth > 0 && labelWidth <= style->bounds.getWidth(), button.getTitle());
                         }
                     }
                 };
@@ -379,8 +395,14 @@ class ConsoleMixerTests final : public juce::UnitTest
                     const auto visibleBank = boundsInMain (main.consoleMixer);
                     const auto masterArea = boundsInMain (*master);
                     const auto reference = faderArea (*master);
+                    expect (placed (*masterInsert) && boundsInMain (*masterInsert).getBottom() <= reference.getY());
+                    expectEquals (boundsInMain (*masterInsert).getY(), boundsInMain (*insert).getY());
                     verifyStrip (*master);
-                    int edge = visibleBank.getX();
+                    const auto* viewport = left->findParentComponentOfClass<juce::Viewport>();
+                    expect (viewport != nullptr);
+                    if (!viewport) return;
+                    const auto visibleStrips = boundsInMain (*viewport);
+                    int edge = visibleStrips.getX();
                     for (auto speaker : toAudioChannelSet (layout).getChannelTypes())
                     {
                         auto* strip = findStrip (findStrip, main.consoleMixer, consoleSpeakerId (speaker));
@@ -389,8 +411,9 @@ class ConsoleMixerTests final : public juce::UnitTest
                         verifyStrip (*strip);
                         const auto rail = boundsInMain (*strip);
                         const auto fader = faderArea (*strip);
+                        if (!visibleStrips.intersects (rail)) continue;
                         expect (rail.getX() >= edge && rail.getRight() <= masterArea.getX());
-                        expect (visibleBank.contains (rail) && rail.contains (fader) && fader.getWidth() >= 22);
+                        expect (visibleStrips.contains (rail) && rail.contains (fader) && fader.getWidth() >= 22);
                         expect (fader.getY() == reference.getY() && fader.getHeight() == reference.getHeight());
                         edge = rail.getRight();
                     }
@@ -400,22 +423,20 @@ class ConsoleMixerTests final : public juce::UnitTest
                 main.consoleMixer.setDetailedRacks (true);
                 verifyBank();
                 main.consoleMixer.setDetailedRacks (false);
-                if (layout != OutputLayout::stereo)
-                {
-                    const int shortHeight = faderArea (*left).getHeight();
-                    player.setConsoleInspectorExpanded (false);
-                    main.refreshConsole();
-                    main.finishPresentationAnimations();
-                    verifyBank();
-                    expect (faderArea (*left).getHeight() > shortHeight + 50);
-                    expectEquals (main.consoleInspector.getHeight(), 32);
-                }
+                player.setConsoleInspectorExpanded (false);
+                main.refreshConsole();
+                main.finishPresentationAnimations();
+                verifyBank();
+                expect (main.consoleMixer.getWidth() > bank.getWidth() && main.consoleMixer.getHeight() == bank.getHeight());
+                expectEquals (main.consoleInspector.getWidth(), 36);
+                if (layout == OutputLayout::stereo && width == 1240) saveImage ("inspector-right-collapsed.png");
+                main.selectConsoleStrip ("speaker.L", ConsoleMixerComponent::Section::equalizer);
             }
         }
         beginTest ("Malformed fader edits keep the last valid gain");
         juce::Label* gain = nullptr;
         for (auto* control : left->getChildren())
-            if (auto* label = dynamic_cast<juce::Label*> (control); label && label->isEditable())
+            if (auto* label = dynamic_cast<juce::Label*> (control); label && label->isEditable() && label->getTitle() == "Fader gain in dB")
                 gain = label;
         expect (gain != nullptr);
         if (gain)
@@ -457,6 +478,20 @@ class ConsoleMixerTests final : public juce::UnitTest
         expect (player.setOutputLayout (OutputLayout::nineOneSix).isEmpty());
         main.updateTransportState();
         const auto masterPosition = boundsInMain (*master);
+        auto* nextBank = dynamic_cast<juce::Button*> (main.consoleMixer.findChildWithID ("console.nextPage"));
+        auto* previousBank = dynamic_cast<juce::Button*> (main.consoleMixer.findChildWithID ("console.previousPage"));
+        auto* bankView = left->findParentComponentOfClass<juce::Viewport>();
+        expect (bankView && nextBank && previousBank && placed (*nextBank) && placed (*previousBank));
+        if (!bankView || !nextBank || !previousBank) return;
+        const auto firstPage = bankView->getViewArea();
+        nextBank->onClick();
+        main.refreshConsole();
+        expectEquals (bankView->getViewArea().getX(), firstPage.getRight() + 3);
+        expect (boundsInMain (*master) == masterPosition && previousBank->isEnabled());
+        previousBank->onClick();
+        expect (bankView->getViewArea() == firstPage);
+        main.consoleMixer.setDetailedRacks (true);
+        const auto detailedPosition = boundsInMain (*master);
         auto* map = dynamic_cast<juce::Button*> (master->findChildWithID ("master.map"));
         auto* groups = dynamic_cast<juce::Button*> (master->findChildWithID ("master.groups"));
         expect (map && groups && placed (*map) && placed (*groups));
@@ -470,26 +505,27 @@ class ConsoleMixerTests final : public juce::UnitTest
         expect (player.getStateRevision() == beforeViewChange);
         expectEquals (audio->callbackAttachments, attachments);
         const auto lastId = consoleSpeakerId (toAudioChannelSet (OutputLayout::nineOneSix).getChannelTypes().getLast());
-        main.selectConsoleStrip (lastId, false);
+        main.selectConsoleStrip (lastId);
         main.finishPresentationAnimations();
         auto* last = findStrip (findStrip, main.consoleMixer, lastId);
-        expect (last && boundsInMain (*last).getRight() <= masterPosition.getX()
+        expect (last && boundsInMain (*last).getRight() <= detailedPosition.getX()
                 && boundsInMain (main.consoleMixer).contains (boundsInMain (*last)));
-        expect (boundsInMain (*master) == masterPosition);
+        expect (boundsInMain (*master) == detailedPosition);
         expect (groups->getToggleState());
         auto& meter = main.consoleMixer.masterMeter();
         map->triggerClick();
         expect (wait ([&] { return map->getToggleState() && ! groups->getToggleState(); }));
 
+        main.consoleMixer.setDetailedRacks (false);
         beginTest ("Spatial replaces the strip bank and inspector while keeping the mixer tabs and transport accessible");
         auto& room = main.speakerRoom;
-        auto* sourceButton = dynamic_cast<juce::Button*> (main.consoleViews.findChildWithID ("console.sourceView"));
+        auto* sourceButton = signalStage (main.consoleViews, "source");
         auto* sourceControls = main.consoleMixer.findChildWithID ("console.source");
         expect (sourceButton && sourceControls);
         if (! sourceButton || ! sourceControls) return;
-        auto* inputButton = dynamic_cast<juce::Button*> (main.consoleViews.findChildWithID ("console.input"));
-        auto* spatialButton = dynamic_cast<juce::Button*> (main.consoleViews.findChildWithID ("console.spatial"));
-        auto* outputButton = dynamic_cast<juce::Button*> (main.consoleViews.findChildWithID ("console.output"));
+        auto* inputButton = signalStage (main.consoleViews, "input");
+        auto* spatialButton = signalStage (main.consoleViews, "spatial");
+        auto* outputButton = signalStage (main.consoleViews, "mixer");
         auto* inputs = left->getParentComponent()->findChildWithID ("console.inputs");
         expect (inputButton && spatialButton && outputButton && inputs);
         if (! inputButton || ! spatialButton || ! outputButton || ! inputs) return;
@@ -505,6 +541,10 @@ class ConsoleMixerTests final : public juce::UnitTest
             for (auto* tab : { sourceButton, inputButton, spatialButton, outputButton })
             {
                 expect (placed (*tab) && tab->isEnabled() && hitCentre (*tab), tab->getComponentID());
+                const auto bar = boundsInMain (main.consoleViews);
+                for (const auto y : { bar.getY() + bar.getHeight() / 4, bar.getBottom() - bar.getHeight() / 4 })
+                    expect (main.getComponentAt (boundsInMain (*tab).getCentreX(), y) == tab,
+                            tab->getComponentID() + " title and status share one hit target");
                 expect (tab->getToggleState() == (tab == selected), tab->getComponentID());
                 expect (tab->getX() >= previousRight && tab->getExplicitFocusOrder() > previousOrder,
                         tab->getComponentID());
@@ -518,7 +558,8 @@ class ConsoleMixerTests final : public juce::UnitTest
             if (selected == outputButton)
             {
                 expect (hitCentre (main.addConsoleChannel) && hitCentre (main.consoleRacks));
-                expectEquals (boundsInMain (main.consoleRacks).getCentreY(), boundsInMain (*outputButton).getCentreY());
+                expect (boundsInMain (*outputButton).getBottom() <= boundsInMain (main.consoleRacks).getY());
+                expectEquals (boundsInMain (main.consoleRacks).getCentreY(), boundsInMain (main.addConsoleChannel).getCentreY());
             }
             const auto spatial = selected == spatialButton;
             const auto source = selected == sourceButton;
@@ -535,7 +576,9 @@ class ConsoleMixerTests final : public juce::UnitTest
             {
                 expect (room.getParentComponent() == &main.consoleMixer && ! room.isCurrentlyModal());
                 const auto area = main.consoleMixer.getLocalBounds();
-                expect (room.getBounds() == area);
+                expect (room.getBounds() == area.withTrimmedTop (room.getY())
+                        && boundsInMain (room).getY() >= boundsInMain (main.meterModeBox).getBottom(),
+                        "Spatial should fill the space below the meter controls");
                 expect (! boundsInMain (room).intersects (boundsInMain (main.playPauseButton)));
                 expect (placed (main.playPauseButton) && hitCentre (main.playPauseButton));
             }
@@ -1130,7 +1173,7 @@ class ConsoleMixerTests final : public juce::UnitTest
         selectView (outputButton);
         expect (player.getConsoleState().inspectorExpanded == mixerInspectorOpen,
                 "Switching the input, layout and Spatial tools preserves the Mixer inspector");
-        beginTest ("Virtual buses share a bottom inspector and leave the speaker faders in place");
+        beginTest ("Virtual buses share the right inspector and preserve fader travel");
         const auto group = player.createVirtualChannel (ConsoleBusRole::group, ConsoleBusFormat::stereo, "Mix Bus");
         const auto aux = player.createVirtualChannel (ConsoleBusRole::aux, ConsoleBusFormat::stereo, "Plate");
         expect (group.isNotEmpty () && aux.isNotEmpty ());
@@ -1138,21 +1181,20 @@ class ConsoleMixerTests final : public juce::UnitTest
             player.addChannelSend ("speaker.L", {juce::Uuid ().toString (), aux, -12.0f, ConsoleSendTap::preFader})
                 .wasOk ());
         expect (player.setChannelOutputRoute ("speaker.R", {group}).wasOk ());
-        main.selectConsoleStrip ("speaker.L", true);
+        main.selectConsoleStrip ("speaker.L", ConsoleMixerComponent::Section::equalizer);
         main.refreshConsole ();
         main.finishPresentationAnimations();
         expect (main.consoleMixer.getLocalArea (master, master->getLocalBounds ()).getRight () ==
                 main.consoleMixer.getWidth ());
-        expect (main.getLocalArea (&main.consoleMixer, main.consoleMixer.getLocalBounds ()).getBottom () <=
-                main.getLocalArea (&main.consoleInspector, main.consoleInspector.getLocalBounds ()).getY ());
-        const int expanded = main.consoleMixer.getHeight ();
+        expect (boundsInMain (main.consoleMixer).getRight() <= boundsInMain (main.consoleInspector).getX());
+        const auto expanded = boundsInMain (main.consoleMixer);
         player.setConsoleInspectorExpanded (false);
         main.resized ();
         main.finishPresentationAnimations ();
-        expect (main.consoleMixer.getHeight () > expanded);
-        expectEquals (main.consoleInspector.getHeight (), 32);
+        expect (main.consoleMixer.getWidth() > expanded.getWidth() && main.consoleMixer.getHeight() == expanded.getHeight());
+        expectEquals (main.consoleInspector.getWidth(), 36);
         saveImage ("inspector-collapsed.png");
-        main.selectConsoleStrip ("speaker.L", true);
+        main.selectConsoleStrip ("speaker.L", ConsoleMixerComponent::Section::equalizer);
 
         beginTest ("Offscreen console renders actual PCM clipping, bypass, solo-safe and selectable docked effects");
         const auto capture = [&] (const juce::String& state)
@@ -1252,18 +1294,28 @@ class ConsoleMixerTests final : public juce::UnitTest
             juce::MessageManager::getInstance ()->runDispatchLoopUntil (2);
         }
         expect (player.getConsoleMeter ("speaker.L").clipped);
-        main.selectConsoleStrip ("speaker.L", true);
+        main.selectConsoleStrip ("speaker.L", ConsoleMixerComponent::Section::equalizer);
         main.updateTransportState ();
         main.consoleMixer.refreshMeters ();
         expect (player.areAllEffectsBypassed() && main.bypassAllEffectsButton.getToggleState());
         capture ("active");
+        main.meterModeBox.setSelectedId (3, juce::sendNotificationSync);
+        main.finishPresentationAnimations();
+        expect (boundsInMain (meter).getBottom() <= faderArea (*master).getY());
+        expect (faderArea (*master).getY() == faderArea (*left).getY());
+        saveImage ("master-loudness.png");
+        main.meterModeBox.setSelectedId (1, juce::sendNotificationSync);
+        main.finishPresentationAnimations();
+        saveImage ("master-peak.png");
+        main.meterModeBox.setSelectedId (2, juce::sendNotificationSync);
+        main.finishPresentationAnimations();
 
         beginTest ("Input meters keep the original PCM levels when an output clips and another is muted");
         const auto masterBounds = boundsInMain (*master);
         const auto beforeInputs = player.getStateRevision();
         auto beforeAttachments = audio->callbackAttachments;
         selectView (inputButton);
-        expect (boundsInMain (*master).getRight() == masterBounds.getRight() && placed (meter));
+        expect (boundsInMain (*master).getRight() == boundsInMain (main.consoleMixer).getRight() && placed (meter));
         expect (boundsInMain (*master).getHeight() >= masterBounds.getHeight());
         expect (meter.outputLayout() == OutputLayout::stereo);
         expectWithinAbsoluteError (frame.getMagnitude (1, 0, frame.getNumSamples()), 0.0f, 0.001f);
@@ -2141,7 +2193,7 @@ class ConsoleMixerTests final : public juce::UnitTest
         expect (main.usesIntegratedTitleBar());
         checkHeader ("settings.title", "settings.close");
         main.setWorkspaceMode (WorkspaceMode::studio);
-        checkHeader ("nowPlaying.eyebrow", "workspace.listening");
+        checkHeader ("app.brand.title", "workspace.listening");
         main.effectsDrawerOpen = true;
         main.resized();
         checkHeader ("effects.title", "effects.outputLayout");
@@ -2432,7 +2484,7 @@ class ConsoleMixerTests final : public juce::UnitTest
         expect (wait ([&] { return player.getInputVisualiser().snapshot().channelLabels.size() == 5; }));
         player.getInputVisualiser().setActive (false);
         click ("console.path.input");
-        expect (button ("console.input")->getToggleState());
+        expect (button ("console.path.input")->getToggleState());
         capture ("input");
         expect (find (find, main, "source.L") && ! find (find, main, "source.LFE"));
         const auto bed = player.getObjectScene().bed;
@@ -2448,7 +2500,7 @@ class ConsoleMixerTests final : public juce::UnitTest
                 expectWithinAbsoluteError (value->getText().getFloatValue(), juce::Decibels::gainToDecibels (plane.peak), .06f);
             }
         capture ("bed");
-        click ("console.sourceView");
+        click ("console.path.source");
         const auto time = player.getCurrentPositionSeconds();
         click ("source.channels");
         if (! ready()) return;
@@ -2697,7 +2749,7 @@ class ConsoleMixerTests final : public juce::UnitTest
             return scene.editable && scene.points.size() == 2;
         };
         if (! wait (ready)) { expect (false, player.getLastStatusMessage()); return; }
-        auto* input = dynamic_cast<juce::Button*> (main.consoleViews.findChildWithID ("console.input"));
+        auto* input = signalStage (main.consoleViews, "input");
         if (! input) { expect (false); return; }
         input->triggerClick();
         juce::MessageManager::getInstance()->runDispatchLoopUntil (80);
@@ -2727,7 +2779,7 @@ class ConsoleMixerTests final : public juce::UnitTest
             }
         }
         saveImage ("input-objects.png");
-        auto* spatial = dynamic_cast<juce::Button*> (main.consoleViews.findChildWithID ("console.spatial"));
+        auto* spatial = signalStage (main.consoleViews, "spatial");
         if (! spatial) { expect (false); return; }
         spatial->triggerClick();
         expect (wait ([&] { return room.isVisible(); }));

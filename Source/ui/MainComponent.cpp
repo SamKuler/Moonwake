@@ -1331,17 +1331,28 @@ MainComponent::MainComponent (std::unique_ptr<IAudioDeviceBackend> device, std::
     consoleMixer.onDevice = [this] { showSettings (SettingsSection::audio); };
     consoleMixer.onSignalPath = [this] (juce::Component& link) { showSignalPath (link); };
     consoleMixer.onViewChanged = [this] { if (consoleMixer.isVisible()) resized(); };
-    consoleMixer.onSelect = [this] (const auto& id, bool expand) { selectConsoleStrip (id, expand); };
+    consoleMixer.onSelect = [this] (const auto& id, auto section) { selectConsoleStrip (id, section); };
     consoleMixer.onAddInsert = [this] (const auto& id, int slot) { openConsoleBrowser (id, slot); };
     consoleInspector.onAddInsert = [this] (const auto& id) { openConsoleBrowser (id, 0); };
+    consoleInspector.onInsertSelectionChanged = [this] { consoleMixer.repaint(); };
+    consoleMixer.isEditingInsert = [this] (const auto& id, int slot)
+    {
+        return consoleInspector.isEditingInsert (id, slot);
+    };
     consoleInspector.onReplaceInsert = consoleMixer.onAddInsert;
     consoleInspector.onCreateInsertEditor = [this] (const auto& id, int slot)
     {
         return makeConsoleInsertParameters (controller, consoleInspector, id, slot);
     };
-    consoleMixer.onOpenInsert = consoleInspector.onOpenInsert = [this] (const auto& id, int slot)
+    consoleMixer.onOpenInsert = [this] (const auto& id, int slot)
     {
-        selectConsoleStrip (id, false);
+        if (! consoleInspector.isVisible()) return consoleMixer.onFloatInsert (id, slot);
+        selectConsoleStrip (id);
+        consoleInspector.editInsert (slot);
+    };
+    consoleMixer.onFloatInsert = consoleInspector.onOpenInsert = [this] (const auto& id, int slot)
+    {
+        selectConsoleStrip (id);
         for (const auto& row : effectRows)
             if (row->matches (id, slot)) { row->showEditorWindow(); break; }
     };
@@ -1369,7 +1380,7 @@ MainComponent::MainComponent (std::unique_ptr<IAudioDeviceBackend> device, std::
     {
         const auto index = effectsChannel.getSelectedId()-1;
         if (juce::isPositiveAndBelow (index, static_cast<int> (selectableChannels.size())))
-            selectConsoleStrip (selectableChannels[static_cast<size_t>(index)], false);
+            selectConsoleStrip (selectableChannels[static_cast<size_t>(index)]);
     };
     for (auto* component : std::array<juce::Component*,5> {&consoleMixer,&consoleInspector,&addConsoleChannel,&consoleRacks,&effectsChannel})
         addChildComponent (*component);
@@ -3648,18 +3659,20 @@ void MainComponent::refreshPlugins()
     addEffectButton.setEnabled (canInsertEffect());
 }
 
-void MainComponent::selectConsoleStrip (const ConsoleChannelId& id, bool expand)
+void MainComponent::selectConsoleStrip (const ConsoleChannelId& id, ConsoleMixerComponent::Section section)
 {
     if (! controller.selectConsoleChannel (id)) return;
     if (effectsBrowserOpen && browserChannel != id) setEffectsBrowserOpen (false);
-    if (expand) consoleInspector.showEqualizer();
+    if (section == ConsoleMixerComponent::Section::preamp) consoleInspector.showPreamp();
+    if (section == ConsoleMixerComponent::Section::inserts) consoleInspector.showInserts();
+    if (section == ConsoleMixerComponent::Section::equalizer) consoleInspector.showEqualizer();
     refreshConsole(); refreshChangedEffects(); refreshPresetControls();
 }
 
 void MainComponent::openConsoleBrowser (const ConsoleChannelId& id, int replaceSlot)
 {
     if (! controller.getConsoleState().findChannel (id)) return;
-    selectConsoleStrip (id, false);
+    selectConsoleStrip (id);
     browserChannel = id;
     browserReplaceSlot = replaceSlot;
     addEffectButton.setButtonText (replaceSlot ? "Replace insert" : "Add effect");
@@ -3680,6 +3693,7 @@ void MainComponent::refreshConsole()
             resized();
             return;
         }
+        mixLabel.setText (consoleViews.getHeight() >= ConsoleLayout::sideHeader ? "Layout" : "Mix", juce::dontSendNotification);
         consoleMixer.setViewBar (consoleViews);
         consoleMixer.refresh (state.outputLayout, state.audioSampleRate);
     }
@@ -3869,7 +3883,7 @@ void MainComponent::updateOutputView()
     {
         const auto mode = static_cast<OutputStageComponent::MeterMode> (meterModeBox.getSelectedId() - 1);
         outputStage.setMeterMode (mode);
-        consoleMixer.masterMeter().setMeterMode (mode);
+        consoleMixer.setMasterMeterMode (mode);
     }
     updateOutputResetButton();
 }
@@ -4391,7 +4405,7 @@ void MainComponent::updateTransportState()
                                state.availableOutputChannels, state.outputPeakLevels, format);
             masterVu.setMeterReadings (meterReadings);
             masterVu.setVuReferenceDb (controller.getVuReferenceDb());
-            masterVu.setMeterMode (static_cast<OutputStageComponent::MeterMode> (juce::jlimit (1,3,meterModeBox.getSelectedId())-1));
+            consoleMixer.setMasterMeterMode (static_cast<OutputStageComponent::MeterMode> (juce::jlimit (1,3,meterModeBox.getSelectedId())-1));
         }
         refreshConsole();
         if (consoleMixer.isVisible() && speakerRoom.isVisible()) speakerRoom.refreshMeters();

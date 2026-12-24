@@ -116,7 +116,7 @@ WebDAV 连接需填写 **Name** 和 **Server URL**。用 **Test connection** 测
 
 **Signal Path → Reset stage** 列出当前改过的环节。带箭头的项目会先展开子菜单，选中具体操作后才会生效。按 Esc 可退出。重置播放速度会回到原速，保留另一台设备的微调。重置空间处理会恢复渲染、听者和运动参数，清除当前轨迹，保留已命名的轨迹。扬声器摆位、声道映射和 HRTF 配置会保留。只想恢复声源摆位并保留轨迹时，选择 **Spatial → Reset source**。重置采样率策略后沿用系统当前采样率，音源与设备采样率仍可能不同。
 
-在 **Studio B → Mixer** 中打开目标通道标题旁的 **… → Reset channel**，也可以右键点击通道名。**Racks** 管理各通道显示的控件。点击 **Inserts** 旁的面板图标，可收起或打开通道检查器。在 Signal Path 的 **Reset stage** 中也能通过 **Channel strips** 和 **Master** 进入。
+在 **Studio B → Mixer** 中打开目标通道标题旁的 **… → Reset channel**，也可以右键点击通道名。**View** 管理各通道显示的控件。选中通道后，右侧检查器依次显示 **Pre**、**Inserts** 和 **EQ**。点击模块标题可单独折叠或展开，点击通道名称左侧的面板图标可收起整个检查器。在 Signal Path 的 **Reset stage** 中也能通过 **Channel strips** 和 **Master** 进入。
 
 - **Reset strip & EQ** 恢复前级增益、极性、均衡、推子、静音和独奏设置，保留插件、发送和输出路由。辅助总线恢复 Solo Safe。
 - **Reset EQ only** 只恢复该通道的均衡设置。
@@ -148,7 +148,7 @@ DoP 需要独立空闲的 DAC，普通输出、系统默认播放和提示音应
 
 在 **Studio B → Spatial → Monitor** 选择 **Before Mix** 或 **After Mix → Moonwake**，在 **HRTF profile** 菜单选择 **Import SOFA…**，导入个人双耳响应。菜单保留已安装的配置和内置 **MIT KEMAR**。支持单一测量距离、居中直立听者的双耳 SimpleFreeFieldHRIR，采样率范围 22.05–192 kHz，文件最大 64 MiB。渲染时采用 44.1 kHz、128 抽头响应并保留双耳到达时间差，较长的响应尾部会截短。
 
-在 **Studio B** 顶栏，**Mix** 决定混音台和 Master 插件的声道布局，旁边的 **Speakers** 或 **Headphones** 显示当前监听方式。点击右侧的选项可选择直出、耳机渲染的位置和引擎。这里控制音频处理，实际输出设备在 **Settings → Audio** 选择。**Source** 控制播放源，**Input** 显示源声道，**Spatial** 展示声场，**Mixer** 提供各声道的混音控制。添加 Group、Aux 和调整 **Racks** 显示内容时，先切到 **Mixer**。
+在 **Studio B** 的信号链工具栏中，**Layout** 决定混音台和 Master 插件的声道布局，旁边的 **Speakers** 或 **Headphones** 显示当前监听方式。点击右侧的选项可选择直出、耳机渲染的位置和引擎。这里控制音频处理，实际输出设备在 **Settings → Audio** 选择。**Source** 控制播放源，**Input** 显示源声道，**Spatial** 展示声场，**Mixer** 提供各声道的混音控制。添加 Group、Aux 和调整 **View** 显示内容时，先切到 **Mixer**。
 
 四个标签右侧是单行信号链。间隔点分开音源格式与输入声道，箭头指示处理顺序。**Before Mix** 在进入混音台前渲染耳机信号，**After Mix** 在 Master 之后渲染。启用的耳机 EQ 或音箱校准会列在末尾。悬停在各环节上，可查看采样率、JOC 对象数或插入效果状态。
 

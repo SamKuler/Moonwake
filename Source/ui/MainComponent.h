@@ -130,7 +130,7 @@ private:
     MainComponent (std::unique_ptr<IAudioDeviceBackend>, std::unique_ptr<NowPlayingBridge>);
     class EffectSlotRow;
     void refreshConsole();
-    void selectConsoleStrip (const ConsoleChannelId&, bool expand);
+    void selectConsoleStrip (const ConsoleChannelId&, ConsoleMixerComponent::Section = ConsoleMixerComponent::Section::none);
     void openConsoleBrowser (const ConsoleChannelId&, int replaceSlot);
 
     void timerCallback (int timerID) override;
@@ -480,7 +480,7 @@ private:
     ConsoleMixerComponent consoleMixer { controller };
     SpeakerRoomComponent speakerRoom { consoleMixer };
     ConsoleInspectorComponent consoleInspector { controller };
-    juce::TextButton addConsoleChannel { "Channel" }, consoleRacks { "Racks" };
+    juce::TextButton addConsoleChannel { "Channel" }, consoleRacks { "View" };
     juce::ComboBox effectsChannel;
     OutputCalibrationComponent outputCalibration;
     LyricsComponent lyricsView;
