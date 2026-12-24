@@ -16,6 +16,7 @@
 #include "OutputStageComponent.h"
 #include "OutputMixerComponent.h"
 #include "ConsoleMixerComponent.h"
+#include "ConsolePalette.h"
 #include "SpeakerRoomComponent.h"
 #include "ConsoleInspectorComponent.h"
 #include "OutputCalibrationComponent.h"
@@ -308,6 +309,8 @@ private:
     SkinComponentBindings skinBindings;
     SkinRenderer skinRenderer;
     std::shared_ptr<SkinSession> appliedSkinSession;
+    friend struct ConsolePalette;
+    ConsolePalette consolePalette;
     JuceSkinAdapter skinAdapter;
     void performHelpAction (HelpPanel::Action);
     std::unique_ptr<HelpWindow> helpWindow, privacyWindow, licencesWindow;

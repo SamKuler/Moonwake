@@ -7,10 +7,10 @@
       "type": "roundedRect",
       "frame": {
         "anchor": "bounds",
-        "inset": 0.5
+        "inset": 0
       },
       "fill": {
-        "$ref": "colors.listening.background"
+        "$ref": "colors.console.light.floor"
       },
       "radius": 0,
       "stroke": {

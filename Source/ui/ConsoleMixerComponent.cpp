@@ -214,6 +214,7 @@ public:
     {
         auto* skin = dynamic_cast<JuceSkinAdapter*> (&getLookAndFeel());
         if (! skin) return;
+        const auto captionFont = skin->fontForTokens (owner, mixerTarget, "fonts.workspaceControl", "metrics.textCaption", style.peak);
         for (const auto& ch : channels)
         {
             if (g.clipRegionIntersects (ch->heading)) drawHeading (g, *ch);
@@ -234,7 +235,7 @@ public:
                 continue;
             }
             if (ch->meter.isEmpty()) continue;
-            ConsoleStripComponent::drawMeterScale (g, ch->meter, ch->ticks, style.title, style.ink,
+            ConsoleStripComponent::drawMeterScale (g, ch->meter, ch->ticks, captionFont, style.ink,
                                                    ch->rail.getWidth() < 90, false);
             juce::Graphics::ScopedSaveState local (g);
             g.reduceClipRegion (ch->meter);
@@ -883,7 +884,7 @@ public:
                               juce::AffineTransform::scale (scale).translated (square.getX() + scale * 12, square.getY() + scale * 12));
             }
             g.setColour (ink);
-            g.setFont (type.withHeight (juce::jmin (type.getHeight() * 1.6f, static_cast<float> (trackTitle.getHeight()))));
+            g.setFont (skin->fontForTokens (owner, mixerTarget, "fonts.workspaceSection", "metrics.textSection", type));
             g.drawText (sourceName.isNotEmpty() ? sourceName : "Audio source", trackTitle, juce::Justification::centredLeft);
             g.setFont (type);
         }
@@ -897,7 +898,7 @@ public:
         if (! expanded) return;
         drawSourceDeck (g, drawing, last->selected == SourceDeck::vinyl, ink.withMultipliedAlpha (.82f),
                         last->enabled && power.isEnabled() ? accent : ink.withMultipliedAlpha (.5f));
-        g.setFont (type.withHeight (juce::jmin (type.getHeight() * 1.4f, static_cast<float> (ratio.getHeight()) * .82f)));
+        g.setFont (skin->fontForTokens (owner, mixerTarget, "fonts.workspaceMedium", "metrics.textLead", type));
         g.setColour (ink);
         g.drawText (multiplier, ratio, juce::Justification::centred);
         g.setColour (ink.withMultipliedAlpha (trim.isEnabled() ? 1.f : .6f));

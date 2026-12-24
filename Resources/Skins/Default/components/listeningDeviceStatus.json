@@ -42,7 +42,10 @@
       },
       "align": "left",
       "maxLines": 2,
-      "overflow": "ellipsis"
+      "overflow": "ellipsis",
+      "visible": {
+        "$expr": "bounds.width > 40"
+      }
     },
     {
       "id": "status-dot",
@@ -55,6 +58,31 @@
       },
       "fill": {
         "$ref": "colors.listening.signal"
+      },
+      "visible": {
+        "$expr": "bounds.width > 40"
+      }
+    },
+    {
+      "id": "speaker",
+      "type": "path",
+      "data": "M3 9 H7 L12 5 V19 L7 15 H3 Z M15.5 9 C17 10.5 17 13.5 15.5 15 M18.5 6 C22 9.5 22 14.5 18.5 18",
+      "stroke": {
+        "color": {
+          "$ref": "colors.listening.muted"
+        },
+        "width": 1.6
+      },
+      "transform": {
+        "pivotX": 0,
+        "pivotY": 0,
+        "scaleX": 0.7,
+        "scaleY": 0.7,
+        "translateX": 9,
+        "translateY": 9
+      },
+      "visible": {
+        "$expr": "bounds.width <= 40"
       }
     }
   ],

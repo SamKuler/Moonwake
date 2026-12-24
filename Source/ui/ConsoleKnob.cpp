@@ -1,5 +1,6 @@
 #include "ConsoleKnob.h"
 #include "JuceSkinAdapter.h"
+#include "ConsolePalette.h"
 
 #include <cmath>
 #include <cstdlib>
@@ -62,6 +63,7 @@ void ConsoleKnob::setValue (double value, bool replaceDraft)
 juce::String ConsoleKnob::displayText() const
 {
     const auto value = dial.getValue();
+    if (dial.textFromValueFunction) return dial.textFromValueFunction (value);
     if (suffix == "Hz" && value >= 1000.0)
         return juce::String (value / 1000.0, 2) + " kHz";
     const auto number = juce::String (value, decimals);
@@ -72,8 +74,8 @@ juce::String ConsoleKnob::displayText() const
 void ConsoleKnob::updateReadout()
 {
     if (! readoutVisible) return;
-    const auto text = displayText();
-    if (readout.getText() != text) readout.setText (text, false);
+    renderedText = displayText();
+    if (readout.getText() != renderedText) readout.setText (renderedText, false);
     if (!readout.hasKeyboardFocus (true)) readout.setCaretPosition (0);
 }
 
@@ -101,8 +103,14 @@ std::optional<double> ConsoleKnob::parseValue (juce::String text, const juce::St
 void ConsoleKnob::commit()
 {
     const auto text = readout.getText().trim();
-    if (text == displayText()) return;
-    if (const auto value = parseValue (text, suffix, dial))
+    if (text == renderedText || text == displayText()) return updateReadout();
+    if (dial.valueFromTextFunction)
+    {
+        const auto value = dial.valueFromTextFunction (text);
+        if (! text.isEmpty() && std::isfinite (value) && value >= dial.getMinimum() && value <= dial.getMaximum())
+            dial.setValue (value, juce::sendNotificationSync);
+    }
+    else if (const auto value = parseValue (text, suffix, dial))
         dial.setValue (*value, juce::sendNotificationSync);
     updateReadout();
 }
@@ -119,6 +127,7 @@ void ConsoleKnob::applySkin (const juce::Component& owner, SkinRenderTarget targ
 {
     if (auto* adapter = dynamic_cast<JuceSkinAdapter*> (&owner.getLookAndFeel()))
     {
+        dial.inspector = knobSlot == juce::StringRef ("inspector.knob");
         if (! knobSlot.isEmpty()) adapter->applySlotStyle (dial, owner, target, knobSlot);
         else dial.getProperties().set (JuceSkinAdapter::styleProperty, "rotarySlider.consoleKnob");
         if (readoutVisible)
@@ -126,6 +135,7 @@ void ConsoleKnob::applySkin (const juce::Component& owner, SkinRenderTarget targ
             adapter->applySlotStyle (readout, owner, target, fieldSlot);
             adapter->configureTextEditor (readout);
             adapter->applySlotStyle (caption, owner, target, labelSlot);
+            caption.setAlpha (dial.inspector ? .65f : 1.f);
             resized();
         }
     }
@@ -136,7 +146,7 @@ void ConsoleKnob::Dial::paint (juce::Graphics& g)
     juce::Slider::paint (g);
     const auto bounds = getLocalBounds().toFloat();
     const auto centre = bounds.getCentre();
-    const float radius = juce::jmin (bounds.getWidth(), bounds.getHeight()) * 0.37f;
+    const float radius = juce::jmin (bounds.getWidth(), bounds.getHeight()) * (inspector ? .405f : .37f);
     if (radius < 4.0f) return;
     const auto params = getRotaryParameters();
     const auto position = static_cast<float> (valueToProportionOfLength (getValue()));
@@ -150,14 +160,23 @@ void ConsoleKnob::Dial::paint (juce::Graphics& g)
         tick = adapter->colourTokenFor (*this, SkinRenderTarget::rotarySlider, "colors.console.dialTick", tick);
         pointer = adapter->colourTokenFor (*this, SkinRenderTarget::rotarySlider, "colors.console.dialPointer", pointer);
     }
+    if (inspector)
+    {
+        const ConsolePalette palette (*this);
+        if (!palette.ink.isTransparent())
+        {
+            pointer = palette.ink;
+            tick = palette.tick;
+        }
+    }
     const auto opacity = isEnabled() ? 1.0f : 0.4f;
-    const auto arcWidth = juce::jlimit (1.5f, 2.5f, radius * 0.09f);
+    const auto arcWidth = juce::jlimit (1.5f, 2.5f, radius * (inspector ? .14f : .09f));
     const juce::PathStrokeType stroke (arcWidth, juce::PathStrokeType::curved, juce::PathStrokeType::rounded);
     if (radius >= 12.0f)
     {
         juce::Path scale;
         scale.addCentredArc (centre.x, centre.y, radius, radius, 0, angle (0), angle (1), true);
-        g.setColour (tick.withMultipliedAlpha (opacity * 0.28f));
+        g.setColour (tick.withMultipliedAlpha (inspector ? opacity : opacity * .28f));
         g.strokePath (scale, stroke);
     }
     g.setColour (colour.withMultipliedAlpha (opacity));
@@ -174,7 +193,7 @@ void ConsoleKnob::Dial::paint (juce::Graphics& g)
     indicator.startNewSubPath (centre.getPointOnCircumference (radius * 0.30f, angle (position)));
     indicator.lineTo (centre.getPointOnCircumference (radius * 0.72f, angle (position)));
     g.setColour (pointer.withMultipliedAlpha (opacity));
-    g.strokePath (indicator, juce::PathStrokeType (juce::jlimit (1.25f, 2.5f, radius * 0.10f),
+    g.strokePath (indicator, juce::PathStrokeType (juce::jlimit (1.25f, 2.5f, radius * (inspector ? .14f : .10f)),
                                                   juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 }
 
@@ -212,7 +231,10 @@ void ConsoleKnob::resized()
         const int width = juce::jmin (row.getWidth(), static_cast<int> (std::ceil (text + inset)) + 2);
         caption.setBounds (row.withSizeKeepingCentre (width, row.getHeight()));
     };
-    if (readoutVisible && area.getWidth() > area.getHeight() * 3 / 2)
+    // A tall insert editor keeps the dial above its value even when the processor
+    // exposes just one or two parameters. Short Pre and EQ rows use side labels.
+    const bool stacked = dial.inspector && area.getHeight() >= 64;
+    if (readoutVisible && !stacked && area.getWidth() > area.getHeight() * 3 / 2)
     {
         const auto fieldWidth = juce::jlimit (56, 78, area.getWidth() * 3 / 5);
         const auto diameter = juce::jmin (area.getHeight(), area.getWidth() - fieldWidth);

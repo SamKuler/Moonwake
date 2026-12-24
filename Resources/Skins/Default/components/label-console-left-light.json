@@ -15,7 +15,7 @@
       "font": {
         "$ref": "fonts.workspaceSemibold"
       },
-      "fontSize": 13,
+      "fontSize": { "$ref": "metrics.textBody" },
       "color": {
         "$ref": "colors.listening.text"
       },

@@ -100,7 +100,10 @@
       },
       "align": "left",
       "maxLines": 1,
-      "overflow": "ellipsis"
+      "overflow": "ellipsis",
+      "visible": {
+        "$expr": "bounds.width > 40"
+      }
     }
   ],
   "variants": {

@@ -186,6 +186,9 @@ public:
     [[nodiscard]] juce::Colour colourTokenFor (const juce::Component&, SkinRenderTarget,
                                                 juce::StringRef token, juce::Colour fallback) const;
 
+    [[nodiscard]] juce::Font fontForTokens (const juce::Component&, SkinRenderTarget,
+                                             juce::StringRef face, juce::StringRef size, const juce::Font& fallback) const;
+
     struct TextStyle
     {
         juce::Font font { juce::FontOptions {} };

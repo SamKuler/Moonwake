@@ -10,7 +10,7 @@
         "inset": 0.5
       },
       "fill": {
-        "$ref": "colors.studio.strip.display"
+        "$ref": "colors.console.dark.sink"
       },
       "radius": 6,
       "stroke": {

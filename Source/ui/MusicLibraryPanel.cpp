@@ -128,6 +128,8 @@ MusicLibraryPanel::MusicLibraryPanel (PlayerController& owner, JuceSkinAdapter& 
     forward.onClick = [this] { goForward(); };
     onlineOpen.onClick = [this] { showOnline(); };
     playerOpen.onClick = [this] { showPlayer(); };
+    libraryOpen.setTooltip ("Browse your library");
+    onlineOpen.setTooltip ("Browse online music");
     playerOpen.setTooltip ("Show the current track and playback workspace");
     browseQueue.setTooltip ("View, reorder and remove tracks in the play queue");
     browseFavourites.setTooltip ("Show your favourite songs");

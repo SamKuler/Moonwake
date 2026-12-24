@@ -1005,6 +1005,21 @@ juce::Colour JuceSkinAdapter::colourTokenFor (const juce::Component& component, 
     return fallback;
 }
 
+juce::Font JuceSkinAdapter::fontForTokens (const juce::Component& component, SkinRenderTarget target,
+                                             juce::StringRef face, juce::StringRef size, const juce::Font& fallback) const
+{
+    const auto* session = bindingFor (component, target).session;
+    if (session == nullptr) return fallback;
+    const auto& tokens = session->compiledSkin()->tokens;
+    const auto* font = tokens.find<SkinFontValue> (juce::String (face));
+    if (font == nullptr) return fallback;
+    if (auto* value = tokens.find<double> (juce::String (size)))
+        return session->assets().makeFont (*font, static_cast<float> (*value));
+    if (auto* value = tokens.find<int64_t> (juce::String (size)))
+        return session->assets().makeFont (*font, static_cast<float> (*value));
+    return fallback;
+}
+
 std::optional<JuceSkinAdapter::TextStyle> JuceSkinAdapter::slotTextStyleFor (
     const juce::Component& component, SkinRenderTarget ownerTarget,
     juce::StringRef slot, SkinRenderContext context) const

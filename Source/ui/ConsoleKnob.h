@@ -26,18 +26,19 @@ public:
                     juce::StringRef knobSlot, juce::StringRef fieldSlot, juce::StringRef labelSlot);
     void resized() override;
     std::function<void (double)> onChange;
+    juce::Slider& slider() noexcept { return dial; }
 
 private:
     class Dial final : public juce::Slider
     {
     public:
         void paint (juce::Graphics&) override;
-        bool bipolar = false;
+        bool bipolar = false, inspector = false;
         juce::Colour accent;
     } dial;
     juce::TextEditor readout;
     juce::Label caption;
-    juce::String suffix;
+    juce::String suffix, renderedText;
     int decimals;
     bool readoutVisible;
     [[nodiscard]] juce::String displayText() const;

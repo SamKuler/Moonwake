@@ -104,6 +104,72 @@ private:
 
 } // namespace
 
+ConsolePalette::ConsolePalette (const juce::Component& component)
+{
+    if (const auto* window = component.findParentComponentOfClass<MainComponent>())
+        *this = window->consolePalette;
+}
+
+void ConsolePalette::apply (const SkinTokenStore& tokens, bool darkAppearance)
+{
+    dark = darkAppearance;
+    const juce::String prefix = dark ? "colors.console.dark." : "colors.console.light.";
+    const juce::String theme = dark ? "colors.studio." : "colors.listening.";
+    const auto read = [&] (const juce::String& key, juce::Colour fallback)
+    {
+        const auto* value = tokens.find<juce::Colour> (key);
+        return value ? *value : fallback;
+    };
+    const auto colour = [&] (const char* name, juce::Colour fallback) { return read (prefix + name, fallback); };
+    ink = colour ("ink", read (theme + "text", dark ? juce::Colours::white : juce::Colours::black));
+    ink2 = colour ("ink2", read (theme + "muted", ink.withAlpha (.8f)));
+    ink3 = colour ("ink3", ink2);
+    floor = colour ("floor", read (theme + "background", dark ? juce::Colours::black : juce::Colours::white));
+    strip = colour ("strip", read (theme + "surface", floor.contrasting (.06f)));
+    panel = colour ("panel", strip);
+    stripGroup = colour ("stripGroup", strip);
+    stripAux = colour ("stripAux", strip);
+    stripMaster = colour ("stripMaster", strip);
+    lift = colour ("lift", read (theme + "control", strip.contrasting (.1f)));
+    lift2 = colour ("lift2", lift.contrasting (.1f));
+    sink = colour ("sink", floor);
+    well = colour ("well", floor);
+    hair = colour ("hair", ink.withAlpha (.1f));
+    grid = colour ("grid", hair);
+    tick = colour ("tick", ink.withAlpha (.22f));
+    accent = colour ("accent", read (theme + "active", ink));
+    onAccent = colour ("onAccent", read (theme + "onActive", floor));
+    accentInk = colour ("accentInk", accent);
+    group = colour ("group", ink2);
+    aux = colour ("aux", ink2);
+    go = colour ("go", read (theme + "meter.nominal", accentInk));
+    warn = colour ("warn", read (theme + "meter.warn", juce::Colours::orange));
+    clip = colour ("clip", read (theme + "meter.clip", juce::Colours::red));
+    mute = colour ("mute", read (theme + "mixer.mute", clip));
+    solo = colour ("solo", read (theme + "mixer.solo", warn));
+    onFlag = colour ("onFlag", floor);
+    dyn = colour ("dyn", accentInk);
+    sat = colour ("sat", aux);
+    filt = colour ("filt", go);
+    verb = colour ("verb", group);
+    dly = colour ("dly", accentInk);
+    img = colour ("img", accentInk);
+}
+
+juce::Colour ConsolePalette::plugin (const juce::String& identifier) const
+{
+    if (! categories) return dyn;
+    const auto match = categories->find (identifier);
+    if (match == categories->end()) return dyn;
+    const auto& key = match->second;
+    if (key.contains ("reverb") || key.contains ("room")) return verb;
+    if (key.contains ("delay") || key.contains ("echo")) return dly;
+    if (key.contains ("filter") || key.contains ("eq") || key.contains ("pass")) return filt;
+    if (key.contains ("distort") || key.contains ("tape") || key.contains ("saturat")) return sat;
+    if (key.contains ("stereo") || key.contains ("spatial") || key.contains ("pan")) return img;
+    return dyn;
+}
+
 class MainComponent::EffectSlotRow final : public juce::Component
 {
 public:
@@ -2015,6 +2081,8 @@ void MainComponent::resized()
         const auto themeChanged = sessionChanged || activeSkinLayoutEntry != requestedEntry
             || activeLayoutState.darkAppearance != effectiveState.darkAppearance
             || appliedWorkspaceMode != workspaceMode;
+        if (themeChanged || ! hasAppliedSkinLayout)
+            consolePalette.apply (session->compiledSkin()->tokens, effectiveState.darkAppearance);
         activeSkinLayoutEntry = requestedEntry;
         activeLayoutState = effectiveState;
         visualizerWindows.applySkin (skinManager.sessionForListeningView (SkinLayoutEntry::listening, ListeningView::visualizer),
@@ -3565,6 +3633,7 @@ void MainComponent::refreshPlugins()
     pluginCombo.clear (juce::dontSendNotification);
     catalogPluginIdentifiers.clear();
     const auto plugins = controller.getInsertEffectPlugins();
+    auto categories = std::make_shared<ConsolePalette::Categories>();
     pluginFilters.setPlugins (plugins);
     const auto filter = pluginFilters.filter();
     int selectedId = 0;
@@ -3575,6 +3644,7 @@ void MainComponent::refreshPlugins()
         const auto& plugin = plugins.getReference (i);
         const auto identifier = plugin.createIdentifierString();
         catalogPluginIdentifiers.add (identifier);
+        categories->emplace (identifier, plugin.category.toLowerCase());
         if (! filter.matches (plugin)) continue;
         choices.add (plugin);
         chooserPluginIds.add (i + 1);
@@ -3582,6 +3652,7 @@ void MainComponent::refreshPlugins()
         pluginCombo.addItem ("[" + format + "] " + plugin.name + " - " + PluginFilter::manufacturerName (plugin), i + 1);
         if (identifier == previous) selectedId = i + 1;
     }
+    consolePalette.categories = std::move (categories);
     pluginCombo.setTextWhenNothingSelected (plugins.isEmpty()
         ? "No enabled effect plug-ins" : "No matching plug-ins");
     emptyRackLabel.setText (plugins.isEmpty()

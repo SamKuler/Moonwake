@@ -1,5 +1,6 @@
 #include "InteractiveEqDisplay.h"
 #include "JuceSkinAdapter.h"
+#include "ConsolePalette.h"
 #include "EqControls.h"
 
 #include <cmath>
@@ -67,8 +68,9 @@ void InteractiveEqDisplay::setSelectedBand (int i)
 
 juce::Rectangle<float> InteractiveEqDisplay::plot() const
 {
-    return getLocalBounds().toFloat().withTrimmedLeft (29).withTrimmedRight (10)
-                                     .withTrimmedTop (23).withTrimmedBottom (21);
+    const auto inset = ownerTarget == SkinRenderTarget::surface ? 12.f : 23.f;
+    return getLocalBounds().toFloat().withTrimmedLeft (29).withTrimmedRight (12)
+                                     .withTrimmedTop (inset).withTrimmedBottom (21);
 }
 
 float InteractiveEqDisplay::xForHz (double hz) const
@@ -117,6 +119,8 @@ void InteractiveEqDisplay::paint (juce::Graphics& g)
     context.bounds = getLocalBounds().toFloat();
     context.state.enabled = isEnabled();
     context.state.focused = JuceSkinAdapter::hasVisibleKeyboardFocus (*this);
+    const bool inspector = ownerTarget == SkinRenderTarget::surface;
+    const ConsolePalette colours (*this);
     auto ink = findColour (juce::Label::textColourId);
     auto grid = ink.withAlpha (0.24f);
     juce::Font font { juce::FontOptions {} };
@@ -129,11 +133,17 @@ void InteractiveEqDisplay::paint (juce::Graphics& g)
                 font = style->font;
                 if (!style->colour.isTransparent()) ink = style->colour;
             }
+            font = adapter->fontForTokens (*skinOwner, ownerTarget, "fonts.workspaceControl", "metrics.textCaption", font);
             grid = ink.withMultipliedAlpha (0.11f);
         }
     const auto p = plot();
     if (p.getWidth() < 25 || p.getHeight() < 4) return;
-    g.setFont (font.withHeight (juce::jmin (11.5f, font.getHeight())));
+    if (inspector && !colours.ink.isTransparent())
+    {
+        ink = colours.ink;
+        grid = colours.grid;
+    }
+    g.setFont (font);
     for (const int db : { -18, -12, -6, 0, 6, 12, 18 })
     {
         const auto y = yForDb (db);
@@ -189,7 +199,7 @@ void InteractiveEqDisplay::paint (juce::Graphics& g)
         tint.lineTo (xForHz (response.nyquistHz), p.getCentreY());
         tint.lineTo (p.getX(), p.getCentreY());
         tint.closeSubPath();
-        const auto opacity = eq.bypassed ? 0.05f : (index == selected ? 0.36f : 0.22f);
+        const auto opacity = eq.bypassed ? 0.05f : (index == selected ? 0.24f : 0.14f);
         g.setColour (palette[static_cast<size_t> (index)].withMultipliedAlpha (opacity));
         g.fillPath (tint);
     }
@@ -204,29 +214,44 @@ void InteractiveEqDisplay::paint (juce::Graphics& g)
     }
     else
     {
-        g.setColour (ink);
-        g.strokePath (curve, juce::PathStrokeType (1.65f, juce::PathStrokeType::curved));
+        g.setColour (inspector && !colours.accentInk.isTransparent() ? colours.accentInk : ink);
+        g.strokePath (curve, juce::PathStrokeType (inspector ? 1.9f : 1.65f, juce::PathStrokeType::curved));
     }
+    if (inspector && skinOwner)
+        if (auto* adapter = dynamic_cast<JuceSkinAdapter*> (&skinOwner->getLookAndFeel()))
+            g.setFont (adapter->fontForTokens (*skinOwner, ownerTarget, "fonts.workspaceSemibold", "metrics.textCaption", font));
     for (int i = 0; i < 5; ++i)
     {
         const auto index = paintOrder (i);
         const bool isSelected = index == selected;
-        const float radius = isSelected ? 5.0f : 3.8f;
+        const float radius = inspector ? 6.5f : isSelected ? 5.0f : 3.8f;
         const auto dot = juce::Rectangle<float> (radius * 2, radius * 2).withCentre (bandPosition (index));
         const auto colour = palette[static_cast<size_t> (index)].withMultipliedAlpha (eq.bypassed ? 0.46f : 1.0f);
         if (isSelected)
         {
-            g.setColour (colour.withMultipliedAlpha (0.26f));
-            g.fillEllipse (dot.expanded (4.0f));
             g.setColour (ink.withMultipliedAlpha (eq.bypassed ? 0.4f : 0.9f));
-            g.drawEllipse (dot.expanded (1.0f), 1.4f);
+            g.drawEllipse (dot.expanded (inspector ? 3.25f : 1.5f), 1.4f);
         }
         g.setColour (colour);
-        if (eq.bands[static_cast<size_t> (index)].bypassed)
+        const bool bypassed = eq.bands[static_cast<size_t> (index)].bypassed;
+        if (bypassed)
+        {
+            if (inspector)
+            {
+                g.setColour (colours.sink);
+                g.fillEllipse (dot);
+                g.setColour (colour);
+            }
             g.drawEllipse (dot.reduced (0.7f), 1.4f);
-        else
-            g.fillEllipse (dot);
+        }
+        else g.fillEllipse (dot);
+        if (inspector)
+        {
+            g.setColour ((bypassed ? ink : colour.contrasting()).withMultipliedAlpha (eq.bypassed ? .6f : 1.f));
+            g.drawText (juce::String (index + 1), dot, juce::Justification::centred, false);
+        }
     }
+    if (inspector) return;
     const auto& band = eq.bands[static_cast<size_t> (selected)];
     const auto hz = band.frequencyHz >= 1000.0 ? juce::String (band.frequencyHz / 1000, 2) + " kHz" : juce::String (band.frequencyHz, 0) + " Hz";
     const auto gain = band.usesGain() ? (band.gainDb > 0 ? "+" : "") + juce::String (band.gainDb, 1) + " dB   " : juce::String();
@@ -335,6 +360,12 @@ void InteractiveEqDisplay::mouseWheelMove (const juce::MouseEvent& e, const juce
 
 bool InteractiveEqDisplay::keyPressed (const juce::KeyPress& key)
 {
+    const auto code = key.getKeyCode();
+    if (code >= '1' && code <= '5' && !key.getModifiers().isAnyModifierKeyDown())
+    {
+        pickBand (code - '1');
+        return true;
+    }
     auto band = eq.bands[static_cast<size_t> (selected)];
     const auto step = key.getModifiers().isShiftDown() ? 0.1 : 1.0;
     if (key == juce::KeyPress::deleteKey || key == juce::KeyPress::backspaceKey)

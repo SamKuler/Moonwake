@@ -11,7 +11,7 @@
       },
       "radius": 3,
       "fill": {
-        "$ref": "colors.listening.control"
+        "$ref": "colors.console.light.lift2"
       },
       "opacity": 0
     },
@@ -23,7 +23,7 @@
         "inset": 0.5
       },
       "fill": {
-        "$ref": "colors.listening.text"
+        "$ref": "colors.console.light.ink"
       },
       "opacity": 0,
       "radius": 3
@@ -64,7 +64,7 @@
       },
       "fontSize": { "$ref": "metrics.textCompact" },
       "color": {
-        "$ref": "colors.listening.muted"
+        "$ref": "colors.console.light.ink2"
       },
       "align": "center",
       "maxLines": 1,
@@ -105,14 +105,14 @@
   "variants": {
     "selected": {
       "body.fill": {
-        "$ref": "colors.listening.selection"
+        "$ref": "colors.console.light.lift"
       },
       "body.opacity": 1,
       "label.color": {
-        "$ref": "colors.listening.text"
+        "$ref": "colors.console.light.ink"
       },
       "power.stroke.color": {
-        "$ref": "colors.listening.muted"
+        "$ref": "colors.console.light.ink2"
       }
     },
     "hover": {
@@ -120,7 +120,7 @@
         "$ref": "metrics.controlHoverOpacity"
       },
       "label.color": {
-        "$ref": "colors.listening.text"
+        "$ref": "colors.console.light.ink"
       }
     },
     "pressed": {
@@ -128,7 +128,7 @@
         "$ref": "metrics.controlPressedOpacity"
       },
       "label.color": {
-        "$ref": "colors.listening.text"
+        "$ref": "colors.console.light.ink"
       }
     },
     "disabled": {

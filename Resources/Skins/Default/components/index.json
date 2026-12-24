@@ -854,6 +854,7 @@
     "studioCompactKnob": "components/studioCompactKnob.json",
     "tapeVolume": "components/tape-volume.json",
     "consoleKnob": "components/rotarySlider-consoleKnob.json",
+    "consoleKnobLight": "components/rotarySlider-consoleKnobLight.json",
     "consoleVolume": "components/console-volume.json"
   },
   "progressBar": {
@@ -1095,7 +1096,7 @@
       "renderer": "components/surface-consoleLightInspector.json",
       "slots": {
         "inspector.surface": "surface.consoleLightInspector",
-        "inspector.knob": "rotarySlider.consoleKnob",
+        "inspector.knob": "rotarySlider.consoleKnobLight",
         "inspector.plot": "surface.consolePlotLight",
         "inspector.button": "textButton.consoleGhostLight",
         "inspector.field": "textEditor.consoleReadoutLight",
