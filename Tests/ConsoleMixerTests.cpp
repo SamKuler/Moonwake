@@ -563,7 +563,7 @@ class ConsoleMixerTests final : public juce::UnitTest
         expect (speakers && objects && combined);
         if (! speakers || ! objects || ! combined) return;
         expect (speakers->getToggleState() && ! room.showsObjects());
-        expect (room.editing());
+        expect (room.controlsOpen());
         auto* sidebar = dynamic_cast<juce::Viewport*> (room.findChildWithID ("spatial.viewport"));
         expect (sidebar && placed (*sidebar) && sidebar->getViewedComponent());
         if (! sidebar || ! sidebar->getViewedComponent()) return;
@@ -577,7 +577,7 @@ class ConsoleMixerTests final : public juce::UnitTest
             const auto* control = controls->findChildWithID (id);
             expect (control && ! control->isVisible(), id);
         }
-        expect (! room.keyPressed (juce::KeyPress ('2')) && speakers->getToggleState() && room.editing());
+        expect (! room.keyPressed (juce::KeyPress ('2')) && speakers->getToggleState() && room.controlsOpen());
         auto* editSpeakers = dynamic_cast<juce::Button*> (room.findChildWithID ("spatial.editSpeakers"));
         auto* setup = sidebar->getViewedComponent()->findChildWithID ("spatial.setup");
         if (! editSpeakers || ! setup) { expect (false); return; }
@@ -587,6 +587,8 @@ class ConsoleMixerTests final : public juce::UnitTest
             {
                 main.setSize (width, width == 1040 ? 700 : 800);
                 checkView (spatialButton);
+                expect (placed (room.spatialTab) == placed (*sidebar) && placed (room.monitorTab) == placed (*sidebar)
+                        && placed (*editSpeakers) == placed (*sidebar) && hitCentre (room.panner));
                 int previousRight = 0, previousFocus = 0;
                 for (auto* button : room.getChildren())
                 {
@@ -606,11 +608,13 @@ class ConsoleMixerTests final : public juce::UnitTest
         expect (wait ([&] { return placed (*setup) && speakers->getToggleState(); }));
         checkToolbar();
         expect (! controls->isVisible());
+        expect (room.keyPressed (juce::KeyPress ('4')) && ! placed (*sidebar));
+        expect (room.keyPressed (juce::KeyPress (juce::KeyPress::escapeKey)) && placed (*setup));
         expect (room.keyPressed (juce::KeyPress (juce::KeyPress::escapeKey)));
         expect (wait ([&] { return placed (*controls) && speakers->getToggleState() && ! setup->isVisible(); }));
-        expect (room.keyPressed (juce::KeyPress ('4')) && ! room.editing() && ! room.showsObjects());
+        expect (room.keyPressed (juce::KeyPress ('4')) && ! room.controlsOpen() && ! room.showsObjects());
         expect (hitCentre (*layoutChoice) && hitCentre (*monitorChoice));
-        expect (! room.keyPressed (juce::KeyPress ('1')) && ! room.editing());
+        expect (! room.keyPressed (juce::KeyPress ('1')) && ! room.controlsOpen());
         checkToolbar();
         beginTest ("Spatial view changes preserve the camera and Escape restores the output bank");
         const auto image = [&]
@@ -651,6 +655,8 @@ class ConsoleMixerTests final : public juce::UnitTest
         expect (room.keyPressed (juce::KeyPress (juce::KeyPress::homeKey)) && matches (home));
         expect (! room.keyPressed (juce::KeyPress ('2')) && speakers->getToggleState());
         expect (room.keyPressed (juce::KeyPress (juce::KeyPress::escapeKey)));
+        expect (room.controlsOpen() && placed (*controls));
+        expect (room.keyPressed (juce::KeyPress (juce::KeyPress::escapeKey)));
         checkView (outputButton);
         expect (boundsInMain (*master) == masterPosition);
         expect (player.getStateRevision() == beforeOrbit);
@@ -666,7 +672,7 @@ class ConsoleMixerTests final : public juce::UnitTest
         expect (! map->isVisible() && ! groups->isVisible());
         const auto stereoConsole = boundsInMain (main.consoleMixer);
         selectView (spatialButton);
-        expect (boundsInMain (main.consoleMixer) == stereoConsole && room.editing());
+        expect (boundsInMain (main.consoleMixer) == stereoConsole && room.controlsOpen());
         expect (! room.showsObjects() && ! placed (*objects) && ! placed (*combined) && ! objects->isEnabled() && ! combined->isEnabled());
         expect (! room.keyPressed (juce::KeyPress ('2')));
         const auto original = player.getSpatialSettings();
@@ -818,7 +824,7 @@ class ConsoleMixerTests final : public juce::UnitTest
                     main.tooltipWindow.mouseMove (mouse (0, 0));
                     expect (! main.tooltipWindow.isVisible(), "Moving on the canvas clears the old tip");
                 }
-                expect (hover ({ field.getCentreX(), room.scene.getBottom() - 2 }).isEmpty());
+                expect (hover ({ field.getCentreX(), field.getBottom() + 2 }).isEmpty());
                 room.mouseExit (mouse (0, 0));
                 main.skinAdapter.setTooltipTarget (nullptr);
             }
@@ -843,12 +849,15 @@ class ConsoleMixerTests final : public juce::UnitTest
             expect (! boundsInMain (room).intersects (boundsInMain (main.playlistTable)));
             expect (hitCentre (*spatialButton) && hitCentre (*monitorChoice));
             expect (room.scene.getWidth() >= field.getWidth() - 40 && room.scene.getY() == field.getY());
-            expect (room.editing() && hitCentre (room.expand));
+            expect (room.controlsOpen() && hitCentre (room.bypass));
             saveImage ("spatial-queue-" + juce::String (width) + ".png");
             main.setQueueOpen (false);
             main.finishPresentationAnimations();
-            expect (boundsInMain (room) == scene && room.scene == field);
-            expect (placed (*sidebar) && boundsInMain (*sidebar) == panel);
+            expect (boundsInMain (room) == scene && room.scene == field,
+                    "Queue close " + scene.toString() + " -> " + boundsInMain (room).toString()
+                    + " field " + field.toString() + " -> " + room.scene.toString());
+            expect (placed (*sidebar) && boundsInMain (*sidebar) == panel,
+                    "Sidebar " + panel.toString() + " -> " + boundsInMain (*sidebar).toString());
         }
         if (output.isNotEmpty())
         {
@@ -958,9 +967,15 @@ class ConsoleMixerTests final : public juce::UnitTest
                     main.updateTransportState();
                     main.resized();
                     main.finishPresentationAnimations();
-                    if (! room.expanded()) checkView (spatialButton);
-                    expect (placed (*sidebar) == room.editing() && hitCentre (*editSpeakers));
-                    expect (hitCentre (room.bypass) && hitCentre (room.expand) && hitCentre (room.panner));
+                    checkView (spatialButton);
+                    const auto sceneTop = boundsInMain (room).getY();
+                    for (auto* item : std::array<juce::Component*, 5> { &main.consoleViews, &main.outputLayoutBox,
+                                                                      &main.monitoringBox, &main.meterModeBox, &main.resetMeterButton })
+                        expect (placed (*item) && boundsInMain (*item).getBottom() <= sceneTop && hitCentre (*item),
+                                item->getComponentID() + " is covered by the scene");
+                    expect (placed (*sidebar) == room.controlsOpen() && placed (*editSpeakers) == placed (*sidebar));
+                    if (room.controlsOpen()) expect (hitCentre (*editSpeakers));
+                    expect (hitCentre (room.bypass) && hitCentre (room.panner));
                     saveImage ("live-" + name + "-" + juce::String (width) + ".png");
                 }
             };
@@ -1057,17 +1072,26 @@ class ConsoleMixerTests final : public juce::UnitTest
             click (room, "spatial.bypass");
             expect (wait ([&] { return player.getSpatialSettings() == orbitSettings; }));
             advance (28);
-            const auto compactWidth = room.scene.getWidth();
-            click (room, "spatial.expand");
-            expect (wait ([&] { return room.expanded() && room.scene.getWidth() > compactWidth; }));
-            expect (room.getParentComponent() == &main);
-            picture ("expanded-controls");
+            const auto compact = room.scene;
+            const auto dock = boundsInMain (room);
             click (room, "master.panner");
-            expect (wait ([&] { return ! room.editing(); }));
-            picture ("expanded");
+            expect (wait ([&] { return ! room.controlsOpen() && room.scene.getWidth() > compact.getWidth(); }));
+            expect (room.getParentComponent() == &main.consoleMixer && boundsInMain (room) == dock);
+            picture ("wide");
+            room.createComponentSnapshot (room.scene);
+            expect (room.room.has_value());
+            if (room.room)
+            {
+                const auto field = room.room->fieldBounds();
+                expect (field.getBottom() < room.scene.getBottom(), "Stereo input meters retain their row");
+                const juce::Point<int> meterPoint (field.getCentreX(), room.scene.getBottom() - 2);
+                const auto delta = meterPoint - room.getLocalBounds().getCentre();
+                room.mouseMove (mouse (static_cast<float> (delta.x), static_cast<float> (delta.y)));
+                expect (room.getTooltip().isEmpty());
+                room.mouseExit (mouse (0, 0));
+            }
             expect (main.keyPressed (juce::KeyPress (juce::KeyPress::escapeKey)));
-            expect (! room.expanded() && room.isVisible() && room.getParentComponent() == &main.consoleMixer);
-            expect (room.keyPressed (juce::KeyPress ('4')) && room.editing());
+            expect (room.controlsOpen() && room.scene == compact && placed (*controls));
             expect (player.getSpatialSettings() == orbitSettings);
             click (*controls, "spatial.draw");
             expect (wait ([&] { return drawButton->getToggleState(); }));
@@ -2469,7 +2493,7 @@ class ConsoleMixerTests final : public juce::UnitTest
         click ("console.path.mixer");
         expect (main.consoleMixer.showingMixer());
         click ("console.path.spatial");
-        expect (main.speakerRoom.editing() && main.speakerRoom.isVisible());
+        expect (main.speakerRoom.controlsOpen() && main.speakerRoom.isVisible());
         const auto before = player.getSpatialSettings();
         click ("spatial.upmix");
         expect (player.getSpatialSettings().upmix);

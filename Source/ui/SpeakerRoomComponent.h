@@ -19,16 +19,13 @@ public:
     void showMonitorControls();
     void sync();
     bool showsObjects() const { return objects.isEnabled() && (objects.getToggleState() || combined.getToggleState()); }
-    bool editing() const { return activePanel != Panel::hidden; }
+    bool controlsOpen() const { return showControls; }
     ~SpeakerRoomComponent() override;
     void refreshMeters();
     void dismiss();
-    std::function<void()> onDismiss, onExpand;
-    bool expanded() const noexcept { return expand.getToggleState(); }
-    void setExpanded (bool);
+    std::function<void()> onDismiss;
     void resized() override;
     void paint (juce::Graphics&) override;
-    bool hitTest (int x, int y) override;
     juce::Rectangle<int> tooltipArea() const override { return room ? room->fieldBounds() : scene; }
     juce::String getTooltip() override;
     void mouseMove (const juce::MouseEvent&) override;
@@ -46,8 +43,9 @@ private:
     struct Editor;
     struct Projection;
     Projection updateProjection (const Spatial::Settings&);
-    enum class Panel { hidden, rendering, monitoring, sources, setup };
-    void setPanel (Panel);
+    enum class Panel { rendering, monitoring, sources, setup };
+    void toggleControls();
+    void setPanel (Panel, bool open = true);
     void goBack();
     void resetCamera();
     void syncEditor();
@@ -64,8 +62,9 @@ private:
     juce::Component::SafePointer<juce::Component> opener;
     juce::TextButton speakers { "Speakers" }, objects { "Objects" }, combined { "Combined" };
     juce::TextButton spatialTab { "Scene" }, monitorTab { "Monitor" }, panner { "Show" }, objectList { "Object list" };
-    juce::TextButton reset { "Reset view" }, bypass { "Bypass spatial" }, expand { "Expand" };
-    Panel activePanel = Panel::hidden, primaryPanel = Panel::rendering, previousPanel = Panel::rendering;
+    juce::TextButton reset { "Reset view" }, bypass { "Bypass spatial" };
+    bool showControls = false;
+    Panel activePanel = Panel::rendering, primaryPanel = Panel::rendering, previousPanel = Panel::rendering;
     juce::Rectangle<int> scene, summary;
     PlotCamera camera, dragStart;
     std::optional<SpatialRoom::View> room;

@@ -1319,12 +1319,7 @@ MainComponent::MainComponent (std::unique_ptr<IAudioDeviceBackend> device, std::
         }
     };
     consoleMixer.attachRoom (speakerRoom);
-    speakerRoom.onExpand = [this] { layoutSpatialView(); };
-    consoleMixer.onOpenCalibration = [this]
-    {
-        if (speakerRoom.expanded()) speakerRoom.setExpanded (false);
-        showSettings (SettingsSection::calibration);
-    };
+    consoleMixer.onOpenCalibration = [this] { showSettings (SettingsSection::calibration); };
     consoleMixer.onChooseMonitor = [this] (MonitorMode mode)
     {
         requestMix (controller.mixForMonitor (mode), mode);
@@ -1977,31 +1972,6 @@ void MainComponent::finishPresentationAnimations()
     repaint();
 }
 
-void MainComponent::layoutSpatialView()
-{
-    if (speakerRoom.expanded())
-    {
-        if (! consoleMixer.isVisible() || activeSkinLayoutEntry != SkinLayoutEntry::studio)
-            return speakerRoom.setExpanded (false);
-        auto area = getLocalBounds();
-        const auto top = getLocalArea (&outputLayoutBox, outputLayoutBox.getLocalBounds());
-        if (outputLayoutBox.isVisible() && top.getY() > 0)
-            area = area.withTop (top.getY());
-        else
-            area.removeFromTop (ConsoleLayout::toolbarHeight);
-        const auto mixer = getLocalArea (&consoleMixer, consoleMixer.getLocalBounds());
-        if (mixer.getBottom() > area.getY()) area = area.withBottom (mixer.getBottom());
-        if (speakerRoom.getParentComponent() != this) addAndMakeVisible (speakerRoom);
-        speakerRoom.setBounds (area);
-        speakerRoom.toFront (false);
-    }
-    else if (speakerRoom.getParentComponent() == this)
-    {
-        consoleMixer.addChildComponent (speakerRoom);
-        speakerRoom.setBounds (consoleMixer.getLocalBounds());
-    }
-}
-
 void MainComponent::resized()
 {
     if (changingPresentation) return;
@@ -2177,7 +2147,6 @@ void MainComponent::resized()
     updateLyricsPlayback();
     updateLyricsControls();
     updateSourceEffects();
-    if (speakerRoom.expanded()) layoutSpatialView();
     if (consoleMixer.isVisible() && speakerRoom.isVisible()) speakerRoom.sync();
     if (smartPlaylistEditor && smartPlaylistEditor->isVisible())
     {
@@ -2680,9 +2649,8 @@ void MainComponent::timerCallback (int timerID)
             if (showConsole)
             {
                 consoleMixer.refreshMeters();
-                const auto levelsChanged = consoleMixer.masterMeter().setMeterReadings (readings);
-                if (speakerRoom.isVisible() && (levelsChanged || speakerRoom.showsObjects() || speakerRoom.editing()))
-                    speakerRoom.refreshMeters();
+                consoleMixer.masterMeter().setMeterReadings (readings);
+                if (speakerRoom.isVisible()) speakerRoom.refreshMeters();
             }
             if (outputStage.isShowing()) outputStage.setMeterReadings (readings);
             if (outputMixer.isShowing()) outputMixer.setPeaks (readings.samplePeak);

@@ -479,7 +479,6 @@ private:
     OutputMixerComponent outputMixer;
     ConsoleMixerComponent consoleMixer { controller };
     SpeakerRoomComponent speakerRoom { consoleMixer };
-    void layoutSpatialView();
     ConsoleInspectorComponent consoleInspector { controller };
     juce::TextButton addConsoleChannel { "Channel" }, consoleRacks { "Racks" };
     juce::ComboBox effectsChannel;

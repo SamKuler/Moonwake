@@ -42,7 +42,6 @@ class ConsoleMixerComponent final : public juce::Component
     bool showingSource() const noexcept;
     bool showingMixer() const noexcept;
     void setViewBar (juce::Component&);
-    bool hasViewBar() const noexcept { return viewBar != nullptr; }
     [[nodiscard]] ObjectAudio::Scene objectScene() const { return controller.getObjectScene(); }
     [[nodiscard]] double playbackSeconds() const { return controller.spatialPositionSeconds(); }
     [[nodiscard]] bool isLiveInputSelected() const { return controller.isLiveInputSelected(); }

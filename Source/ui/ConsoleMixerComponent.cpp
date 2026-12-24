@@ -1506,7 +1506,7 @@ void ConsoleMixerComponent::resized ()
             tab->setBounds (tabs.removeFromLeft (buttonWidth));
     if (spatial)
     {
-        if (! room->expanded()) room->setBounds (getLocalBounds());
+        room->setBounds (area);
         return;
     }
     const int minimum = showingSource() ? 300 : InputBank::tabsWidth;
