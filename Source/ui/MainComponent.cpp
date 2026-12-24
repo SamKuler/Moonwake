@@ -4,6 +4,7 @@
 
 #include "EffectRackLayout.h"
 #include "ConsoleLayout.h"
+#include "ConsoleInsertParameters.h"
 #include "NativeWindowAppearance.h"
 #include "NowPlayingFormatDisplay.h"
 #include "SignalPath.h"
@@ -1338,6 +1339,11 @@ MainComponent::MainComponent (std::unique_ptr<IAudioDeviceBackend> device, std::
     consoleMixer.onSelect = [this] (const auto& id, bool expand) { selectConsoleStrip (id, expand); };
     consoleMixer.onAddInsert = [this] (const auto& id, int slot) { openConsoleBrowser (id, slot); };
     consoleInspector.onAddInsert = [this] (const auto& id) { openConsoleBrowser (id, 0); };
+    consoleInspector.onReplaceInsert = consoleMixer.onAddInsert;
+    consoleInspector.onCreateInsertEditor = [this] (const auto& id, int slot)
+    {
+        return makeConsoleInsertParameters (controller, consoleInspector, id, slot);
+    };
     consoleMixer.onOpenInsert = consoleInspector.onOpenInsert = [this] (const auto& id, int slot)
     {
         selectConsoleStrip (id, false);
@@ -1348,7 +1354,15 @@ MainComponent::MainComponent (std::unique_ptr<IAudioDeviceBackend> device, std::
     {
         effectsDrawerOpen = true; settingsDrawerOpen = false; applyWorkspaceVisuals(); resized();
     };
-    consoleInspector.onExpansionChanged = [this] { resized(); };
+    consoleInspector.onExpansionChanged = [this]
+    {
+        if (controller.getConsoleState().inspectorExpanded && consoleInspector.getWidth() <= 36)
+        {
+            if (queueOpen) setQueueOpen (false, false);
+            if (effectsBrowserOpen) return setEffectsBrowserOpen (false);
+        }
+        resized();
+    };
     consoleMixer.onError = consoleInspector.onError = [this] (const auto& error) { showStatus (error, true); };
     consoleMixer.onChanged = [this] { refreshConsole(); refreshChangedEffects(); };
     addConsoleChannel.setTitle ("Add channel");
@@ -2085,6 +2099,7 @@ void MainComponent::resized()
             consolePalette.apply (session->compiledSkin()->tokens, effectiveState.darkAppearance);
         activeSkinLayoutEntry = requestedEntry;
         activeLayoutState = effectiveState;
+        consoleInspector.setOpensOnLeft (skinLayoutHost.inspectorOpensOnLeft());
         visualizerWindows.applySkin (skinManager.sessionForListeningView (SkinLayoutEntry::listening, ListeningView::visualizer),
                                          layoutState());
         appliedWorkspaceMode = workspaceMode;
@@ -3669,7 +3684,7 @@ void MainComponent::selectConsoleStrip (const ConsoleChannelId& id, bool expand)
 {
     if (! controller.selectConsoleChannel (id)) return;
     if (effectsBrowserOpen && browserChannel != id) setEffectsBrowserOpen (false);
-    if (expand) consoleInspector.showStrip();
+    if (expand) consoleInspector.showEqualizer();
     refreshConsole(); refreshChangedEffects(); refreshPresetControls();
 }
 

@@ -31,5 +31,6 @@ public:
     void setStateInformation (const void* data, int sizeInBytes) override;
 
 private:
+    juce::AudioParameterFloat* mix = nullptr;
     std::atomic<int> currentProgram { 0 };
 };

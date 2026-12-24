@@ -746,18 +746,34 @@ void drawButtonMark (juce::Graphics& g, JuceSkinAdapter::ButtonMark mark, juce::
     using Mark = JuceSkinAdapter::ButtonMark;
     const auto centre = bounds.getCentre();
     g.setColour (ink);
-    if (mark == Mark::showInspector || mark == Mark::hideInspector)
+    const bool left = mark == Mark::showLeftInspector || mark == Mark::hideLeftInspector;
+    const bool right = mark == Mark::showRightInspector || mark == Mark::hideRightInspector;
+    if (left || right || mark == Mark::showBottomInspector || mark == Mark::hideBottomInspector)
     {
         const auto panel = bounds.withSizeKeepingCentre (14.f, 12.f);
         g.drawRoundedRectangle (panel, 2.f, 1.25f);
-        if (mark == Mark::hideInspector)
+        if (mark == Mark::hideRightInspector)
+            g.fillRoundedRectangle (panel.reduced (2.f).removeFromRight (3.f), .6f);
+        else if (mark == Mark::showRightInspector)
+            g.drawVerticalLine (juce::roundToInt (centre.x + 3), panel.getY(), panel.getBottom());
+        else if (mark == Mark::hideLeftInspector)
+            g.fillRoundedRectangle (panel.reduced (2.f).removeFromLeft (3.f), .6f);
+        else if (mark == Mark::showLeftInspector)
+            g.drawVerticalLine (juce::roundToInt (centre.x - 3), panel.getY(), panel.getBottom());
+        else if (mark == Mark::hideBottomInspector)
             g.fillRoundedRectangle (panel.reduced (2.f).removeFromBottom (3.f), .6f);
         else
             g.drawHorizontalLine (juce::roundToInt (centre.y + 2), panel.getX(), panel.getRight());
         return;
     }
     juce::Path path;
-    if (mark == Mark::menu)
+    if (mark == Mark::sectionCollapsed)
+    {
+        path.startNewSubPath (-1.5f, -3.5f);
+        path.lineTo (2.f, 0.f);
+        path.lineTo (-1.5f, 3.5f);
+    }
+    else if (mark == Mark::menu || mark == Mark::sectionExpanded)
     {
         path.startNewSubPath (-3.5f, -1.5f);
         path.lineTo (0.f, 2.f);
@@ -795,7 +811,9 @@ void JuceSkinAdapter::drawButtonBackground (
     {
         constexpr auto target = SkinRenderTarget::textButton;
         auto area = button.getLocalBounds().toFloat();
-        const auto gutter = context.primaryText.isEmpty() ? area : area.removeFromRight (20.f);
+        const bool disclosure = mark == ButtonMark::sectionExpanded || mark == ButtonMark::sectionCollapsed;
+        const auto gutter = context.primaryText.isEmpty() ? area
+            : disclosure ? area.removeFromLeft (18.f) : area.removeFromRight (20.f);
         context.contentBounds = area;
         const auto style = textStyleFor (button, target, context);
         if (drawBinding (graphics, button, target, std::move (context)))

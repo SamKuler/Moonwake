@@ -35,7 +35,9 @@ public:
     JuceSkinAdapter (StyleProvider, SkinRenderer&);
     ~JuceSkinAdapter() override;
 
-    enum class ButtonMark { none, menu, showSection, hideSection, showInspector, hideInspector };
+    enum class ButtonMark { none, menu, showSection, hideSection, showBottomInspector, hideBottomInspector,
+                            showLeftInspector, hideLeftInspector, showRightInspector, hideRightInspector,
+                            sectionExpanded, sectionCollapsed };
     static void setButtonMark (juce::Button&, ButtonMark);
     static const juce::Identifier styleProperty;
     static const juce::Identifier scaleFactorProperty;

@@ -8,8 +8,9 @@
 namespace
 {
 template <typename Sample>
-void applyFixtureGain (juce::AudioBuffer<Sample>& buffer, float gain)
+void applyFixtureGain (juce::AudioBuffer<Sample>& buffer, float gain, float mix)
 {
+    gain = 1.0f + mix * (gain - 1.0f);
     for (int channel = 0; channel < buffer.getNumChannels(); ++channel)
         buffer.applyGain (channel, 0, buffer.getNumSamples(), static_cast<Sample> (gain));
 }
@@ -20,6 +21,8 @@ MoonwakeHostingFixtureProcessor::MoonwakeHostingFixtureProcessor()
                           .withInput ("Input", juce::AudioChannelSet::stereo(), true)
                           .withOutput ("Output", juce::AudioChannelSet::stereo(), true))
 {
+    mix = new juce::AudioParameterFloat (juce::ParameterID { "mix", 1 }, "Mix", 0.0f, 1.0f, 1.0f);
+    addParameter (mix);
 }
 
 const juce::String MoonwakeHostingFixtureProcessor::getName() const
@@ -46,14 +49,14 @@ void MoonwakeHostingFixtureProcessor::processBlock (juce::AudioBuffer<float>& bu
                                                      juce::MidiBuffer&)
 {
     const auto program = currentProgram.load();
-    applyFixtureGain (buffer, program == 0 ? 0.5f : program == 1 ? 0.25f : 0.75f);
+    applyFixtureGain (buffer, program == 0 ? 0.5f : program == 1 ? 0.25f : 0.75f, mix->get());
 }
 
 void MoonwakeHostingFixtureProcessor::processBlock (juce::AudioBuffer<double>& buffer,
                                                      juce::MidiBuffer&)
 {
     const auto program = currentProgram.load();
-    applyFixtureGain (buffer, program == 0 ? 0.5f : program == 1 ? 0.25f : 0.75f);
+    applyFixtureGain (buffer, program == 0 ? 0.5f : program == 1 ? 0.25f : 0.75f, mix->get());
 }
 
 bool MoonwakeHostingFixtureProcessor::acceptsMidi() const { return false; }
@@ -75,13 +78,19 @@ void MoonwakeHostingFixtureProcessor::getStateInformation (juce::MemoryBlock& st
 {
     const auto value = currentProgram.load();
     state.replaceAll (&value, sizeof (value));
+    const float wet = mix->get();
+    state.append (&wet, sizeof (wet));
 }
 void MoonwakeHostingFixtureProcessor::setStateInformation (const void* data, int size)
 {
-    if (size != static_cast<int> (sizeof (int))) return;
+    if (size != sizeof (int) && size != sizeof (int) + sizeof (float)) return;
     int value = 0;
     std::memcpy (&value, data, sizeof (value));
     setCurrentProgram (value);
+    float wet = 1.0f;
+    if (size > static_cast<int> (sizeof (value)))
+        std::memcpy (&wet, static_cast<const char*> (data) + sizeof (value), sizeof (wet));
+    *mix = wet;
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()

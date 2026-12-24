@@ -593,6 +593,7 @@ set(MOONWAKE_SOURCES
     Source/ui/OutputMixerComponent.cpp
     Source/ui/ConsoleKnob.cpp
     Source/ui/InteractiveEqDisplay.cpp
+    Source/ui/ConsoleInsertParameters.cpp
     Source/ui/ConsoleInspectorComponent.cpp
     Source/ui/ConsoleStripComponent.cpp
     Source/ui/ConsoleMixerComponent.cpp
@@ -1186,6 +1187,7 @@ add_executable(MoonwakeTests
         Source/ui/OutputMixerComponent.cpp
         Source/ui/ConsoleKnob.cpp
         Source/ui/InteractiveEqDisplay.cpp
+        Source/ui/ConsoleInsertParameters.cpp
         Source/ui/ConsoleInspectorComponent.cpp
         Source/ui/ConsoleStripComponent.cpp
         Source/ui/ConsoleMixerComponent.cpp

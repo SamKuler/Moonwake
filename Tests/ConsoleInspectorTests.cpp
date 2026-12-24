@@ -101,32 +101,33 @@ public:
         PlayerController player (std::make_unique<LibraryAudioBackend>());
         expect (player.selectConsoleChannel ("speaker.L"));
         ConsoleInspectorComponent inspector (player);
-        inspector.setSize (780, 220);
+        inspector.setSize (414, 556);
         auto* plot = control<InteractiveEqDisplay> (inspector, "Equalizer response");
         auto* roomTab = control<juce::TextButton> (inspector, "Room Cal");
-        auto* stripTab = control<juce::TextButton> (inspector, "Strip & EQ");
-        auto* insertsTab = control<juce::TextButton> (inspector, "Inserts");
+        auto* preHeading = control<juce::TextButton> (inspector, "Preamp");
+        auto* rackHeading = control<juce::TextButton> (inspector, "Inserts");
+        auto* eqHeading = control<juce::TextButton> (inspector, "Equalizer");
         auto* gainBox = control<juce::TextEditor> (inspector, "Gain value");
         auto* expand = control<juce::TextButton> (inspector, "Hide channel inspector");
-        expect (plot && !roomTab && stripTab && insertsTab && gainBox && expand);
-        if (!plot || !stripTab || !insertsTab || !gainBox || !expand) return;
+        expect (plot && !roomTab && preHeading && rackHeading && eqHeading && gainBox && expand);
+        if (!plot || !preHeading || !rackHeading || !eqHeading || !gainBox || !expand) return;
         expect (plot->getHeight() >= 120);
         gainBox->setText ("3.5", false); gainBox->onReturnKey();
         expectEquals (player.getConsoleState().findChannel ("speaker.L")->equalizer.bands[2].gainDb, 3.5);
         const auto room = player.getOutputCalibration();
         const auto l = std::find_if (room.begin(), room.end(), [] (const auto& c) { return c.channel == juce::AudioChannelSet::left; });
         expect (l != room.end() && juce::exactlyEqual (l->equalizer.bands[2].gainDb, 0.0));
-        insertsTab->onClick();
+        eqHeading->onClick();
         expect (!plot->isVisible());
-        stripTab->onClick();
+        eqHeading->onClick();
         expect (plot->isVisible());
         expectEquals (gainBox->getText().getDoubleValue(), 3.5);
         expand->onClick();
         expect (!player.getConsoleState().inspectorExpanded && !plot->isVisible());
-        inspector.showStrip();
+        inspector.showEqualizer();
         expect (player.getConsoleState().inspectorExpanded && plot->isVisible());
 
-        beginTest ("Side and bottom inspectors keep the selected band, parameter edits and bypass across resize");
+        beginTest ("Inspector modules keep the selected band, parameter edits and bypass across resize");
         auto* peak = control<juce::TextButton> (inspector, "Band 4");
         auto* enable = control<juce::TextButton> (inspector, "Bypass equalizer");
         auto* trim = control<ConsoleKnob> (inspector, "Trim");
@@ -151,19 +152,22 @@ public:
                         expect (value && label->getBottom() <= value->getY());
                     }
             }
-            std::vector<juce::Rectangle<int>> occupied;
-            for (auto* child : inspector.getChildren())
+            for (auto* parent : { static_cast<juce::Component*> (&inspector), plot->getParentComponent() })
             {
-                if (!child->isVisible()) continue;
-                const auto bounds = child->getBounds();
-                expect (!bounds.isEmpty() && inspector.getLocalBounds().contains (bounds), child->getTitle());
-                for (const auto& other : occupied)
-                    expect (!bounds.intersects (other), child->getTitle() + " overlaps " + other.toString());
-                occupied.push_back (bounds);
+                std::vector<juce::Rectangle<int>> occupied;
+                for (auto* child : parent->getChildren())
+                {
+                    if (!child->isVisible()) continue;
+                    const auto bounds = child->getBounds();
+                    expect (!bounds.isEmpty() && parent->getLocalBounds().contains (bounds), child->getTitle());
+                    for (const auto& other : occupied)
+                        expect (!bounds.intersects (other), child->getTitle() + " overlaps " + other.toString());
+                    occupied.push_back (bounds);
+                }
             }
         };
-        expect (!rack->isVisible() && !add->isVisible());
-        const auto emptyWidth = plot->getWidth();
+        expect (!rack->isVisible() && add->isVisible() && dock->isVisible());
+        expect (trim->getBottom() <= add->getY() && add->getBottom() <= plot->getY());
         peak->onClick();
         gainBox->setText ("5 dB", false);
         gainBox->onReturnKey();
@@ -181,7 +185,7 @@ public:
         {
             inspector.setSize (size.x, size.y);
             checkLayout();
-            expect (plot->getWidth() >= size.x - 40 && plot->getHeight() >= 160);
+            expect (plot->getWidth() >= size.x - 40 && plot->getHeight() >= 160, plot->getBounds().toString());
             expect (trim->getBottom() <= plot->getY() && enable->getBottom() <= plot->getY());
             expect (plot->getBottom() <= peak->getY() && peak->getBottom() <= freq->getY());
             expect (freq->getY() == gain->getY() && gain->getY() == q->getY());
@@ -201,27 +205,37 @@ public:
         expect (!afterDrag.bypassed && afterDrag.bands[3].q > original.bands[3].q);
         expectEquals (afterDrag.bands[3].gainDb, 5.0);
         expectEquals (q->getValue(), afterDrag.bands[3].q);
-        inspector.setSize (780, 220);
+        inspector.setSize (414, 556);
         checkLayout();
-        expect (plot->getRight() <= freq->getX() && freq->getBottom() <= gain->getY());
+        expect (plot->getBottom() <= freq->getY() && freq->getRight() <= gain->getX());
 
-        beginTest ("The Inserts tab opens from a collapsed strip and targets the displayed channel");
+        beginTest ("Each module folds independently of channel selection and the main inspector switch");
+        const auto revision = player.getStateRevision();
+        const int originalHeight = plot->getHeight();
+        rackHeading->onClick();
+        expect (!add->isVisible() && trim->isVisible() && plot->getHeight() > originalHeight);
+        preHeading->onClick();
+        expect (!trim->isVisible() && !add->isVisible() && plot->isVisible());
+        expectEquals (player.getStateRevision(), revision);
+        inspector.showPreamp();
+        expect (trim->isVisible() && !add->isVisible());
+        rackHeading->onClick();
+        eqHeading->onClick();
         expand->onClick();
-        inspector.setSize (780, 32);
-        checkLayout();
-        expect (!rack->isVisible() && !plot->isVisible());
-        insertsTab->onClick();
+        inspector.setSize (414, 32);
+        expect (!rack->isVisible() && !plot->isVisible() && !trim->isVisible());
+        expand->onClick();
         inspector.setSize (378, 488);
         checkLayout();
-        expect (player.getConsoleState().inspectorExpanded && insertsTab->getToggleState());
-        expect (add->isVisible() && dock->isVisible() && !plot->isVisible());
+        expect (player.getConsoleState().inspectorExpanded && trim->isVisible() && add->isVisible() && !plot->isVisible());
         ConsoleChannelId destination;
         inspector.onAddInsert = [&] (const auto& id) { destination = id; };
         expect (player.selectConsoleChannel ("speaker.R"));
         inspector.refresh();
         add->onClick();
         expectEquals (destination, juce::String ("speaker.R"));
-        stripTab->onClick();
+        expect (!plot->isVisible() && trim->isVisible());
+        eqHeading->onClick();
         plot->mouseDrag (eventAt (*plot, selected.translated (18, 12), selected));
         expect (player.getConsoleState().findChannel ("speaker.R")->equalizer == OutputEqualizer {});
         expect (leftEq() == afterDrag);
@@ -238,28 +252,55 @@ public:
         if (bell) bell->onClick();
         expect (bell && gain->isEnabled());
 
-        beginTest ("A restored insert remains controllable in the side tab and the wide strip until removed");
+        beginTest ("Restored inserts and EQ share the inspector, with an empty slot after removal");
         StateRestoreResult saved;
         auto& session = saved.state.emplace();
         session.console = player.getConsoleState();
         session.console.findChannel ("speaker.R")->inserts.addSlot ("Saved insert", "missing-test-effect");
         expect (player.applyPreparedState (std::move (saved)));
         inspector.refresh();
-        expect (!rack->isVisible());
-        insertsTab->onClick();
+        expect (rack->isVisible() && plot->isVisible());
+        rackHeading->onClick();
+        expect (!rack->isVisible() && !add->isVisible() && plot->isVisible());
+        rackHeading->onClick();
         auto* power = control<juce::TextButton> (inspector, "Bypass Saved insert");
         expect (rack->isVisible() && power && !power->getToggleState());
         if (!power) return;
         power->onClick();
         expect (player.getEffectChain().getSlot (0)->bypassed && power->getToggleState());
-        stripTab->onClick();
-        inspector.setSize (780, 220);
+        inspector.setSize (474, 588);
         checkLayout();
-        expect (rack->isVisible() && plot->getWidth() < emptyWidth);
+        expect (rack->isVisible() && trim->getBottom() <= rack->getY() && rack->getBottom() <= plot->getY());
+        inspector.setSize (414, 556);
+        checkLayout();
+        expect (rack->isVisible() && plot->isVisible() && trim->isVisible());
+        expect (trim->getBottom() <= rack->getY() && rack->getBottom() <= plot->getY());
         expect (player.removePluginFromChannel ("speaker.R", 0));
         inspector.refresh();
-        expect (!rack->isVisible() && !add->isVisible());
-        expectEquals (plot->getWidth(), emptyWidth);
+        expect (!rack->isVisible() && add->isVisible() && plot->isVisible());
+
+        beginTest ("A long insert chain reveals the chosen slot and shares reclaimed space with the EQ");
+        StateRestoreResult longer;
+        auto& restored = longer.state.emplace();
+        restored.console = player.getConsoleState();
+        auto& chain = restored.console.findChannel ("speaker.R")->inserts;
+        int lastSlot = 0;
+        for (int i = 1; i <= 10; ++i)
+            lastSlot = chain.addSlot ("Insert " + juce::String (i), "missing-test-effect");
+        expect (player.applyPreparedState (std::move (longer)));
+        inspector.setSize (356, 456);
+        inspector.refresh();
+        auto* last = control<juce::TextButton> (inspector, "Open Insert 10");
+        expect (last && !rack->getViewArea().contains (last->getBounds()));
+        if (!last) return;
+        const int sharedHeight = rack->getHeight();
+        rackHeading->onClick();
+        inspector.revealInsert (lastSlot);
+        expect (rack->isVisible() && rack->getViewArea().contains (last->getBounds()) && plot->isVisible());
+        eqHeading->onClick();
+        expect (rack->getHeight() > sharedHeight && rack->getViewArea().contains (last->getBounds()));
+        eqHeading->onClick();
+        checkLayout();
 
         beginTest ("Calibration form shares the node editor while preserving its selected hardware speaker");
         OutputCalibrationComponent form;
