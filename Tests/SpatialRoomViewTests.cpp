@@ -306,6 +306,22 @@ public:
             expect (close.containsOverlayPoint (point));
         }
 
+        beginTest ("The full panner orbit remains reachable after fitting to a wide scene");
+        for (auto pose : { home, PlotCamera { 1.4f, .1f, 1.f }, PlotCamera { -2.8f, -1.2f, 1.f } })
+        {
+            const View field ({ 862, 356 }, pose, style.font, stereoSpeakers, Mode::panner);
+            const auto safe = field.fieldBounds().reduced (12);
+            bool reachable = true;
+            for (int altitude = -90; altitude <= 90; altitude += 5)
+                for (int az = 0; az < 360; az += 10)
+                {
+                    const auto p = Spatial::toCartesian ({ static_cast<float> (az), static_cast<float> (altitude), 1.f });
+                    const auto dot = field.project ({ p.x, listener.y + p.y, p.z });
+                    reachable &= safe.contains (dot.roundToInt()) && field.containsOverlayPoint (dot);
+                }
+            expect (reachable, "The source must clear the scene edges and meter badges");
+        }
+
         beginTest ("Panner dots follow the ear-level speaker bearings across camera rotations");
         SpatialSourceOverlay source;
         style.hold = juce::Colours::gold;

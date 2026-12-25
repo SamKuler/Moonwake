@@ -823,6 +823,55 @@ class ConsoleMixerTests final : public juce::UnitTest
         click (*controls, "spatial.pair");
         expect (wait ([&] { return player.getSpatialSettings().mode == Spatial::Mode::pair; }));
         checkControls();
+        beginTest ("Spatial fits the panner to the workspace while retaining navigation and the selected panel");
+        const auto initialTheme = player.getAppearanceMode();
+        for (int width : { 1040, 1240 })
+        {
+            player.setAppearanceMode (width == 1040 ? AppearanceMode::light : AppearanceMode::dark);
+            main.updateTransportState();
+            main.setSize (width, width == 1040 ? 700 : 800);
+            main.finishPresentationAnimations();
+            const auto span = [&]
+            {
+                room.createComponentSnapshot (room.scene);
+                if (! room.room) return 0.f;
+                return room.room->bearing (-90, 1).getDistanceFrom (room.room->bearing (90, 1));
+            };
+            const auto current = span();
+            const auto dock = boundsInMain (room);
+            const auto before = room.scene;
+            const auto toggle = room.panner.getBounds();
+            const auto tabCentre = room.getLocalPoint (&room.spatialTab, room.spatialTab.getLocalBounds().getCentre());
+            expect (current > 0 && placed (*sidebar));
+            saveImage ("panner-docked-" + juce::String (width) + ".png");
+            expect (room.keyPressed (juce::KeyPress ('4')));
+            expect (! placed (*sidebar) && room.scene.getWidth() == room.getWidth() && span() > current);
+            expect (boundsInMain (room) == dock && room.getParentComponent() == &main.consoleMixer);
+            expect (room.panner.getBounds() == toggle && room.getComponentAt (tabCentre) == &room);
+            expect (! placed (room.spatialTab) && ! placed (room.monitorTab) && ! placed (*editSpeakers));
+            checkView (spatialButton);
+            expect (hitCentre (*layoutChoice) && hitCentre (*monitorChoice) && hitCentre (room.panner));
+            saveImage ("panner-wide-" + juce::String (width) + ".png");
+            if (room.room)
+            {
+                const auto settings = player.getSpatialSettings();
+                const auto moveTo = [&] (float degrees)
+                {
+                    const auto offset = room.room->bearing (degrees, .625f) - room.getLocalBounds().getCentre().toFloat();
+                    return mouse (offset.x, offset.y);
+                };
+                room.mouseDown (moveTo (0));
+                room.mouseDrag (moveTo (45));
+                room.mouseUp (moveTo (45));
+                expectWithinAbsoluteError (Spatial::at (player.getSpatialSettings(), 0).azimuth, 45.f, .1f);
+                player.setSpatialSettings (settings);
+            }
+            expect (room.keyPressed (juce::KeyPress ('4')));
+            expect (room.scene == before && room.spatialTab.getToggleState() && placed (*controls));
+            expectWithinAbsoluteError (span(), current, .01f);
+        }
+        player.setAppearanceMode (initialTheme);
+        main.updateTransportState();
         beginTest ("Room hints stay next to the hovered point, clear of the Studio toolbar and meters");
         {
             TestUiRoot host;

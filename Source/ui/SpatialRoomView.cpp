@@ -382,19 +382,23 @@ View::View (juce::Rectangle<int> area, PlotCamera pose, const juce::Font& face, 
     if (heights) extent = extent.getUnion (outline (*this, overhead).getBounds());
     const auto region = area.toFloat();
     auto content = region.reduced (region.getWidth() * .09f, region.getHeight() * .065f);
-    if (mode != Mode::speakers)
+    if (mode == Mode::panner)
     {
-        if (mode == Mode::panner)
-        {
-            // The full source orbit extends one room unit above and below the ears.
-            for (const float height : { -1.f, 1.f })
-                extent = extent.getUnion (outline (*this, { 1, listener.y + height, 1, 0 }).getBounds());
-        }
-        else
-        {
-            extent = extent.getUnion (outline (*this, roomCeiling).getBounds());
-            extent = extent.getUnion (outline (*this, roomFloor).getBounds());
-        }
+        // Source motion is a unit sphere about the listener. Fit its perspective
+        // silhouette so changing elevation never shifts the camera during a drag.
+        const auto eye = viewPoint (listener);
+        const float distance = focalLength - eye.z;
+        const float tangentSquared = distance * distance - 1.f;
+        const float factor = focalLength / tangentSquared;
+        const Point origin { eye.x * distance * factor, -eye.y * distance * factor };
+        const float width = 2.f * factor * std::sqrt (tangentSquared + eye.x * eye.x);
+        const float height = 2.f * factor * std::sqrt (tangentSquared + eye.y * eye.y);
+        extent = extent.getUnion (Rect (width, height).withCentre (origin));
+    }
+    else if (mode != Mode::speakers)
+    {
+        extent = extent.getUnion (outline (*this, roomCeiling).getBounds());
+        extent = extent.getUnion (outline (*this, roomFloor).getBounds());
     }
     if (usesSideColumns (mode, inputs.size()))
         content = content.withSizeKeepingCentre (region.getWidth() - 2 * (meterInset + 14), content.getHeight());
