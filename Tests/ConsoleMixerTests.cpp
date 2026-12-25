@@ -1226,6 +1226,27 @@ class ConsoleMixerTests final : public juce::UnitTest
         };
         capture ("normal");
 
+        const auto song = profile.getNonexistentChildFile ("Studio reference", ".wav");
+        const juce::ScopeGuard clearSong {[&] { song.deleteFile(); }};
+        juce::WavAudioFormat format;
+        std::unique_ptr<juce::OutputStream> stream = song.createOutputStream ();
+        auto writer = format.createWriterFor (
+            stream,
+            juce::AudioFormatWriterOptions ().withNumChannels (2).withSampleRate (48000).withBitsPerSample (24));
+        expect (writer != nullptr);
+        if (!writer)
+            return;
+        juce::AudioBuffer<float> tone (2, 96000);
+        for (int i = 0; i < tone.getNumSamples (); ++i)
+        {
+            auto sample = 0.85f * std::sin (juce::MathConstants<float>::twoPi * static_cast<float> (i % 48) / 48);
+            tone.setSample (0, i, sample);
+            tone.setSample (1, i, sample * .5f);
+        }
+        expect (writer->writeFromAudioSampleBuffer (tone, 0, tone.getNumSamples ()));
+        writer.reset ();
+        juce::AudioBuffer<float> frame (2, 256);
+
 #if defined(MOONWAKE_TEST_VST3_PATH)
         juce::TemporaryFile cache (".xml");
         const auto listed = PluginScanProcess::run ({MOONWAKE_PLUGIN_SCANNER_PATH, "--scan", "VST3",
@@ -1255,30 +1276,318 @@ class ConsoleMixerTests final : public juce::UnitTest
                 expect (wait ([&] { return done; }) && inserted);
                 if (inserted)
                     expect (player.setPluginBypassedInChannel (group, 0, true));
+
+                beginTest ("Master exposes named inserts and compact tiles with live controls in Channel and Rack");
+                main.refreshPlugins();
+                main.setSize (1040, 700);
+                main.selectConsoleStrip ("speaker.L", ConsoleMixerComponent::Section::equalizer);
+                main.finishPresentationAnimations();
+                const auto masterChannel = [&] { return player.getConsoleState().findChannel ("master"); };
+                juce::Viewport* rack = nullptr;
+                for (auto* child : master->getChildren())
+                    if (auto* viewport = dynamic_cast<juce::Viewport*> (child)) rack = viewport;
+                expect (rack != nullptr && masterChannel() && masterChannel()->inserts.isEmpty());
+                if (!rack || !masterChannel()) return;
+                const auto emptyMeter = boundsInMain (meter);
+                const auto emptyFader = faderArea (*master);
+                expect (emptyMeter.getRight() <= emptyFader.getX() && emptyMeter.getY() == emptyFader.getY()
+                        && emptyMeter.getHeight() == emptyFader.getHeight());
+                for (int count = 1; count <= 3; ++count)
+                {
+                    expect (hitCentre (*masterInsert));
+                    masterInsert->onClick();
+                    main.finishPresentationAnimations();
+                    expect (main.effectsBrowserOpen && placed (main.addEffectButton) && main.addEffectButton.isEnabled());
+                    expect (main.browserChannel == master->id && player.getConsoleState().selectedChannelId == master->id);
+                    if (count == 1) saveImage ("insert-picker.png");
+                    if (count == 1)
+                        main.addEffectButton.onClick();
+                    else
+                        expect (main.pluginFilters.search.keyPressed (juce::KeyPress (juce::KeyPress::returnKey,
+                            count == 2 ? juce::ModifierKeys::shiftModifier : 0, 0)));
+                    expect (wait ([&] { return !main.pluginInsertionInProgress; }));
+                    main.finishPresentationAnimations();
+                    if (count == 2)
+                    {
+                        expect (main.effectsBrowserOpen && main.browserChannel == master->id);
+                        expect (main.pluginFilters.search.keyPressed (juce::KeyPress (juce::KeyPress::escapeKey)));
+                        main.finishPresentationAnimations();
+                    }
+                    expect (!main.effectsBrowserOpen && masterChannel()->inserts.size() == count, player.getLastStatusMessage());
+                    auto* row = childOf (*master, "Insert " + juce::String (count));
+                    expect (!placed (*rack) && row && hitCentre (*row));
+                    if (!row || masterChannel()->inserts.size() != count) return;
+                    const auto* slot = masterChannel()->inserts.getSlot (count - 1);
+                    auto* name = dynamic_cast<juce::Button*> (childOf (*row, slot->pluginName));
+                    auto* power = dynamic_cast<juce::Button*> (childOf (*row, "Bypass " + slot->pluginName));
+                    expect (name && power && hitCentre (*name) && hitCentre (*power));
+                    expect (boundsInMain (meter) == emptyMeter && faderArea (*master) == emptyFader,
+                            "Three insert slots fit before the Master fader needs to move");
+                    auto* modules = dynamic_cast<juce::Viewport*> (childOf (main.consoleInspector, "Channel strip modules"));
+                    auto* slotList = modules ? dynamic_cast<juce::Viewport*> (childOf (*modules->getViewedComponent(), "Channel inserts")) : nullptr;
+                    expect (slotList && placed (*slotList));
+                    if (!slotList || !name || !power) return;
+                    int visibleRows = 0;
+                    for (auto* child : slotList->getViewedComponent()->getChildren())
+                        if (child->getTitle() == "Open " + slot->pluginName && child->isVisible()
+                            && slotList->getViewArea().contains (child->getBounds())) ++visibleRows;
+                    expectEquals (visibleRows, count);
+                    if (count == 1)
+                    {
+                        main.selectConsoleStrip ("speaker.L");
+                        name->triggerClick();
+                        expect (wait ([&] { return player.getConsoleState().selectedChannelId == "master"; }));
+                        main.finishPresentationAnimations();
+                        auto* editor = childOf (*slotList->getViewedComponent(), "Insert parameters");
+                        auto* knob = editor ? dynamic_cast<ConsoleKnob*> (childOf (*editor, "Mix")) : nullptr;
+                        expect (knob && placed (*knob), "The loaded VST3 exposes its wet mix");
+                        if (knob)
+                        {
+                            auto* plugin = player.getChannelPluginForEditor ("master", 0);
+                            juce::AudioProcessorParameter* param = nullptr;
+                            if (plugin)
+                                for (auto* candidate : plugin->getParameters())
+                                    if (candidate->getName (32) == "Mix") param = candidate;
+                            expect (param != nullptr);
+                            if (param)
+                            {
+                                knob->slider().setValue (0.25, juce::sendNotificationSync);
+                                expectWithinAbsoluteError (param->getValue(), 0.25f, .001f);
+                                TestUiRoot host;
+                                host.setBounds (main.getBounds());
+                                host.addToDesktop (0);
+                                host.setVisible (true);
+                                host.addAndMakeVisible (main);
+                                param->setValueNotifyingHost (1.f);
+                                expect (wait ([&] { return knob->getValue() > .999; }), "VST3 automation reaches the insert knob");
+                                host.removeChildComponent (&main);
+                            }
+                        }
+                    }
+                    expect (faderArea (*master).getY() == faderArea (*left).getY());
+                    if (count == 1) saveImage ("master-first.png");
+                }
+                expect (player.getConsoleState().findChannel ("speaker.L")->inserts.isEmpty());
+                saveImage ("master-compact.png");
+                auto* names = dynamic_cast<juce::Button*> (main.consoleMixer.findChildWithID ("console.insertNames"));
+                auto* tiles = dynamic_cast<juce::Button*> (main.consoleMixer.findChildWithID ("console.insertTiles"));
+                auto* rackMode = dynamic_cast<juce::Button*> (childOf (main.consoleInspector, "Rack"));
+                auto* channelMode = dynamic_cast<juce::Button*> (childOf (main.consoleInspector, "Channel"));
+                expect (names && tiles && rackMode && channelMode);
+                if (!names || !tiles || !rackMode || !channelMode) return;
+                const auto beforeMode = player.getStateRevision();
+                tiles->onClick();
+                expect (tiles->getToggleState() && !names->getToggleState() && faderArea (*master).getHeight() > emptyFader.getHeight());
+                saveImage ("master-tiles.png");
+                names->onClick();
+                expect (names->getToggleState() && boundsInMain (meter) == emptyMeter);
+                rackMode->onClick();
+                auto* scroll = dynamic_cast<juce::Viewport*> (childOf (main.consoleInspector, "Channel strip modules"));
+                if (!scroll) { expect (false); return; }
+                auto& rackBody = *scroll->getViewedComponent();
+                auto* expandAll = dynamic_cast<juce::Button*> (childOf (rackBody, "Expand all"));
+                expect (expandAll && hitCentre (*expandAll));
+                if (expandAll)
+                {
+                    expandAll->onClick();
+                    auto* list = dynamic_cast<juce::Viewport*> (childOf (rackBody, "Channel inserts"));
+                    int editors = 0;
+                    if (list)
+                        for (auto* child : list->getViewedComponent()->getChildren())
+                            if (child->isVisible() && child->getTitle() == "Insert parameters") ++editors;
+                    expectEquals (editors, 3);
+                    saveImage ("master-expanded.png");
+                }
+                channelMode->onClick();
+                expect (player.getStateRevision() == beforeMode);
+                main.setSize (1240, 800);
+                main.finishPresentationAnimations();
+                saveImage ("master-rack.png");
+                expect (player.setPluginBypassedInChannel ("master", 1, true));
+                player.setAppearanceMode (AppearanceMode::dark);
+                main.updateTransportState();
+                main.resized();
+                main.finishPresentationAnimations();
+                saveImage ("master-dark.png");
+                const auto originalReadings = meter.meterReadings();
+                OutputMeterReadings levels;
+                levels.available = true;
+                levels.channels = 2;
+                const auto renderRails = [&]
+                {
+                    meter.setMeterReadings (levels);
+                    return master->createComponentSnapshot (meter.getBounds());
+                };
+                const auto quiet = renderRails();
+                const auto changedArea = [&]
+                {
+                    const auto active = renderRails();
+                    juce::Rectangle<int> changes;
+                    for (int y = 0; y < active.getHeight(); ++y)
+                        for (int x = 0; x < active.getWidth(); ++x)
+                            if (active.getPixelAt (x, y) != quiet.getPixelAt (x, y))
+                                changes = changes.getUnion ({x, y, 1, 1});
+                    return changes;
+                };
+                levels.rms[0] = 0.25f;
+                const auto leftRail = changedArea();
+                levels.rms[0] = 0;
+                levels.rms[1] = 0.125f;
+                const auto rightRail = changedArea();
+                expect (!rightRail.isEmpty() && leftRail.getRight() <= rightRail.getX()
+                        && leftRail.getHeight() > rightRail.getHeight());
+                levels.rms[0] = 0.25f;
+                levels.truePeak[0] = 0.86f;
+                levels.truePeak[1] = 0.40f;
+                expect (changedArea().getY() < leftRail.getY());
+                meter.setMeterReadings (originalReadings);
+
+                player.addFiles ({song});
+                expect (player.setPlaying (true));
+                for (int i = 0; i < 100; ++i)
+                {
+                    audio->render (frame);
+                    juce::MessageManager::getInstance()->runDispatchLoopUntil (2);
+                }
+                main.updateTransportState();
+                main.finishPresentationAnimations();
+                expect (meter.samplePeak (0) > meter.samplePeak (1) && meter.samplePeak (1) > 0.f);
+                saveImage ("master-levels.png");
+                const auto flat = masterChannel()->equalizer;
+                auto shaped = flat;
+                shaped.bands[1].gainDb = -3;
+                shaped.bands[2].gainDb = 2.6;
+                shaped.bands[2].q = 1.15;
+                shaped.bands[3].gainDb = -2;
+                expect (player.setChannelEqualizer ("master", shaped).wasOk());
+                main.refreshConsole();
+                auto* thumbnail = dynamic_cast<juce::Button*> (childOf (*master, "Parametric EQ"));
+                expect (thumbnail && hitCentre (*thumbnail));
+                if (!thumbnail) return;
+                player.setConsoleInspectorExpanded (false);
+                main.refreshConsole();
+                thumbnail->onClick();
+                main.finishPresentationAnimations();
+                expect (player.getConsoleState().inspectorExpanded && masterChannel()->equalizer == shaped);
+                expect (faderArea (*master).getY() == faderArea (*left).getY());
+                saveImage ("master-eq.png");
+
+                beginTest ("Switching workspaces keeps playback, inserts and the shared controls in place");
+                const auto shellBounds = [&]
+                {
+                    return std::array { boundsInMain (main.nowPlayingEyebrowLabel), boundsInMain (main.studioModeButton),
+                                        boundsInMain (main.listeningModeButton), boundsInMain (main.playPauseButton),
+                                        boundsInMain (main.seekSlider), boundsInMain (main.volumeSlider) };
+                };
+                const auto studioBounds = shellBounds();
+                const auto initialAttachments = audio->callbackAttachments;
+                const auto position = player.getCurrentPositionSeconds();
+                const auto* hosted = player.getChannelPluginForEditor ("master", 0);
+                for (const auto theme : { AppearanceMode::dark, AppearanceMode::light })
+                {
+                    player.setAppearanceMode (theme);
+                    for (const auto mode : { WorkspaceMode::listening, WorkspaceMode::studio })
+                    {
+                        main.setWorkspaceMode (mode);
+                        main.finishPresentationAnimations();
+                        expect (shellBounds() == studioBounds);
+                        expect (player.isPlaying() && hosted && player.getChannelPluginForEditor ("master", 0) == hosted);
+                        expectEquals (audio->callbackAttachments, initialAttachments);
+                        expectWithinAbsoluteError (player.getCurrentPositionSeconds(), position, 0.001);
+                        saveImage (juce::String (mode == WorkspaceMode::studio ? "studio-" : "listening-")
+                                   + (theme == AppearanceMode::dark ? "dark.png" : "light.png"));
+                    }
+                }
+                player.setAppearanceMode (AppearanceMode::light);
+                main.setSize (1040, 700);
+                main.updateTransportState();
+                main.finishPresentationAnimations();
+                expect (masterChannel()->equalizer == shaped && masterChannel()->inserts.size() == 3);
+                saveImage ("master-eq-compact.png");
+                player.setAllEffectsBypassed (true);
+                main.refreshConsole();
+                const auto pluginName = masterChannel()->inserts.getSlot (0)->pluginName;
+                auto* firstRow = childOf (*master, "Insert 1");
+                auto* enable = firstRow ? dynamic_cast<juce::Button*> (childOf (*firstRow, "Enable " + pluginName)) : nullptr;
+                expect (enable && hitCentre (*enable), "Master reflects global bypass");
+                if (enable) enable->onClick();
+                expect (!player.areAllEffectsBypassed() && !masterChannel()->inserts.getSlot (0)->bypassed
+                        && masterChannel()->inserts.getSlot (1)->bypassed, "Resuming an insert preserves the other local bypass settings");
+                player.setAppearanceMode (AppearanceMode::dark);
+                main.setSize (1240, 800);
+                expect (player.setChannelEqualizer ("master", flat).wasOk());
+                main.updateTransportState();
+                expect (player.setPlaying (false));
+                expect (player.seekToRatio (0));
+                player.setConsoleInspectorExpanded (false);
+                main.refreshConsole();
+                main.finishPresentationAnimations();
+                main.consoleMixer.setDetailedRacks (true);
+                const auto* trim = childOf (*master, "Input trim and polarity");
+                auto* eq = childOf (*rack->getViewedComponent(), "Parametric EQ");
+                expect (trim && placed (*trim) && trim->getBottom() <= masterInsert->getY());
+                expect (eq && placed (*eq) && masterInsert->getBottom() <= rack->getY()
+                        && boundsInMain (*eq).getBottom() <= faderArea (*master).getY());
+                for (auto* child : rack->getViewedComponent()->getChildren())
+                    if (eq && child != eq) expect (child->getBottom() <= eq->getY());
+                saveImage ("master-detail.png");
+                main.consoleMixer.setDetailedRacks (false);
+                main.selectConsoleStrip ("master", ConsoleMixerComponent::Section::equalizer);
+                const auto* modules = dynamic_cast<juce::Viewport*> (childOf (main.consoleInspector, "Channel strip modules"));
+                expect (modules && modules->getViewedComponent(), "Missing inspector scroll area");
+                if (!modules || !modules->getViewedComponent()) return;
+                auto& body = *modules->getViewedComponent();
+                auto* preamp = dynamic_cast<juce::Button*> (childOf (body, "Preamp"));
+                auto* equalizer = dynamic_cast<juce::Button*> (childOf (body, "Equalizer"));
+                auto* inserts = childOf (body, "Channel inserts");
+                expect (preamp && equalizer && inserts && placed (*inserts));
+                if (!preamp || !equalizer || !inserts) return;
+                const auto beforeFold = boundsInMain (*master);
+                preamp->onClick();
+                equalizer->onClick();
+                expect (placed (*inserts) && boundsInMain (*master) == beforeFold);
+                saveImage ("master-inserts.png");
+                preamp->onClick();
+                equalizer->onClick();
+                beginTest ("Long insert chains keep the add action and a usable aligned fader");
+                while (masterChannel()->inserts.size() < 12)
+                {
+                    const auto count = masterChannel()->inserts.size();
+                    bool completed = false;
+                    player.movePluginBetweenChannels ("master", 0, "master", count, [&] (bool ok, const auto& message)
+                    {
+                        expect (ok, message);
+                        completed = true;
+                    }, PlayerController::InsertTransfer::copy);
+                    if (!wait ([&] { return completed; }) || masterChannel()->inserts.size() != count + 1)
+                    {
+                        expect (false, "Duplicate insert");
+                        break;
+                    }
+                    if (count != 6 && count != 11) continue;
+                    main.updateTransportState();
+                    main.finishPresentationAnimations();
+                    const auto fader = faderArea (*master);
+                    expect (fader.getHeight() >= 150 && fader.getY() == faderArea (*left).getY());
+                    expect (hitCentre (*masterInsert));
+                    if (count == 6) saveImage ("master-seven.png");
+                }
+                auto* overflow = dynamic_cast<juce::Button*> (childOf (*master, "Show inserts"));
+                expect (overflow && hitCentre (*overflow));
+                if (overflow) overflow->onClick();
+                expect (rackMode->getToggleState() && !channelMode->getToggleState());
+                saveImage ("master-overflow.png");
+                channelMode->onClick();
+                for (int i = masterChannel()->inserts.size(); --i >= 0;) expect (player.removePluginFromChannel ("master", i));
+                main.refreshConsole();
+                expect (masterChannel()->inserts.isEmpty() && placed (*masterInsert));
+                for (auto* child : rack->getViewedComponent()->getChildren())
+                    expect (child == eq || !child->isVisible());
             }
         }
 #endif
 
-        const auto song = profile.getNonexistentChildFile ("Studio reference", ".wav");
-        const juce::ScopeGuard clearSong {[&] { song.deleteFile(); }};
-        juce::WavAudioFormat format;
-        std::unique_ptr<juce::OutputStream> stream = song.createOutputStream ();
-        auto writer = format.createWriterFor (
-            stream,
-            juce::AudioFormatWriterOptions ().withNumChannels (2).withSampleRate (48000).withBitsPerSample (24));
-        expect (writer != nullptr);
-        if (!writer)
-            return;
-        juce::AudioBuffer<float> tone (2, 96000);
-        for (int i = 0; i < tone.getNumSamples (); ++i)
-        {
-            auto sample = 0.85f * std::sin (juce::MathConstants<float>::twoPi * static_cast<float> (i % 48) / 48);
-            tone.setSample (0, i, sample);
-            tone.setSample (1, i, sample * .5f);
-        }
-        expect (writer->writeFromAudioSampleBuffer (tone, 0, tone.getNumSamples ()));
-        writer.reset ();
-        player.addFiles ({song});
+        if (player.getPlaylist().isEmpty()) player.addFiles ({song});
         expect (player.setChannelMix ("speaker.R", -4, true, false, false).wasOk ());
         expect (player.setChannelMix ("speaker.L", 4, false, true, false).wasOk ());
         OutputEqualizer eq;
@@ -1287,7 +1596,6 @@ class ConsoleMixerTests final : public juce::UnitTest
         expect (player.setChannelEqualizer ("speaker.L", eq).wasOk ());
         player.setAllEffectsBypassed (true);
         expect (player.setPlaying (true));
-        juce::AudioBuffer<float> frame (2, 256);
         for (int i = 0; i < 72; ++i)
         {
             audio->render (frame);

@@ -15,7 +15,24 @@ public:
     void bind (SkinComponentBindings&, const juce::String& prefix, SkinValidationReport&);
     void clearHiddenFilters();
 
-    juce::TextEditor search;
+    class SearchEditor final : public juce::TextEditor
+    {
+    public:
+        void focusQuery()
+        {
+            if (! isShowing()) return;
+            grabKeyboardFocus();
+            selectAll();
+        }
+
+        bool keyPressed (const juce::KeyPress& key) override
+        {
+            if (onBrowserKey && onBrowserKey (key)) return true;
+            return juce::TextEditor::keyPressed (key);
+        }
+
+        std::function<bool (const juce::KeyPress&)> onBrowserKey;
+    } search;
     juce::ComboBox type, manufacturer, format;
     std::function<void()> onChange;
 };

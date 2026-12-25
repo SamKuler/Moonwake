@@ -1441,40 +1441,32 @@ MainComponent::MainComponent (std::unique_ptr<IAudioDeviceBackend> device, std::
             controller.moveUpcomingQueueEntry (entry->track.id, 1);
         refreshPlaylist();
     };
-    addEffectButton.onClick = [this]
-    {
-        if (! canInsertEffect()) return;
-
-        pluginInsertionInProgress = true;
-        addEffectButton.setEnabled (false);
-        const auto targetChannel = effectsBrowserOpen && browserChannel.isNotEmpty() ? browserChannel : controller.getConsoleState().selectedChannelId;
-        const auto replacing = effectsBrowserOpen ? browserReplaceSlot : 0;
-        const auto identifier = catalogPluginIdentifiers[pluginCombo.getSelectedId() - 1];
-        auto completed = [safeThis = juce::Component::SafePointer<MainComponent> (this)]
-                         (bool inserted, const juce::String& message)
-        {
-            if (! safeThis) return;
-            safeThis->pluginInsertionInProgress = false;
-            safeThis->addEffectButton.setEnabled (safeThis->canInsertEffect());
-            if (! inserted) safeThis->showStatus (message, true);
-            safeThis->refreshEffects();
-            safeThis->refreshConsole();
-            if (inserted) safeThis->setEffectsBrowserOpen (false);
-        };
-        if (replacing != 0)
-            controller.replacePluginInChannelAsync (targetChannel, replacing, identifier, std::move (completed));
-        else
-            controller.addPluginToChannelAsync (targetChannel, identifier, std::move (completed),
-                targetChannel == "master" && effectScopeBox.isVisible()
-                    ? effectScopeChoices[static_cast<size_t> (effectScopeBox.getSelectedId() - 1)] : EffectScope {});
-    };
+    addEffectButton.onClick = [this] { insertSelectedEffect (false); };
     addAndMakeVisible (pluginChooser);
     pluginChooser.onSelectionChanged = [this] (int row)
     {
         pluginCombo.setSelectedId (juce::isPositiveAndBelow (row, chooserPluginIds.size())
                                       ? chooserPluginIds[row] : 0, juce::sendNotificationSync);
     };
-    pluginChooser.onActivate = [this] { if (addEffectButton.isEnabled()) addEffectButton.triggerClick(); };
+    pluginChooser.onActivate = [this] { insertSelectedEffect (false); };
+    pluginChooser.onActivateAndContinue = [this] { insertSelectedEffect (true); };
+    pluginFilters.search.onBrowserKey = [this] (const juce::KeyPress& key)
+    {
+        if (! effectsBrowserOpen) return false;
+        if (key == juce::KeyPress::escapeKey)
+        {
+            setEffectsBrowserOpen (false);
+            return true;
+        }
+        if (key == juce::KeyPress::upKey || key == juce::KeyPress::downKey)
+            return pluginChooser.keyPressed (key);
+        if (! key.isKeyCode (juce::KeyPress::returnKey)) return false;
+
+        // TextEditor queues text changes. Resolve the latest query before activating a result.
+        refreshPlugins();
+        pluginChooser.keyPressed (key);
+        return true;
+    };
     pluginCombo.onChange = [this]
     {
         pluginChooser.setSelectedPlugin (chooserPluginIds.indexOf (pluginCombo.getSelectedId()));
@@ -3675,10 +3667,72 @@ void MainComponent::openConsoleBrowser (const ConsoleChannelId& id, int replaceS
     selectConsoleStrip (id);
     browserChannel = id;
     browserReplaceSlot = replaceSlot;
-    addEffectButton.setButtonText (replaceSlot ? "Replace insert" : "Add effect");
-    const auto* channel = controller.getConsoleState().findChannel (id);
-    addEffectButton.setTooltip ((replaceSlot ? juce::String ("Replace insert on ") : juce::String ("Add to ")) + channel->name);
-    setEffectsBrowserOpen (true);
+    if (! effectsBrowserOpen) return setEffectsBrowserOpen (true);
+    updateInsertAction();
+    pluginFilters.search.focusQuery();
+}
+
+void MainComponent::insertSelectedEffect (bool keepBrowserOpen)
+{
+    if (! canInsertEffect()) return;
+
+    const auto targetChannel = effectsBrowserOpen && browserChannel.isNotEmpty() ? browserChannel : controller.getConsoleState().selectedChannelId;
+    const auto replacing = effectsBrowserOpen ? browserReplaceSlot : 0;
+    keepBrowserOpen = keepBrowserOpen && effectsBrowserOpen && replacing == 0;
+    if (keepBrowserOpen) pluginFilters.search.focusQuery();
+    const auto identifier = catalogPluginIdentifiers[pluginCombo.getSelectedId() - 1];
+    pluginInsertionInProgress = true;
+    updateInsertAction();
+    auto completed = [safeThis = juce::Component::SafePointer<MainComponent> (this), targetChannel, replacing, keepBrowserOpen]
+                     (bool inserted, const juce::String& message)
+    {
+        if (! safeThis) return;
+        safeThis->pluginInsertionInProgress = false;
+        if (inserted && ! keepBrowserOpen && safeThis->effectsBrowserOpen && safeThis->browserChannel == targetChannel
+            && safeThis->browserReplaceSlot == replacing)
+            safeThis->setEffectsBrowserOpen (false);
+        else
+            safeThis->updateInsertAction();
+        safeThis->refreshEffects();
+        safeThis->refreshConsole();
+        if (! inserted) return safeThis->showStatus (message, true);
+
+        const auto& console = safeThis->controller.getConsoleState();
+        const auto* channel = console.findChannel (targetChannel);
+        if (! channel) return;
+        const bool selected = console.selectedChannelId == targetChannel;
+        if (! selected || ! safeThis->consoleMixer.isVisible() || ! console.showInsertsRack)
+            safeThis->showStatus (channel->name + juce::String::fromUTF8 (" · ") + message);
+        if (! selected) return;
+        const int slotId = replacing != 0 ? replacing : channel->inserts.getSlots().back().id;
+        if (safeThis->consoleMixer.isVisible()) safeThis->consoleMixer.revealInsert (targetChannel, slotId);
+        if (safeThis->consoleInspector.isVisible()) safeThis->consoleInspector.revealInsert (slotId);
+    };
+    if (replacing != 0)
+        controller.replacePluginInChannelAsync (targetChannel, replacing, identifier, std::move (completed));
+    else
+        controller.addPluginToChannelAsync (targetChannel, identifier, std::move (completed),
+            targetChannel == "master" && effectScopeBox.isVisible()
+                ? effectScopeChoices[static_cast<size_t> (effectScopeBox.getSelectedId() - 1)] : EffectScope {});
+}
+
+void MainComponent::updateInsertAction()
+{
+    juce::String action = "Add effect";
+    juce::String tip;
+    if (effectsBrowserOpen)
+        if (const auto* channel = controller.getConsoleState().findChannel (browserChannel))
+        {
+            action = (browserReplaceSlot ? juce::String ("Replace on ") : juce::String ("Add to ")) + channel->name;
+            if (const auto* old = channel->inserts.getSlotById (browserReplaceSlot))
+                tip = "Replace " + old->pluginName + " on " + channel->name + ". Press Return to replace.";
+            else if (browserReplaceSlot == 0)
+                tip = action + ". Press Return to add or Shift+Return to add and keep the browser open.";
+        }
+    addEffectButton.setTooltip (tip.isEmpty() ? action : tip);
+    pluginFilters.search.setTooltip (tip.isEmpty() ? juce::String ("Search plug-ins") : tip + " Press Escape to close.");
+    addEffectButton.setButtonText (pluginInsertionInProgress ? juce::String::fromUTF8 ("Loading…") : action);
+    addEffectButton.setEnabled (canInsertEffect());
 }
 
 void MainComponent::refreshConsole()
@@ -3935,7 +3989,8 @@ void MainComponent::refreshPresetControls()
              &outputMixer, &consoleMixer, &consoleInspector, &addConsoleChannel, &consoleRacks, &effectsChannel, &effectRackContent, &outputLayoutBox, &monitoringBox, &consoleViews, &meterModeBox })
         control->setEnabled (processingReady);
     updateOutputResetButton();
-    effectScopeBox.setEnabled (processingReady && controller.getConsoleState().selectedChannelId == "master");
+    effectScopeBox.setEnabled (processingReady && controller.getConsoleState().selectedChannelId == "master"
+                               && ! (effectsBrowserOpen && browserReplaceSlot != 0));
     addEffectButton.setEnabled (canInsertEffect());
     if (! processingReady)
     {

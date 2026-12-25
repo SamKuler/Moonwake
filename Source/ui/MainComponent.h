@@ -132,6 +132,8 @@ private:
     void refreshConsole();
     void selectConsoleStrip (const ConsoleChannelId&, ConsoleMixerComponent::Section = ConsoleMixerComponent::Section::none);
     void openConsoleBrowser (const ConsoleChannelId&, int replaceSlot);
+    void insertSelectedEffect (bool keepBrowserOpen);
+    void updateInsertAction();
 
     void timerCallback (int timerID) override;
     void initialiseListeningControls();

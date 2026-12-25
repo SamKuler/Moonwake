@@ -53,7 +53,7 @@ public:
     }
 
     std::function<void (int)> onSelectionChanged;
-    std::function<void()> onActivate;
+    std::function<void()> onActivate, onActivateAndContinue;
 
     void setSelectedPlugin (int row)
     {
@@ -114,10 +114,14 @@ public:
     {
         if (onSelectionChanged)
         {
-            if (key == juce::KeyPress::returnKey && getSelectedRow() >= 0 && onActivate)
+            const auto repeat = key == juce::KeyPress (juce::KeyPress::returnKey, juce::ModifierKeys::shiftModifier, 0);
+            if ((key == juce::KeyPress::returnKey || repeat) && getSelectedRow() >= 0)
             {
-                onActivate();
-                return true;
+                if (const auto& action = repeat ? onActivateAndContinue : onActivate)
+                {
+                    action();
+                    return true;
+                }
             }
             return juce::ListBox::keyPressed (key);
         }
@@ -219,9 +223,11 @@ private:
         repaint();
     }
 
-    void listBoxItemDoubleClicked (int row, const juce::MouseEvent&) override
+    void listBoxItemDoubleClicked (int row, const juce::MouseEvent& event) override
     {
-        if (juce::isPositiveAndBelow (row, plugins.size()) && onActivate) onActivate();
+        if (! juce::isPositiveAndBelow (row, plugins.size())) return;
+        if (event.mods.isShiftDown() && onActivateAndContinue) onActivateAndContinue();
+        else if (onActivate) onActivate();
     }
 
     void listWasScrolled() override

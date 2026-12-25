@@ -601,11 +601,12 @@ void MainComponent::setEffectsBrowserOpen (bool open)
 {
     if (effectsBrowserOpen == open || (open && controller.isSystemPlaybackActive())) return;
     effectsBrowserOpen = open;
+    updateInsertAction();
     if (open) setQueueOpen (false, false);
     revealPlayerControls (false);
     resized();
-    if (open && pluginFilters.search.isShowing()) pluginFilters.search.grabKeyboardFocus();
-    if (! open)
+    if (open) pluginFilters.search.focusQuery();
+    else
     {
         if (effectsBrowserOpenButton.isShowing()) effectsBrowserOpenButton.grabKeyboardFocus();
         else effectRackViewport.focusAddButton();
