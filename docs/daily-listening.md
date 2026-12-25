@@ -146,7 +146,7 @@ DoP 需要独立空闲的 DAC，普通输出、系统默认播放和提示音应
 
 ## 空间音频与声道映射
 
-在 **Studio B → Spatial → Monitor** 选择 **Before Mix** 或 **After Mix → Moonwake**，在 **HRTF profile** 菜单选择 **Import SOFA…**，导入个人双耳响应。菜单保留已安装的配置和内置 **MIT KEMAR**。支持单一测量距离、居中直立听者的双耳 SimpleFreeFieldHRIR，采样率范围 22.05–192 kHz，文件最大 64 MiB。渲染时采用 44.1 kHz、128 抽头响应并保留双耳到达时间差，较长的响应尾部会截短。
+在 **Studio B → Spatial → Monitor** 选择 **HRTF → Mix** 或 **Mix → HRTF**，在 **HRTF profile** 菜单选择 **Import SOFA…**，导入个人双耳响应。菜单保留已安装的配置和内置 **MIT KEMAR**。支持单一测量距离、居中直立听者的双耳 SimpleFreeFieldHRIR，采样率范围 22.05–192 kHz，文件最大 64 MiB。渲染时采用 44.1 kHz、128 抽头响应并保留双耳到达时间差，较长的响应尾部会截短。
 
 在 **Studio B** 的信号链工具栏中，**Layout** 决定混音台和 Master 插件的声道布局，旁边的 **Speakers** 或 **Headphones** 显示当前监听方式。点击右侧的选项可选择直出、耳机渲染的位置和引擎。这里控制音频处理，实际输出设备在 **Settings → Audio** 选择。**Source** 控制播放源，**Input** 显示源声道，**Spatial** 展示声场，**Mixer** 提供各声道的混音控制。添加 Group、Aux 和调整 **View** 显示内容时，先切到 **Mixer**。
 
@@ -166,15 +166,15 @@ DoP 需要独立空闲的 DAC，普通输出、系统默认播放和提示音应
 
 点击 **Playback mode → Adjust** 调整 Vinyl 或 Tape 的转速，**Done** 收起控件。电源键单独切换效果与旁路。视频的 **Sync** 可展开或收起画面时间调整，已有偏移会显示在按钮上。
 
-在双声道设备上试听多声道混音时，先在监听菜单中选择 **After Mix · HRTF** 或 **After Mix · Apple**，再用 **Mix** 选择布局。7.1.6 和 9.1.4 的 Master 都有 14 路，前者有六只高度扬声器，后者有四只高度扬声器和一对前宽。9.1.6 的 Master 有 16 路。图下方的 **Monitor out** 显示双耳电平。插入 Master 的全总线插件需要支持对应的通道布局。切换两种耳机渲染器会保留播放进度和插件实例。
+在双声道设备上试听多声道混音时，先点 **Speakers** 下的 **Direct output**，选择 **Mix → HRTF** 或 **Mix → Apple**，再用 **Layout** 选择多声道布局。7.1.6 和 9.1.4 的 Master 都有 14 路，前者有六只高度扬声器，后者有四只高度扬声器和一对前宽。9.1.6 的 Master 有 16 路。图下方的 **Monitor out** 显示双耳电平。插入 Master 的全总线插件需要支持对应的通道布局。切换两种耳机渲染器会保留播放进度和插件实例。
 
 | 监听方式 | 设备端口与处理 |
 | --- | --- |
 | Direct | 按 Master 布局输出至设备端口，使用当前的实体音箱校准。9.1.6 直出需要 16 路设备输出。 |
-| Before Mix | 先用 Moonwake HRTF 把音源渲染到双耳，再由立体声混音台及 Master 插件处理。 |
-| After Mix · HRTF 或 Apple | 先混音并运行 Master 插件，再用 Moonwake HRTF 或 Apple Spatial Mixer 渲染至双耳。Apple 使用固定扬声器布局。 |
+| HRTF → Mix | 先用 Moonwake HRTF 把音源渲染到双耳，再由立体声混音台及 Master 插件处理。 |
+| Mix → HRTF 或 Mix → Apple | 先混音并运行 Master 插件，再用 Moonwake HRTF 或 Apple Spatial Mixer 渲染至双耳。Apple 使用固定扬声器布局。 |
 
-使用电脑内置扬声器或左右两只音箱时，选择 **Mix → Stereo**、**Speakers → Direct** 和 **Spatial → Scene → Original**，将 **Position** 设为 **Fixed**。Direct 保留插件和音箱校准。多声道直出需要与 Mix 匹配的实体输出端口。若 Direct 灰显，先把 Mix 改为设备支持的布局。要用耳机调整多声道电影的中置或环绕声道，选择 **After Mix**，再选混音布局。选择 **Before Mix** 时，混音台自动切换为立体声。原布局的声道条、插入效果和路由会保留，暂时停用的声道在恢复布局时重新加载。回到 **After Mix** 时会恢复之前的布局。在 Before Mix 期间选择多声道 Mix 会同时切换到混音后监听。
+使用电脑内置扬声器或左右两只音箱时，选择 **Layout → Stereo**、**Speakers → Direct** 和 **Spatial → Scene → Original**，将 **Position** 设为 **Fixed**。Direct 保留插件和音箱校准。多声道直出需要与 Mix 匹配的实体输出端口。若 Direct 灰显，先把 Mix 改为设备支持的布局。要用耳机调整多声道电影的中置或环绕声道，选择 **After Mix**，再选混音布局。选择 **Before Mix** 时，混音台自动切换为立体声。原布局的声道条、插入效果和路由会保留，暂时停用的声道在恢复布局时重新加载。回到 **After Mix** 时会恢复之前的布局。在 Before Mix 期间选择多声道 Mix 会同时切换到混音后监听。
 
 **Spatial → Monitor → Headphone EQ** 调节当前输出设备的双耳均衡，作用于混音和双耳渲染之后。左右耳共用一条曲线，设备切换时自动调用对应曲线。耳机监听使用独立的双声道端口映射，跳过实体音箱的房间校准。
 
@@ -221,7 +221,7 @@ DoP 需要独立空闲的 DAC，普通输出、系统默认播放和提示音应
 
 **Panner** 首次打开时使用 **Pair**，保留左右两个声源。**Point** 将左右合成一个点，反相信号可能抵消。切到 **Fixed** 后再次打开 Panner 会恢复上次选择的类型。
 
-**声道升混**　播放立体声、5.1 或 7.1 时，先选择可保留全部源声道且拥有额外扬声器的环绕混音布局，再从 **Spatial** 的渲染面板选择 **Upmix**。默认的 **Original** 将信号送往对应音箱。**Upmix** 使用延迟和去相关处理生成环境声，立体声还可从左右共有信号提取中置。已有的中置和 LFE 保持独立。选择 **Original** 可旁路升混。该选项随空间设置保存。原生对象场景走对象渲染路径，若要对兼容 5.1 升混，先在 **Source** 选择 **Channels**。
+**声道升混**　播放立体声、5.1 或 7.1 时，用 **Layout** 选择能保留全部源声道且有额外扬声器的环绕布局，再点 **Spatial → Scene → Upmix**。例如，戴耳机时可先选择 **Mix → HRTF**，将立体声升混到 5.1 或 9.1.6。出现 **No input** 时，先播放曲目，让应用识别输入声道。默认的 **Original** 将信号送往对应音箱。**Upmix** 使用延迟和去相关处理生成环境声，立体声还可从左右共有信号提取中置。已有的中置和 LFE 保持独立。选择 **Original** 可旁路升混。该选项随空间设置保存。原生对象场景走对象渲染路径，若要对兼容 5.1 升混，先在 **Source** 选择 **Channels**。
 
 同时使用升混和声场运动时，先在 **Fixed** 下调整 **Upmix**，再切到 **Soundfield**。升混面板只显示适用于当前布局的参数。双击旋钮恢复默认值，点击 **Master mix** 的加号展开逐声道电平表，点击减号收起。
 
@@ -261,7 +261,7 @@ DoP 需要独立空闲的 DAC，普通输出、系统默认播放和提示音应
 
 在启用[对象音频](object-audio-support.md)的 macOS 构建中，将本地电影拖到 **Now Playing**，或在 Finder 中用 Moonwake 打开。播放带视频轨的曲目时，画面会在独立窗口中打开。关闭画面后，当前曲目的声音继续播放。选择 **Playback → Video for Current Song… → Show video** 可重新打开画面。 在 **Studio B → Source** 可直接显示或隐藏画面、切换全屏、提前或延后视频并复位时间偏移。
 
-MKV、MP4、MOV 内嵌画面支持 H.264 和 HEVC。播放 E-AC-3 JOC 时，在 **Settings → Audio** 选择 **Music player** 并关闭 **Use system playback**，让声音经过 Moonwake 的对象渲染和效果链。耳机用户可在 **Studio B** 顶栏选择监听方式，通过 **Spatial → Objects** 查看声源运动。
+MKV、MP4、MOV 内嵌画面支持 H.264 和 HEVC。播放 E-AC-3 JOC 时，在 **Settings → Audio** 选择 **Music player** 并关闭 **Use system playback**，让声音经过 Moonwake 的对象渲染和效果链。耳机用户可在 **Studio B** 的信号链工具栏选择监听方式，通过 **Spatial → Objects** 查看声源运动。
 
 含 TrueHD 解码器的构建可直接播放本地 MKV 中的 TrueHD 5.1 或 7.1。选择耳机渲染时，使用 **Speakers** 查看虚拟扬声器，选择 **Source** 跟随片源布局。TrueHD Atmos 当前使用无损声道，动态对象视图适用于 E-AC-3 JOC。
 

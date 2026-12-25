@@ -65,7 +65,7 @@ class ConsoleMixerTests final : public juce::UnitTest
             desktop.setAttribute ("mods" + juce::String (i), 0);
         }
         expect (desktop.writeTo (profile.getChildFile ("DesktopPreferences.xml")));
-        auto backend = std::make_unique<LibraryAudioBackend> ();
+        auto backend = std::make_unique<LibraryAudioBackend> (which == Case::presentation ? 2 : 16);
         auto* audio = backend.get ();
         MainComponent main (std::move (backend), std::make_unique<OfflineNowPlayingBridge>());
         main.setVisible (true);
@@ -2855,6 +2855,43 @@ class ConsoleMixerTests final : public juce::UnitTest
         click ("console.path.spatial");
         expect (main.speakerRoom.controlsOpen() && main.speakerRoom.isVisible());
         const auto before = player.getSpatialSettings();
+        beginTest ("Expanded Spatial keeps the headphone route, layout and Upmix reachable on two outputs");
+        const auto choose = [&] (juce::ComboBox& box, int id, auto applied)
+        {
+            expect (box.indexOfItemId (id) >= 0 && box.isItemEnabled (id));
+            box.setSelectedId (id, juce::sendNotificationSync);
+            expect (wait ([&] { return !player.getViewState().loading && applied(); }), player.getLastStatusMessage());
+            refresh();
+        };
+        choose (main.outputLayoutBox, static_cast<int> (OutputLayout::stereo) + 1,
+                [&] { return player.getOutputLayout() == OutputLayout::stereo; });
+        choose (main.monitoringBox, static_cast<int> (MonitorMode::speakers) + 1,
+                [&] { return player.getMonitorMode() == MonitorMode::speakers; });
+        click ("master.panner");
+        expect (! main.speakerRoom.controlsOpen());
+        for (auto* choice : { &main.outputLayoutBox, &main.monitoringBox })
+        {
+            const auto bounds = main.getLocalArea (choice, choice->getLocalBounds());
+            auto* hit = main.getComponentAt (bounds.getCentre());
+            expect ((hit == choice || choice->isParentOf (hit)) && choice->isEnabled(),
+                    "Layout and monitoring must be operable above expanded Spatial");
+        }
+        expect (player.getViewState().availableOutputChannels == 2 && ! button ("spatial.upmix")->isEnabled());
+        const auto multichannelId = static_cast<int> (OutputLayout::nineOneSix) + 1;
+        expect (main.outputLayoutBox.indexOfItemId (multichannelId) < 0);
+        capture ("stereo-direct");
+        choose (main.monitoringBox, static_cast<int> (MonitorMode::binaural) + 1,
+                [&] { return player.getMonitorMode() == MonitorMode::binaural; });
+        choose (main.outputLayoutBox, multichannelId,
+                [&] { return player.getOutputLayout() == OutputLayout::nineOneSix; });
+        expect (! main.speakerRoom.controlsOpen() && player.isPlaying());
+        expect (main.speakerRoom.keyPressed (juce::KeyPress ('7')) && main.speakerRoom.controlsOpen());
+        refresh();
+        auto* profile = button ("spatial.hrtf");
+        expect (profile && profile->isVisible() && profile->isEnabled()
+                && main.getComponentAt (main.getLocalArea (profile, profile->getLocalBounds()).getCentre()) == profile);
+        capture ("hrtf-monitor");
+        click ("spatial.tab.spatial");
         click ("spatial.upmix");
         expect (player.getSpatialSettings().upmix);
         render();
@@ -2886,6 +2923,16 @@ class ConsoleMixerTests final : public juce::UnitTest
         expectWithinAbsoluteError (tuned.upmixAmbience, .43f, .001f);
         expectWithinAbsoluteError (tuned.upmixSurround, .86f, .001f);
         expectWithinAbsoluteError (tuned.upmixHeight, .55f, .001f);
+        click ("master.panner");
+        capture ("upmix-wide");
+        if (auto* stage = signalStage (main.consoleViews, "source"))
+        {
+            stage->setState (juce::Button::buttonOver);
+            saveImage ("source-hover.png");
+            stage->setState (juce::Button::buttonNormal);
+        }
+        click ("master.panner");
+        expect (main.speakerRoom.controlsOpen());
         capture ("upmix");
         auto* levels = button ("spatial.masterMix");
         if (! levels) { expect (false, "Missing Master disclosure"); return; }

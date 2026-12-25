@@ -50,6 +50,7 @@ public:
                    std::array<float, maximumOutputChannels> outputPeakLevelsToUse,
                    juce::String outputFormatToUse = {});
 
+    [[nodiscard]] int availableOutputChannels() const noexcept { return availableChannels; }
     void paint (juce::Graphics&) override;
 
 private:

@@ -46,6 +46,8 @@ public:
 private:
     bool stereoSource = true;
     bool upmixAvailable = false;
+    int outputCapacity = 0;
+    [[nodiscard]] juce::String upmixGuidance() const;
     bool canField() const
     {
         return (input != Spatial::Input::none || stereoSource) && input != Spatial::Input::mono

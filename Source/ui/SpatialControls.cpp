@@ -427,7 +427,8 @@ void SpatialControls::sync (const Spatial::Settings& next, bool canPan, bool can
     const bool hadInputLevels = showsInputLevels();
     readings = levels;
     const auto mix = mixer.masterMeter().outputLayout();
-    if (next == settings && mix == mixLayout && monitor == mode && monitoring == monitorPage && speakerPlacement == canPlaceSpeakers
+    const int capacity = mixer.masterMeter().availableOutputChannels();
+    if (outputCapacity == capacity && next == settings && mix == mixLayout && monitor == mode && monitoring == monitorPage && speakerPlacement == canPlaceSpeakers
         && canPan == stereoSource && canUpmix == upmixAvailable && current.input == input && current.layout == sourceLayout
         && status == actual && hadInputLevels == showsInputLevels())
     {
@@ -437,6 +438,7 @@ void SpatialControls::sync (const Spatial::Settings& next, bool canPan, bool can
     }
     stereoSource = canPan;
     upmixAvailable = canUpmix;
+    outputCapacity = capacity;
     if (settings.hrtfId != next.hrtfId) hrtfError.clear();
     settings = next;
     monitor = mode;
@@ -642,6 +644,26 @@ void SpatialControls::updateLivePosition()
     repaint (positionHeader);
 }
 
+juce::String SpatialControls::upmixGuidance() const
+{
+    if (input == Input::none)
+        return mixer.isLiveInputSelected() ? "Upmix needs a supported live source" : "Play a track to detect the Upmix source";
+    if (input != Input::stereo && input != Input::surround)
+        return "Upmix needs stereo, 5.1 or 7.1 audio";
+    bool supported = false;
+    for (const auto& layout : outputLayouts())
+        if (Spatial::canUpmix (sourceLayout, layout.layout))
+        {
+            supported = true;
+            if (layout.channels.size() <= outputCapacity && monitor == MonitorMode::speakers)
+                return "Choose a larger Layout for Upmix";
+        }
+    if (! supported) return "Upmix needs stereo, 5.1 or 7.1 audio";
+    if (outputCapacity < 2) return "Upmix needs at least two output channels";
+    if (isPostMonitor (monitor)) return "Choose a larger Layout for Upmix";
+    return juce::String::fromUTF8 ("Upmix · Choose Mix → HRTF, then a larger Layout");
+}
+
 void SpatialControls::updateControls()
 {
     const bool sourceMonitor = monitoring && monitor == MonitorMode::before;
@@ -694,8 +716,9 @@ void SpatialControls::updateControls()
         fieldTarget.setTitle ("Motion and position for " + name);
     }
     upmix.setEnabled (upmixAvailable);
-    upmix.setTooltip (upmixAvailable ? "Derive additional speaker channels from the source"
-                                     : "Choose a larger mix with extra center, surround or height channels");
+    upmix.setTooltip (upmixAvailable ? juce::String ("Derive additional speaker channels from the source")
+                                     : upmixGuidance());
+    upmix.setDescription (upmix.getTooltip());
     spatial.setButtonText (input == Input::mono ? "Point" : "Panner");
     spatial.setTitle (spatial.getButtonText());
     spatial.setTooltip (input == Input::mono ? "Move a mono source" : lastMovable == Mode::pair
@@ -1325,7 +1348,7 @@ void SpatialControls::paint (juce::Graphics& g)
         label ("Position", positionMode, style.heading, style.ink);
         if (! panning())
         {
-            label (status, footer, style.font, style.muted, juce::Justification::centred);
+            if (upmixAvailable) label (status, footer, style.font, style.muted, juce::Justification::centred);
             if (showsLevels()) rule (guide);
             if (upmix.getToggleState()) rule (sourceHeader);
         }
@@ -1430,6 +1453,12 @@ void SpatialControls::paint (juce::Graphics& g)
         g.setFont (style.font);
         g.setColour (drawing() ? style.bed : style.bass);
         g.drawFittedText (getDescription(), footer, juce::Justification::centred, monitoring ? 2 : 1);
+    }
+    else if (!monitoring && !upmixAvailable)
+    {
+        g.setFont (style.font);
+        g.setColour (style.muted);
+        g.drawFittedText (upmix.getTooltip(), footer, juce::Justification::centred, 1);
     }
     else if (monitorBypass.isVisible())
     {
