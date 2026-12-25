@@ -521,7 +521,7 @@ class ConsoleStripComponent::InsertRow final : public juce::Component
             menu.addItem(3, "Open in window", open.isEnabled());
             menu.addItem(4, power.getToggleState() ? "Enable" : "Bypass", open.isEnabled());
             menu.addSeparator();
-            menu.addItem(1, "Replace");
+            menu.addItem(1, juce::String::fromUTF8("Replace…"));
             menu.addItem(5, "Duplicate", open.isEnabled());
             menu.addItem(2, "Remove");
             SkinMenu::show (std::move (menu), popupAt(*this),
@@ -1094,7 +1094,7 @@ void ConsoleStripComponent::refresh()
     name->setTooltip(c->kind == ConsoleChannelKind::virtualBus
                          ? c->name + role + ". Double-click to rename, right-click for channel options."
                          : c->name + ". Right-click for reset options.");
-    rackActions.setTooltip(c->name + " · Channel controls and reset");
+    rackActions.setTooltip(c->name + juce::String::fromUTF8(" · Channel controls and reset"));
     addEffect.setTooltip("Add insert to " + c->name + " after input trim and before EQ");
     fader->setTitle(c->name + " fader");
     fader->setValue(juce::jlimit(-60.0, 6.0, static_cast<double>(c->faderDb)), juce::dontSendNotification);

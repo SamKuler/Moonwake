@@ -517,7 +517,7 @@ struct ConsoleInspectorComponent::Controls
         const int index = indexOfSlot (c, slot);
         if (index < 0) return;
         juce::PopupMenu menu;
-        menu.addItem (1, "Replace", owner.onReplaceInsert != nullptr);
+        menu.addItem (1, juce::String::fromUTF8 ("Replace…"), owner.onReplaceInsert != nullptr);
         menu.addItem (5, "Duplicate", r.name.isEnabled());
         menu.addItem (2, "Move up", index > 0);
         menu.addItem (3, "Move down", index + 1 < c->inserts.size());

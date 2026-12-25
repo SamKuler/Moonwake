@@ -241,7 +241,7 @@ void PlaylistWebsite::readPage (WKWebView* view, const MusicSourceAccount& accou
     const auto height = std::min (760.0, size.height - 66);
     sheet = [[NSPanel alloc] initWithContentRect:NSMakeRect (0, 0, width, height)
         styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];
-    sheet.title = native ("My playlists   ·   " + settings.serviceUrl);
+    sheet.title = native (juce::String::fromUTF8 ("My playlists   ·   ") + settings.serviceUrl);
     auto* config = [WKWebViewConfiguration new];
     config.websiteDataStore = [WKWebsiteDataStore nonPersistentDataStore];
     if (@available (macOS 14.0, *))

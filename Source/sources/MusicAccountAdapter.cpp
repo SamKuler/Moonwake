@@ -4,7 +4,7 @@ namespace
 {
 using namespace juce;
 
-Result invalid() { return Result::fail ("Invalid account adapter. Check the extension’s sign-in settings."); }
+Result invalid() { return Result::fail (String::fromUTF8 ("Invalid account adapter. Check the extension’s sign-in settings.")); }
 
 bool endpoint (const MusicSourceAccount& account, const var& path, URL& url)
 {

@@ -18,7 +18,7 @@ constexpr std::array<const char*, 5> lightBandTokens {
 InteractiveEqDisplay::InteractiveEqDisplay()
 {
     setTitle ("Equalizer response");
-    setDescription ("Drag to change frequency and gain, or resonance for a pass filter. Option-drag or scroll to adjust Q. Shift for fine adjustment.");
+    setDescription (juce::String::fromUTF8 ("Keys 1–5 select bands. Drag to change frequency and gain, or resonance for a pass filter. Option-drag or scroll to adjust Q. Shift for fine adjustment."));
     setWantsKeyboardFocus (true);
     setEqualizer ({}, 48000.0);
 }

@@ -2765,7 +2765,7 @@ PlayerViewState PlayerController::getViewState() const
     const auto policy = getOutputPolicy();
     state.sampleRatePolicyStatus = policy.mode == SampleRateMode::matchSource ? "Match source"
         : policy.mode == SampleRateMode::fixed ? "Fixed" : "System";
-    if (rateFallback.isNotEmpty()) state.sampleRatePolicyStatus += " · " + rateFallback;
+    if (rateFallback.isNotEmpty()) state.sampleRatePolicyStatus += juce::String::fromUTF8 (" · ") + rateFallback;
     state.highQualityResampling = audioEngine.getHighQualityResampling();
     state.audioBufferSize = audioEngine.getCurrentAudioBufferSize();
     state.outputPeakLevels = audioEngine.getOutputPeakLevels();
