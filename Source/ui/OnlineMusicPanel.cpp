@@ -658,6 +658,10 @@ void OnlineMusicPanel::refreshForProvider (const juce::String& preferredProvider
             const bool continued = collections && displayedCollections && ! originChanged && ! scopeChanged
                 && collections->cursor.isNotEmpty() && collections->cursor == displayedCollections->nextCursor;
             displayedCollections = collections;
+            if (collections && collections->personal)
+                for (const auto& item : collections->items)
+                    if (item.previewCacheKey.isNotEmpty() && item.artworkUrl.isNotEmpty())
+                        thumbnails.prefetchPreview (item.artworkUrl, controller.resolveArtworkFile (item.previewCacheKey));
             juce::StringArray categories;
             if (collections)
                 for (const auto& item : collections->items) categories.addIfNotAlreadyThere (collectionCategory (item));
@@ -1583,10 +1587,10 @@ void OnlineMusicPanel::layoutAccountSetup (juce::Rectangle<int> area, int gap)
 #endif
 
 void OnlineMusicPanel::drawCover (juce::Graphics& g, juce::Rectangle<float> bounds,
-                                  const juce::String& url, const char* glyph)
+                                  const juce::String& url, const char* glyph, const juce::File& preview)
 {
     const auto size = bounds.getWidth() > 64 ? CatalogueThumbnails::Size::cover : CatalogueThumbnails::Size::row;
-    const auto image = thumbnails.get (url, size);
+    const auto image = thumbnails.get (url, size, preview);
     const auto style = adapter.slotTextStyleFor (*this, SkinRenderTarget::onlineCatalog, "status", {});
     drawMusicThumbnail (g, adapter, *this, SkinRenderTarget::onlineCatalog, bounds, image, glyph,
                         style ? style->colour : findColour (juce::Label::textColourId));
@@ -1636,7 +1640,7 @@ void OnlineMusicPanel::paint (juce::Graphics& g)
 
 void OnlineMusicPanel::drawAlbumRow (juce::Graphics& g, juce::Component& list, int row, int width, int height, bool selected,
                                      const juce::String& title, const juce::String& detail, const juce::String& artwork,
-                                     bool artist, bool hover, bool down)
+                                     bool artist, bool hover, bool down, const juce::File& preview)
 {
     auto text = juce::Rectangle<float> (static_cast<float> (width), static_cast<float> (height));
     const auto cover = takeMusicThumbnail (text, adapter, *this, SkinRenderTarget::onlineCatalog);
@@ -1644,7 +1648,7 @@ void OnlineMusicPanel::drawAlbumRow (juce::Graphics& g, juce::Component& list, i
     const auto subtitle = detail.isEmpty() ? juce::Rectangle<float>() : text.removeFromBottom (text.getHeight() * .46f);
     adapter.drawListBoxRow (g, list, row, width, height, selected, title, detail, {},
                             JuceSkinAdapter::ListBoxRowGeometry { text, subtitle, {} }, hover, down);
-    drawCover (g, cover, artwork, artist ? "artist" : "album");
+    drawCover (g, cover, artwork, artist ? "artist" : "album", preview);
 }
 
 int OnlineMusicPanel::ArtistAlbumListModel::getNumRows()
@@ -1708,7 +1712,8 @@ struct OnlineMusicPanel::CollectionItem final : juce::TreeViewItem
 {
     CollectionItem (OnlineMusicPanel& panel, const CatalogCollection& item, bool heading, int position)
         : owner (panel), id (heading ? juce::String {} : item.id), category (collectionCategory (item)),
-          title (heading ? category : item.name), artwork (item.artworkUrl), row (position) {}
+          title (heading ? category : item.name), artwork (item.artworkUrl),
+          preview (panel.controller.resolveArtworkFile (item.previewCacheKey)), row (position) {}
 
     bool mightContainSubItems() override { return false; }
     bool canBeSelected() const override { return id.isNotEmpty(); }
@@ -1728,7 +1733,16 @@ struct OnlineMusicPanel::CollectionItem final : juce::TreeViewItem
     {
         if (canBeSelected())
         {
-            owner.drawAlbumRow (g, owner.collectionList, row, width, height, isSelected(), title, {}, artwork);
+            auto url = artwork;
+            const auto& page = owner.displayedPage;
+            if (page && page->action == "playlist" && page->playlistId == id && owner.displayedCollections
+                && page->accountBinding == owner.displayedCollections->accountBinding)
+            {
+                if (page->artworkUrl.isNotEmpty()) url = page->artworkUrl;
+                if (url.isEmpty() && ! page->items.empty()) url = page->items.front().track.artworkUrl;
+            }
+            owner.drawAlbumRow (g, owner.collectionList, row, width, height, isSelected(), title, {}, url,
+                                false, false, false, preview);
             return;
         }
         SkinRenderContext context;
@@ -1750,6 +1764,7 @@ struct OnlineMusicPanel::CollectionItem final : juce::TreeViewItem
 
     OnlineMusicPanel& owner;
     const juce::String id, category, title, artwork;
+    const juce::File preview;
     const int row;
 };
 

@@ -37,6 +37,57 @@ public:
 
     void runTest() override
     {
+        beginTest ("A playlist preview survives reopening without its website URL and refreshes from a new image");
+        {
+            juce::TemporaryFile folder;
+            const auto preview = folder.getFile().getChildFile ("cover.png");
+            const auto other = folder.getFile().getChildFile ("other.png");
+            const juce::String url = "https://art.example/cover.png";
+            std::atomic_int downloads { 0 };
+            const auto transport = [&] (const SourceHttpRequest&, const std::atomic_bool&)
+            {
+                ++downloads;
+                return response (makeCover (downloads == 1 ? juce::Colours::orange : juce::Colours::green, 512));
+            };
+            {
+                CatalogueThumbnails session (transport);
+                expect (dispatchUntil ([&] { return session.get (url, CatalogueThumbnails::Size::row, preview).isValid(); }));
+            }
+            CatalogueThumbnails reopened (transport);
+            expect (dispatchUntil ([&] { return reopened.get ({}, CatalogueThumbnails::Size::row, preview).isValid(); }));
+            const auto cached = reopened.cached (preview.getFullPathName());
+            expect (cached.getWidth() == 128 && cached.getPixelAt (1, 1) == juce::Colours::orange);
+            expectEquals (downloads.load(), 1);
+            expect (reopened.get ({}, CatalogueThumbnails::Size::row, other).isNull());
+            expect (dispatchUntil ([&] { return reopened.get (url, CatalogueThumbnails::Size::row, preview).isValid(); }));
+            expect (reopened.getLocal (preview).getPixelAt (1, 1) == juce::Colours::green);
+            CatalogueThumbnails updated;
+            expect (dispatchUntil ([&] { return updated.getLocal (preview).isValid(); }));
+            expect (updated.cached (preview.getFullPathName()).getPixelAt (1, 1) == juce::Colours::green);
+        }
+
+        beginTest ("Off-screen playlist covers are saved once even when the visible queue would overflow");
+        {
+            juce::TemporaryFile folder;
+            const auto png = makeCover (juce::Colours::green);
+            std::atomic_int requests { 0 };
+            CatalogueThumbnails covers ([&] (const SourceHttpRequest&, const std::atomic_bool&)
+            {
+                ++requests;
+                return response (png);
+            });
+            for (int i = 0; i < 60; ++i)
+            {
+                auto file = folder.getFile().getChildFile (juce::String (i) + ".png");
+                auto url = "https://art.example/" + file.getFileName();
+                covers.prefetchPreview (url, file);
+                covers.prefetchPreview (url, file);
+                if (i == 59) static_cast<void> (covers.get (url, CatalogueThumbnails::Size::row, file));
+            }
+            expect (dispatchUntil ([&] { return folder.getFile().getNumberOfChildFiles (juce::File::findFiles, "*.png") == 60; }));
+            expectEquals (requests.load(), 60);
+        }
+
         beginTest ("Local artwork is scaled off-thread without sending a file path to the catalogue");
         {
             const auto file = juce::File::getSpecialLocation (juce::File::tempDirectory)

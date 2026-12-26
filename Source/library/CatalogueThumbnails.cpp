@@ -7,6 +7,7 @@
 #include <list>
 #include <optional>
 #include <set>
+#include <tuple>
 
 namespace
 {
@@ -34,7 +35,7 @@ juce::Image download (const juce::String& url, int dimension, const CatalogueThu
 
 struct CatalogueThumbnails::Cache
 {
-    using Key = std::pair<juce::String, Size>;
+    using Key = std::tuple<juce::String, Size, juce::String>;
     struct Entry
     {
         Key key;
@@ -47,6 +48,7 @@ struct CatalogueThumbnails::Cache
     int cachedPixels = 0;
     std::set<Key> active;
     std::list<Key> queued;
+    std::set<Key> previews;
     std::shared_ptr<std::atomic_bool> cancelled = std::make_shared<std::atomic_bool> (false);
     std::optional<juce::ThreadPool> pool;
 };
@@ -72,17 +74,32 @@ void CatalogueThumbnails::clear()
     cache->cachedPixels = 0;
     cache->active.clear();
     cache->queued.clear();
+    cache->previews.clear();
 }
 
-juce::Image CatalogueThumbnails::get (const juce::String& url, Size size)
+void CatalogueThumbnails::prefetchPreview (const juce::String& url, const juce::File& file)
 {
-    if (! url.startsWithIgnoreCase ("https://")) return {};
-    return request (url, size);
+    if (! url.startsWithIgnoreCase ("https://") || file == juce::File()) return;
+    Cache::Key key { url, Size::row, file.getFullPathName() };
+    if (cache->active.contains (key) || std::ranges::find (cache->queued, key) != cache->queued.end()
+        || std::ranges::find (cache->recent, key, &Cache::Entry::key) != cache->recent.end()) return;
+    cache->previews.insert (std::move (key));
+    startNext();
+}
+
+juce::Image CatalogueThumbnails::get (const juce::String& url, Size size, const juce::File& previewFile)
+{
+    if (! url.startsWithIgnoreCase ("https://"))
+        return previewFile == juce::File() ? juce::Image() : getLocal (previewFile);
+    return request (url, size, {}, previewFile);
 }
 
 juce::Image CatalogueThumbnails::getLocal (const juce::File& file, const juce::String& fallbackUrl)
 {
     if (file == juce::File()) return get (fallbackUrl);
+    // A freshly downloaded playlist cover supersedes an older disk read or miss.
+    const auto image = cached (file.getFullPathName());
+    if (image.isValid()) return image;
     return request (file.getFullPathName(), Size::row, fallbackUrl);
 }
 
@@ -90,18 +107,24 @@ juce::Image CatalogueThumbnails::cached (const juce::String& pathOrUrl) const
 {
     juce::Image result;
     for (const auto& entry : cache->recent)
-        if (entry.key.first == pathOrUrl && entry.image.getWidth() > result.getWidth())
+    {
+        const auto& [location, size, preview] = entry.key;
+        if (preview.isNotEmpty() && preview == pathOrUrl && entry.image.isValid()) return entry.image;
+        if (location == pathOrUrl && entry.image.getWidth() > result.getWidth())
             result = entry.image;
+    }
     return result;
 }
 
-juce::Image CatalogueThumbnails::request (const juce::String& url, Size size, const juce::String& fallbackUrl)
+juce::Image CatalogueThumbnails::request (const juce::String& url, Size size, const juce::String& fallbackUrl,
+                                           const juce::File& previewFile)
 {
     auto& recent = cache->recent;
-    const Cache::Key key { url, size };
+    const Cache::Key key { url, size, previewFile.getFullPathName() };
     const auto hit = std::find_if (recent.begin(), recent.end(), [&] (const auto& entry)
     {
-        return entry.key == key || (size == Size::row && entry.image.isValid() && entry.key.first == url);
+        return entry.key == key || (size == Size::row && entry.image.isValid() && std::get<0> (entry.key) == url
+                                     && std::get<2> (entry.key) == std::get<2> (key));
     });
     if (hit != recent.end())
     {
@@ -122,8 +145,14 @@ juce::Image CatalogueThumbnails::request (const juce::String& url, Size size, co
         queued.splice (queued.begin(), queued, pending);
     else
     {
+        if (previewFile != juce::File()) cache->previews.erase (key);
         queued.push_front (key);
-        if (queued.size() > maxQueued) queued.pop_back();
+        if (queued.size() > maxQueued)
+        {
+            if (std::get<2> (queued.back()).isNotEmpty())
+                cache->previews.insert (std::move (queued.back()));
+            queued.pop_back();
+        }
         startNext();
     }
     return {};
@@ -131,19 +160,38 @@ juce::Image CatalogueThumbnails::request (const juce::String& url, Size size, co
 
 void CatalogueThumbnails::startNext()
 {
-    if (cache->queued.empty() || cache->active.size() >= workerCount) return;
+    if (cache->active.size() >= workerCount) return;
+    auto& queue = cache->queued;
+    if (queue.empty())
+    {
+        if (cache->previews.empty()) return;
+        queue.push_back (std::move (cache->previews.extract (cache->previews.begin()).value()));
+    }
     if (! cache->pool)
         cache->pool.emplace (juce::ThreadPool::Options().withThreadName ("Moonwake Thumbnails")
             .withNumberOfThreads (workerCount).withDesiredThreadPriority (juce::Thread::Priority::low));
-    const auto key = cache->queued.front();
-    cache->queued.pop_front();
+    const auto key = queue.front();
+    queue.pop_front();
     cache->active.insert (key);
     cache->pool->addJob ([this, key, transport = cache->transport, cancelled = cache->cancelled]
     {
-        const auto dimension = static_cast<int> (key.second);
-        const auto image = juce::File::isAbsolutePath (key.first)
-            ? ArtworkStore::loadThumbnail (juce::File (key.first), dimension)
-            : download (key.first, dimension, transport, *cancelled);
+        const auto& [location, size, preview] = key;
+        const auto dimension = static_cast<int> (size);
+        auto image = juce::File::isAbsolutePath (location)
+            ? ArtworkStore::loadThumbnail (juce::File (location), dimension)
+            : download (location, dimension, transport, *cancelled);
+        if (! *cancelled && preview.isNotEmpty())
+        {
+            const juce::File file (preview);
+            if (image.isNull()) image = ArtworkStore::loadThumbnail (file, dimension);
+            else
+            {
+                juce::String error;
+                const ArtworkStore store (file.getParentDirectory());
+                static_cast<void> (store.storeThumbnail (file.getFileNameWithoutExtension(), image, error));
+                if (error.isNotEmpty()) juce::Logger::writeToLog (error);
+            }
+        }
         if (*cancelled) return;
         juce::MessageManager::callAsync ([this, key, image, cancelled]
         {

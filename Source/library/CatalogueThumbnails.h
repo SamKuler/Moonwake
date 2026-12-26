@@ -15,7 +15,8 @@ public:
     ~CatalogueThumbnails();
 
     enum class Size { row = 128, cover = 448 };
-    [[nodiscard]] juce::Image get (const juce::String& url, Size = Size::row);
+    [[nodiscard]] juce::Image get (const juce::String& url, Size = Size::row, const juce::File& previewFile = {});
+    void prefetchPreview (const juce::String& url, const juce::File&);
     [[nodiscard]] juce::Image getLocal (const juce::File&, const juce::String& fallbackUrl = {});
     // Read the best available thumbnail without starting a request.
     [[nodiscard]] juce::Image cached (const juce::String& pathOrUrl) const;
@@ -23,7 +24,7 @@ public:
     std::function<void()> onChange;
 
 private:
-    juce::Image request (const juce::String&, Size, const juce::String& fallbackUrl = {});
+    juce::Image request (const juce::String&, Size, const juce::String& fallbackUrl = {}, const juce::File& previewFile = {});
     void startNext();
     struct Cache;
     std::unique_ptr<Cache> cache;

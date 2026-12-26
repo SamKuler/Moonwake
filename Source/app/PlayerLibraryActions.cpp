@@ -171,6 +171,18 @@ void PlayerController::inspectArtworkCache (ArtworkStore::Action action,
             refs.retained.insert (saved.artworkCacheKey.toStdString());
             if (saved.artworkCacheKey.startsWith ("source-")) refs.pinned.insert (saved.artworkCacheKey.toStdString());
         }
+    for (const auto& source : config.importedSources)
+        for (const auto& [provider, details] : source.providers)
+        {
+            const auto& web = details.account.website;
+            if (web.profileID.isEmpty()) continue;
+            for (const auto& item : web.saved)
+            {
+                const auto key = ArtworkStore::playlistCoverKey (web.profileID, item.id).toStdString();
+                refs.retained.insert (key);
+                refs.refetchable.insert (key);
+            }
+        }
     artworkJobs.addJob ([this, alive = lifetimeFlag, store = artworkStore, action, snapshot = std::move (refs),
                          done = std::move (callback)]
     {

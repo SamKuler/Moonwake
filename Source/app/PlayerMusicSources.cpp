@@ -995,15 +995,19 @@ struct PlayerMusicSources::Impl
         ++state.revision;
         return result;
     }
+    SourceWorker& foregroundWorker()
+    {
+        if (! foreground) foreground = std::make_shared<SourceWorker>();
+        return *foreground;
+    }
     Flag startRequest (SourceWorker::Job work, Binding dependency, std::optional<CatalogueOrigin> origin)
     {
         ++state.revision;
-        if (! foreground) foreground = std::make_shared<SourceWorker>();
         state.appendingCollections = false;
         foregroundBinding = std::move (dependency);
         foregroundCatalogue = std::move (origin);
         pendingPage.reset();
-        return foreground->start (std::move (work));
+        return foregroundWorker().start (std::move (work));
     }
     Flag begin (SourceWorker::Job work, Binding dependency = {}, std::optional<CatalogueOrigin> origin = {})
     {
@@ -1057,10 +1061,9 @@ struct PlayerMusicSources::Impl
 
     void forgetAccount (const ImportedMusicSource& source, const juce::String& provider, bool explicitRequest)
     {
-        if (! foreground) foreground = std::make_shared<SourceWorker>();
         auto result = std::make_shared<Status> (Status::ok());
         if (explicitRequest) endForeground();
-        foreground->cleanup ([this, source, provider, auth = credentials, alive = lifetime, result, explicitRequest]
+        foregroundWorker().cleanup ([this, source, provider, auth = credentials, alive = lifetime, result, explicitRequest]
         {
             *result = MusicAccountClient::disconnect (source, provider, *auth);
             if (result->failed() && ! explicitRequest)
@@ -1138,6 +1141,13 @@ struct PlayerMusicSources::Impl
                 if (profile.isNotEmpty() && (! keepRevision || ! replacement->providers.contains (provider)
                     || replacement->providers.at (provider).account.website.profileID != profile))
                 {
+                    juce::StringArray previews;
+                    for (const auto& item : details.account.website.saved)
+                        previews.add (ArtworkStore::playlistCoverKey (profile, item.id));
+                    foregroundWorker().cleanup ([covers = player.artworkStore, keys = std::move (previews)]
+                    {
+                        for (const auto& key : keys) static_cast<void> (covers.remove (key));
+                    });
                     WebsiteSession::remove (profile, [this, alive = lifetime] (Status removed)
                     {
                         if (removed.failed()) post (alive, [this, removed] { report (removed); });
@@ -1923,7 +1933,9 @@ void PlayerMusicSources::accountPlaylists (juce::String id, juce::String provide
             page->digest = source->digest;
             page->personal = true;
             page->accountBinding = source->providers.at (provider).account.website.profileID;
-            for (const auto& item : saved) page->items.push_back ({ item.id, item.name, "playlist", {}, item.previewArtworkUrl, item.category });
+            for (const auto& item : saved)
+                page->items.push_back ({ item.id, item.name, "playlist", {}, item.previewArtworkUrl, item.category,
+                                         ArtworkStore::playlistCoverKey (page->accountBinding, item.id) });
             page->total = static_cast<juce::int64> (page->items.size());
             impl->state.collections = std::move (page);
         }

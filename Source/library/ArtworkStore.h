@@ -32,6 +32,7 @@ public:
     };
 
     explicit ArtworkStore (juce::File rootDirectory);
+    [[nodiscard]] static juce::String playlistCoverKey (const juce::String& profile, const juce::String& playlist);
 
     // Validates the encoded size and pixel budget before decoding on a worker.
     [[nodiscard]] static juce::Image decodeImage (const juce::MemoryBlock& encodedImage,
@@ -40,6 +41,8 @@ public:
                                       const juce::MemoryBlock& encodedImage,
                                       juce::String& errorMessage,
                                       EncodingCache* encodingCache = nullptr) const;
+    [[nodiscard]] juce::String storeThumbnail (const juce::String& key, const juce::Image&,
+                                               juce::String& errorMessage) const;
     [[nodiscard]] juce::File resolve (const juce::String& cacheKey) const;
     // Startup checks cached PNG bounds without loading or decoding the pixel payload.
     [[nodiscard]] bool hasReadableHeader (const juce::String& cacheKey) const;
@@ -54,6 +57,7 @@ private:
     struct Index;
     std::shared_ptr<Index> index;
     [[nodiscard]] static juce::String safeKey (const juce::String&);
+    juce::String publishPng (const juce::String&, const juce::MemoryBlock&, juce::String&) const;
 
     juce::File rootDirectory;
 };

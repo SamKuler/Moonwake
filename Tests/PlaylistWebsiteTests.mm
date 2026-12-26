@@ -334,8 +334,23 @@ public:
                 expect (contains (first) && contains (second));
                 expect (reopened.saveWebsitePlaylists (id, provider, imported.digest, **received, first).wasOk());
                 expect (view.collections && view.collections->accountBinding == first);
-                expect (reopened.saveWebsitePlaylists (id, provider, imported.digest, { { "set-1234", "Only this account" } }, second).wasOk());
+                const auto previewKey = view.collections->items.front().previewCacheKey;
+                const auto preview = player.resolveArtworkFile (previewKey);
+                juce::String error;
+                ArtworkStore artwork (root.getChildFile ("covers"));
+                const juce::Image image (juce::Image::RGB, 32, 32, true);
+                expect (artwork.storeThumbnail (previewKey, image, error).isNotEmpty() && preview.existsAsFile(), error);
+                {
+                    PlayerMusicSources nextLaunch (player, store, runtime, credentials);
+                    nextLaunch.accountPlaylists (id, provider);
+                    auto lists = nextLaunch.view().collections;
+                    expect (lists && ! lists->items.empty() && lists->items.front().artworkUrl.isEmpty()
+                            && artwork.isValid (lists->items.front().previewCacheKey));
+                }
+                expect (reopened.saveWebsitePlaylists (id, provider, imported.digest, { { "set-7", "Only this account" } }, second).wasOk());
                 expect (view.collections && view.collections->items.size() == 1 && view.collections->accountBinding == second);
+                expect (view.collections->items.front().previewCacheKey != previewKey);
+                expect (waitForPage ([&] { return ! preview.existsAsFile(); }));
                 expect (waitForPage ([&] { return ! contains (first); }, 5) && contains (second));
                 reopened.disconnectAccount (id, provider);
                 expect (waitForPage ([&] { return ! contains (second); }, 5) && ! view.collections);

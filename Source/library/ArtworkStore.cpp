@@ -118,6 +118,14 @@ bool onlineCover (const juce::String& key)
     return key.startsWith ("source-") && digestKey (key.substring (7), 64);
 }
 
+juce::MemoryBlock encodePng (const juce::Image& image, juce::String& error)
+{
+    juce::MemoryOutputStream stream;
+    if (juce::PNGImageFormat().writeImageToStream (image, stream)) return stream.getMemoryBlock();
+    error = "Could not encode artwork cache image.";
+    return {};
+}
+
 bool previewCover (const juce::String& key)
 {
     return key.startsWith ("source-preview-") && digestKey (key.substring (15), 64);
@@ -243,32 +251,36 @@ juce::String ArtworkStore::store (const juce::String& trackId,
     if (rootDirectory == juce::File())
         return {};
 
-    const auto reused = encodingCache != nullptr && encodingCache->source == encodedImage
-        && ! encodingCache->png.isEmpty();
-    juce::Image image;
-    if (! reused)
-    {
-        image = decodeImage (encodedImage, 1600, errorMessage);
-        if (image.isNull()) return {};
-    }
+    if (encodingCache && encodingCache->source == encodedImage && ! encodingCache->png.isEmpty())
+        return publishPng (trackId, encodingCache->png, errorMessage);
+    const auto image = decodeImage (encodedImage, 1600, errorMessage);
+    if (image.isNull()) return {};
+    auto png = encodePng (image, errorMessage);
+    if (png.isEmpty()) return {};
+    if (! encodingCache) return publishPng (trackId, png, errorMessage);
+    encodingCache->source = encodedImage;
+    encodingCache->png = std::move (png);
+    return publishPng (trackId, encodingCache->png, errorMessage);
+}
 
-    juce::MemoryBlock encoded;
-    if (! reused)
-    {
-        juce::MemoryOutputStream stream;
-        if (! juce::PNGImageFormat().writeImageToStream (image, stream))
-        {
-            errorMessage = "Could not encode artwork cache image.";
-            return {};
-        }
-        encoded = stream.getMemoryBlock();
-        if (encodingCache != nullptr)
-        {
-            encodingCache->source = encodedImage;
-            encodingCache->png = std::move (encoded);
-        }
-    }
-    const auto& bytes = encodingCache ? encodingCache->png : encoded;
+juce::String ArtworkStore::playlistCoverKey (const juce::String& profile, const juce::String& playlist)
+{
+    if (profile.isEmpty()) return {};
+    const auto identity = "playlist:" + profile + ":" + playlist;
+    return "source-" + juce::SHA256 (identity.toRawUTF8(), identity.getNumBytesAsUTF8()).toHexString();
+}
+
+juce::String ArtworkStore::storeThumbnail (const juce::String& key, const juce::Image& image, juce::String& error) const
+{
+    error.clear();
+    if (rootDirectory == juce::File() || image.isNull()) return {};
+    const auto png = encodePng (image, error);
+    return png.isEmpty() ? juce::String() : publishPng (key, png, error);
+}
+
+juce::String ArtworkStore::publishPng (const juce::String& trackId, const juce::MemoryBlock& bytes,
+                                      juce::String& errorMessage) const
+{
     const auto key = safeKey (trackId);
     const auto target = resolve (key);
     const auto digest = juce::SHA256 (bytes).toHexString();

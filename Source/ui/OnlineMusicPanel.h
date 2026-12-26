@@ -113,10 +113,11 @@ private:
     void playSelection (CatalogTrackAction);
     bool isCollection() const;
     void playCollection (bool shuffled, int startRow = -1);
-    void drawCover (juce::Graphics&, juce::Rectangle<float>, const juce::String&, const char* glyph);
+    void drawCover (juce::Graphics&, juce::Rectangle<float>, const juce::String&, const char* glyph,
+                    const juce::File& preview = {});
     void drawAlbumRow (juce::Graphics&, juce::Component&, int row, int width, int height, bool selected,
                        const juce::String& title, const juce::String& detail, const juce::String& artwork,
-                       bool artist = false, bool hover = false, bool down = false);
+                       bool artist = false, bool hover = false, bool down = false, const juce::File& preview = {});
     void playFromRow (int);
     void addSelectionToPlaylist (const juce::String& playlistId);
     void addSelectionToNewPlaylist();
