@@ -250,7 +250,7 @@ public:
                 ensureConsoleSpeakersForLayout (state, layout);
                 auto* strip = state.findChannel (onMaster ? "master" : "speaker.L");
                 strip->trimDb = -6;
-                strip->equalizer.bands[2].gainDb = 12;
+                strip->equalizer.bands[4].gainDb = 12;
                 strip->faderDb = -12;
                 auto effect = std::make_shared<EffectGraph>();
                 effect->prepareToPlay (48000, block, onMaster ? toAudioChannelSet (layout) : juce::AudioChannelSet::mono());
@@ -299,7 +299,7 @@ public:
                 auto* strip = state.findChannel (onMaster ? "master" : "speaker.L");
                 strip->trimDb = -6;
                 strip->polarityInverted = true;
-                strip->equalizer.bands[2].gainDb = 12;
+                strip->equalizer.bands[4].gainDb = 12;
                 strip->faderDb = -12;
                 auto insert = std::make_shared<EffectGraph>();
                 insert->prepareToPlay (48000, block, onMaster ? toAudioChannelSet (layout) : juce::AudioChannelSet::mono());
@@ -426,7 +426,7 @@ public:
         auto* left = state.findChannel ("speaker.L");
         left->outputRoute = {"master", 1};
         left->trimDb = -6; left->faderDb = -6; left->polarityInverted = true;
-        left->equalizer.bands[2].gainDb = 12;
+        left->equalizer.bands[4].gainDb = 12;
         state.findChannel ("speaker.R")->muted = true;
         juce::String error;
         auto insert = std::make_shared<EffectGraph>();

@@ -24,11 +24,11 @@ void ConsoleStripProcessor::setParameters (const ConsoleChannelState& state, dou
     configuredEq = state.equalizer;
     const OutputEqualizerProcessor::Coefficients settings (configuredEq, rate);
     ++eq.revision;
-    for (size_t i = 0; i < settings.bands.size(); ++i)
-        if ((settings.activeBands & (1U << i)) != 0)
-            for (size_t j = 0; j < settings.bands[i].size(); ++j)
-                eq.coefficients[i][j].store (settings.bands[i][j]);
-    eq.bands.store (settings.activeBands);
+    for (size_t i = 0; i < settings.sections.size(); ++i)
+        if ((settings.activeSections & (1U << i)) != 0)
+            for (size_t j = 0; j < settings.sections[i].size(); ++j)
+                eq.coefficients[i][j].store (settings.sections[i][j]);
+    eq.sections.store (settings.activeSections);
     ++eq.revision;
 }
 
@@ -68,11 +68,11 @@ void ConsoleStripProcessor::processEq (juce::AudioBuffer<float>& buffer, bool dr
     if (revision != path.revision && (revision & 1U) == 0 && ! path.filters.front().isSmoothing())
     {
         OutputEqualizerProcessor::Coefficients settings;
-        settings.activeBands = eq.bands.load();
-        for (size_t i = 0; i < settings.bands.size(); ++i)
-            if ((settings.activeBands & (1U << i)) != 0)
-                for (size_t j = 0; j < settings.bands[i].size(); ++j)
-                    settings.bands[i][j] = eq.coefficients[i][j].load();
+        settings.activeSections = eq.sections.load();
+        for (size_t i = 0; i < settings.sections.size(); ++i)
+            if ((settings.activeSections & (1U << i)) != 0)
+                for (size_t j = 0; j < settings.sections[i].size(); ++j)
+                    settings.sections[i][j] = eq.coefficients[i][j].load();
         if (revision == eq.revision.load())
         {
             for (auto& filter : path.filters) filter.update (settings);

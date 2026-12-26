@@ -163,7 +163,7 @@ private:
         if (! succeeded (engine.initialise())) return;
         const auto first = engine.getCurrentAudioDeviceName();
         OutputEqualizer correction;
-        correction.bands[2].gainDb = -6.020599913;
+        correction.bands[4].gainDb = -6.020599913;
         OutputChannelCalibration speaker { Set::left };
         speaker.trimDb = -12.f;
         if (! succeeded (engine.setOutputCalibration (speaker))) return;

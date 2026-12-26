@@ -356,12 +356,34 @@ public:
             response.mouseDown (pointer (response, first, first));
             response.mouseDrag (pointer (response, first, first.translated (120.f, -20.f)));
             expectEquals (response.getSelectedBand(), 0);
-            expectWithinAbsoluteError (edited.bands[0].frequencyHz, 1000., .01);
+            expectWithinAbsoluteError (edited.bands[0].frequencyHz, OutputEqualizer {}.bands[0].frequencyHz * 10., .01);
             expectWithinAbsoluteError (edited.bands[0].gainDb, 6., .01);
             edited.bypassed = true;
             response.setEqualizer (edited, 48000);
             expect (countPixels (paintControl (response), juce::Colours::red, response.getLocalBounds()) > 20);
             response.onEdit = {};
+        }
+
+        beginTest ("Pass-filter traces exit the plot without following its bottom edge or covering the frequency labels");
+        for (const auto filterType : { OutputEqType::highPass, OutputEqType::lowPass })
+        {
+            const auto highPass = filterType == OutputEqType::highPass;
+            OutputEqualizer filters;
+            auto& pass = highPass ? filters.bands.front() : filters.bands.back();
+            pass = { highPass ? 100.0 : 8000.0, 0, 0.707, filterType, false, 36 };
+            // The test skin places the plot at (46, 38) with a 360 x 120 response area.
+            const juce::Rectangle<int> stopBand (highPass ? 48 : 384, 154, 20, 8);
+            for (const auto bypassed : { false, true })
+            {
+                filters.bypassed = bypassed;
+                response.setEqualizer (filters, 48000);
+                const auto image = paintControl (response);
+                const auto trace = bypassed ? juce::Colours::red : juce::Colours::magenta;
+                expectEquals (countPixels (image, trace, stopBand), 0);
+                expectEquals (countPixels (image, trace, { 46, 158, 360, 22 }), 0);
+                if (!bypassed)
+                    expect (countPixels (image, trace, { 46, 152, 360, 6 }) > 0);
+            }
         }
 
         beginTest ("Collapsed EQ insets cancel active drags and suspend edits until the curve fits again");

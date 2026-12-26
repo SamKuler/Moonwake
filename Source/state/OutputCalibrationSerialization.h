@@ -46,6 +46,8 @@ inline juce::ValueTree equalizerToValueTree (const OutputEqualizer& settings)
         juce::ValueTree band ("Band", { { "frequencyHz", value.frequencyHz }, { "gainDb", value.gainDb }, { "q", value.q } });
         if (value.type != defaults.bands[i].type)
             band.setProperty ("type", static_cast<int> (value.type), nullptr);
+        if (value.slopeDbPerOctave != defaults.bands[i].slopeDbPerOctave)
+            band.setProperty ("slopeDbPerOctave", value.slopeDbPerOctave, nullptr);
         if (value.bypassed) band.setProperty ("bypassed", true, nullptr);
         equalizer.appendChild (band, nullptr);
     }
@@ -54,17 +56,32 @@ inline juce::ValueTree equalizerToValueTree (const OutputEqualizer& settings)
 
 inline bool readEqualizer (const juce::ValueTree& equalizer, OutputEqualizer& settings)
 {
-    // Older records used each slot's default filter type and linked all bands to the global bypass.
     OutputEqualizer parsed;
+    const auto count = equalizer.getNumChildren();
+    const bool legacy = count == 5;
     if (! equalizer.hasType ("Equalizer") || equalizer.getNumProperties() != 1
-        || equalizer.getNumChildren() != static_cast<int> (parsed.bands.size())
+        || (!legacy && count != outputEqBandCount)
         || ! boolean (equalizer["bypassed"], parsed.bypassed)) return false;
-    for (size_t i = 0; i < parsed.bands.size(); ++i)
+    // Five-band records omit default types. Keep their original slots and add three flat bells.
+    constexpr std::array<OutputEqBand, 5> oldDefaults {{
+        { 100.0, 0.0, 0.707, OutputEqType::lowShelf }, { 250.0 }, { 1000.0 }, { 4000.0 },
+        { 8000.0, 0.0, 0.707, OutputEqType::highShelf }
+    }};
+    if (legacy)
+    {
+        std::ranges::copy (oldDefaults, parsed.bands.begin());
+        parsed.bands[5] = { 500.0 };
+        parsed.bands[6] = { 2000.0 };
+        parsed.bands[7] = { 12000.0 };
+    }
+    for (size_t i = 0; i < static_cast<size_t> (count); ++i)
     {
         const auto band = equalizer.getChild (static_cast<int> (i));
         auto& value = parsed.bands[i];
         const bool hasType = band.hasProperty ("type"), hasBypass = band.hasProperty ("bypassed");
-        if (! band.hasType ("Band") || band.getNumProperties() != 3 + hasType + hasBypass || band.getNumChildren() != 0
+        const bool hasSlope = band.hasProperty ("slopeDbPerOctave");
+        if (! band.hasType ("Band") || band.getNumProperties() != 3 + hasType + hasBypass + hasSlope || band.getNumChildren() != 0
+            || (hasSlope && ! integer (band["slopeDbPerOctave"], value.slopeDbPerOctave))
             || ! number (band["frequencyHz"], value.frequencyHz)
             || ! number (band["gainDb"], value.gainDb) || ! number (band["q"], value.q)
             || (hasBypass && ! boolean (band["bypassed"], value.bypassed)))
@@ -76,6 +93,8 @@ inline bool readEqualizer (const juce::ValueTree& equalizer, OutputEqualizer& se
             value.type = static_cast<OutputEqType> (type);
         }
     }
+    if (legacy && std::equal (oldDefaults.begin(), oldDefaults.end(), parsed.bands.begin()))
+        parsed.bands = OutputEqualizer {}.bands;
     settings = parsed;
     return true;
 }

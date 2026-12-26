@@ -7,6 +7,31 @@
 
 namespace EqControls
 {
+inline int slopeIndex (int slope)
+{
+    return static_cast<int> (std::ranges::find (outputEqSlopes, slope) - outputEqSlopes.begin());
+}
+
+inline int slopeAt (double index)
+{
+    return outputEqSlopes[static_cast<size_t> (juce::roundToInt (index))];
+}
+
+inline void configureSlope (juce::Slider& dial)
+{
+    dial.setRange (0, static_cast<double> (outputEqSlopes.size() - 1), 1);
+    dial.setDoubleClickReturnValue (true, slopeIndex (OutputEqBand {}.slopeDbPerOctave));
+    dial.textFromValueFunction = [] (double index) { return juce::String (slopeAt (index)) + " dB/oct"; };
+    dial.valueFromTextFunction = [] (const juce::String& text)
+    {
+        auto number = text.trim();
+        if (number.endsWithIgnoreCase ("dB/oct")) number = number.dropLastCharacters (6).trimEnd();
+        for (const auto slope : outputEqSlopes)
+            if (number == juce::String (slope)) return static_cast<double> (slopeIndex (slope));
+        return -1.0;
+    };
+}
+
 struct Filter
 {
     OutputEqType type;

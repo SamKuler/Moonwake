@@ -10,18 +10,39 @@ double effectiveBandFrequency (const OutputEqBand& band, double rate)
 {
     return juce::jmin (band.frequencyHz, rate * 0.49);
 }
-}
 
-std::array<double, 6> OutputEqBand::coefficients (double rate) const noexcept
+// Emit the same fixed-order cascade for the response plot and the audio banks.
+void forEachSection (const OutputEqBand& band, double rate, auto emit) noexcept
 {
     using Coefficients = juce::dsp::IIR::ArrayCoefficients<double>;
-    const auto frequency = effectiveBandFrequency (*this, rate);
-    if (type == OutputEqType::highPass) return Coefficients::makeHighPass (rate, frequency, q);
-    if (type == OutputEqType::lowPass) return Coefficients::makeLowPass (rate, frequency, q);
-    const auto gain = juce::Decibels::decibelsToGain (gainDb);
-    if (type == OutputEqType::lowShelf) return Coefficients::makeLowShelf (rate, frequency, q, gain);
-    if (type == OutputEqType::highShelf) return Coefficients::makeHighShelf (rate, frequency, q, gain);
-    return Coefficients::makePeakFilter (rate, frequency, q, gain);
+    const auto frequency = effectiveBandFrequency (band, rate);
+    if (band.usesGain())
+    {
+        const auto gain = juce::Decibels::decibelsToGain (band.gainDb);
+        if (band.type == OutputEqType::lowShelf) return emit (Coefficients::makeLowShelf (rate, frequency, band.q, gain));
+        if (band.type == OutputEqType::highShelf) return emit (Coefficients::makeHighShelf (rate, frequency, band.q, gain));
+        return emit (Coefficients::makePeakFilter (rate, frequency, band.q, gain));
+    }
+
+    const auto high = band.type == OutputEqType::highPass;
+    const int order = band.slopeDbPerOctave / 6;
+    if (order % 2 != 0)
+    {
+        const auto first = high ? Coefficients::makeFirstOrderHighPass (rate, frequency)
+                                : Coefficients::makeFirstOrderLowPass (rate, frequency);
+        emit (std::array<double, 6> { first[0], first[1], 0.0, first[2], first[3], 0.0 });
+    }
+
+    // Butterworth pole pairs, lowest Q first. Vary just the most resonant pair
+    // so the combined magnitude at cutoff remains Q for every order above one.
+    for (int pair = order / 2 - 1; pair >= 0; --pair)
+    {
+        const double angle = juce::MathConstants<double>::halfPi * (2 * pair + 1) / order;
+        const double scale = pair == 0 ? band.q * juce::MathConstants<double>::sqrt2 : 1.0;
+        const double q = order == 2 ? band.q : scale / (2.0 * std::sin (angle));
+        emit (high ? Coefficients::makeHighPass (rate, frequency, q) : Coefficients::makeLowPass (rate, frequency, q));
+    }
+}
 }
 
 OutputEqualizerResponse calculateOutputEqualizerResponse (const OutputEqualizer& settings, double actualRate)
@@ -50,12 +71,15 @@ OutputEqualizerResponse calculateOutputEqualizerResponse (const OutputEqualizer&
     for (const auto& band : settings.bands)
     {
         if (! band.isActive()) continue;
-        const juce::dsp::IIR::Coefficients<double> coefficients (band.coefficients (sampleRate));
-        for (auto& point : response.points)
+        forEachSection (band, sampleRate, [&] (const auto& raw)
         {
-            const auto magnitude = coefficients.getMagnitudeForFrequency (point.frequencyHz, sampleRate);
-            point.gainDb += static_cast<float> (juce::Decibels::gainToDecibels (magnitude));
-        }
+            const juce::dsp::IIR::Coefficients<double> coefficients (raw);
+            for (auto& point : response.points)
+            {
+                const auto magnitude = coefficients.getMagnitudeForFrequency (point.frequencyHz, sampleRate);
+                point.gainDb += static_cast<float> (juce::Decibels::gainToDecibels (magnitude));
+            }
+        });
     }
     return response;
 }
@@ -65,6 +89,7 @@ bool isValidOutputEqualizer (const OutputEqualizer& settings)
     return std::ranges::all_of (settings.bands, [] (const auto& band)
     {
         return band.type >= OutputEqType::lowShelf && band.type <= OutputEqType::lowPass
+            && std::ranges::find (outputEqSlopes, band.slopeDbPerOctave) != outputEqSlopes.end()
             && band.frequencyHz >= minimumOutputEqFrequencyHz && band.frequencyHz <= maximumOutputEqFrequencyHz
             && band.gainDb >= minimumOutputEqGainDb && band.gainDb <= maximumOutputEqGainDb
             && band.q >= minimumOutputEqQ && band.q <= maximumOutputEqQ;
@@ -103,6 +128,7 @@ void OutputCalibrationProcessor::EqualizerTargets::store (const OutputEqualizer&
         bands[index].frequencyHz.store (band.frequencyHz, std::memory_order_relaxed);
         bands[index].gainDb.store (band.gainDb, std::memory_order_relaxed);
         bands[index].q.store (band.q, std::memory_order_relaxed);
+        bands[index].slopeDbPerOctave.store (band.slopeDbPerOctave, std::memory_order_relaxed);
         bands[index].type.store (band.type, std::memory_order_relaxed);
         bands[index].bypassed.store (band.bypassed, std::memory_order_relaxed);
     }
@@ -122,6 +148,7 @@ void OutputCalibrationProcessor::EqualizerTargets::read (unsigned& observed, Out
         band.frequencyHz = bands[index].frequencyHz.load (std::memory_order_relaxed);
         band.gainDb = bands[index].gainDb.load (std::memory_order_relaxed);
         band.q = bands[index].q.load (std::memory_order_relaxed);
+        band.slopeDbPerOctave = bands[index].slopeDbPerOctave.load (std::memory_order_relaxed);
         band.type = bands[index].type.load (std::memory_order_relaxed);
         band.bypassed = bands[index].bypassed.load (std::memory_order_relaxed);
     }
@@ -141,11 +168,14 @@ OutputEqualizerProcessor::Coefficients::Coefficients (const OutputEqualizer& set
     {
         const auto& band = settings.bands[index];
         if (! band.isActive()) continue;
-        const auto raw = band.coefficients (rate);
-        const auto normalise = 1.0 / raw[3];
-        activeBands |= 1U << index;
-        bands[index] = { raw[0] * normalise, raw[1] * normalise, raw[2] * normalise,
-                         raw[4] * normalise, raw[5] * normalise };
+        size_t slot = index * sectionsPerBand;
+        forEachSection (band, rate, [&] (const auto& raw)
+        {
+            const auto normalise = 1.0 / raw[3];
+            activeSections |= 1U << slot;
+            sections[slot++] = { raw[0] * normalise, raw[1] * normalise, raw[2] * normalise,
+                                 raw[4] * normalise, raw[5] * normalise };
+        });
     }
 }
 
@@ -154,10 +184,10 @@ void OutputEqualizerProcessor::Bank::configure (const Coefficients& next, const 
     coefficients = next;
     reset();
     if (previous == nullptr) return;
-    for (auto shared = next.activeBands & previous->coefficients.activeBands; shared != 0; shared &= shared - 1)
+    for (auto shared = next.activeSections & previous->coefficients.activeSections; shared != 0; shared &= shared - 1)
     {
         const auto index = static_cast<size_t> (std::countr_zero (shared));
-        if (next.bands[index] == previous->coefficients.bands[index])
+        if (next.sections[index] == previous->coefficients.sections[index])
             filters[index] = previous->filters[index];
     }
 }
@@ -169,11 +199,11 @@ void OutputEqualizerProcessor::Bank::reset() noexcept
 
 double OutputEqualizerProcessor::Bank::process (double sample) noexcept
 {
-    for (auto enabled = coefficients.activeBands; enabled != 0; enabled &= enabled - 1)
+    for (auto enabled = coefficients.activeSections; enabled != 0; enabled &= enabled - 1)
     {
         const auto index = static_cast<size_t> (std::countr_zero (enabled));
         auto& filter = filters[index];
-        const auto& [b0, b1, b2, a1, a2] = coefficients.bands[index];
+        const auto& [b0, b1, b2, a1, a2] = coefficients.sections[index];
         const auto output = b0 * sample + filter.state1;
         filter.state1 = b1 * sample - a1 * output + filter.state2;
         filter.state2 = b2 * sample - a2 * output;
@@ -210,7 +240,7 @@ void OutputEqualizerProcessor::prepare (const Coefficients& settings, double rat
 
 void OutputEqualizerProcessor::update (const Coefficients& settings) noexcept
 {
-    if (active.coefficients.activeBands == 0 && settings.activeBands == 0) return;
+    if (active.coefficients.activeSections == 0 && settings.activeSections == 0) return;
     incoming.configure (settings, &active);
     mix.setCurrentAndTargetValue (0.0);
     mix.setTargetValue (1.0);
@@ -234,7 +264,7 @@ float OutputEqualizerProcessor::process (float sample) noexcept
 
 void OutputEqualizerProcessor::process (float* samples, int count) noexcept
 {
-    if (active.coefficients.activeBands == 0 && ! mix.isSmoothing()) return;
+    if (active.coefficients.activeSections == 0 && ! mix.isSmoothing()) return;
     const juce::ScopedNoDenormals noDenormals;
     for (int i = 0; i < count; ++i) samples[i] = process (samples[i]);
 }

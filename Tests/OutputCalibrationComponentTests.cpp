@@ -529,12 +529,12 @@ public:
                 return juce::Result::ok();
             };
 
-            band->setSelectedItemIndex (4, juce::sendNotificationSync);
+            band->setSelectedItemIndex (7, juce::sendNotificationSync);
             hz->setText ("9800", false);
             gain->setText ("-4.5", false);
             q->setText ("0.8", false);
             gain->onReturnKey();
-            expect (left.equalizer.bands[4] == OutputEqBand { 9800.0, -4.5, 0.8, OutputEqType::highShelf });
+            expect (left.equalizer.bands[7] == OutputEqBand { 9800.0, -4.5, 0.8, OutputEqType::highShelf });
             expect (right.equalizer == OutputEqualizer {});
             const auto activeCurve = response->createComponentSnapshot (response->getLocalBounds());
             bypass->setToggleState (true, juce::dontSendNotification);
@@ -550,8 +550,8 @@ public:
 
             q->setText ("45", false);
             band->setSelectedItemIndex (2, juce::sendNotificationSync);
-            expectEquals (band->getSelectedItemIndex(), 4);
-            expect (left.equalizer.bands[4] == OutputEqBand { 9800.0, -4.5, 0.8, OutputEqType::highShelf });
+            expectEquals (band->getSelectedItemIndex(), 7);
+            expect (left.equalizer.bands[7] == OutputEqBand { 9800.0, -4.5, 0.8, OutputEqType::highShelf });
             form.discardEdits();
             speaker->setSelectedItemIndex (1, juce::sendNotificationSync);
             expectEquals (gain->getText().getDoubleValue(), 0.0);
@@ -563,27 +563,32 @@ public:
             beginTest ("Band bypass is independent of speaker EQ bypass and survives switching bands and speakers");
             const auto activeLeft = [&] { return form.hasActiveProcessing (juce::AudioChannelSet::left); };
             bandBypass->setToggleState (true, juce::sendNotificationSync);
-            expect (left.equalizer.bypassed && left.equalizer.bands[4].bypassed);
+            expect (left.equalizer.bypassed && left.equalizer.bands[7].bypassed);
             bypass->setToggleState (false, juce::sendNotificationSync);
-            expect (!left.equalizer.bypassed && left.equalizer.bands[4].bypassed && !activeLeft());
+            expect (!left.equalizer.bypassed && left.equalizer.bands[7].bypassed && !activeLeft());
             band->setSelectedItemIndex (1, juce::sendNotificationSync);
             expect (!bandBypass->getToggleState());
-            band->setSelectedItemIndex (4, juce::sendNotificationSync);
+            band->setSelectedItemIndex (7, juce::sendNotificationSync);
             expect (bandBypass->getToggleState());
             expect (form.selectSpeaker (juce::AudioChannelSet::right));
             expect (!bandBypass->getToggleState() && right.equalizer == OutputEqualizer {});
             expect (form.selectSpeaker (juce::AudioChannelSet::left));
             expect (bandBypass->getToggleState());
             bandBypass->setToggleState (false, juce::sendNotificationSync);
-            expect (activeLeft() && !left.equalizer.bands[4].bypassed);
+            expect (activeLeft() && !left.equalizer.bands[7].bypassed);
 
             beginTest ("Pass filters are active at zero gain and keep their stored gain across frequency edits");
-            auto& filterBand = speakerSettings (juce::AudioChannelSet::left).equalizer.bands[4];
+            auto& filterBand = speakerSettings (juce::AudioChannelSet::left).equalizer.bands[7];
             for (const auto type : { OutputEqType::highPass, OutputEqType::lowPass })
             {
                 filterBand = { 180.0, 0.0, 0.75, type };
                 form.setState (OutputLayout::stereo, settings, {});
-                expect (activeLeft() && !gain->isEnabled() && !gainDial->isEnabled());
+                expect (activeLeft() && gain->isEnabled() && gainDial->isEnabled());
+                gain->setText ("6", false);
+                gain->onReturnKey();
+                expect (filterBand.slopeDbPerOctave == 6 && !q->isEnabled());
+                gainDial->slider().setValue (1, juce::sendNotificationSync);
+                expect (filterBand.slopeDbPerOctave == 12 && q->isEnabled());
                 filterBand.gainDb = -4.5;
                 form.setState (OutputLayout::stereo, settings, {});
                 hz->setText ("240", false);

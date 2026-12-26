@@ -49,16 +49,16 @@ Skin API 1 · Moonwake 0.14.0
 | `eqBypass` | `textButton` | 所选频段的旁路。两个旁路按钮均以 `state.selected` 表示已旁路，`icon.name` 为 `power` |
 | `eqType` | `textButton` | 滤波器类型菜单，缺省借用 `polarity` 的样式，与 `eqBand`、`eqBypass` 共用空间 |
 | `trimDial`、`delayDial` | `rotarySlider` | 扬声器增益和延时，耳机模式隐藏 |
-| `eqFrequencyDial`、`eqGainDial`、`eqQDial` | `rotarySlider` | 频率、增益和 Q。高通和低通模式禁用增益 |
+| `eqFrequencyDial`、`eqGainDial`、`eqQDial` | `rotarySlider` | 频率、增益和 Q。高通和低通模式下，中间旋钮调节斜率 |
 | `eqResponse` | `surface` | 可聚焦的响应图底板。图表按下文的颜色、字体和尺寸绘制 |
 
 两个新增的按钮槽位至少为 28 × 28。显式放置 `eqMasterBypass` 会保留完整标题区域，显式放置 `eqType` 会保留完整的频段选择器和频段旁路区域。每个旋钮可以独立放置，至少为 48 × 48，绘制与命中使用整个槽位。缺省样式为 `rotarySlider.consoleKnob`。省略某个旋钮的位置时，应用优先从对应输入框左侧分配空间，其次使用标签右侧，空间不足时保留数值编辑框。
 
-表单超过视口高度时，按扣除滚动条后的宽度重新解析断点。耳机模式将全部 `calibration.eq*` 槽位作为一组上移，保留相对位置，并将状态文字放在组下方。键盘焦点依次经过扬声器、增益、延时、极性、响应图、总旁路、频段、滤波器类型、频段旁路、频率、增益、Q 和测试信号控件。每组参数先经过旋钮，再经过编辑框。
+表单超过视口高度时，按扣除滚动条后的宽度重新解析断点。耳机模式将全部 `calibration.eq*` 槽位作为一组上移，保留相对位置，并将状态文字放在组下方。键盘焦点依次经过扬声器、增益、延时、极性、响应图、总旁路、频段、滤波器类型、频段旁路、频率、增益或斜率、Q 和测试信号控件。每组参数先经过旋钮，再经过编辑框。
 
 ## 响应曲线与控制点
 
-校准页的 `calibration.eqResponse` 与检查器的 `inspector.plot` 使用相同的频率和增益映射。底板收到的 `state.selected` 表示整组 EQ 旁路。横轴按对数排列 20–20000 Hz，纵轴为 −18 至 +18 dB。拖动控制点改变频率和增益，高通和低通的纵向拖动改变共振。Option 拖动或在控制点上滚动可调整 Q，Shift 可微调，数字键 1–5 可选择频段。
+校准页的 `calibration.eqResponse` 与检查器的 `inspector.plot` 使用相同的频率和增益映射。底板收到的 `state.selected` 表示整组 EQ 旁路。横轴按对数排列 20–20000 Hz，纵轴为 −18 至 +18 dB。拖动控制点改变频率和增益，高通和低通的纵向拖动改变共振。斜率支持 6、12、18、24、36 和 48 dB/oct，默认 12 dB/oct。一阶滤波器（6 dB/oct）仅支持水平拖动，Q 值保留至切回高阶滤波器。Option 拖动或在控制点上滚动可调整 Q，Shift 可微调，数字键 1–8 可选择频段。
 
 底板可以通过 `focused` 变体或 `state.focused` 表达式绘制键盘焦点。正常和旁路状态下都应保持焦点可见。省略焦点样式时，应用使用 `colors.focus` 绘制一层边线。
 
@@ -88,7 +88,9 @@ Skin API 1 · Moonwake 0.14.0
 
 颜色键共用 `colors.eq.` 前缀。坐标轴、网格、主曲线和旁路曲线分别使用 `axis`、`grid`、`trace`、`bypassTrace`，通道条缩略图也使用这四项。选中环使用 `ring` 和 `bypassRing`，旁路频段的控制点底色为 `bypassHandle`。轴标签、检查器点内编号、校准页读数和旁路提示分别使用 `label`、`handleText`、`readout`、`bypassText`。字体可用 `fonts.eq.label`、`fonts.eq.handle`、`fonts.eq.readout` 指定。
 
-五段强调色沿用 `colors.console.eqLowShelf`、`eqPeak1`、`eqPeak2`、`eqPeak3`、`eqHighShelf`。深色文字所在的浅色面板使用同组的 `eqLightLowShelf`、`eqLightPeak1`、`eqLightPeak2`、`eqLightPeak3`、`eqLightHighShelf`。
+各频段的填色从 0 dB 线向上下边界渐隐，曲线在图表边缘裁切。控制点保留在可操作范围内。
+
+八段强调色使用 `colors.console.eqLowShelf`、`eqPeak1`、`eqPeak2`、`eqPeak3`、`eqPeak4`、`eqPeak5`、`eqPeak6`、`eqHighShelf`。深色文字所在的浅色面板使用同组的 `eqLightLowShelf`、`eqLightPeak1`、`eqLightPeak2`、`eqLightPeak3`、`eqLightPeak4`、`eqLightPeak5`、`eqLightPeak6`、`eqLightHighShelf`。
 
 下表省略 `metrics.eq.` 前缀。绘图和交互按同一组边距计算。透明度限制在 0–1，字号限制在 1–256。
 

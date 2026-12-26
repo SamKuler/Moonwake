@@ -2037,7 +2037,7 @@ Studio 可将 `effects.chain` 和插件添加控件与 Mixer 放在同一个工�
 
 扬声器选择器按当前输出布局列出最多 16 个具名声道；方向键可选择声道。trim 范围为 -24 至 +12 dB，delay 为 0 至 200 ms，polarity 切换正常或反相。数值通过 Return 或离开输入框提交，非法输入保留为草稿并显示范围错误，不转换为零。扬声器身份及各项数值由应用持有。
 
-每个扬声器有五段参数均衡，包括低搁架、三个峰值滤波器和高搁架。频率范围为 20–20000 Hz，增益范围为 −18 至 +18 dB，Q 值范围为 0.1–10。频率按设备采样率限制在可处理范围内。0 dB 的频段保持平直。EQ Bypass 暂停该扬声器的均衡并保留参数。均衡作用于输出声道和测试信号，参数随听音方案保存。
+每个扬声器有八段参数均衡，默认使用低搁架、六个峰值滤波器和高搁架。频率范围为 20–20000 Hz，增益范围为 −18 至 +18 dB，Q 值范围为 0.1–10。频率按设备采样率限制在可处理范围内。搁架与峰值滤波器在 0 dB 时保持平直。高通和低通提供 6、12、18、24、36、48 dB/oct 六档斜率，默认 12 dB/oct。6 dB/oct 为一阶，Q 控件禁用。EQ Bypass 暂停该扬声器的均衡并保留参数。均衡作用于输出声道和测试信号，参数随听音方案保存。
 
 测试信号为 Pink noise 或 Sine tone，默认电平 -30 dBFS，可设置 -60 至 -12 dBFS；正弦频率范围为 20 至 20000 Hz。选择 LFE 时默认 60 Hz 正弦，其余扬声器默认粉红噪声。Start test / Stop test 显式控制开始和停止，状态文字始终标明测试或待测扬声器。测试信号经过 Channel Strip 后限制在 0 dBFS 样本峰值以内。切换扬声器或离开校准界面停止测试；测试信号不保存到预设。
 
@@ -2050,13 +2050,13 @@ Studio 可将 `effects.chain` 和插件添加控件与 Mixer 放在同一个工�
 | calibration.delayLabel / calibration.delay | label / textEditor | Delay (ms) 与延时数值 |
 | calibration.polarity | textButton | 正常/反相，state.selected 表示反相 |
 | calibration.eqResponse | surface | 所选扬声器的 EQ 响应图底板，可聚焦 |
-| calibration.eqBandLabel / calibration.eqBand | label / comboBox | 参数均衡标题与五段选择器 |
+| calibration.eqBandLabel / calibration.eqBand | label / comboBox | 参数均衡标题与八段选择器 |
 | calibration.eqBypass | textButton | 所选频段的旁通，state.selected 表示旁通 |
 | calibration.eqMasterBypass / calibration.eqType | textButton | 整组 EQ 旁通与滤波类型菜单 |
 | calibration.trimDial / calibration.delayDial | rotarySlider | 增益和延时旋钮 |
-| calibration.eqFrequencyDial / calibration.eqGainDial / calibration.eqQDial | rotarySlider | 频率、增益和 Q 旋钮 |
+| calibration.eqFrequencyDial / calibration.eqGainDial / calibration.eqQDial | rotarySlider | 频率、增益或斜率和 Q 旋钮 |
 | calibration.eqFrequencyLabel / calibration.eqFrequency | label / textEditor | Frequency (Hz) 与所选频段的频率 |
-| calibration.eqGainLabel / calibration.eqGain | label / textEditor | Gain (dB) 与所选频段的增益 |
+| calibration.eqGainLabel / calibration.eqGain | label / textEditor | Gain (dB) 或 Slope (dB/oct)，根据滤波类型切换 |
 | calibration.eqQLabel / calibration.eqQ | label / textEditor | Q 与所选频段的 Q 值 |
 | calibration.signalLabel / calibration.signal | label / comboBox | 测试信号标题与类型 |
 | calibration.levelLabel / calibration.level | label / textEditor | Level (dBFS) 与测试电平 |

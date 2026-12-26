@@ -66,7 +66,12 @@ OutputCalibrationComponent::OutputCalibrationComponent()
     bindDial (trimDial, trim, 1, false);
     bindDial (delayDial, delay, 2, false);
     bindDial (freqDial, eqFrequency, 2, true);
-    bindDial (gainDial, eqGain, 2, true);
+    gainDial.onChange = [this] (double value)
+    {
+        const auto band = selectedEqualizer().bands[static_cast<size_t> (selectedEqBand)];
+        eqGain.setText (band.usesGain() ? juce::String (value, 2) : juce::String (EqControls::slopeAt (value)), false);
+        if (!commitEqualizer()) refreshChannel();
+    };
     bindDial (qDial, eqQ, 3, true);
     int focus = 1;
     for (auto* control : std::array<juce::Component*, 21> {
@@ -343,11 +348,11 @@ void OutputCalibrationComponent::refreshChannel()
     eqResponse.setSelectedBand (selectedEqBand);
     eqResponse.setEqualizer (eq, sampleRate);
     const bool available = headphoneEq || value.channel != juce::AudioChannelSet::unknown;
-    for (auto* control : std::array<juce::Component*, 12> {
-        &trim, &delay, &polarity, &eqBand, &eqType, &eqBandBypass, &eqBypass, &eqFrequency, &eqQ,
+    for (auto* control : std::array<juce::Component*, 11> {
+        &trim, &delay, &polarity, &eqBand, &eqType, &eqBandBypass, &eqBypass, &eqFrequency,
         &signalKind, &level, &startStop })
         control->setEnabled (available);
-    for (auto* dial : { &trimDial, &delayDial, &freqDial, &qDial })
+    for (auto* dial : { &trimDial, &delayDial, &freqDial })
         dial->setEnabled (available);
     eqResponse.setEnabled (available);
 }
@@ -357,16 +362,38 @@ void OutputCalibrationComponent::refreshEqBand (const OutputEqualizer& equalizer
     const auto& band = equalizer.bands[static_cast<size_t> (selectedEqBand)];
     updateEqTypeButton (band.type);
     refreshEqBypass (equalizer);
-    const bool enableGain = (headphoneEq || selectedChannel() != juce::AudioChannelSet::unknown) && band.usesGain();
-    gainDial.setEnabled (enableGain);
-    eqGain.setEnabled (enableGain);
-    eqGainLabel.setEnabled (enableGain);
+    const bool available = headphoneEq || selectedChannel() != juce::AudioChannelSet::unknown;
+    const auto slope = !band.usesGain();
+    auto& dial = gainDial.slider();
+    if (slope != (dial.getInterval() > 0))
+    {
+        if (slope) EqControls::configureSlope (dial);
+        else
+        {
+            dial.textFromValueFunction = {};
+            dial.valueFromTextFunction = {};
+            dial.setRange (minimumOutputEqGainDb, maximumOutputEqGainDb, 0);
+            dial.setDoubleClickReturnValue (true, 0);
+        }
+        gainDial.setTitle (slope ? "Band slope" : "Band gain");
+        dial.setTitle (gainDial.getTitle());
+        eqGainLabel.setText (slope ? "Slope (dB/oct)" : "Gain (dB)", juce::dontSendNotification);
+        eqGain.setTitle (slope ? "Equalizer slope in decibels per octave" : "Equalizer gain in decibels");
+        eqGain.setTooltip (slope ? "6, 12, 18, 24, 36 or 48 dB/oct" : "-18 to +18 dB");
+        gainDial.setHelp (eqGain.getTooltip());
+    }
+    gainDial.setEnabled (available);
+    eqGain.setEnabled (available);
+    eqGainLabel.setEnabled (available);
+    eqQ.setEnabled (available && band.usesQ());
+    eqQLabel.setEnabled (eqQ.isEnabled());
+    qDial.setEnabled (eqQ.isEnabled());
     freqDial.setValue (band.frequencyHz);
-    gainDial.setValue (band.usesGain() ? band.gainDb : 0.0);
+    gainDial.setValue (slope ? EqControls::slopeIndex (band.slopeDbPerOctave) : band.gainDb);
     qDial.setValue (band.q);
-    for (auto* dial : { &freqDial, &gainDial, &qDial }) dial->setAccent (eqResponse.bandColour (selectedEqBand));
+    for (auto* knob : { &freqDial, &gainDial, &qDial }) knob->setAccent (eqResponse.bandColour (selectedEqBand));
     eqFrequency.setText (juce::String (band.frequencyHz, 2), false);
-    eqGain.setText (band.usesGain() ? juce::String (band.gainDb, 2) : juce::String::fromUTF8 ("—"), false);
+    eqGain.setText (slope ? juce::String (band.slopeDbPerOctave) : juce::String (band.gainDb, 2), false);
     eqQ.setText (juce::String (band.q, 3), false);
 }
 
@@ -458,18 +485,25 @@ bool OutputCalibrationComponent::commitEqualizer()
     if (! hz) { showError ("EQ frequency: enter 20 to 20000 Hz."); return false; }
     if (! q) { showError ("EQ Q: enter 0.1 to 10."); return false; }
 
-    if (band.usesGain() && eqGain.getText() != juce::String (band.gainDb, 2))
+    if (!band.usesGain())
+    {
+        const auto index = gainDial.slider().valueFromTextFunction (eqGain.getText());
+        if (index < 0) { showError ("Choose 6, 12, 18, 24, 36 or 48 dB/oct."); return false; }
+        band.slopeDbPerOctave = EqControls::slopeAt (index);
+    }
+    else if (eqGain.getText() != juce::String (band.gainDb, 2))
     {
         const auto gain = numberInRange (eqGain.getText(), minimumOutputEqGainDb, maximumOutputEqGainDb);
         if (!gain) { showError ("EQ gain: enter -18 to +18 dB."); return false; }
         band.gainDb = *gain;
     }
     if (eqFrequency.getText() != juce::String (band.frequencyHz, 2)) band.frequencyHz = *hz;
-    if (eqQ.getText() != juce::String (band.q, 3)) band.q = *q;
+    if (band.usesQ() && eqQ.getText() != juce::String (band.q, 3)) band.q = *q;
     if (! applyEqualizer (eq)) return false;
     eqResponse.setEqualizer (eq, sampleRate);
     freqDial.setValue (band.frequencyHz);
-    gainDial.setValue (band.usesGain() ? band.gainDb : 0.0);
+    if (band.usesGain()) gainDial.setValue (band.gainDb);
+    else refreshEqBand (eq);
     qDial.setValue (band.q);
     refreshTest();
     return true;

@@ -201,7 +201,7 @@ public:
             const auto speakers = toAudioChannelSet (layout);
             const auto index = speakers.size() - 1;
             OutputChannelCalibration calibration { speakers.getTypeOfChannel (index) };
-            calibration.equalizer.bands[2].gainDb = 12.0;
+            calibration.equalizer.bands[4].gainDb = 12.0;
             OutputCalibrationProcessor processor;
             processor.setCalibration (speakers, { calibration });
             processor.prepare (48000.0);
@@ -246,8 +246,8 @@ public:
             };
             expectWithinAbsoluteError (measure (0, 500.0, -12.0, 60.0), -12.0f, 0.05f);
             expectWithinAbsoluteError (measure (0, 500.0, -12.0, 12000.0), 0.0f, 0.05f);
-            expectWithinAbsoluteError (measure (4, 3000.0, 9.0, 12000.0), 9.0f, 0.05f);
-            expectWithinAbsoluteError (measure (4, 3000.0, 9.0, 60.0), 0.0f, 0.05f);
+            expectWithinAbsoluteError (measure (7, 3000.0, 9.0, 12000.0), 9.0f, 0.05f);
+            expectWithinAbsoluteError (measure (7, 3000.0, 9.0, 60.0), 0.0f, 0.05f);
         }
 
         beginTest ("the displayed EQ response uses the device Nyquist limit and bypass is flat");
@@ -271,6 +271,65 @@ public:
             const auto peak = std::ranges::max_element (response.points, {}, &OutputEqualizerResponse::Point::gainDb);
             expectWithinAbsoluteError (peak->frequencyHz, 15680.0, 0.001);
             expectWithinAbsoluteError (peak->gainDb, 18.0f, 0.001f);
+        }
+
+        beginTest ("All pass-filter slopes track their cutoff and roll-off across live multichannel updates");
+        for (const auto width : { 2, 6, 8, 10 })
+        {
+            ConsoleChannelState channel;
+            ConsoleStripProcessor strip (width, 48000.0, channel);
+            juce::AudioBuffer<float> tone (width, 4800);
+            auto& pass = channel.equalizer.bands.back();
+            for (auto type : { OutputEqType::lowPass, OutputEqType::highPass })
+            {
+                pass = { 1000.0, 8.0, 0.707, type };
+                for (int slope : { 6, 12, 18, 24, 36, 48 })
+                {
+                    pass.slopeDbPerOctave = slope;
+                    strip.setParameters (channel, 48000.0);
+                    const auto plot = calculateOutputEqualizerResponse (channel.equalizer, 48000.0);
+                    for (const double frequency : { 1000.0, type == OutputEqType::highPass ? 500.0 : 2000.0 })
+                    {
+                        const auto responseDb = [&] (double hz)
+                        {
+                            auto ratio = std::tan (juce::MathConstants<double>::pi * hz / 48000.0)
+                                       / std::tan (juce::MathConstants<double>::pi * 1000.0 / 48000.0);
+                            if (type == OutputEqType::highPass) ratio = 1.0 / ratio;
+                            return static_cast<float> (-10.0 * std::log10 (1.0 + std::pow (ratio, slope / 3)));
+                        };
+                        const auto nearest = std::ranges::min_element (plot.points, {}, [frequency] (const auto& point)
+                            { return std::abs (point.frequencyHz - frequency); });
+                        expectWithinAbsoluteError (nearest->gainDb, responseDb (nearest->frequencyHz), 0.01f);
+                        fillTone (tone, frequency);
+                        const auto dry = tone.getRMSLevel (0, 2400, 2400);
+                        {
+                            juce::UnitTestAllocationChecker allocations (*this);
+                            strip.processEq (tone, false);
+                        }
+                        for (int ch = 0; ch < width; ++ch)
+                            expectWithinAbsoluteError (juce::Decibels::gainToDecibels (tone.getRMSLevel (ch, 2400, 2400) / dry),
+                                                       responseDb (frequency), 0.01f);
+                    }
+                }
+            }
+        }
+
+        beginTest ("Eight simultaneous eighth-order filters retain all stages and independent bypass");
+        {
+            OutputEqualizer eq;
+            for (auto& band : eq.bands) band = { 1000.0, 0, 0.707, OutputEqType::lowPass, false, 48 };
+            OutputEqualizerProcessor processor;
+            processor.prepare ({ eq, 48000.0 }, 48000.0);
+            juce::AudioBuffer<float> tone (1, 4800);
+            for (const int count : { 8, 7 })
+            {
+                fillTone (tone, 1000.0);
+                const auto dry = tone.getRMSLevel (0, 2400, 2400);
+                processor.process (tone.getWritePointer (0), tone.getNumSamples());
+                expectWithinAbsoluteError (tone.getRMSLevel (0, 2400, 2400) / dry, static_cast<float> (std::pow (0.707, count)), 0.0001f);
+                eq.bands.back().bypassed = true;
+                processor.update ({ eq, 48000.0 });
+            }
         }
 
         beginTest ("Live filter types and individual bypass agree in the strip, room and response curve");
@@ -388,7 +447,7 @@ public:
         beginTest ("test tone follows speaker EQ and switching back to music clears the filter tail");
         {
             OutputChannelCalibration calibration { juce::AudioChannelSet::left };
-            calibration.equalizer.bands[2].gainDb = 12.0;
+            calibration.equalizer.bands[4].gainDb = 12.0;
             OutputCalibrationProcessor processor;
             processor.setCalibration (juce::AudioChannelSet::stereo(), { calibration });
             processor.prepare (48000.0);

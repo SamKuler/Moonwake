@@ -53,7 +53,7 @@ private:
     juce::String surfaceSlot;
     OutputEqualizer eq;
     OutputEqualizerResponse composite;
-    std::array<OutputEqualizerResponse, 5> bandResponses;
+    std::array<OutputEqualizerResponse, outputEqBandCount> bandResponses;
     double rate = 0.0;
     int selected = 2;
     bool dragging = false;

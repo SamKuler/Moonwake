@@ -17,8 +17,8 @@ public:
 private:
     struct EqTargets
     {
-        std::array<std::array<std::atomic<double>, 5>, OutputEqualizer{}.bands.size()> coefficients {};
-        std::atomic<unsigned> bands { 0 }, revision { 0 };
+        std::array<std::array<std::atomic<double>, 5>, OutputEqualizerProcessor::maxSections> coefficients {};
+        std::atomic<unsigned> sections { 0 }, revision { 0 };
     } eq;
     struct Path
     {

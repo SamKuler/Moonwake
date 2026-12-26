@@ -155,6 +155,7 @@ public:
         mixBus.equalizer.bands[0] = { 95.0, 0.0, 0.8, OutputEqType::highPass };
         mixBus.equalizer.bands[2] = { 833.0, -4.25, 1.77, OutputEqType::lowShelf, true };
         mixBus.equalizer.bands[4] = { 15400.0, 0.0, 0.65, OutputEqType::lowPass };
+        mixBus.equalizer.bands[7] = { 12750.0, -3.0, 0.9, OutputEqType::lowPass, false, 36 };
         mixBus.outputRoute = { "master", 5, 0.0f, 2 };
         console.findChannel ("speaker.L")->sends.push_back ({ "send", mixBus.id, -2.75f, ConsoleSendTap::preFader, false });
         console.selectedChannelId = mixBus.id;
@@ -177,6 +178,7 @@ public:
         {
             auto old = AppStateStore::toValueTree (restored);
             auto eq = old.getChildWithName ("Console").getChildWithProperty ("id", mixBus.id).getChildWithName ("Equalizer");
+            while (eq.getNumChildren() > 5) eq.removeChild (5, nullptr);
             for (auto band : eq)
             {
                 band.removeProperty ("type", nullptr);
@@ -187,6 +189,13 @@ public:
             const auto& bands = decoded.findChannel (mixBus.id)->equalizer.bands;
             expect (bands[0].type == OutputEqType::lowShelf && bands[4].type == OutputEqType::highShelf);
             expect (bands[2] == OutputEqBand { 833.0, -4.25, 1.77, OutputEqType::peak });
+            expect (bands.size() == 8 && std::none_of (bands.begin() + 5, bands.end(), &OutputEqBand::isActive));
+            eq.getChild (0).setProperty ("type", static_cast<int> (OutputEqType::highPass), nullptr);
+            eq.getChild (0).setProperty ("slopeDbPerOctave", 48, nullptr);
+            expect (ConsoleSerialization::read (old, legacy.outputLayout, decoded).wasOk());
+            eq.getChild (0).setProperty ("slopeDbPerOctave", 30, nullptr);
+            expect (ConsoleSerialization::read (old, legacy.outputLayout, decoded).failed());
+            eq.getChild (0).removeProperty ("slopeDbPerOctave", nullptr);
             eq.getChild (2).setProperty ("type", 99, nullptr);
             expect (ConsoleSerialization::read (old, legacy.outputLayout, decoded).failed());
             eq.getChild (2).removeProperty ("type", nullptr);

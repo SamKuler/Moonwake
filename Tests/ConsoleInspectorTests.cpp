@@ -49,7 +49,7 @@ public:
         const auto end = start + juce::Point<float> (52, -19);
         response.mouseDown (eventAt (response, start, start));
         response.mouseDrag (eventAt (response, end, start));
-        expect (edited.bands[2].frequencyHz > 1800.0 && edited.bands[2].gainDb > 3.0);
+        expect (edited.bands[2].frequencyHz > original.bands[2].frequencyHz * 1.8 && edited.bands[2].gainDb > 3.0);
         const auto coarse = edited.bands[2];
         response.setEqualizer (original, 48000);
         response.mouseDown (eventAt (response, start, start));

@@ -427,6 +427,8 @@ class ConsoleStripComponent::Thumbnail final : public juce::Button
         plot.drawHorizontalLine(g, bounds.getCentreY(), bounds.getX(), bounds.getRight(), plot.metric("axisWidth", 1.f));
         if (!shaped) return;
         bounds.reduce(0.0f, 3.0f);
+        juce::Graphics::ScopedSaveState clip(g);
+        g.reduceClipRegion(bounds.toNearestInt());
         const auto curve = EqPlotStyle::responsePath(bounds, response);
         const auto accent = plot.colour("trace", overview ? p.accentInk :
                                         strip.owner.ink(isDark ? "colors.console.focus" : "colors.console.eqLightPeak2", ink));

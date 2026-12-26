@@ -10,12 +10,15 @@
 class OutputEqualizerProcessor
 {
 public:
+    static constexpr size_t sectionsPerBand = outputEqSlopes.back() / 12;
+    static constexpr size_t maxSections = outputEqBandCount * sectionsPerBand;
+    static_assert (maxSections <= std::numeric_limits<unsigned>::digits);
     struct Coefficients
     {
         Coefficients() = default;
         Coefficients (const OutputEqualizer&, double sampleRate) noexcept;
-        std::array<std::array<double, 5>, OutputEqualizer{}.bands.size()> bands {};
-        unsigned activeBands = 0;
+        std::array<std::array<double, 5>, maxSections> sections {};
+        unsigned activeSections = 0;
     };
 
     void prepare (const Coefficients&, double sampleRate) noexcept;
@@ -33,7 +36,7 @@ private:
         [[nodiscard]] double process (double sample) noexcept;
 
         struct FilterState { double state1 = 0.0, state2 = 0.0; };
-        std::array<FilterState, OutputEqualizer{}.bands.size()> filters {};
+        std::array<FilterState, maxSections> filters {};
         Coefficients coefficients;
     };
     Bank active, incoming;
@@ -65,6 +68,7 @@ private:
         struct Band
         {
             std::atomic<double> frequencyHz { 0.0 }, gainDb { 0.0 }, q { 0.0 };
+            std::atomic<int> slopeDbPerOctave { 12 };
             std::atomic<OutputEqType> type { OutputEqType::peak };
             std::atomic<bool> bypassed { false };
         };

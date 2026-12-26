@@ -8,6 +8,9 @@
 
 enum class OutputEqType { lowShelf, peak, highShelf, highPass, lowPass };
 
+inline constexpr std::array outputEqSlopes { 6, 12, 18, 24, 36, 48 };
+inline constexpr int outputEqBandCount = 8;
+
 struct OutputEqBand
 {
     double frequencyHz = 1000.0;
@@ -15,6 +18,7 @@ struct OutputEqBand
     double q = 0.707;
     OutputEqType type = OutputEqType::peak;
     bool bypassed = false;
+    int slopeDbPerOctave = 12;
 
     [[nodiscard]] bool usesGain() const noexcept
     {
@@ -26,20 +30,23 @@ struct OutputEqBand
         return ! bypassed && (! usesGain() || ! juce::exactlyEqual (gainDb, 0.0));
     }
 
-    [[nodiscard]] std::array<double, 6> coefficients (double sampleRate) const noexcept;
+    [[nodiscard]] bool usesQ() const noexcept { return usesGain() || slopeDbPerOctave != 6; }
 
     bool operator== (const OutputEqBand& other) const
     {
-        return type == other.type && bypassed == other.bypassed && juce::exactlyEqual (frequencyHz, other.frequencyHz)
+        return type == other.type && bypassed == other.bypassed && slopeDbPerOctave == other.slopeDbPerOctave
+            && juce::exactlyEqual (frequencyHz, other.frequencyHz)
             && juce::exactlyEqual (gainDb, other.gainDb) && juce::exactlyEqual (q, other.q);
     }
 };
 
 struct OutputEqualizer
 {
-    std::array<OutputEqBand, 5> bands {{{ 100.0, 0.0, 0.707, OutputEqType::lowShelf },
-                                      { 250.0 }, { 1000.0 }, { 4000.0 },
-                                      { 8000.0, 0.0, 0.707, OutputEqType::highShelf }}};
+    std::array<OutputEqBand, outputEqBandCount> bands {{
+        { 63.0, 0.0, 0.707, OutputEqType::lowShelf },
+        { 125.0 }, { 250.0 }, { 500.0 }, { 1000.0 }, { 2000.0 }, { 4000.0 },
+        { 8000.0, 0.0, 0.707, OutputEqType::highShelf }
+    }};
     bool bypassed = false;
 
     bool operator== (const OutputEqualizer&) const = default;

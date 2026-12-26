@@ -8,22 +8,24 @@
 
 namespace
 {
-constexpr std::array<const char*, 5> bandTokens {
+constexpr std::array<const char*, outputEqBandCount> bandTokens {
     "colors.console.eqLowShelf", "colors.console.eqPeak1", "colors.console.eqPeak2",
-    "colors.console.eqPeak3", "colors.console.eqHighShelf" };
-constexpr std::array<const char*, 5> lightBandTokens {
+    "colors.console.eqPeak3", "colors.console.eqPeak4", "colors.console.eqPeak5", "colors.console.eqPeak6",
+    "colors.console.eqHighShelf" };
+constexpr std::array<const char*, outputEqBandCount> lightBandTokens {
     "colors.console.eqLightLowShelf", "colors.console.eqLightPeak1", "colors.console.eqLightPeak2",
-    "colors.console.eqLightPeak3", "colors.console.eqLightHighShelf" };
+    "colors.console.eqLightPeak3", "colors.console.eqLightPeak4", "colors.console.eqLightPeak5", "colors.console.eqLightPeak6",
+    "colors.console.eqLightHighShelf" };
 
 float xForHz (juce::Rectangle<float> plot, double hz)
 {
-    const auto pos = std::log (juce::jlimit (20.0, 20000.0, hz) / 20.0) / std::log (1000.0);
+    const auto pos = std::log (hz / 20.0) / std::log (1000.0);
     return plot.getX() + static_cast<float> (pos) * plot.getWidth();
 }
 
 float yForDb (juce::Rectangle<float> plot, double db)
 {
-    return plot.getCentreY() - static_cast<float> (juce::jlimit (-18.0, 18.0, db) / 36.0) * plot.getHeight();
+    return plot.getCentreY() - static_cast<float> (db / 36.0) * plot.getHeight();
 }
 
 struct HandleGeometry
@@ -101,7 +103,7 @@ void EqPlotStyle::drawVerticalLine (juce::Graphics& g, float x, float top, float
 InteractiveEqDisplay::InteractiveEqDisplay()
 {
     setTitle ("Equalizer response");
-    setDescription (juce::String::fromUTF8 ("Keys 1–5 select bands. Drag to change frequency and gain, or resonance for a pass filter. Option-drag or scroll to adjust Q. Shift for fine adjustment."));
+    setDescription (juce::String::fromUTF8 ("Keys 1–8 select bands. Drag to change frequency and gain, or resonance for a pass filter. Option-drag or scroll to adjust Q. Shift for fine adjustment."));
     setWantsKeyboardFocus (true);
     setRepaintsOnMouseActivity (true);
     setEqualizer ({}, 48000.0);
@@ -144,7 +146,7 @@ void InteractiveEqDisplay::setEqualizer (const OutputEqualizer& value, double sa
 
 void InteractiveEqDisplay::setSelectedBand (int i)
 {
-    if (! juce::isPositiveAndBelow (i, 5) || selected == i) return;
+    if (! juce::isPositiveAndBelow (i, outputEqBandCount) || selected == i) return;
     selected = i;
     cancelGesture();
     repaint();
@@ -168,9 +170,10 @@ juce::Point<float> InteractiveEqDisplay::bandPosition (int index) const
 
 juce::Point<float> InteractiveEqDisplay::bandPosition (int index, juce::Rectangle<float> p) const
 {
-    const auto& band = eq.bands[static_cast<size_t> (juce::jlimit (0, 4, index))];
-    // A second-order pass filter has magnitude Q at its cutoff.
-    return { xForHz (p, band.frequencyHz), yForDb (p, band.usesGain() ? band.gainDb : juce::Decibels::gainToDecibels (band.q)) };
+    const auto& band = eq.bands[static_cast<size_t> (juce::jlimit (0, outputEqBandCount - 1, index))];
+    const auto cutoff = band.usesQ() ? band.q : 1.0 / juce::MathConstants<double>::sqrt2;
+    const auto db = band.usesGain() ? band.gainDb : juce::Decibels::gainToDecibels (cutoff);
+    return p.getConstrainedPoint ({ xForHz (p, band.frequencyHz), yForDb (p, db) });
 }
 
 const char* InteractiveEqDisplay::labelSlot() const
@@ -272,33 +275,42 @@ void InteractiveEqDisplay::paint (juce::Graphics& g)
     const auto bandOpacity = opacity ("bandOpacity", .14f);
     const auto selectionOpacity = opacity ("selectedBandOpacity", .24f);
     const auto bypassOpacity = opacity ("bypassBandOpacity", .05f);
-    for (int i = 0; i < 5; ++i)
     {
-        const auto index = paintOrder (i);
-        const auto& response = bandResponses[static_cast<size_t> (index)];
-        if (response.points.empty()) continue;
-        auto tint = EqPlotStyle::responsePath (p, response);
-        tint.lineTo (xForHz (p, response.nyquistHz), p.getCentreY());
-        tint.lineTo (p.getX(), p.getCentreY());
-        tint.closeSubPath();
-        const auto alpha = eq.bypassed ? bypassOpacity : (index == selected ? selectionOpacity : bandOpacity);
-        g.setColour (palette[static_cast<size_t> (index)].withMultipliedAlpha (alpha));
-        g.fillPath (tint);
-    }
-    const auto curve = EqPlotStyle::responsePath (p, composite);
-    if (eq.bypassed)
-    {
-        constexpr float lengths[] = { 4, 3 };
-        juce::Path dashed;
-        juce::PathStrokeType (style.metric ("bypassWidth", 1.4f)).createDashedStroke (dashed, curve, lengths, 2);
-        g.setColour (style.colour ("bypassTrace", ink.withMultipliedAlpha (.40f)));
-        g.fillPath (dashed);
-    }
-    else
-    {
-        g.setColour (style.colour ("trace", inspector && !colours.accentInk.isTransparent() ? colours.accentInk : ink));
-        g.strokePath (curve, juce::PathStrokeType (style.metric ("traceWidth", inspector ? 1.9f : 1.65f),
-                                                  juce::PathStrokeType::curved));
+        // Clip the response at the axes. Handles on the boundary remain fully visible.
+        juce::Graphics::ScopedSaveState clip (g);
+        g.reduceClipRegion (p.toNearestInt());
+        for (int i = 0; i < outputEqBandCount; ++i)
+        {
+            const auto index = paintOrder (i);
+            const auto& response = bandResponses[static_cast<size_t> (index)];
+            if (response.points.empty()) continue;
+            auto tint = EqPlotStyle::responsePath (p, response);
+            tint.lineTo (tint.getCurrentPosition().x, p.getCentreY());
+            tint.lineTo (p.getX(), p.getCentreY());
+            tint.closeSubPath();
+            const auto alpha = eq.bypassed ? bypassOpacity : (index == selected ? selectionOpacity : bandOpacity);
+            const auto colour = palette[static_cast<size_t> (index)].withMultipliedAlpha (alpha);
+            juce::ColourGradient shade (colour.withMultipliedAlpha (.08f), p.getTopLeft(),
+                                        colour.withMultipliedAlpha (.08f), p.getBottomLeft(), false);
+            shade.addColour (0.5, colour);
+            g.setGradientFill (shade);
+            g.fillPath (tint);
+        }
+        const auto curve = EqPlotStyle::responsePath (p, composite);
+        if (eq.bypassed)
+        {
+            constexpr float lengths[] = { 4, 3 };
+            juce::Path dashed;
+            juce::PathStrokeType (style.metric ("bypassWidth", 1.4f)).createDashedStroke (dashed, curve, lengths, 2);
+            g.setColour (style.colour ("bypassTrace", ink.withMultipliedAlpha (.40f)));
+            g.fillPath (dashed);
+        }
+        else
+        {
+            g.setColour (style.colour ("trace", inspector && !colours.accentInk.isTransparent() ? colours.accentInk : ink));
+            g.strokePath (curve, juce::PathStrokeType (style.metric ("traceWidth", inspector ? 1.9f : 1.65f),
+                                                      juce::PathStrokeType::curved));
+        }
     }
     const HandleGeometry handles (style, inspector);
     const auto bypassHandleOpacity = opacity ("bypassHandleOpacity", .46f);
@@ -309,7 +321,7 @@ void InteractiveEqDisplay::paint (juce::Graphics& g)
         if (adapter) font = adapter->fontForTokens (*skinOwner, ownerTarget, "fonts.workspaceSemibold", "metrics.textCaption", font);
         g.setFont (plotFont ("fonts.eq.handle", "handleSize", font));
     }
-    for (int i = 0; i < 5; ++i)
+    for (int i = 0; i < outputEqBandCount; ++i)
     {
         const auto index = paintOrder (i);
         const bool isSelected = index == selected;
@@ -346,8 +358,10 @@ void InteractiveEqDisplay::paint (juce::Graphics& g)
     g.setFont (plotFont ("fonts.eq.readout", "readoutSize", font));
     const auto& band = eq.bands[static_cast<size_t> (selected)];
     const auto hz = band.frequencyHz >= 1000.0 ? juce::String (band.frequencyHz / 1000, 2) + " kHz" : juce::String (band.frequencyHz, 0) + " Hz";
-    const auto gain = band.usesGain() ? (band.gainDb > 0 ? "+" : "") + juce::String (band.gainDb, 1) + " dB   " : juce::String();
-    const auto text = EqControls::typeName (band.type) + "   " + hz + "   " + gain + "Q " + juce::String (band.q, 2);
+    const auto value = band.usesGain() ? (band.gainDb > 0 ? "+" : "") + juce::String (band.gainDb, 1) + " dB"
+                                       : juce::String (band.slopeDbPerOctave) + " dB/oct";
+    const auto text = EqControls::typeName (band.type) + "   " + hz + "   " + value
+                    + (band.usesQ() ? "   Q " + juce::String (band.q, 2) : juce::String());
     if (eq.bypassed || band.bypassed)
     {
         g.setColour (style.colour ("bypassText", ink.withMultipliedAlpha (.65f)));
@@ -365,7 +379,7 @@ int InteractiveEqDisplay::nearestBand (juce::Point<float> point, juce::Rectangle
 {
     int result = selected;
     auto distance = point.getDistanceSquaredFrom (bandPosition (selected, p));
-    for (int i = 0; i < 5; ++i)
+    for (int i = 0; i < outputEqBandCount; ++i)
     {
         const auto candidate = point.getDistanceSquaredFrom (bandPosition (i, p));
         if (candidate < distance) { distance = candidate; result = i; }
@@ -408,13 +422,17 @@ void InteractiveEqDisplay::mouseDrag (const juce::MouseEvent& e)
     if (p.isEmpty()) return cancelGesture();
     const auto delta = (e.position - dragStart) * (e.mods.isShiftDown() ? 0.12f : 1.0f);
     auto band = originalBand;
-    if (e.mods.isAltDown()) band.q *= std::exp ((delta.x - delta.y) * 0.022);
+    if (e.mods.isAltDown())
+    {
+        if (!band.usesQ()) return;
+        band.q *= std::exp ((delta.x - delta.y) * 0.022);
+    }
     else
     {
         band.frequencyHz *= std::pow (1000.0, delta.x / p.getWidth());
         const auto shift = 36.0 * delta.y / p.getHeight();
         if (band.usesGain()) band.gainDb -= shift;
-        else band.q *= juce::Decibels::decibelsToGain (-shift);
+        else if (band.usesQ()) band.q *= juce::Decibels::decibelsToGain (-shift);
     }
     edit (band);
 }
@@ -428,7 +446,8 @@ void InteractiveEqDisplay::mouseDoubleClick (const juce::MouseEvent& e)
     if (selected != target) return;
     auto band = eq.bands[static_cast<size_t> (selected)];
     if (band.usesGain()) band.gainDb = 0;
-    else band.q = OutputEqBand{}.q;
+    else if (band.usesQ()) band.q = OutputEqBand{}.q;
+    else return;
     edit (band);
 }
 
@@ -456,6 +475,7 @@ void InteractiveEqDisplay::mouseWheelMove (const juce::MouseEvent& e, const juce
     pickBand (target);
     if (selected != target) return;
     auto band = eq.bands[static_cast<size_t> (selected)];
+    if (!band.usesQ()) return;
     band.q *= std::exp (wheel.deltaY * (e.mods.isShiftDown() ? 0.12 : 1.0));
     edit (band);
 }
@@ -464,7 +484,7 @@ bool InteractiveEqDisplay::keyPressed (const juce::KeyPress& key)
 {
     if (plot().isEmpty()) return false;
     const auto code = key.getKeyCode();
-    if (code >= '1' && code <= '5' && !key.getModifiers().isAnyModifierKeyDown())
+    if (code >= '1' && code < '1' + outputEqBandCount && !key.getModifiers().isAnyModifierKeyDown())
     {
         pickBand (code - '1');
         return true;
@@ -474,13 +494,15 @@ bool InteractiveEqDisplay::keyPressed (const juce::KeyPress& key)
     if (key == juce::KeyPress::deleteKey || key == juce::KeyPress::backspaceKey)
     {
         if (band.usesGain()) band.gainDb = 0;
-        else band.q = OutputEqBand{}.q;
+        else if (band.usesQ()) band.q = OutputEqBand{}.q;
+        else return false;
     }
     else if (key.getKeyCode() == juce::KeyPress::upKey || key.getKeyCode() == juce::KeyPress::downKey)
     {
         const auto delta = key.getKeyCode() == juce::KeyPress::upKey ? step : -step;
         if (band.usesGain()) band.gainDb += delta;
-        else band.q *= juce::Decibels::decibelsToGain (delta);
+        else if (band.usesQ()) band.q *= juce::Decibels::decibelsToGain (delta);
+        else return false;
     }
     else if (key.getKeyCode() == juce::KeyPress::leftKey) band.frequencyHz *= std::pow (2.0, -step / 12.0);
     else if (key.getKeyCode() == juce::KeyPress::rightKey) band.frequencyHz *= std::pow (2.0, step / 12.0);
