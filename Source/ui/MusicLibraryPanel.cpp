@@ -595,8 +595,8 @@ void MusicLibraryPanel::paintRowBackground (juce::Graphics& g, int row, int widt
     const auto dropEdge = row == dropBeforeRow ? -1 : row == getNumRows() - 1 && dropBeforeRow == getNumRows() ? 1 : 0;
     auto cells = table->rowGeometry (height);
     juce::Rectangle<float> cover;
-    if (! cells.index.isEmpty() && ! collectionId.startsWith ("album:") && cells.title.getWidth() > static_cast<float> (height))
-        cover = cells.title.removeFromLeft (static_cast<float> (height)).reduced (4.0f);
+    if (! cells.index.isEmpty() && ! collectionId.startsWith ("album:"))
+        cover = takeMusicThumbnail (cells.title, adapter, *table, SkinRenderTarget::table);
     adapter.drawListBoxRow (g, *table, row, width, height, selected,
         track->title, controller.musicSources().locationDescription (*track), duration,
         cells, false, false, track->available, track->artist, albumOrLocation (*track),
@@ -610,7 +610,8 @@ void MusicLibraryPanel::paintRowBackground (juce::Graphics& g, int row, int widt
         const auto image = rowCovers.getLocal (controller.resolveArtworkFile (track->artworkCacheKey),
                                                 online ? track->artworkUrl : juce::String {});
         const auto style = adapter.slotTextStyleFor (*table, SkinRenderTarget::table, "cell.artist", {});
-        drawMusicThumbnail (g, cover, image, "song", style ? style->colour : table->findColour (juce::Label::textColourId));
+        drawMusicThumbnail (g, adapter, *table, SkinRenderTarget::table, cover, image, "song",
+                            style ? style->colour : table->findColour (juce::Label::textColourId));
     }
 }
 
@@ -752,9 +753,10 @@ juce::var MusicLibraryPanel::getDragSourceDescription (const juce::SparseSet<int
 
 void MusicLibraryPanel::sortOrderChanged (int column, bool ascending)
 {
-    const auto key = column == 2 ? "artist" : column == 3 ? "duration" : column == 4 ? "album" : "title";
+    static constexpr std::array keys { "title", "artist", "duration", "album" };
+    if (column < 1 || column > static_cast<int> (keys.size())) return;
     if (! isSmartCollection() && (collectionId == "queue" || collectionId.startsWith ("playlist:")))
-        changed (controller.sortCollectionEntries (collectionId, key, ! ascending));
+        changed (controller.sortCollectionEntries (collectionId, keys[static_cast<size_t> (column - 1)], ! ascending));
     else
     {
         viewSorts[collectionId] = { column, ascending };

@@ -87,6 +87,7 @@ private:
     void updateSearchGroup (bool retainSelection = false);
     void requestMoreIfNeeded();
     void layoutToolbar (int gap);
+    int length (juce::StringRef token, int fallback, int minimum, int maximum) const;
     void toggleSidebar();
     void rememberPageView();
     void restorePageView();
@@ -156,6 +157,7 @@ private:
         explicit SidebarDivider (OnlineMusicPanel&);
         void mouseDown (const juce::MouseEvent&) override;
         void mouseDrag (const juce::MouseEvent&) override;
+        void mouseUp (const juce::MouseEvent&) override { repaint(); }
         void mouseDoubleClick (const juce::MouseEvent&) override;
         void paint (juce::Graphics&) override;
         void mouseEnter (const juce::MouseEvent&) override { repaint(); }
@@ -163,11 +165,29 @@ private:
         OnlineMusicPanel& panel;
         int initialWidth = 0;
     };
+    struct Toolbar final : juce::Component
+    {
+        explicit Toolbar (JuceSkinAdapter& skin) : adapter (skin) {}
+        void paint (juce::Graphics& g) override
+        {
+            adapter.drawCustomComponent (g, *this, SkinRenderTarget::onlineCatalog, {});
+        }
+        JuceSkinAdapter& adapter;
+    };
+    struct Regions
+    {
+        juce::Rectangle<int> toolbar, navigation, entity, results, pagination;
+       #if JUCE_MAC && ! MOONWAKE_DISTRIBUTION_APPSTORE
+        juce::Rectangle<int> account, qrFrame;
+       #endif
+        bool operator== (const Regions&) const = default;
+    };
 
     PlayerController& controller;
     PlayerMusicSources& sources;
     JuceSkinAdapter& adapter;
-    juce::Component toolbar;
+    Toolbar toolbar { adapter };
+    Regions regions;
     juce::Label onlineTitle, selectionCount;
     juce::TextButton sidebarToggle { "Collections" }, dismissSelection { "Deselect" };
     SidebarDivider divider { *this };
@@ -199,7 +219,7 @@ private:
     };
     std::unique_ptr<DirectoryRoot> collectionRoot;
     DirectoryView collectionList { "Charts and playlists" };
-    int collectionHeight = 52;
+    int collectionHeight = 52, categoryHeight = 26;
     ArtistAlbumListModel artistAlbumModel { *this };
     SearchEntityListModel searchArtists { *this, true }, searchAlbums { *this, false };
     EntityPreview topArtist { searchArtists, 0 }, otherArtist { searchArtists, 1 };

@@ -1514,6 +1514,7 @@ void OnlineMusicPanel::updateAccountSetup()
 void OnlineMusicPanel::layoutAccountSetup (juce::Rectangle<int> area, int gap)
 {
     auto header = area.removeFromTop (32);
+    if (! titleBar) regions.toolbar = header;
     placeSourceActions (adapter, header, gap, { &more }, true);
     header.removeFromRight (gap);
     if (reloadCollections.isVisible())
@@ -1534,11 +1535,17 @@ void OnlineMusicPanel::layoutAccountSetup (juce::Rectangle<int> area, int gap)
         if (c->isVisible()) c->setExplicitFocusOrder (order++);
 
     const auto* prompt = accountPrompt();
-    const int spacing = juce::jmax (18, 3 * gap);
-    const int maximum = juce::jmax (0, juce::jmin (area.getHeight(), 208, area.getWidth() - 210 - spacing));
+    const int spacing = length ("metrics.online.account.gap", juce::jmax (18, 3 * gap), 4, 48);
+    const int sideLimit = length ("metrics.online.account.qrSize", 208, 128, 420);
+    const int available = juce::jmax (0, juce::jmin (area.getHeight(), area.getWidth() - 210 - spacing));
     const auto modules = prompt ? prompt->qr.getWidth() : 0;
+    const bool framed = adapter.hasSlotStyle (*this, SkinRenderTarget::onlineCatalog, "account.qrFrame");
+    const int padding = juce::jmin (length ("metrics.online.account.qrPadding", framed ? 6 : 0, 0, 32),
+                                    juce::jmax (0, (available - modules) / 2));
+    const int maximum = juce::jmin (available - 2 * padding, juce::jmax (sideLimit, modules));
     const auto side = modules > 0 ? modules * (maximum / modules) : 0;
-    const auto qrWidth = side > 0 ? side + spacing : 0;
+    const auto frame = side > 0 ? side + 2 * padding : 0;
+    const auto qrWidth = frame > 0 ? frame + spacing : 0;
     resultsHeading.setText (prompt ? (prompt->scanned ? "Confirm on your phone" : side > 0 ? "Scan to sign in" : "Open the sign-in page") : "My playlists",
                             juce::dontSendNotification);
     resultsHeading.setTooltip (resultsHeading.getText());
@@ -1555,7 +1562,9 @@ void OnlineMusicPanel::layoutAccountSetup (juce::Rectangle<int> area, int gap)
     const auto width = juce::jmin (area.getWidth(), qrWidth + textWidth);
     const auto height = juce::jmin (area.getHeight(), prompt ? (prompt->code.isNotEmpty() ? 180 : 144) : 126);
     auto text = area.withSizeKeepingCentre (width, height);
-    qrBounds = text.removeFromLeft (qrWidth).withWidth (side).withSizeKeepingCentre (side, side);
+    regions.qrFrame = text.removeFromLeft (qrWidth).withWidth (frame).withSizeKeepingCentre (frame, frame);
+    qrBounds = regions.qrFrame.withSizeKeepingCentre (side, side);
+    regions.account = regions.qrFrame.getUnion (text);
     resultsHeading.setBounds (text.removeFromTop (26));
     status.setBounds (text.removeFromTop (20));
     if (prompt)
@@ -1579,21 +1588,36 @@ void OnlineMusicPanel::drawCover (juce::Graphics& g, juce::Rectangle<float> boun
     const auto size = bounds.getWidth() > 64 ? CatalogueThumbnails::Size::cover : CatalogueThumbnails::Size::row;
     const auto image = thumbnails.get (url, size);
     const auto style = adapter.slotTextStyleFor (*this, SkinRenderTarget::onlineCatalog, "status", {});
-    drawMusicThumbnail (g, bounds, image, glyph, style ? style->colour : findColour (juce::Label::textColourId));
+    drawMusicThumbnail (g, adapter, *this, SkinRenderTarget::onlineCatalog, bounds, image, glyph,
+                        style ? style->colour : findColour (juce::Label::textColourId));
 }
 
 void OnlineMusicPanel::paint (juce::Graphics& g)
 {
+    const auto target = SkinRenderTarget::onlineCatalog;
+    adapter.drawCustomComponent (g, *this, target, {});
+    const auto surface = [&] (const char* slot, juce::Rectangle<int> bounds)
+    {
+        paintSourceSurface (g, adapter, *this, target, slot, bounds);
+    };
+    surface ("toolbar.surface", regions.toolbar);
    #if JUCE_MAC && ! MOONWAKE_DISTRIBUTION_APPSTORE
     if (showingAccountSetup)
     {
+        surface ("account.surface", regions.account);
         const auto* prompt = accountPrompt();
         if (! prompt || qrBounds.isEmpty()) return;
+        surface ("account.qrFrame", regions.qrFrame);
+        // The image includes the quiet zone. Draw it last, at an integer scale.
         g.setImageResamplingQuality (juce::Graphics::lowResamplingQuality);
         g.drawImage (prompt->qr, qrBounds.toFloat());
         return;
     }
    #endif
+    surface ("navigation.surface", regions.navigation);
+    surface ("entity.surface", regions.entity);
+    surface ("results.surface", regions.results);
+    surface ("pagination.surface", regions.pagination);
     if (coverBounds.isEmpty() || ! displayedPage) return;
     auto url = displayedPage->artworkUrl;
     if (displayedPage->isArtist())
@@ -1615,7 +1639,7 @@ void OnlineMusicPanel::drawAlbumRow (juce::Graphics& g, juce::Component& list, i
                                      bool artist, bool hover, bool down)
 {
     auto text = juce::Rectangle<float> (static_cast<float> (width), static_cast<float> (height));
-    const auto cover = text.removeFromLeft (text.getHeight()).reduced (6.0f);
+    const auto cover = takeMusicThumbnail (text, adapter, *this, SkinRenderTarget::onlineCatalog);
     if (detail.isNotEmpty()) text = text.reduced (0, juce::jmax (0.f, (text.getHeight() - 38.f) * .5f));
     const auto subtitle = detail.isEmpty() ? juce::Rectangle<float>() : text.removeFromBottom (text.getHeight() * .46f);
     adapter.drawListBoxRow (g, list, row, width, height, selected, title, detail, {},
@@ -1688,7 +1712,7 @@ struct OnlineMusicPanel::CollectionItem final : juce::TreeViewItem
 
     bool mightContainSubItems() override { return false; }
     bool canBeSelected() const override { return id.isNotEmpty(); }
-    int getItemHeight() const override { return canBeSelected() ? owner.collectionHeight : 26; }
+    int getItemHeight() const override { return canBeSelected() ? owner.collectionHeight : owner.categoryHeight; }
     juce::String getAccessibilityName() override { return title; }
     juce::String getTooltip() override
     {
@@ -1898,8 +1922,10 @@ void OnlineMusicPanel::layoutSearchSections (juce::Rectangle<int>& area, int gap
     const int space = available - gap - (headings ? 32 : 0) - (showSongs ? 32 + gap : 0);
     const bool stacked = (searchArtists.getNumRows() > 1 || searchAlbums.getNumRows() > 1)
         && space >= 96 && area.getWidth() < (artists && albums ? 880 : 440);
-    const int rowHeight = juce::jlimit (48, stacked ? 54 : 64, stacked ? space / 2 : space);
+    const auto cardHeight = length ("metrics.online.entityCardHeight", stacked ? 54 : 64, 48, 96);
+    const int rowHeight = juce::jlimit (48, cardHeight, stacked ? space / 2 : space);
     auto section = area.removeFromTop (rowHeight * (stacked ? 2 : 1) + (headings ? 32 : 0));
+    regions.entity = section;
     const auto set = [&] (juce::Button& button, juce::Rectangle<int> bounds)
     {
         button.setBounds (bounds);
@@ -2012,6 +2038,7 @@ OnlineMusicPanel::SidebarDivider::SidebarDivider (OnlineMusicPanel& owner) : pan
 void OnlineMusicPanel::SidebarDivider::mouseDown (const juce::MouseEvent&)
 {
     initialWidth = panel.collectionList.getWidth();
+    repaint();
 }
 
 void OnlineMusicPanel::SidebarDivider::mouseDrag (const juce::MouseEvent& e)
@@ -2028,6 +2055,8 @@ void OnlineMusicPanel::SidebarDivider::mouseDoubleClick (const juce::MouseEvent&
 
 void OnlineMusicPanel::SidebarDivider::paint (juce::Graphics& g)
 {
+    if (paintSourceSurface (g, panel.adapter, panel, SkinRenderTarget::onlineCatalog, "navigation.divider",
+                            getLocalBounds(), isMouseOverOrDragging(), isMouseButtonDown())) return;
     const auto style = panel.adapter.slotTextStyleFor (panel, SkinRenderTarget::onlineCatalog, "status", {});
     auto ink = style ? style->colour : findColour (juce::Label::textColourId);
     const bool active = isMouseOverOrDragging();
@@ -2057,7 +2086,12 @@ void OnlineMusicPanel::syncToolbar (bool sharedForward)
 
 void OnlineMusicPanel::layoutToolbar (int gap)
 {
-    auto row = toolbar.getLocalBounds().withSizeKeepingCentre (toolbar.getWidth(), 32);
+    const auto target = SkinRenderTarget::onlineCatalog;
+    const auto style = adapter.controlStyleFor (toolbar, target);
+    const auto padding = style && style->padding ? juce::roundToInt (*style->padding) : 0;
+    if (style && style->itemGap) gap = juce::roundToInt (*style->itemGap);
+    const auto height = juce::jmin (toolbar.getHeight(), length ("metrics.online.toolbarHeight", 32, 32, 48));
+    auto row = toolbar.getLocalBounds().withSizeKeepingCentre (toolbar.getWidth(), height).reduced (padding, 0);
     bool hasSidebar = supports ("collections");
    #if JUCE_MAC && ! MOONWAKE_DISTRIBUTION_APPSTORE
     hasSidebar &= ! showingAccountSetup;
@@ -2077,7 +2111,8 @@ void OnlineMusicPanel::layoutToolbar (int gap)
     // Keep the search group stationary when a catalogue has no collections.
     sidebarToggle.setBounds (row.removeFromRight (row.getHeight()));
     sidebarToggle.setExplicitFocusOrder (6);
-    constexpr int maxSourceWidth = 184, maxQueryWidth = 420;
+    const int maxSourceWidth = length ("metrics.online.providerWidth", 184, 106, 320);
+    const int maxQueryWidth = length ("metrics.online.queryWidth", 420, 160, 760);
     const auto space = juce::jmin (maxSourceWidth + 2 * gap + maxQueryWidth, row.getWidth() - 2 * gap);
     row = row.withSizeKeepingCentre (space, row.getHeight());
     const int sourceWidth = juce::jlimit (106, maxSourceWidth, row.getWidth() / 3);
@@ -2087,12 +2122,19 @@ void OnlineMusicPanel::layoutToolbar (int gap)
     if (query.isVisible())
     {
         auto field = row;
-        const bool integrated = adapter.hasSlotStyle (toolbar, SkinRenderTarget::onlineCatalog, "query.integrated");
+        const bool integrated = adapter.hasSlotStyle (toolbar, target, "query.integrated");
         if (integrated)
         {
             query.setBounds (field);
-            search.setBounds (field.removeFromLeft (32));
-            history.setBounds (field.removeFromRight (32));
+            auto actionWidth = length ("metrics.online.searchActionWidth", 32, 28, 56);
+            if (const auto text = adapter.textStyleFor (query, SkinRenderTarget::textEditor, {}))
+            {
+                const auto frame = text->bounds.getSmallestIntegerContainer();
+                const auto inset = juce::jmin (frame.getX(), query.getWidth() - frame.getRight());
+                actionWidth = juce::jmin (actionWidth, juce::jmax (28, inset));
+            }
+            search.setBounds (field.removeFromLeft (actionWidth));
+            history.setBounds (field.removeFromRight (actionWidth));
         }
         else
         {
@@ -2102,7 +2144,7 @@ void OnlineMusicPanel::layoutToolbar (int gap)
         query.setExplicitFocusOrder (3);
         search.setExplicitFocusOrder (4);
     }
-    else history.setBounds (row.removeFromLeft (32));
+    else history.setBounds (row.removeFromLeft (length ("metrics.online.searchActionWidth", 32, 28, 56)));
     history.setExplicitFocusOrder (5);
 }
 
@@ -2148,6 +2190,13 @@ void OnlineMusicPanel::applyStyles()
     for (auto* c : getChildren())
     {
         if (dynamic_cast<EntityPreview*> (c) || c == &divider || c == &contentTransition || c == &albumGrid || dynamic_cast<juce::TextButton*> (c)) continue;
+       #if JUCE_MAC && ! MOONWAKE_DISTRIBUTION_APPSTORE
+        if (showingAccountSetup && c == &emptyGuidance)
+        {
+            adapter.applySlotStyle (*c, *this, target, "account.prompt", "status");
+            continue;
+        }
+       #endif
         if (c == &resultsHeading || (c == &status && providers.empty())
            #if JUCE_MAC && ! MOONWAKE_DISTRIBUTION_APPSTORE
             || (showingAccountSetup && c == &collectionStatus)
@@ -2173,14 +2222,21 @@ void OnlineMusicPanel::resized()
     layoutControls (LayoutScope::page);
 }
 
+int OnlineMusicPanel::length (juce::StringRef token, int fallback, int minimum, int maximum) const
+{
+    return sourcePanelLength (adapter, *this, SkinRenderTarget::onlineCatalog, token, fallback, minimum, maximum);
+}
+
 void OnlineMusicPanel::layoutControls (LayoutScope scope)
 {
     if (getLocalBounds().isEmpty()) return;
     if (scope == LayoutScope::page && getParentComponent()) applyStyles();
     const auto metrics = adapter.controlStyleFor (*this, SkinRenderTarget::onlineCatalog);
     const int gap = juce::roundToInt (metrics && metrics->itemGap ? *metrics->itemGap : 6);
-    const int sectionGap = juce::jmax (16, gap * 3);
+    const int sectionGap = length ("metrics.online.sectionGap", juce::jmax (16, gap * 3), juce::jmax (gap, 8), 48);
     auto area = getLocalBounds().reduced (juce::roundToInt (metrics && metrics->padding ? *metrics->padding : 10));
+    const juce::ScopeGuard refreshBackground ([this, before = regions] { if (before != regions) repaint(); });
+    regions = {};
     coverBounds = {};
     divider.setVisible (false);
     selectionCount.setVisible (false);
@@ -2203,16 +2259,27 @@ void OnlineMusicPanel::layoutControls (LayoutScope scope)
         && (sources.view().appendError.isNotEmpty() || sources.view().appendLimitReached || sources.view().canGoBack);
     const int tableMinimum = results.getHeaderHeight() + results.getRowHeight()
         + 2 * results.getOutlineThickness() + results.getViewport()->getScrollBarThickness();
-    const int minimumExpandedHeight = tableMinimum + 4 * 32 + 22 + sectionGap + 4 * gap;
+    const auto toolbarHeight = titleBar ? 32 : length ("metrics.online.toolbarHeight", 32, 32,
+        juce::jlimit (32, 48, (area.getHeight() - tableMinimum - gap - 32) / 2));
+    const auto paginationHeight = pageable || moreArtistAlbums.isVisible()
+        ? length ("metrics.online.paginationHeight", 32, 28, 48) : 32;
+    const int minimumExpandedHeight = tableMinimum + 2 * toolbarHeight + 32 + paginationHeight + 22 + sectionGap + 4 * gap;
     const bool compact = area.getHeight() < minimumExpandedHeight;
     const bool albumPage = displayedPage && displayedPage->action == "album";
     const bool useGrid = albumsMode && ! compact && supports ("album")
         && adapter.hasSlotStyle (*this, SkinRenderTarget::onlineCatalog, "album.grid");
     entityKind.setVisible (false);
     albumArtist.setVisible (false);
-    const auto directoryHeight = compact ? 40 : 52;
-    if (std::exchange (collectionHeight, directoryHeight) != directoryHeight && collectionRoot)
-        collectionRoot->treeHasChanged();
+    const auto directoryHeight = length ("metrics.online.sidebarRowHeight", compact ? 40 : 52, 32, 96);
+    const auto headingHeight = length ("metrics.online.categoryHeight", 26, 20, 48);
+    const auto albumRowHeight = length ("metrics.online.albumRowHeight", 52, 40, 96);
+    if (artistAlbumList.getRowHeight() != albumRowHeight) artistAlbumList.setRowHeight (albumRowHeight);
+    if (collectionHeight != directoryHeight || categoryHeight != headingHeight)
+    {
+        collectionHeight = directoryHeight;
+        categoryHeight = headingHeight;
+        if (collectionRoot) collectionRoot->treeHasChanged();
+    }
     previous.setVisible (populated && pageable && sources.view().canGoBack);
     next.setVisible (populated && pageable && (sources.view().appendError.isNotEmpty() || sources.view().appendLimitReached));
     pagePosition.setVisible (populated && pageable && next.isVisible());
@@ -2236,18 +2303,20 @@ void OnlineMusicPanel::layoutControls (LayoutScope scope)
         return;
     }
     int order = 1;
-    const int defaultWidth = juce::jlimit (174, 248, area.getWidth() / 4);
+    const int defaultWidth = length ("metrics.online.sidebarWidth", juce::jlimit (174, 248, area.getWidth() / 4), 174, 420);
     const int sidebarWidth = juce::jlimit (174, juce::jmax (174, juce::jmin (420, area.getWidth() - sectionGap - 398)),
                                            sidebarPreference > 0 ? sidebarPreference : defaultWidth);
     if (! titleBar)
     {
-        auto top = area.removeFromTop (32);
-        const int navigationWidth = juce::jmax (sourceActionWidth (adapter, navigateBackButton, 32),
-                                               sourceActionWidth (adapter, navigateForwardButton, 32));
-        const int toolsWidth = sourceActionWidth (adapter, search, 32) + sourceActionWidth (adapter, history, 32) + 2 * gap;
+        auto top = area.removeFromTop (toolbarHeight);
+        regions.toolbar = top;
+        const int navigationWidth = juce::jmax (sourceActionWidth (adapter, navigateBackButton, toolbarHeight),
+                                               sourceActionWidth (adapter, navigateForwardButton, toolbarHeight));
+        const int toolsWidth = sourceActionWidth (adapter, search, toolbarHeight) + sourceActionWidth (adapter, history, toolbarHeight) + 2 * gap;
         const int navSpace = 2 * navigationWidth + 2 * gap;
-        const bool oneLine = top.getWidth() >= sidebarWidth + sectionGap + navSpace + 144 + toolsWidth;
-        const auto leftWidth = juce::jmin (sidebarWidth, juce::jmax (0, top.getWidth() - navSpace - sectionGap));
+        const auto sourceWidth = length ("metrics.online.providerWidth", sidebarWidth, 106, 420);
+        const bool oneLine = top.getWidth() >= sourceWidth + sectionGap + navSpace + 144 + toolsWidth;
+        const auto leftWidth = juce::jmin (sourceWidth, juce::jmax (0, top.getWidth() - navSpace - sectionGap));
         provider.setBounds (top.removeFromLeft (leftWidth));
         provider.setExplicitFocusOrder (order++);
         top.removeFromLeft (sectionGap);
@@ -2262,9 +2331,10 @@ void OnlineMusicPanel::layoutControls (LayoutScope scope)
             if (! oneLine)
             {
                 area.removeFromTop (gap);
-                top = area.removeFromTop (32);
+                top = area.removeFromTop (toolbarHeight);
+                regions.toolbar = regions.toolbar.getUnion (top);
             }
-            top.setWidth (juce::jmin (top.getWidth(), 420 + toolsWidth));
+            top.setWidth (juce::jmin (top.getWidth(), length ("metrics.online.queryWidth", 420, 160, 760) + toolsWidth));
             placeSourceActions (adapter, top, gap, { &history, &search }, true);
             top.removeFromRight (gap);
             query.setBounds (top);
@@ -2280,6 +2350,7 @@ void OnlineMusicPanel::layoutControls (LayoutScope scope)
     if (collectionList.isVisible())
     {
         auto sidebar = area.removeFromLeft (sidebarWidth);
+        regions.navigation = sidebar;
         divider.setBounds (area.removeFromLeft (sectionGap));
         divider.setVisible (area.getWidth() >= 398);
         auto header = sidebar.removeFromTop (32);
@@ -2311,8 +2382,14 @@ void OnlineMusicPanel::layoutControls (LayoutScope scope)
     albumGrid.setVisible (gallery);
     artistAlbumList.setVisible (entities && ! gallery);
     const bool detailHeader = ! compact && (artistPage || albumPage);
-    const bool largeHeader = detailHeader && area.getWidth() >= 390 && area.getHeight() >= tableMinimum + 152;
-    auto banner = area.removeFromTop (largeHeader ? 92 : (detailHeader || collectionHeader) ? 56 : 32);
+    const int footerSpace = ! compact && (pageable || moreArtistAlbums.isVisible()) ? paginationHeight + gap : 0;
+    const int detailSpace = area.getHeight() - tableMinimum - footerSpace - (artistPage ? 32 + gap : 0);
+    const auto entityHeight = length ("metrics.online.entityHeight", 92, 92, 176);
+    const auto summaryHeight = length ("metrics.online.summaryHeight", 56, 50, juce::jlimit (56, 80, detailSpace - resultGap));
+    const bool largeHeader = detailHeader && area.getWidth() >= 390 && area.getHeight() >= tableMinimum + entityHeight + 60
+        && detailSpace >= entityHeight + sectionGap;
+    auto banner = area.removeFromTop (largeHeader ? entityHeight : (detailHeader || collectionHeader) ? summaryHeight : 32);
+    if (detailHeader || collectionHeader) regions.entity = banner;
     if (compact) area.removeFromTop (resultGap);
     if (getParentComponent() && adapter.hasSlotStyle (*this, SkinRenderTarget::onlineCatalog, "entity.heading") && largeHeader)
         adapter.applySlotStyle (resultsHeading, *this, SkinRenderTarget::onlineCatalog, "entity.heading");
@@ -2321,12 +2398,14 @@ void OnlineMusicPanel::layoutControls (LayoutScope scope)
         coverBounds = banner.removeFromLeft (banner.getHeight());
         banner.removeFromLeft (largeHeader ? sectionGap : gap * 2);
     }
+    if (largeHeader) banner = banner.withSizeKeepingCentre (banner.getWidth(), 92);
     auto heading = banner.withSizeKeepingCentre (banner.getWidth(), 32);
     placeSourceActions (adapter, heading, gap, { &more }, true);
     heading.removeFromRight (gap);
     if (compact && moreArtistAlbums.isVisible())
     {
         placeSourceActions (adapter, heading, gap, { &moreArtistAlbums }, true);
+        regions.pagination = moreArtistAlbums.getBounds();
         heading.removeFromRight (gap);
         moreArtistAlbums.setExplicitFocusOrder (order++);
     }
@@ -2339,10 +2418,14 @@ void OnlineMusicPanel::layoutControls (LayoutScope scope)
         pagePosition.setBounds (bounds);
         previous.setExplicitFocusOrder (order++); next.setExplicitFocusOrder (order++);
     };
-    const int pageNavWidth = sourceActionWidth (adapter, previous, 32) + sourceActionWidth (adapter, next, 32) + 52 + 2 * gap;
+    const int pageHeight = compact ? 32 : paginationHeight;
+    const auto labelWidth = length ("metrics.online.pageLabelWidth", 52, 40, 120);
+    const int pageNavWidth = sourceActionWidth (adapter, previous, pageHeight)
+                          + sourceActionWidth (adapter, next, pageHeight) + labelWidth + 2 * gap;
     if (compact && pageable)
     {
-        placePaging (heading.removeFromLeft (pageNavWidth));
+        regions.pagination = heading.removeFromLeft (pageNavWidth);
+        placePaging (regions.pagination);
         heading.removeFromLeft (gap);
     }
     const auto playbackWidth = sourceActionWidth (adapter, playAll, 32) + sourceActionWidth (adapter, shuffleAll, 32) + 2 * gap;
@@ -2462,20 +2545,26 @@ void OnlineMusicPanel::layoutControls (LayoutScope scope)
         area.removeFromTop (gap);
     }
     if (mixedSearch() && ! reviseSearch.isVisible())
-        layoutSearchSections (area, gap, tableMinimum, order);
+        layoutSearchSections (area, gap, tableMinimum + footerSpace, order);
     if (pageable && ! compact)
     {
-        auto footer = area.removeFromBottom (32);
-        placePaging (footer.withSizeKeepingCentre (juce::jmin (footer.getWidth(), pageNavWidth), 32));
+        auto footer = area.removeFromBottom (paginationHeight);
+        regions.pagination = footer;
+        placePaging (footer.withSizeKeepingCentre (juce::jmin (footer.getWidth(), pageNavWidth), footer.getHeight()));
         area.removeFromBottom (gap);
     }
     if (moreArtistAlbums.isVisible() && ! compact)
     {
-        auto footer = area.removeFromBottom (32);
+        auto footer = area.removeFromBottom (paginationHeight);
+        regions.pagination = footer;
         placeSourceActions (adapter, footer, gap, { &moreArtistAlbums }, true);
         moreArtistAlbums.setExplicitFocusOrder (order++);
         area.removeFromBottom (gap);
     }
+    regions.results = area;
+    const auto inset = length ("metrics.online.resultsPadding", 0, 0, 24);
+    area = area.reduced (juce::jmin (inset, juce::jmax (0, (area.getWidth() - 160) / 2)),
+                         juce::jmin (inset, juce::jmax (0, (area.getHeight() - tableMinimum) / 2)));
     artistAlbumsStatus.setVisible (albumsMode && artistAlbumsStatus.getText().isNotEmpty());
     artistAlbumsStatus.setBounds (area.withHeight (juce::jmin (64, area.getHeight())));
     if (gallery)

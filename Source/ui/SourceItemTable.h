@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ui/MusicThumbnail.h"
 #include "ui/SkinTableListBox.h"
 
 // Column IDs match the public table slots for title, location, duration and album.
@@ -25,35 +26,17 @@ public:
     void showPageRowNumbers()
     {
         if (numberedRows) return;
-        resetPresentation();
         numberedRows = true;
         addMouseListener (this, true);
-        getHeader().addColumn ("#", 5, 40, 40, 40, juce::TableHeaderComponent::visible, 0);
-        getHeader().moveColumn (4, 3);
-        getHeader().setStretchToFitActive (true);
-        resized();
-    }
-    void resized() override
-    {
-        if (! numberedRows) { SkinTableListBox::resized(); return; }
-        juce::TableListBox::resized();
-        if (const auto layout = resolvedRowLayout())
-        {
-            const auto rowHeight = juce::roundToInt (layout->rowHeight + layout->rowGap);
-            const auto headerHeight = juce::roundToInt (layout->headerHeight);
-            if (getRowHeight() != rowHeight) setRowHeight (rowHeight);
-            if (getHeaderHeight() != headerHeight) setHeaderHeight (headerHeight);
-        }
-        getHeader().resizeAllColumnsToFit (getVisibleContentWidth());
+        getHeader().addColumn ("#", 5, 40, 32, 80, juce::TableHeaderComponent::visible, 0);
+        setOnlineTrackColumns (albumTracks);
     }
     std::function<int()> rowCount;
     void setAlbumTracks (bool album)
     {
         if (albumTracks == album) return;
         albumTracks = album;
-        if (album) albumColumnVisible = getHeader().isColumnVisible (4);
-        getHeader().setColumnVisible (4, ! album && albumColumnVisible);
-        resized();
+        if (numberedRows) setOnlineTrackColumns (albumTracks);
     }
     int rowOffset = 0;
     std::function<Row(int)> row;
@@ -65,17 +48,10 @@ public:
     std::function<void(int row, int column, const juce::String& credit, juce::Point<int>)> followLink;
     std::function<void(int row, juce::Point<int> screenPosition)> contextMenu;
 private:
-    juce::Rectangle<float> columnBounds (int id, int height) const
-    {
-        const auto position = getHeader().getIndexOfColumnId (id, true);
-        if (position < 0) return {};
-        return getHeader().getColumnPosition (position).withY (0).withHeight (height).toFloat();
-    }
     juce::Rectangle<float> takeArtwork (juce::Rectangle<float>& title) const
     {
-        const auto size = title.getHeight();
-        if (albumTracks || ! paintArtwork || title.getWidth() <= size) return {};
-        return title.removeFromLeft (size).reduced (4.0f);
+        if (albumTracks || ! paintArtwork) return {};
+        return takeMusicThumbnail (title, adapter, *this, SkinRenderTarget::table);
     }
     struct CellText
     {
@@ -86,7 +62,8 @@ private:
     };
     std::optional<CellText> cellText (int index, int column, const Row& item, std::optional<juce::Point<float>> point = {}) const
     {
-        auto cell = columnBounds (column, getRowHeight());
+        const auto cells = rowGeometry (getRowHeight());
+        auto cell = column == 1 ? cells.title : column == 2 ? cells.artist : cells.album;
         if (cell.isEmpty()) return {};
         if (column == 1) takeArtwork (cell);
         const auto& text = column == 1 ? item.title : column == 2 ? item.location : item.album;
@@ -175,9 +152,7 @@ private:
     {
         if (! row || ! juce::isPositiveAndBelow (index, getNumRows())) return;
         const auto item = row (index);
-        const auto column = [&] (int id) { return columnBounds (id, height); };
-        auto cells = numberedRows ? JuceSkinAdapter::ListBoxRowGeometry { column (1), {}, column (3), column (2), column (4), column (5) }
-                                  : rowGeometry (height);
+        auto cells = rowGeometry (height);
         const auto cover = takeArtwork (cells.title);
         adapter.drawListBoxRow (g, *this, rowOffset + index, width, height, selected, item.title,
             item.location, item.detail, cells, false, false, true, item.location, item.album);
@@ -186,8 +161,12 @@ private:
             if (const auto label = cellText (index, hoverColumn, item, hoverPoint))
             {
                 const auto text = label->bounds;
-                g.setColour (label->style.colour);
-                g.drawHorizontalLine (juce::roundToInt (text.getBottom()) - 1, text.getX(), text.getRight());
+                const auto thickness = juce::jlimit (0.f, 4.f, adapter.metricTokenFor (
+                    *this, SkinRenderTarget::table, "metrics.online.linkThickness", 1.f));
+                g.setColour (adapter.colourTokenFor (*this, SkinRenderTarget::table,
+                                                     "colors.online.linkUnderline", label->style.colour));
+                const auto bottom = static_cast<float> (juce::roundToInt (text.getBottom()));
+                g.fillRect (text.getX(), bottom - thickness, text.getWidth(), thickness);
             }
     }
     void paintCell (juce::Graphics&, int, int, int, int, bool) override {}
@@ -229,5 +208,5 @@ private:
     int hoverRow = -1, hoverColumn = 0;
     juce::Point<float> hoverPoint;
     juce::Rectangle<float> hoverBounds;
-    bool numberedRows = false, albumTracks = false, albumColumnVisible = true;
+    bool numberedRows = false, albumTracks = false;
 };

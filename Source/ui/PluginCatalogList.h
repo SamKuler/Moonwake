@@ -1,19 +1,18 @@
 #pragma once
 
-#include "JuceSkinAdapter.h"
+#include "SkinListBox.h"
 #include "plugins/PluginFormatPreferences.h"
 #include "settings/SettingsSkinContext.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <functional>
 
-class PluginCatalogList final : public juce::ListBox,
-                                                  private juce::ListBoxModel
+class PluginCatalogList final : public SkinListBox,
+                                private juce::ListBoxModel
 {
 public:
     explicit PluginCatalogList (JuceSkinAdapter* adapterToUse, juce::String title = "Known audio plug-ins")
-        : juce::ListBox (title, nullptr),
-          adapter (adapterToUse)
+        : SkinListBox (title, adapterToUse, SkinRenderTarget::pluginList)
     {
         setName (title);
         setTitle (title);
@@ -42,6 +41,8 @@ public:
             : "Enable a plug-in format to scan for effects.";
         plugins = std::move (pluginsToUse);
         setWantsKeyboardFocus (! plugins.isEmpty());
+        const auto selectable = static_cast<bool> (onSelectionChanged);
+        getViewport()->getViewedComponent()->setInterceptsMouseClicks (selectable, selectable);
         firstVisibleRow = 0;
         resized();
         updateContent();
@@ -63,6 +64,7 @@ public:
     }
 
     [[nodiscard]] int count() const noexcept { return plugins.size(); }
+    [[nodiscard]] bool isPopover() const { return getProperties()[JuceSkinAdapter::presentationProperty].toString() == "popover"; }
     [[nodiscard]] int scrollPosition() const noexcept { return firstVisibleRow; }
 
     void resized() override
@@ -101,12 +103,12 @@ public:
         if (adapter != nullptr)
             static_cast<void> (adapter->drawCustomComponent (
                 graphics, *this, SkinRenderTarget::pluginList,
-                background, getName()));
+                background));
         juce::ListBox::paint (graphics);
 
         if (plugins.isEmpty())
             if (const auto layout = rowLayout (getWidth()))
-                drawTextSlot (graphics, *layout, "empty.message",
+                drawSlot (graphics, *layout, "empty.message",
                     emptyMessage, "empty");
     }
 
@@ -145,7 +147,7 @@ private:
         void paint (juce::Graphics& graphics) override
         {
             if (const auto layout = owner.rowLayout (owner.getViewport()->getMaximumVisibleWidth()))
-                owner.drawTextSlot (graphics, *layout, "header.label", "Known plug-ins", "heading");
+                owner.drawSlot (graphics, *layout, "header.label", "Known plug-ins", "heading");
         }
 
         std::unique_ptr<juce::AccessibilityHandler>
@@ -172,7 +174,7 @@ private:
     }
 
     void paintListBoxItem (int rowNumber, juce::Graphics& graphics,
-                           int width, int height, bool) override
+                           int width, int height, bool rowIsSelected) override
     {
         if (! juce::isPositiveAndBelow (rowNumber, plugins.size()))
             return;
@@ -186,9 +188,8 @@ private:
         rowContext.bounds = { 0.0f, 0.0f, static_cast<float> (width), static_cast<float> (height) };
         rowContext.contentBounds = rowContext.bounds;
         const auto formatEnabled = preferences.allows (plugin.pluginFormatName);
-        rowContext.state.enabled = isEnabled() && formatEnabled;
-        rowContext.state.selected = isRowSelected (rowNumber);
-        rowContext.state.focused = rowContext.state.selected && JuceSkinAdapter::hasVisibleKeyboardFocus (*this, true);
+        rowContext.state = onSelectionChanged ? rowState (rowNumber, rowIsSelected, formatEnabled)
+                                              : readOnlyRowState (rowNumber, formatEnabled);
         rowContext.extraLookup = [rowNumber,
                                   name = plugin.name, manufacturer,
                                   format = plugin.pluginFormatName, enabled = formatEnabled]
@@ -199,22 +200,14 @@ private:
                 path, rowNumber, name, manufacturer, format, enabled);
         };
         const auto rowKey = "plugin:" + juce::String (rowNumber);
-        if (const auto surface = layout->slots.find ("row.surface"); surface != layout->slots.end())
-        {
-            auto surfaceContext = rowContext;
-            surfaceContext.bounds = surface->second;
-            surfaceContext.contentBounds = surfaceContext.bounds;
-            static_cast<void> (adapter->drawCustomSlot (
-                graphics, *this, SkinRenderTarget::pluginList,
-                "row.surface", SkinRenderTarget::surface, surfaceContext, rowKey));
-        }
-        drawTextSlot (graphics, *layout, "row.name", plugin.name, rowKey,
-                      &rowContext);
-        drawTextSlot (graphics, *layout, "row.manufacturer",
-                      manufacturer, rowKey, &rowContext);
-        drawTextSlot (graphics, *layout, "row.format",
-                      (plugin.pluginFormatName == "AudioUnit" ? "AU" : plugin.pluginFormatName)
-                          + (formatEnabled ? "" : " (off)"), rowKey, &rowContext);
+        drawSlot (graphics, *layout, "row.surface", {}, rowKey, &rowContext);
+        drawSlot (graphics, *layout, "row.name", plugin.name, rowKey, &rowContext);
+        drawSlot (graphics, *layout, "row.manufacturer", manufacturer, rowKey, &rowContext);
+        const auto statusDrawn = drawSlot (graphics, *layout, "row.status",
+                                           formatEnabled ? "Enabled" : "Disabled", rowKey, &rowContext);
+        const auto format = plugin.pluginFormatName == "AudioUnit" ? "AU" : plugin.pluginFormatName;
+        drawSlot (graphics, *layout, "row.format",
+                  format + (formatEnabled || statusDrawn ? "" : " (off)"), rowKey, &rowContext);
     }
 
     void selectedRowsChanged (int row) override
@@ -223,7 +216,18 @@ private:
         repaint();
     }
 
+    void listBoxItemClicked (int row, const juce::MouseEvent& event) override
+    {
+        if (isPopover() && event.getNumberOfClicks() == 1 && event.mods.isLeftButtonDown() && ! event.mods.isPopupMenu())
+            activateRow (row, event);
+    }
+
     void listBoxItemDoubleClicked (int row, const juce::MouseEvent& event) override
+    {
+        if (! isPopover()) activateRow (row, event);
+    }
+
+    void activateRow (int row, const juce::MouseEvent& event)
     {
         if (! juce::isPositiveAndBelow (row, plugins.size())) return;
         if (event.mods.isShiftDown() && onActivateAndContinue) onActivateAndContinue();
@@ -266,31 +270,6 @@ private:
         return adapter->rowLayoutFor (*this, SkinRenderTarget::pluginList, context);
     }
 
-    void drawTextSlot (juce::Graphics& graphics, const SkinResolvedRowLayout& layout,
-                       juce::StringRef slot, const juce::String& text,
-                       const juce::String& key,
-                       const SkinRenderContext* ownerContext = nullptr)
-    {
-        const auto frame = layout.slots.find (juce::String (slot));
-        if (frame == layout.slots.end()) return;
-        SkinRenderContext context;
-        context.bounds = frame->second;
-        context.contentBounds = context.bounds;
-        context.primaryText = text;
-        context.state.enabled = true;
-        if (ownerContext != nullptr)
-        {
-            context.extraLookup = ownerContext->extraLookup;
-            context.state = ownerContext->state;
-        }
-        if (adapter != nullptr)
-            static_cast<void> (adapter->drawCustomSlot (
-                graphics, *this, SkinRenderTarget::pluginList,
-                slot, SkinRenderTarget::label, context,
-                key + ":" + juce::String (slot)));
-    }
-
-    JuceSkinAdapter* adapter = nullptr;
     PluginFormatPreferences preferences;
     juce::String emptyMessage;
     juce::Array<juce::PluginDescription> plugins;

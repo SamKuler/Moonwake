@@ -1,6 +1,7 @@
 #include "PlaylistImportReview.h"
 
-#include "JuceSkinAdapter.h"
+#include "SkinListBox.h"
+#include "SkinTableListBox.h"
 #include "library/LibraryFilter.h"
 
 #include <algorithm>
@@ -21,11 +22,70 @@ juce::String describe (const TrackItem& track)
     return track.title + " / " + track.artist + " / " + track.album + " / " + trackOrigin (track);
 }
 
+class MatchingTracks final : public SkinListBox
+{
+public:
+    explicit MatchingTracks (JuceSkinAdapter& skin)
+        : SkinListBox ("Matching library tracks", &skin, SkinRenderTarget::table)
+    {
+        getProperties().set (JuceSkinAdapter::presentationProperty, "list");
+    }
+
+    void paint (juce::Graphics& graphics) override
+    {
+        juce::ListBox::paint (graphics);
+        if (hasTableStyle)
+            adapter->drawListBoxBackground (graphics, *this, getListBoxModel()->getNumRows());
+    }
+
+    void updateLayout()
+    {
+        SkinRenderContext context;
+        context.tableRowCount = getListBoxModel()->getNumRows();
+        context.tableColumnCount = 3;
+        context.extraLookup = [] (std::string_view path) -> std::optional<SkinExpressionValue>
+        {
+            if (path == "table.presentation") return juce::String ("list");
+            return std::nullopt;
+        };
+        const auto apply = [&] (int width)
+        {
+            context.bounds = context.contentBounds = getLocalBounds().withWidth (width).toFloat();
+            cells.reset();
+            if (const auto rows = adapter->rowLayoutFor (*this, SkinRenderTarget::table, context))
+            {
+                const auto stride = juce::roundToInt (rows->rowHeight + rows->rowGap);
+                if (getRowHeight() != stride) setRowHeight (stride);
+                const auto rowWidth = static_cast<float> (width);
+                cells = hasTableStyle ? SkinTableListBox::listGeometry (*rows)
+                                      : JuceSkinAdapter::ListBoxRowGeometry::proportional (rowWidth, rows->rowHeight);
+                cells->surface = rows->rowSurface (rowWidth);
+            }
+        };
+        const auto width = getVisibleContentWidth();
+        apply (width);
+        if (const auto available = getVisibleContentWidth(); available != width) apply (available);
+        if (hasTableStyle) adapter->configureListContentClip (*this, SkinRenderTarget::table);
+    }
+
+    void drawTrack (juce::Graphics& g, int index, int width, int height, bool selected, const TrackItem& track)
+    {
+        const auto state = rowState (index, selected);
+        adapter->drawListBoxRow (g, *this, index, width, height, selected, track.title + " / " + track.artist,
+                                 track.album, trackOrigin (track), cells, state.hover, state.pressed);
+    }
+
+    bool hasTableStyle = false;
+
+private:
+    std::optional<JuceSkinAdapter::ListBoxRowGeometry> cells;
+};
+
 class PlaylistImportReview final : public juce::Component, private juce::ListBoxModel
 {
 public:
     PlaylistImportReview (JuceSkinAdapter& skin, LibraryImportResult imported)
-        : adapter (skin), result (std::move (imported))
+        : adapter (skin), result (std::move (imported)), matches (skin)
     {
         setName ("Review playlist matches");
         setFocusContainerType (FocusContainerType::keyboardFocusContainer);
@@ -74,7 +134,7 @@ public:
     void open (juce::Component& owner, LibraryImportService::CompletionCallback completion)
     {
         owner.addAndMakeVisible (*this);
-        setBounds (owner.getLocalBounds());
+        parentSizeChanged();
         setAlwaysOnTop (true);
         enterModalState (false, juce::ModalCallbackFunction::create (
             [safe = SafePointer<PlaylistImportReview> (this), finish = std::move (completion)] (int accepted)
@@ -83,12 +143,16 @@ public:
                 safe->result.cancelled = accepted == 0;
                 finish (std::move (safe->result));
             }));
-        query.grabKeyboardFocus();
+        if (query.isShowing()) query.grabKeyboardFocus();
     }
 
     void parentSizeChanged() override
     {
-        if (const auto* owner = getParentComponent()) setBounds (owner->getLocalBounds());
+        if (const auto* owner = getParentComponent())
+        {
+            adapter.applySlotStyle (*this, *owner, target, "editor.importReview");
+            setBounds (owner->getLocalBounds());
+        }
     }
 
     bool keyPressed (const juce::KeyPress& key) override
@@ -111,27 +175,30 @@ public:
         context.bounds = context.contentBounds = getLocalBounds().toFloat();
         const auto layout = adapter.rowLayoutFor (*this, target, context);
         if (! layout) return;
-        for (const auto& [control, slot] : std::array<std::pair<juce::Component*, const char*>, 9> {{
+        for (const auto& [control, slot] : std::array<std::pair<juce::Component*, const char*>, 7> {{
             { &heading, "editor.heading" }, { &details, "editor.nameLabel" }, { &query, "editor.name" },
-            { &scope, "editor.match" }, { &matches, "editor.rules" }, { &previous, "editor.add" },
+            { &scope, "editor.match" },
             { &preview, "editor.preview" }, { &save, "editor.save" }, { &cancel, "editor.cancel" }
         }})
         {
-            if (control != &matches) adapter.applySlotStyle (*control, *this, target, slot);
+            adapter.applySlotStyle (*control, *this, target, slot);
             if (const auto frame = layout->slots.find (slot); frame != layout->slots.end())
                 control->setBounds (frame->second.toNearestInt());
         }
-        auto bar = previous.getBounds().withWidth (matches.getWidth());
-        const auto stride = bar.getWidth() / 5;
-        for (auto* button : { &previous, &use, &repeat, &skip, &next })
+        const auto ownMatches = adapter.hasSlotStyle (*this, target, "editor.matches");
+        const auto& matchOwner = ownMatches ? *this : *getParentComponent();
+        matches.hasTableStyle = ownMatches || adapter.hasSlotStyle (matchOwner, target, "editor.matches");
+        adapter.applySlotStyle (matches, matchOwner, target, "editor.matches");
+        const auto review = skinImportReviewBounds (*layout, getLocalBounds());
+        matches.setBounds (review.matches);
+        matches.updateLayout();
+        const std::array actions { &previous, &use, &repeat, &skip, &next };
+        for (size_t i = 0; i < actions.size(); ++i)
         {
-            adapter.applySlotStyle (*button, *this, target, "editor.add");
-            button->setBounds (bar.removeFromLeft (stride).reduced (bar.getHeight() / 8, 0));
+            adapter.applySlotStyle (*actions[i], *this, target, "editor.add");
+            actions[i]->setBounds (review.actions[i]);
         }
         adapter.configureTextEditor (query);
-        context.bounds = context.contentBounds = matches.getLocalBounds().toFloat();
-        if (const auto rows = adapter.rowLayoutFor (matches, SkinRenderTarget::table, context))
-            matches.setRowHeight (juce::roundToInt (rows->rowHeight + rows->rowGap));
     }
 
 private:
@@ -178,6 +245,7 @@ private:
         }
         matches.deselectAllRows();
         matches.updateContent();
+        if (! matches.getLocalBounds().isEmpty()) matches.updateLayout();
         matches.setVerticalPosition (0);
         if (row().choice)
         {
@@ -221,9 +289,7 @@ private:
     void paintListBoxItem (int index, juce::Graphics& g, int width, int height, bool selected) override
     {
         if (! juce::isPositiveAndBelow (index, getNumRows())) return;
-        const auto& track = candidate (index);
-        adapter.drawListBoxRow (g, matches, index, width, height, selected, track.title + " / " + track.artist,
-                                track.album, trackOrigin (track));
+        matches.drawTrack (g, index, width, height, selected, candidate (index));
     }
 
     static constexpr auto target = SkinRenderTarget::smartPlaylistEditor;
@@ -235,7 +301,7 @@ private:
     juce::Label heading, details, preview;
     juce::TextEditor query;
     juce::ComboBox scope;
-    juce::ListBox matches { "Matching library tracks" };
+    MatchingTracks matches;
     juce::TextButton previous { "Previous" }, use { "Use track" }, repeat { "Use for repeats" }, skip { "Skip" }, next { "Next" };
     juce::TextButton save { "Import" }, cancel { "Cancel" };
 };

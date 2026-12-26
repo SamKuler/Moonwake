@@ -3,6 +3,28 @@
 #include "ui/JuceSkinAdapter.h"
 #include "skin/SkinComponentBindings.h"
 
+inline int sourcePanelLength (const JuceSkinAdapter& skin, const juce::Component& owner,
+                              SkinRenderTarget target, juce::StringRef token, int fallback, int minimum, int maximum)
+{
+    const auto value = skin.metricTokenFor (owner, target, token, static_cast<float> (fallback));
+    return juce::roundToInt (juce::jlimit (static_cast<float> (minimum), static_cast<float> (maximum), value));
+}
+
+inline bool paintSourceSurface (juce::Graphics& g, JuceSkinAdapter& skin, const juce::Component& owner,
+                                SkinRenderTarget target, juce::StringRef slot, juce::Rectangle<int> bounds,
+                                bool hover = false, bool dragging = false)
+{
+    if (bounds.isEmpty() || ! g.clipRegionIntersects (bounds) || ! skin.hasSlotStyle (owner, target, slot)) return false;
+    juce::Graphics::ScopedSaveState state (g);
+    g.reduceClipRegion (bounds);
+    SkinRenderContext context;
+    context.bounds = context.contentBounds = bounds.toFloat();
+    context.state.enabled = owner.isEnabled();
+    context.state.hover = hover;
+    context.state.pressed = context.state.dragging = dragging;
+    return skin.drawCustomSlot (g, owner, target, slot, SkinRenderTarget::surface, context);
+}
+
 inline bool isIconOnlyAction (const juce::Button& button)
 {
     return button.getProperties()[SkinComponentBindings::iconPresentationProperty].toString() == "only";

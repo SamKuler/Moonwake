@@ -1,20 +1,22 @@
 #include "MusicDirectoriesPanel.h"
 
 #include "SettingsSkinContext.h"
+#include "ui/SkinListBox.h"
 #include "ui/SourcePanelActions.h"
 
 #include <algorithm>
 
-class MusicDirectoriesPanel::DirectoryList final : public juce::ListBox,
+class MusicDirectoriesPanel::DirectoryList final : public SkinListBox,
                                                    private juce::ListBoxModel
 {
 public:
-    explicit DirectoryList (JuceSkinAdapter& skin) : juce::ListBox ("Music Folders"), adapter (skin)
+    explicit DirectoryList (JuceSkinAdapter& skin)
+        : SkinListBox ("Music Folders", &skin, SkinRenderTarget::directoryList)
     {
         setModel (this);
         setName ("Managed music folders");
         setWantsKeyboardFocus (true);
-        adapter.configureListBox (*this);
+        skin.configureListBox (*this);
         setRowHeight (1);
     }
     ~DirectoryList() override { setModel (nullptr); }
@@ -48,11 +50,11 @@ public:
         context.bounds = context.contentBounds = getLocalBounds().toFloat();
         context.state.enabled = isEnabled();
         context.state.focused = JuceSkinAdapter::hasVisibleKeyboardFocus (*this, true);
-        adapter.drawCustomComponent (graphics, *this, SkinRenderTarget::directoryList, context);
+        adapter->drawCustomComponent (graphics, *this, SkinRenderTarget::directoryList, context);
         juce::ListBox::paint (graphics);
         if (items.empty())
             if (const auto layout = rowLayout (getWidth()))
-                drawSlot (graphics, *layout, "empty.message", "Add a folder to keep your music library up to date.", context);
+                drawSlot (graphics, *layout, "empty.message", "Add a folder to keep your music library up to date.", "empty", &context);
     }
     void resized() override
     {
@@ -60,10 +62,8 @@ public:
         if (const auto layout = rowLayout (getViewport()->getMaximumVisibleWidth()))
             setRowHeight (juce::jmax (1, juce::roundToInt (layout->rowHeight + layout->rowGap)));
         juce::ListBox::resized();
-        adapter.configureListContentClip (*this, SkinRenderTarget::directoryList);
+        adapter->configureListContentClip (*this, SkinRenderTarget::directoryList);
     }
-    void focusGained (juce::Component::FocusChangeType cause) override { juce::ListBox::focusGained (cause); repaint(); }
-    void focusLost (juce::Component::FocusChangeType cause) override { juce::ListBox::focusLost (cause); repaint(); }
 
 private:
     int getNumRows() override { return static_cast<int> (items.size()); }
@@ -79,18 +79,7 @@ private:
         SkinRenderContext context;
         context.bounds = { 0, 0, static_cast<float> (width), static_cast<float> (getHeight()) };
         context.tableRowCount = static_cast<int> (items.size());
-        return adapter.rowLayoutFor (*this, SkinRenderTarget::directoryList, context);
-    }
-    void drawSlot (juce::Graphics& graphics, const SkinResolvedRowLayout& layout,
-                   const juce::String& slot, const juce::String& text, SkinRenderContext context)
-    {
-        const auto found = layout.slots.find (slot);
-        if (found == layout.slots.end()) return;
-        context.bounds = context.contentBounds = found->second;
-        context.primaryText = text;
-        adapter.drawCustomSlot (graphics, *this, SkinRenderTarget::directoryList, slot,
-                                slot == "row.surface" ? SkinRenderTarget::surface : SkinRenderTarget::label,
-                                context, text + slot);
+        return adapter->rowLayoutFor (*this, SkinRenderTarget::directoryList, context);
     }
     void paintListBoxItem (int index, juce::Graphics& graphics, int width, int height, bool selectedRow) override
     {
@@ -100,19 +89,18 @@ private:
         const auto& item = items[static_cast<size_t> (index)];
         SkinRenderContext context;
         context.bounds = context.contentBounds = juce::Rectangle<float> (0, 0, static_cast<float> (width), static_cast<float> (height));
-        context.state.enabled = isEnabled();
-        context.state.selected = selectedRow;
+        context.state = rowState (index, selectedRow);
         context.extraLookup = [index, item] (std::string_view path)
         {
             return SettingsSkinContext::directoryListValue (path, index, item.id,
                 item.folder.getFileName(), item.folder.getFullPathName(), item.automatic);
         };
-        drawSlot (graphics, *layout, "row.surface", {}, context);
-        drawSlot (graphics, *layout, "row.name", item.folder.getFileName(), context);
-        drawSlot (graphics, *layout, "row.path", item.folder.getFullPathName(), context);
-        drawSlot (graphics, *layout, "row.status", item.automatic ? "Automatic" : "Paused", context);
+        const auto key = "directory:" + item.id;
+        drawSlot (graphics, *layout, "row.surface", {}, key, &context);
+        drawSlot (graphics, *layout, "row.name", item.folder.getFileName(), key, &context);
+        drawSlot (graphics, *layout, "row.path", item.folder.getFullPathName(), key, &context);
+        drawSlot (graphics, *layout, "row.status", item.automatic ? "Automatic" : "Paused", key, &context);
     }
-    JuceSkinAdapter& adapter;
 };
 
 MusicDirectoriesPanel::MusicDirectoriesPanel (JuceSkinAdapter& skin)
@@ -175,47 +163,54 @@ void MusicDirectoriesPanel::layoutInSources (juce::Component& parent, const juce
     directories->getProperties().remove (JuceSkinAdapter::presentationProperty);
     const auto style = adapter.controlStyleFor (styleOwner, target);
     const int gap = juce::roundToInt (style && style->itemGap ? *style->itemGap : 6);
-    const int groupGap = juce::jmax (12, 2 * gap);
-    constexpr int height = 32;
+    const auto length = [&] (juce::StringRef token, int fallback, int minimum, int maximum)
+    {
+        return sourcePanelLength (adapter, styleOwner, target, token, fallback, minimum, maximum);
+    };
+    const int groupGap = length ("metrics.sources.groupGap", juce::jmax (12, 2 * gap), gap, 48);
+    const int height = length ("metrics.sources.controlHeight", 32, 32, 48);
+    const int toolbarHeight = length ("metrics.sources.folderToolbarHeight", height, 28, 48);
+    const int statusHeight = length ("metrics.sources.scanStatusHeight", 24, 18, 48);
+    const int listMinimum = length ("metrics.sources.folderListHeight", 96, 64, 320);
     auto bounds = parent.getLocalBounds();
     int y = bounds.getY(), order = 0;
-    const auto layoutActions = [&] (std::initializer_list<juce::Button*> buttons, bool apply)
+    const auto layoutActions = [&] (std::initializer_list<juce::Button*> buttons, int rowHeight, bool apply)
     {
         int x = bounds.getX(), rowY = y;
         for (auto* button : buttons)
         {
-            auto width = sourceActionWidth (adapter, *button, height);
-            if (button == &scan) width = juce::jmax (width, sourceActionWidth (adapter, cancel, height));
+            auto width = sourceActionWidth (adapter, *button, rowHeight);
+            if (button == &scan) width = juce::jmax (width, sourceActionWidth (adapter, cancel, rowHeight));
             width = juce::jmin (width, bounds.getWidth());
             if (x > bounds.getX() && x + width > bounds.getRight())
             {
                 x = bounds.getX();
-                rowY += height + gap;
+                rowY += rowHeight + gap;
             }
             if (apply)
             {
-                button->setBounds (x, rowY, width, height);
+                button->setBounds (x, rowY, width, rowHeight);
                 button->setExplicitFocusOrder (++order);
             }
             x += width + gap;
         }
-        return rowY + height - y;
+        return rowY + rowHeight - y;
     };
-    y += layoutActions ({ &add, &scan }, true);
+    y += layoutActions ({ &add, &scan }, toolbarHeight, true);
     cancel.setBounds (scan.getBounds());
     cancel.setExplicitFocusOrder (scan.getExplicitFocusOrder());
     scan.setVisible (! taskButtons.isActive());
     cancel.setVisible (taskButtons.isActive());
-    status.setBounds (bounds.getX(), y + gap, bounds.getWidth(), 24);
+    status.setBounds (bounds.getX(), y + gap, bounds.getWidth(), statusHeight);
     y = status.getBottom() + groupGap;
-    const int selectionActionsHeight = layoutActions ({ &automatic, &remove }, false);
-    const int maximumListHeight = juce::jmax (96, bounds.getBottom() - y - height - 2 * gap - selectionActionsHeight);
+    const int selectionActionsHeight = layoutActions ({ &automatic, &remove }, height, false);
+    const int maximumListHeight = juce::jmax (listMinimum, bounds.getBottom() - y - height - 2 * gap - selectionActionsHeight);
     const int rowsHeight = directories->getRowHeight() * static_cast<int> (directories->items.size());
-    const int listHeight = juce::jlimit (96, maximumListHeight, rowsHeight);
+    const int listHeight = juce::jlimit (listMinimum, maximumListHeight, rowsHeight);
     directories->setBounds (bounds.getX(), y, bounds.getWidth(), listHeight);
     directories->setExplicitFocusOrder (++order);
     y = directories->getBottom() + gap;
-    y += layoutActions ({ &automatic, &remove }, true) + gap;
+    y += layoutActions ({ &automatic, &remove }, height, true) + gap;
     exclusions.setBounds (bounds.getX(), y, bounds.getWidth(), height);
     exclusions.setExplicitFocusOrder (++order);
 }

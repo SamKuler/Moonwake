@@ -1,4 +1,5 @@
 #include "SkinLibraryPanel.h"
+#include "ui/SkinListBox.h"
 #include "ui/SkinMenu.h"
 
 #include "SettingsSkinContext.h"
@@ -6,13 +7,44 @@
 #include <array>
 #include <algorithm>
 
-class SkinLibraryPanel::SkinListView final : public juce::ListBox,
+namespace
+{
+juce::String pageName (const SkinPageSource& page)
+{
+    const auto title = [] (const juce::String& value)
+    {
+        return value.substring (0, 1).toUpperCase() + value.substring (1);
+    };
+    auto name = title (skinLayoutEntryName (page.entry));
+    if (page.subpage.isNotEmpty()) name << " / " << title (page.subpage);
+    return name;
+}
+
+juce::String fallbackSummary (const SkinPageSource& page)
+{
+    return pageName (page) + juce::String::fromUTF8 (" — ") + page.fallbackReason;
+}
+
+juce::String fallbackDetails (const SkinManager& manager)
+{
+    if (manager.pageFallbacks().empty()) return {};
+    const auto& current = *manager.currentPageSource();
+    juce::String details;
+    details << "Selected skin  " << current.selectedSkinId
+            << "\nCurrent page  " << pageName (current) << "  " << current.appliedSkinId;
+    for (const auto& page : manager.pageFallbacks())
+        details << "\n" << fallbackSummary (page) << "  " << page.appliedSkinId
+                << "  " << toString (page.workspace) << " " << page.size.x << "x" << page.size.y;
+    return details;
+}
+}
+
+class SkinLibraryPanel::SkinListView final : public SkinListBox,
                                              private juce::ListBoxModel
 {
 public:
     explicit SkinListView (JuceSkinAdapter* adapterToUse)
-        : juce::ListBox ("Installed skins", nullptr),
-          adapter (adapterToUse)
+        : SkinListBox ("Installed skins", adapterToUse, SkinRenderTarget::skinList)
     {
         setName ("Installed skins");
         setTitle ("Built-in and installed player skins");
@@ -95,12 +127,12 @@ public:
         if (adapter != nullptr)
             static_cast<void> (adapter->drawCustomComponent (
                 graphics, *this, SkinRenderTarget::skinList,
-                background, "settings.skins.library"));
+                background));
 
         juce::ListBox::paint (graphics);
         if (selections.empty())
             if (const auto layout = rowLayout (getWidth()))
-                drawTextSlot (graphics, *layout, "empty.message", "No skins available.", "empty");
+                drawSlot (graphics, *layout, "empty.message", "No skins available.", "empty");
     }
 
     void resized() override
@@ -122,25 +154,6 @@ public:
         }
         setFirstVisibleRow (first);
         if (adapter != nullptr) adapter->configureListContentClip (*this, SkinRenderTarget::skinList);
-    }
-
-    void focusGained (juce::Component::FocusChangeType cause) override
-    {
-        juce::ListBox::focusGained (cause);
-        repaint();
-    }
-
-    void focusLost (juce::Component::FocusChangeType cause) override
-    {
-        juce::ListBox::focusLost (cause);
-        repaint();
-    }
-
-    void focusOfChildComponentChanged (
-        juce::Component::FocusChangeType cause) override
-    {
-        juce::ListBox::focusOfChildComponentChanged (cause);
-        repaint();
     }
 
     bool keyPressed (const juce::KeyPress& key) override
@@ -202,8 +215,7 @@ private:
         SkinRenderContext rowContext;
         rowContext.bounds = { 0.0f, 0.0f, static_cast<float> (width), static_cast<float> (height) };
         rowContext.contentBounds = rowContext.bounds;
-        rowContext.state.enabled = true;
-        rowContext.state.selected = rowIsSelected;
+        rowContext.state = rowState (rowNumber, rowIsSelected);
         rowContext.extraLookup = [rowNumber,
                                   id = selection.id, name = description.name,
                                   author = description.author,
@@ -216,29 +228,13 @@ private:
                 version, builtIn, active, previewed);
         };
         const auto rowKey = "skin:" + juce::String (rowNumber);
-        if (const auto surface = layout->slots.find ("row.surface"); surface != layout->slots.end())
-        {
-            auto surfaceContext = rowContext;
-            surfaceContext.bounds = surface->second;
-            surfaceContext.contentBounds = surfaceContext.bounds;
-            static_cast<void> (adapter->drawCustomSlot (
-                graphics, *this, SkinRenderTarget::skinList,
-                "row.surface", SkinRenderTarget::surface,
-                surfaceContext, rowKey));
-        }
-        drawTextSlot (graphics, *layout, "row.name", displayName (description),
-                      rowKey, &rowContext);
-        drawTextSlot (graphics, *layout, "row.author",
-                      "by " + description.author,
-                      rowKey, &rowContext);
-        drawTextSlot (graphics, *layout, "row.version", "v" + selection.version,
-                      rowKey, &rowContext);
-        drawTextSlot (graphics, *layout, "row.status",
-                      previewed ? "Preview"
-                                : (active ? "Active"
-                                          : (builtIn ? "Built in" : "Imported")),
-                      rowKey,
-                      &rowContext);
+        drawSlot (graphics, *layout, "row.surface", {}, rowKey, &rowContext);
+        drawSlot (graphics, *layout, "row.name", displayName (description), rowKey, &rowContext);
+        drawSlot (graphics, *layout, "row.author", "by " + description.author, rowKey, &rowContext);
+        drawSlot (graphics, *layout, "row.version", "v" + selection.version, rowKey, &rowContext);
+        drawSlot (graphics, *layout, "row.status",
+                  previewed ? "Preview" : active ? "Active" : builtIn ? "Built in" : "Imported",
+                  rowKey, &rowContext);
     }
 
     void selectedRowsChanged (int) override
@@ -329,28 +325,6 @@ private:
         return adapter->rowLayoutFor (*this, SkinRenderTarget::skinList, context);
     }
 
-    void drawTextSlot (juce::Graphics& graphics, const SkinResolvedRowLayout& layout,
-                       juce::StringRef slot, const juce::String& text,
-                       const juce::String& key,
-                       const SkinRenderContext* ownerContext = nullptr)
-    {
-        const auto frame = layout.slots.find (juce::String (slot));
-        if (frame == layout.slots.end()) return;
-        SkinRenderContext context;
-        context.bounds = frame->second;
-        context.contentBounds = context.bounds;
-        context.primaryText = text;
-        context.state.enabled = true;
-        if (ownerContext != nullptr)
-            context.extraLookup = ownerContext->extraLookup;
-        if (adapter != nullptr)
-            static_cast<void> (adapter->drawCustomSlot (
-                graphics, *this, SkinRenderTarget::skinList,
-                slot, SkinRenderTarget::label, context,
-                key + ":" + juce::String (slot)));
-    }
-
-    JuceSkinAdapter* adapter = nullptr;
     std::vector<InstalledSkinDescription> selections;
     SkinSelection activeSelection;
     bool previewActive = false;
@@ -375,7 +349,7 @@ SkinLibraryPanel::SkinLibraryPanel (SkinManager& managerToUse,
     library->addMouseListener (this, true);
     library->onRecoveryOptions = [this]
     {
-        if (! failure) return false;
+        if (! failure && manager.pageFallbacks().empty()) return false;
         showActions (*library, true);
         return true;
     };
@@ -484,6 +458,7 @@ void SkinLibraryPanel::refresh()
     reloadButton.setButtonText (
         manager.developerDirectory() == juce::File()
             ? "Developer folder" : "Reload folder");
+    updateErrorVisibility();
     updateActions();
     if (previousCount != library->count() && onContentHeightChanged && library->isVisible()
         && library->getProperties()[JuceSkinAdapter::presentationProperty].toString() == "fitRows")
@@ -596,7 +571,6 @@ void SkinLibraryPanel::perform (const Operation& operation)
         const auto summary = firstError == diagnostics.end() ? title : title + " " + firstError->message;
         failure = Failure { operation, summary, title + "\n" + report.toText(),
                             "Retry " + action, ++failureSequence };
-        updateErrorVisibility();
         refresh();
         if (statusCallback) statusCallback (failure->details, true);
         return;
@@ -614,7 +588,6 @@ void SkinLibraryPanel::perform (const Operation& operation)
                 && failedOperation.path == operation.path))
             failure.reset();
     }
-    updateErrorVisibility();
     refresh();
     if (statusCallback) statusCallback (success, false);
     if (operation.action == Action::preview && applyButton.isShowing() && applyButton.isEnabled())
@@ -676,12 +649,17 @@ void SkinLibraryPanel::updateErrorVisibility()
     errorLabel.setDescription (details);
     errorLabel.setVisible (failure.has_value() && hasInlineLabel && library->isVisible());
     const auto showInHeading = failure.has_value() && ! hasInlineLabel;
-    headingLabel.setText (showInHeading ? juce::String::fromUTF8 ("Skins — ") + failure->summary : juce::String ("Skins"),
-                          juce::dontSendNotification);
-    headingLabel.setTooltip (showInHeading ? details : juce::String {});
-    headingLabel.setDescription (showInHeading ? details : juce::String {});
-    library->setDescription (showInHeading && ! isPlaced (headingLabel) ? details : juce::String {});
+    const auto pages = library->isVisible() ? fallbackDetails (manager) : juce::String {};
+    auto heading = juce::String ("Skins");
+    if (showInHeading) heading << juce::String::fromUTF8 (" — ") << failure->summary;
+    else if (pages.isNotEmpty()) heading << juce::String::fromUTF8 (" · Page fallbacks");
+    const auto& description = showInHeading ? details : pages;
+    headingLabel.setText (heading, juce::dontSendNotification);
+    headingLabel.setTooltip (description);
+    headingLabel.setDescription (description);
+    library->setDescription (isPlaced (headingLabel) ? juce::String {} : description);
     actionsButton.setTooltip (failure ? "Retry, copy or dismiss the skin error"
+                                      : pages.isNotEmpty() ? "View page fallbacks and other skin actions"
                                       : "Developer tools and additional skin actions");
 }
 
@@ -707,6 +685,19 @@ juce::PopupMenu SkinLibraryPanel::createActionsMenu (bool recoveryOnly, CopyDeta
                     removeSelected();
             });
         }
+    }
+    if (! manager.pageFallbacks().empty())
+    {
+        juce::PopupMenu pages;
+        pages.addSectionHeader ("Foundation pages in this session");
+        for (const auto& page : manager.pageFallbacks())
+            pages.addItem (juce::PopupMenu::Item (fallbackSummary (page)).setEnabled (false));
+        pages.addSeparator();
+        pages.addItem ("Copy page details", [write = copyDetails, details = fallbackDetails (manager)]
+        {
+            write (details);
+        });
+        menu.addSubMenu ("Page fallbacks", std::move (pages));
     }
     if (failure)
     {
@@ -739,7 +730,7 @@ void SkinLibraryPanel::showActions (juce::Component& anchor, bool recoveryOnly)
 
 void SkinLibraryPanel::mouseUp (const juce::MouseEvent& event)
 {
-    if (! failure || ! event.mods.isPopupMenu() || ! event.mouseWasClicked()) return;
+    if ((! failure && manager.pageFallbacks().empty()) || ! event.mods.isPopupMenu() || ! event.mouseWasClicked()) return;
     if (event.originalComponent == &errorLabel || event.originalComponent == &headingLabel)
         showActions (*event.originalComponent, true);
     else if (! actionsButton.isShowing())

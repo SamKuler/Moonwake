@@ -360,7 +360,7 @@ void PlaylistGridComponent::updateVisibleCards()
 void PlaylistGridComponent::paint (juce::Graphics& graphics)
 {
     if (auto* adapter = dynamic_cast<JuceSkinAdapter*> (&getLookAndFeel()))
-        adapter->drawCustomComponent (graphics, *this, SkinRenderTarget::playlistGrid, {}, "collections");
+        adapter->drawCustomComponent (graphics, *this, SkinRenderTarget::playlistGrid, {});
     if (needsArtwork) triggerAsyncUpdate();
 }
 

@@ -86,7 +86,7 @@ void LibraryMetadataEditor::show (juce::Component& host, const MusicLibrary& lib
     save.setEnabled (false);
     returnFocus = juce::Component::getCurrentlyFocusedComponent();
     host.addAndMakeVisible (*this);
-    setBounds (host.getLocalBounds());
+    parentSizeChanged();
     resized();
     toFront (true);
     enterModalState (false);
@@ -116,7 +116,11 @@ void LibraryMetadataEditor::apply()
 
 void LibraryMetadataEditor::parentSizeChanged()
 {
-    if (auto* host = getParentComponent()) setBounds (host->getLocalBounds());
+    if (auto* host = getParentComponent())
+    {
+        adapter.applySlotStyle (*this, *host, editorTarget, "editor.metadata");
+        setBounds (host->getLocalBounds());
+    }
 }
 
 void LibraryMetadataEditor::paint (juce::Graphics& g)
@@ -147,17 +151,12 @@ void LibraryMetadataEditor::resized()
     place (status, "editor.preview");
     place (save, "editor.save");
     place (cancel, "editor.cancel");
-    const auto area = slot ("editor.name").getUnion (slot ("editor.rules")).getUnion (slot ("editor.add"));
-    const auto column = area.getWidth() / 2;
-    const auto gap = juce::jmax (0, slot ("editor.match").getX() - slot ("editor.name").getRight());
-    const auto row = area.getHeight() / 4;
+    const auto fieldBounds = skinMetadataFields (*layout, getLocalBounds());
     for (size_t i = 0; i < fields.size(); ++i)
     {
         auto& field = fields[i];
-        auto bounds = juce::Rectangle<int> (area.getX() + static_cast<int> (i % 2) * (column + gap / 2),
-            area.getY() + static_cast<int> (i / 2) * row, column - gap / 2, row);
-        field.label.setBounds (bounds.removeFromTop (juce::jmin (row / 3, hint.getHeight())));
-        field.value.setBounds (bounds.removeFromTop (juce::jmin (bounds.getHeight(), slot ("editor.name").getHeight())));
+        field.label.setBounds (fieldBounds[i].label);
+        field.value.setBounds (fieldBounds[i].input);
         adapter.applySlotStyle (field.label, *this, editorTarget, "editor.nameLabel");
         adapter.applySlotStyle (field.value, *this, editorTarget, "editor.name");
         adapter.configureTextEditor (field.value);

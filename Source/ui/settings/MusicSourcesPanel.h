@@ -19,6 +19,7 @@ public:
     std::function<void()> onArtworkCacheCleaned;
     bool isInterestedInFileDrag (const juce::StringArray&) override;
     void filesDropped (const juce::StringArray&, int, int) override;
+    void paint (juce::Graphics&) override;
     void resized() override;
     void lookAndFeelChanged() override;
 private:
@@ -89,6 +90,6 @@ private:
     std::vector<WebDavEntry> displayedEntries;
     std::vector<OfflineRecording> displayedOffline;
     juce::String displayedContent;
-    juce::Rectangle<int> contentBounds;
+    juce::Rectangle<int> contentBounds, navigationBounds, formBounds;
     UiContentTransition contentTransition { *this, adapter, SkinRenderTarget::musicSources };
 };

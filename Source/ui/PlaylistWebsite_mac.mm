@@ -1,6 +1,10 @@
 #include "OnlineMusicPanel.h"
 #include "PlaylistWebsite_mac.h"
+#include "app/PlayerController.h"
+#include "skin/SkinSession.h"
+#include "ui/JuceSkinAdapter.h"
 #include "sources/WebsiteSession.h"
+#include <algorithm>
 
 void WebsiteSession::remove (const juce::String& profileID, std::function<void (juce::Result)> completion)
 {
@@ -222,13 +226,15 @@ void PlaylistWebsite::readPage (WKWebView* view, const MusicSourceAccount& accou
     NSButton* back;
 }
 - (void)open:(NSWindow*)window account:(const MusicSourceAccount&)settings
-  mode:(PlaylistWebsite::Mode)operation completion:(std::function<void (WebsitePlaylists::Items)>)completion;
+  mode:(PlaylistWebsite::Mode)operation tokens:(const SkinTokenStore*)tokens dark:(bool)dark
+  completion:(std::function<void (WebsitePlaylists::Items)>)completion;
 @end
 
 @implementation MWPlaylistWebsite
 
 - (void)open:(NSWindow*)window account:(const MusicSourceAccount&)settings
-  mode:(PlaylistWebsite::Mode)operation completion:(std::function<void (WebsitePlaylists::Items)>)completion
+  mode:(PlaylistWebsite::Mode)operation tokens:(const SkinTokenStore*)tokens dark:(bool)dark
+  completion:(std::function<void (WebsitePlaylists::Items)>)completion
 {
     account = settings;
     mode = operation;
@@ -251,45 +257,18 @@ void PlaylistWebsite::readPage (WKWebView* view, const MusicSourceAccount& accou
             config.websiteDataStore = [WKWebsiteDataStore dataStoreForIdentifier:identifier];
         }
     config.mediaTypesRequiringUserActionForPlayback = WKAudiovisualMediaTypeAll;
-    browser = [[WKWebView alloc] initWithFrame:NSMakeRect (0, 58, width, height - 100) configuration:config];
+    browser = [[WKWebView alloc] initWithFrame:NSZeroRect configuration:config];
     browser.navigationDelegate = self;
     browser.UIDelegate = self;
     browser.pageZoom = std::min (1.0, width / 1140.0);
-    [sheet.contentView addSubview:browser];
-
-    back = [NSButton buttonWithTitle:@"Back" target:self action:@selector(goBack:)];
-    back.enabled = NO;
-    back.toolTip = @"Back";
-    NSButton* library = [NSButton buttonWithTitle:@"Start page" target:self action:@selector(loadLibrary:)];
-    library.toolTip = @"Return to the website’s sign-in page";
-    NSTextField* address = [NSTextField labelWithString:native (settings.serviceUrl)];
-    address.font = [NSFont systemFontOfSize:13 weight:NSFontWeightMedium];
-    address.alignment = NSTextAlignmentCenter;
-    NSTextField* privacy = [NSTextField labelWithString:@"Temporary session"];
-    if (config.websiteDataStore.isPersistent)
-    {
-        privacy.stringValue = @"Remembered on this Mac";
-        privacy.toolTip = @"Use Sign out to remove this account’s local website data.";
-    }
-    else privacy.toolTip = @"Website data is discarded when this sheet closes.";
-    privacy.font = [NSFont systemFontOfSize:NSFont.smallSystemFontSize];
-    privacy.textColor = NSColor.secondaryLabelColor;
-    NSStackView* nav = [NSStackView stackViewWithViews:@[back, library]];
-    status = [NSTextField wrappingLabelWithString:@"After signing in, open My music on the website and add the page showing your playlists."];
-    status.textColor = NSColor.secondaryLabelColor;
-    status.font = [NSFont systemFontOfSize:NSFont.smallSystemFontSize];
-    status.maximumNumberOfLines = 2;
-    status.lineBreakMode = NSLineBreakByWordWrapping;
-    [status setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow forOrientation:NSLayoutConstraintOrientationHorizontal];
-    [status setContentHuggingPriority:NSLayoutPriorityDefaultLow forOrientation:NSLayoutConstraintOrientationHorizontal];
-    NSButton* cancel = [NSButton buttonWithTitle:@"Cancel" target:self action:@selector(cancel:)];
-    cancel.keyEquivalent = @"\033";
-    add = [NSButton buttonWithTitle:@"Add playlists from page" target:self action:@selector(addPage:)];
-    add.toolTip = @"Collect the playlist links displayed on this page";
-    add.enabled = NO;
-    done = [NSButton buttonWithTitle:@"Done" target:self action:@selector(save:)];
-    done.enabled = NO;
-    done.bezelColor = NSColor.controlAccentColor;
+    auto* content = [[MWPlaylistWebsiteView alloc] initWithFrame:sheet.contentView.bounds page:browser
+        origin:native (settings.serviceUrl) persistent:config.websiteDataStore.isPersistent target:self];
+    sheet.contentView = content;
+    [content applySkin:tokens dark:dark];
+    back = content.back;
+    add = content.add;
+    done = content.done;
+    status = content.status;
     if (mode != PlaylistWebsite::Mode::browse)
     {
         add.title = @"Browse manually";
@@ -297,28 +276,7 @@ void PlaylistWebsite::readPage (WKWebView* view, const MusicSourceAccount& accou
         done.hidden = YES;
         status.stringValue = @"Sign in on the website. Your playlists will load automatically.";
     }
-    NSStackView* actions = [NSStackView stackViewWithViews:@[cancel,add,done]];
-    NSView* content = sheet.contentView;
-    for (NSView* item in @[nav, address, privacy, status, actions])
-    {
-        item.translatesAutoresizingMaskIntoConstraints = NO;
-        [content addSubview:item];
-    }
-    [NSLayoutConstraint activateConstraints:@[
-        [nav.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:14],
-        [nav.centerYAnchor constraintEqualToAnchor:content.topAnchor constant:21],
-        [address.centerXAnchor constraintEqualToAnchor:content.centerXAnchor],
-        [address.centerYAnchor constraintEqualToAnchor:nav.centerYAnchor],
-        [address.leadingAnchor constraintGreaterThanOrEqualToAnchor:nav.trailingAnchor constant:12],
-        [address.trailingAnchor constraintLessThanOrEqualToAnchor:privacy.leadingAnchor constant:-12],
-        [privacy.trailingAnchor constraintEqualToAnchor:content.trailingAnchor constant:-16],
-        [privacy.centerYAnchor constraintEqualToAnchor:nav.centerYAnchor],
-        [actions.trailingAnchor constraintEqualToAnchor:content.trailingAnchor constant:-14],
-        [actions.centerYAnchor constraintEqualToAnchor:content.bottomAnchor constant:-29],
-        [status.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:16],
-        [status.trailingAnchor constraintEqualToAnchor:actions.leadingAnchor constant:-16],
-        [status.centerYAnchor constraintEqualToAnchor:actions.centerYAnchor]
-    ]];
+    [content layoutSubtreeIfNeeded];
     [window beginSheet:sheet completionHandler:^(NSModalResponse response)
     {
         ++self->generation;
@@ -560,10 +518,177 @@ void PlaylistWebsite::readPage (WKWebView* view, const MusicSourceAccount& accou
 }
 @end
 
-void PlaylistWebsite::open (NSWindow* window, const MusicSourceAccount& account, std::function<void (WebsitePlaylists::Items)> completion, Mode mode)
+namespace
+{
+NSColor* nativeColour (juce::Colour colour)
+{
+    return [NSColor colorWithSRGBRed:colour.getFloatRed() green:colour.getFloatGreen()
+                                blue:colour.getFloatBlue() alpha:1.0];
+}
+
+NSFont* websiteFont (const SkinFontValue* font, CGFloat size)
+{
+    // Login instructions and buttons share the system typeface with the site origin.
+    const NSFontWeight weights[] { NSFontWeightRegular, NSFontWeightMedium, NSFontWeightSemibold, NSFontWeightBold };
+    const auto weight = font ? std::clamp (font->weight, 400, 700) : 400;
+    return [NSFont systemFontOfSize:size weight:weights[(weight - 400) / 100]];
+}
+}
+
+@implementation MWPlaylistWebsiteView
+{
+    NSStackView* toolbar;
+    NSStackView* footer;
+    NSTextField* address;
+    NSTextField* privacy;
+    NSButton* library;
+    NSButton* cancel;
+    NSLayoutConstraint* toolbarHeight;
+    NSLayoutConstraint* footerHeight;
+}
+
+- (instancetype)initWithFrame:(NSRect)frame page:(NSView*)page origin:(NSString*)origin
+                   persistent:(BOOL)persistent target:(id)target
+{
+    self = [super initWithFrame:frame];
+    if (! self) return nil;
+    _back = [NSButton buttonWithTitle:@"Back" target:target action:@selector(goBack:)];
+    _back.enabled = NO;
+    _back.toolTip = @"Back";
+    library = [NSButton buttonWithTitle:@"Start page" target:target action:@selector(loadLibrary:)];
+    library.toolTip = @"Return to the website’s sign-in page";
+    address = [NSTextField labelWithString:origin];
+    address.toolTip = origin;
+    address.alignment = NSTextAlignmentCenter;
+    address.lineBreakMode = NSLineBreakByTruncatingMiddle;
+    [address setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow forOrientation:NSLayoutConstraintOrientationHorizontal];
+    privacy = [NSTextField labelWithString:persistent ? @"Remembered on this Mac" : @"Temporary session"];
+    privacy.toolTip = persistent ? @"Use Sign out to remove this account’s local website data."
+                                 : @"Website data is discarded when this sheet closes.";
+    toolbar = [NSStackView stackViewWithViews:@[_back, library]];
+    [toolbar addView:address inGravity:NSStackViewGravityCenter];
+    [toolbar addView:privacy inGravity:NSStackViewGravityTrailing];
+
+    _status = [NSTextField wrappingLabelWithString:@"After signing in, open My music on the website and add the page showing your playlists."];
+    _status.maximumNumberOfLines = 2;
+    _status.lineBreakMode = NSLineBreakByWordWrapping;
+    [_status setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow forOrientation:NSLayoutConstraintOrientationHorizontal];
+    [_status setContentHuggingPriority:NSLayoutPriorityDefaultLow forOrientation:NSLayoutConstraintOrientationHorizontal];
+    cancel = [NSButton buttonWithTitle:@"Cancel" target:target action:@selector(cancel:)];
+    cancel.keyEquivalent = @"\033";
+    _add = [NSButton buttonWithTitle:@"Add playlists from page" target:target action:@selector(addPage:)];
+    _add.toolTip = @"Collect the playlist links displayed on this page";
+    _add.enabled = NO;
+    _done = [NSButton buttonWithTitle:@"Done" target:target action:@selector(save:)];
+    _done.enabled = NO;
+    footer = [NSStackView stackViewWithViews:@[_status, cancel, _add, _done]];
+    footer.distribution = NSStackViewDistributionFill;
+    toolbar.wantsLayer = YES;
+    footer.wantsLayer = YES;
+    for (NSView* item in @[toolbar, page, footer])
+    {
+        item.translatesAutoresizingMaskIntoConstraints = NO;
+        [self addSubview:item];
+    }
+    toolbarHeight = [toolbar.heightAnchor constraintEqualToConstant:42];
+    footerHeight = [footer.heightAnchor constraintEqualToConstant:58];
+    [NSLayoutConstraint activateConstraints:@[
+        toolbarHeight, footerHeight,
+        [toolbar.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
+        [toolbar.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
+        [toolbar.topAnchor constraintEqualToAnchor:self.topAnchor],
+        [footer.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
+        [footer.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
+        [footer.bottomAnchor constraintEqualToAnchor:self.bottomAnchor],
+        [page.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
+        [page.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
+        [page.topAnchor constraintEqualToAnchor:toolbar.bottomAnchor],
+        [page.bottomAnchor constraintEqualToAnchor:footer.topAnchor]
+    ]];
+    return self;
+}
+
+- (void)applySkin:(const SkinTokenStore*)tokens dark:(bool)dark
+{
+    const auto metric = [tokens] (const char* key, double fallback, double low, double high)
+    {
+        const auto* value = tokens ? tokens->find<double> (key) : nullptr;
+        return value ? std::clamp (*value, low, high) : fallback;
+    };
+    const auto colour = [tokens, dark] (const char* name) -> const juce::Colour*
+    {
+        if (! tokens) return nullptr;
+        const juce::String prefix = dark ? "colors.website.dark." : "colors.website.light.";
+        if (const auto* value = tokens->find<juce::Colour> (prefix + name)) return value;
+        return tokens->find<juce::Colour> ("colors.website." + juce::String (name));
+    };
+    const auto padding = metric ("metrics.website.padding", 14, 8, 32);
+    const auto gap = metric ("metrics.website.gap", 8, 4, 20);
+    auto* appearance = [NSAppearance appearanceNamed:dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
+    for (NSStackView* row in @[toolbar, footer])
+    {
+        row.appearance = appearance;
+        row.edgeInsets = NSEdgeInsetsMake (0, padding, 0, padding);
+        row.spacing = gap;
+    }
+    const auto* top = colour ("toolbar");
+    const auto* bottom = colour ("footer");
+    __block NSColor* fill;
+    [appearance performAsCurrentDrawingAppearance:^{
+        fill = [NSColor.windowBackgroundColor colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
+    }];
+    const auto windowBackground = fill
+        ? juce::Colour::fromFloatRGBA (static_cast<float> (fill.redComponent), static_cast<float> (fill.greenComponent),
+                                      static_cast<float> (fill.blueComponent), 1.0f)
+        : (dark ? juce::Colours::black : juce::Colours::white);
+    toolbar.layer.backgroundColor = nativeColour (top ? *top : windowBackground).CGColor;
+    footer.layer.backgroundColor = nativeColour (bottom ? *bottom : windowBackground).CGColor;
+    const auto textColour = [&] (const char* key, const juce::Colour* background, NSColor* fallback)
+    {
+        const auto* value = colour (key);
+        if (! value && ! background) return fallback;
+        const auto surface = background ? background->withAlpha (1.0f) : windowBackground;
+        return nativeColour (SkinSession::readableTextColour (value ? *value : surface.contrasting(), surface));
+    };
+    address.textColor = textColour ("origin", top, NSColor.labelColor);
+    privacy.textColor = textColour ("privacy", top, NSColor.secondaryLabelColor);
+    _status.textColor = textColour ("status", bottom, NSColor.secondaryLabelColor);
+
+    const auto textSize = metric ("metrics.website.textSize", NSFont.smallSystemFontSize, 11, 15);
+    address.font = [NSFont systemFontOfSize:std::max (13.0, textSize) weight:NSFontWeightMedium];
+    privacy.font = [NSFont systemFontOfSize:textSize];
+    _status.font = websiteFont (tokens ? tokens->find<SkinFontValue> ("fonts.website.status") : nullptr, textSize);
+    const auto buttonSize = metric ("metrics.website.buttonSize", NSFont.systemFontSize, 12, 15);
+    auto* buttonFont = websiteFont (tokens ? tokens->find<SkinFontValue> ("fonts.website.button") : nullptr, buttonSize);
+    const auto* button = colour ("button");
+    const auto* primary = colour ("primary");
+    for (NSButton* action in @[_back, library, cancel, _add, _done])
+    {
+        action.font = buttonFont;
+        action.bezelColor = button ? nativeColour (*button) : nil;
+    }
+    _done.bezelColor = primary ? nativeColour (*primary) : NSColor.controlAccentColor;
+    toolbarHeight.constant = metric ("metrics.website.toolbarHeight", 42, 38, 72);
+    footerHeight.constant = metric ("metrics.website.footerHeight", 58, 48, 96);
+}
+@end
+
+void PlaylistWebsite::open (NSWindow* window, const MusicSourceAccount& account,
+                            std::function<void (WebsitePlaylists::Items)> completion, Mode mode,
+                            const SkinTokenStore* tokens, bool dark)
 {
     auto* picker = [MWPlaylistWebsite new];
-    [picker open:window account:account mode:mode completion:std::move (completion)];
+    [picker open:window account:account mode:mode tokens:tokens dark:dark completion:std::move (completion)];
+}
+
+void PlaylistWebsite::refreshSkin (const juce::Component& host, const SkinTokenStore* tokens, bool dark)
+{
+    if (auto* peer = host.getPeer())
+    {
+        auto* view = [(__bridge NSView*) peer->getNativeHandle() window].attachedSheet.contentView;
+        if ([view isKindOfClass:MWPlaylistWebsiteView.class])
+            [(MWPlaylistWebsiteView*)view applySkin:tokens dark:dark];
+    }
 }
 
 void OnlineMusicPanel::openPlaylistWebsite (bool switchAccount, bool manual)
@@ -597,5 +722,5 @@ void OnlineMusicPanel::openPlaylistWebsite (bool switchAccount, bool manual)
             {
                 if (result.failed()) juce::Logger::writeToLog (result.getErrorMessage());
             });
-        }, mode);
+        }, mode, adapter.tokensFor (*this, SkinRenderTarget::onlineCatalog), controller.isDarkAppearance());
 }

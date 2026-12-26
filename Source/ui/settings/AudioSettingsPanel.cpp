@@ -1,4 +1,5 @@
 #include "AudioSettingsPanel.h"
+#include "ui/SkinListBox.h"
 #include "ui/SkinMenu.h"
 
 #include "SettingsSkinContext.h"
@@ -30,15 +31,14 @@ juce::String sampleRateLabel (double rate)
 }
 } // namespace
 
-class AudioSettingsPanel::ChannelMapView final : public juce::ListBox,
+class AudioSettingsPanel::ChannelMapView final : public SkinListBox,
                                                  private juce::ListBoxModel
 {
 public:
     using RouteChangeCallback = std::function<void (const std::vector<int>&, const juce::String&, OutputLayout)>;
 
     explicit ChannelMapView (JuceSkinAdapter* adapterToUse)
-        : juce::ListBox ("Output channel map", nullptr),
-          adapter (adapterToUse)
+        : SkinListBox ("Output channel map", adapterToUse, SkinRenderTarget::channelMap)
     {
         setTitle ("Output channel map");
         setInterceptsMouseClicks (true, true);
@@ -106,12 +106,12 @@ public:
         if (adapter != nullptr)
             static_cast<void> (adapter->drawCustomComponent (
                 graphics, *this, SkinRenderTarget::channelMap,
-                background, onRouteChange ? "settings.audio.routing" : "settings.audio.channelMap"));
+                background));
 
         juce::ListBox::paint (graphics);
         if (names.isEmpty())
             if (const auto layout = rowLayout (getWidth()))
-                drawTextSlot (graphics, *layout, "empty.message", "No output channels available.", "empty");
+                drawSlot (graphics, *layout, "empty.message", "No output channels available.", "empty");
     }
 
     void resized() override
@@ -147,7 +147,7 @@ private:
         void paint (juce::Graphics& graphics) override
         {
             if (const auto layout = owner.rowLayout (owner.getViewport()->getMaximumVisibleWidth()))
-                owner.drawTextSlot (graphics, *layout, "header.label", "Output routing", "heading");
+                owner.drawSlot (graphics, *layout, "header.label", "Output routing", "heading");
         }
 
         std::unique_ptr<juce::AccessibilityHandler>
@@ -184,7 +184,7 @@ private:
         const auto connected = isConnected (rowNumber);
         const auto sourceLabel = names[rowNumber];
         const auto destination = destinationLabel (rowNumber);
-        rowContext.state.enabled = onRouteChange ? isEnabled() : connected;
+        rowContext.state = readOnlyRowState (rowNumber, onRouteChange || connected);
         rowContext.extraLookup = [rowNumber, sourceLabel,
                                   destination, connected] (std::string_view path)
             -> std::optional<SkinExpressionValue>
@@ -193,20 +193,10 @@ private:
                 path, rowNumber, sourceLabel, destination, connected);
         };
         const auto rowKey = "channel:" + juce::String (rowNumber);
-        if (const auto surface = layout->slots.find ("row.surface"); surface != layout->slots.end())
-        {
-            auto surfaceContext = rowContext;
-            surfaceContext.bounds = surface->second;
-            surfaceContext.contentBounds = surfaceContext.bounds;
-            static_cast<void> (adapter->drawCustomSlot (
-                graphics, *this, SkinRenderTarget::channelMap,
-                "row.surface", SkinRenderTarget::surface, surfaceContext, rowKey));
-        }
-        drawTextSlot (graphics, *layout, "row.source", sourceLabel,
-                      rowKey, &rowContext);
+        drawSlot (graphics, *layout, "row.surface", {}, rowKey, &rowContext);
+        drawSlot (graphics, *layout, "row.source", sourceLabel, rowKey, &rowContext);
         if (! onRouteChange)
-            drawTextSlot (graphics, *layout, "row.destination", destination,
-                          rowKey, &rowContext);
+            drawSlot (graphics, *layout, "row.destination", destination, rowKey, &rowContext);
     }
 
     bool isConnected (int row) const
@@ -323,28 +313,6 @@ private:
         return adapter->rowLayoutFor (*this, SkinRenderTarget::channelMap, context);
     }
 
-    void drawTextSlot (juce::Graphics& graphics, const SkinResolvedRowLayout& layout,
-                       juce::StringRef slot, const juce::String& text,
-                       const juce::String& key,
-                       const SkinRenderContext* ownerContext = nullptr)
-    {
-        const auto frame = layout.slots.find (juce::String (slot));
-        if (frame == layout.slots.end()) return;
-        SkinRenderContext context;
-        context.bounds = frame->second;
-        context.contentBounds = context.bounds;
-        context.primaryText = text;
-        context.state.enabled = isEnabled();
-        if (ownerContext != nullptr)
-            context.extraLookup = ownerContext->extraLookup;
-        if (adapter != nullptr)
-            static_cast<void> (adapter->drawCustomSlot (
-                graphics, *this, SkinRenderTarget::channelMap,
-                slot, SkinRenderTarget::label, context,
-                key + ":" + juce::String (slot)));
-    }
-
-    JuceSkinAdapter* adapter = nullptr;
     RouteChangeCallback onRouteChange;
     juce::StringArray names;
     std::vector<AudioDeviceOutputChannel> outputs;

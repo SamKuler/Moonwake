@@ -790,6 +790,7 @@ void MusicSourcesPanel::refresh()
         if (! browsing) displayedEntries.clear();
         else if (entriesChanged) displayedEntries = v.entries;
         refreshContent();
+        if (changed) repaint();
     };
     if (changed) contentTransition.replace (contentBounds, update);
     else update();
@@ -998,6 +999,22 @@ void MusicSourcesPanel::updateOfflineActions()
     add.setEnabled (selected && ! sources.view().offlineBusy);
 }
 
+void MusicSourcesPanel::paint (juce::Graphics& g)
+{
+    const auto target = SkinRenderTarget::musicSources;
+    adapter.drawCustomComponent (g, *this, target, {});
+    {
+        juce::Graphics::ScopedSaveState state (g);
+        g.reduceClipRegion (scroll.getBounds());
+        paintSourceSurface (g, adapter, *this, target, "navigation.surface", getLocalArea (&form, navigationBounds));
+        const auto* slot = displayedArea == folders ? "folders.surface"
+                         : displayedArea == cache ? "cache.surface" : "form.surface";
+        paintSourceSurface (g, adapter, *this, target, slot, getLocalArea (&form, formBounds));
+    }
+    if (feedback.isVisible())
+        paintSourceSurface (g, adapter, *this, target, "feedback.surface", feedback.getBounds());
+}
+
 void MusicSourcesPanel::lookAndFeelChanged() { resized(); }
 void MusicSourcesPanel::applyStyles()
 {
@@ -1036,22 +1053,25 @@ void MusicSourcesPanel::applyStyles()
     adapter.applySlotStyle (progress, *this, target, "progress");
     adapter.applyActionIcon (cancel, *this, target, "action.icon",
         adapter.hasSlotStyle (*this, target, "action.secondary") ? "action.secondary" : "action", "stop");
-    SkinRenderContext textContext;
-    textContext.bounds = textContext.contentBounds = { 0, 0, 200, 32 };
-    if (const auto text = adapter.textStyleFor (status, SkinRenderTarget::label, textContext))
-        progress.setColour (juce::ProgressBar::foregroundColourId, text->colour);
-    progress.setColour (juce::ProgressBar::backgroundColourId, juce::Colours::transparentBlack);
     adapter.configureListBox (items);
 }
 void MusicSourcesPanel::resized()
 {
     if (getParentComponent()) applyStyles();
     if (getLocalBounds().isEmpty()) return;
-    const auto style = adapter.controlStyleFor (*this, SkinRenderTarget::musicSources);
+    const auto target = SkinRenderTarget::musicSources;
+    const auto style = adapter.controlStyleFor (*this, target);
+    const auto length = [&] (juce::StringRef token, int fallback, int minimum, int maximum)
+    {
+        return sourcePanelLength (adapter, *this, target, token, fallback, minimum, maximum);
+    };
     const int pad = juce::roundToInt (style && style->padding ? *style->padding : 10);
     const int gap = juce::roundToInt (style && style->itemGap ? *style->itemGap : 6);
-    const int groupGap = juce::jmax (12, 2 * gap);
-    const int fieldHeight = 16 + gap + 32;
+    const int groupGap = length ("metrics.sources.groupGap", juce::jmax (12, 2 * gap), gap, 48);
+    const int controlHeight = length ("metrics.sources.controlHeight", 32, 32, 48);
+    const int labelHeight = length ("metrics.sources.labelHeight", 16, 16, 32);
+    const int pairWidth = length ("metrics.sources.pairWidth", 410, 320, 1200);
+    const int fieldHeight = labelHeight + gap + controlHeight;
     const int available = juce::jmax (1, getWidth() - scroll.getScrollBarThickness() - 2 * pad);
     const bool directoryVisible = displayedArea == webDav && browsing;
     const bool busy = sources.view().busy;
@@ -1059,18 +1079,21 @@ void MusicSourcesPanel::resized()
     const bool isCache = displayedArea == cache;
     const bool offlineDownload = isCache && sources.view().offlineProgress >= 0;
     const bool hasFeedback = ! isFolders && (isCache || busy || status.getText().isNotEmpty());
-    const int feedbackHeight = juce::jmax (32, 18 + gap + 6);
+    const int progressSize = length ("metrics.sources.progressSize", 18, 12, 36);
+    const int feedbackHeight = juce::jmax (controlHeight, progressSize + gap + 6,
+                                           length ("metrics.sources.feedbackHeight", 32, 28, 72));
     const int feedbackSpace = isFolders ? 0 : feedbackHeight + gap;
     const int viewHeight = getHeight() - feedbackSpace;
     const int tableMinimum = items.getHeaderHeight() + items.getRowHeight() + 2 * items.getOutlineThickness();
-    const int controlHeight = 32;
     const int rowPitch = controlHeight + gap;
     const int directoryToolsHeight = 2 * rowPitch;
     const int headerBudget = viewHeight - 2 * pad - directoryToolsHeight - tableMinimum;
     const int selectorHeaderHeight = controlHeight + groupGap;
     const bool compactPath = directoryVisible && headerBudget < selectorHeaderHeight;
-    const bool tabs = available >= 430 && adapter.hasSlotStyle (*this, SkinRenderTarget::musicSources, "navigation")
-        && (directoryVisible ? headerBudget >= selectorHeaderHeight + rowPitch : viewHeight >= 292);
+    const auto tabsHeight = length ("metrics.sources.tabsHeight", 292, 220, 720);
+    const bool tabs = available >= length ("metrics.sources.tabsWidth", 430, 360, 1200)
+        && adapter.hasSlotStyle (*this, target, "navigation")
+        && (directoryVisible ? headerBudget >= selectorHeaderHeight + rowPitch : viewHeight >= tabsHeight);
     int left = pad, width = available, y = pad;
     std::set<juce::Component*> shown;
     const auto place = [&] (juce::Component& c, juce::Rectangle<int> bounds)
@@ -1091,13 +1114,13 @@ void MusicSourcesPanel::resized()
     };
     const auto field = [&] (juce::Rectangle<int> bounds, juce::Label& caption, juce::Component& control)
     {
-        place (caption, bounds.removeFromTop (16));
+        place (caption, bounds.removeFromTop (labelHeight));
         bounds.removeFromTop (gap);
         place (control, bounds);
     };
     const auto pair = [&] (juce::Label& firstLabel, juce::Component& first, juce::Label& secondLabel, juce::Component& second)
     {
-        if (width < 410)
+        if (width < pairWidth)
         {
             field (line (fieldHeight), firstLabel, first);
             field (line (fieldHeight), secondLabel, second);
@@ -1108,6 +1131,7 @@ void MusicSourcesPanel::resized()
         row.removeFromLeft (groupGap);
         field (row, secondLabel, second);
     };
+    navigationBounds = {};
     if (! compactPath)
     {
         auto header = line (controlHeight);
@@ -1126,6 +1150,7 @@ void MusicSourcesPanel::resized()
             header.removeFromLeft (gap);
             place (area, header.removeFromLeft (juce::jmin (176, header.getWidth())));
         }
+        navigationBounds = { left, pad, available, y - gap - pad };
         y += groupGap - gap;
     }
     const int bodyTop = y;
@@ -1133,20 +1158,27 @@ void MusicSourcesPanel::resized()
     {
         place (folderContent, { left, y, available, juce::jmax (280, viewHeight - pad - y) });
         localFolders.layoutInSources (folderContent, *this);
+        auto requiredHeight = folderContent.getHeight();
+        for (auto* child : folderContent.getChildren())
+            if (child->isVisible()) requiredHeight = juce::jmax (requiredHeight, child->getBottom());
+        folderContent.setSize (available, requiredHeight);
         y = folderContent.getBottom();
     }
     else if (displayedArea == webDav)
     {
         const bool saved = connectionIds.size() > 1;
-        const int editorHeight = (saved ? fieldHeight : 24) + 5 * (fieldHeight + gap) + 32 + groupGap;
-        const bool split = directoryVisible && available >= 920 && viewHeight - bodyTop - pad >= editorHeight;
+        const int editorHeight = (saved ? fieldHeight : 24) + 5 * (fieldHeight + gap) + controlHeight + groupGap;
+        const int editorWidth = length ("metrics.sources.connectionWidth", 420, 320, 700);
+        const int splitWidth = length ("metrics.sources.splitWidth", 920, 640, 1800);
+        const bool split = directoryVisible && available >= juce::jmax (splitWidth, editorWidth + groupGap + 320)
+                           && viewHeight - bodyTop - pad >= editorHeight;
         if (! directoryVisible || split)
         {
-            if (split) width = 420;
+            if (split) width = editorWidth;
             if (saved)
             {
                 auto selector = line (fieldHeight);
-                place (connectionLabel, selector.removeFromTop (16)); selector.removeFromTop (gap);
+                place (connectionLabel, selector.removeFromTop (labelHeight)); selector.removeFromTop (gap);
                 if (connectionId.isNotEmpty()) { actions (selector, { &connectionActions }, true); selector.removeFromRight (gap); }
                 place (connections, selector);
             }
@@ -1176,8 +1208,8 @@ void MusicSourcesPanel::resized()
             if (compactPath) actions (tools, { &up, &open });
             else actions (tools, { &open });
             actions (tools, { &add }, true);
-            place (items, { left, y, width, juce::jmax (0, viewHeight - pad - y) });
-            y = viewHeight - pad;
+            place (items, { left, y, width, juce::jmax (tableMinimum, viewHeight - pad - y) });
+            y = items.getBottom();
         }
     }
     else if (MusicSourceRuntime::available && displayedArea == extensions)
@@ -1227,7 +1259,7 @@ void MusicSourcesPanel::resized()
         for (auto* detail : metadata) place (*detail, line (22));
         if (updateNotice.getText().isNotEmpty())
         {
-            updateNotice.setSize (width, 32);
+            updateNotice.setSize (width, controlHeight);
             place (updateNotice, line (juce::jmax (28, updateNotice.getTextHeight()
                 + updateNotice.getBorder().getTopAndBottom() + 2 * updateNotice.getTopIndent())));
         }
@@ -1237,7 +1269,7 @@ void MusicSourcesPanel::resized()
             && SourceHttp::isHttpUrl (juce::URL::createWithoutParsing (updateLink.getTooltip()));
         if (hasHome || hasUpdate)
         {
-            auto links = line (32);
+            auto links = line (controlHeight);
             if (hasHome && hasUpdate) actions (links, { &homepage, &updateLink });
             else actions (links, { hasHome ? &homepage : &updateLink });
         }
@@ -1270,7 +1302,8 @@ void MusicSourcesPanel::resized()
 
         const auto coverButtons = sourceActionWidth (adapter, cleanCovers, controlHeight) + gap
                                 + sourceActionWidth (adapter, clearOnline, controlHeight);
-        const bool columns = width >= 2 * juce::jmax (240, coverButtons) + groupGap;
+        const auto columnMinimum = length ("metrics.sources.cacheColumnWidth", 240, 200, 800);
+        const bool columns = width >= 2 * juce::jmax (columnMinimum, coverButtons) + groupGap;
         const int columnWidth = columns ? (width - groupGap) / 2 : width;
         const auto cacheColumn = [&] (int x, juce::Label& caption, juce::ComboBox& limit, juce::Label& summary, juce::Label& detail)
         {
@@ -1311,8 +1344,9 @@ void MusicSourcesPanel::resized()
             items.setExplicitFocusOrder (++cacheFocus);
             open.setExplicitFocusOrder (++cacheFocus);
             add.setExplicitFocusOrder (++cacheFocus);
-            place (items, line (items.getHeaderHeight() + 5 * items.getRowHeight() + 2 * items.getOutlineThickness()));
-            auto offlineActions = line (32);
+            const auto rows = length ("metrics.sources.cacheRows", 5, 1, 16);
+            place (items, line (items.getHeaderHeight() + rows * items.getRowHeight() + 2 * items.getOutlineThickness()));
+            auto offlineActions = line (controlHeight);
             actions (offlineActions, { &open, &add });
         }
     }
@@ -1329,7 +1363,8 @@ void MusicSourcesPanel::resized()
         for (auto* child : focusable) child->setExplicitFocusOrder (++order);
     }
     for (auto* c : form.getChildren()) c->setVisible (shown.contains (c));
-    const int contentBottom = directoryVisible ? viewHeight : y + pad;
+    formBounds = { pad, bodyTop, available, y - bodyTop - (isFolders || directoryVisible ? 0 : gap) };
+    const int contentBottom = y + pad;
     scroll.setBounds (0, 0, getWidth(), viewHeight);
     form.setSize (available + 2 * pad, juce::jmax (viewHeight, contentBottom));
     contentBounds = getLocalBounds().withTrimmedTop (juce::jlimit (0, getHeight(),
@@ -1337,15 +1372,16 @@ void MusicSourcesPanel::resized()
     feedback.setVisible (hasFeedback);
     if (hasFeedback)
     {
-        feedback.setBounds (pad, juce::jmin (viewHeight, contentBottom) + gap - (directoryVisible ? pad : 0),
+        const int trailingPadding = directoryVisible && contentBottom <= viewHeight ? pad : 0;
+        feedback.setBounds (pad, juce::jmin (viewHeight, contentBottom) + gap - trailingPadding,
                             available, feedbackHeight);
         auto bounds = feedback.getLocalBounds();
-        const int cancelWidth = juce::jmin (sourceActionWidth (adapter, cancel, 32), bounds.getWidth() / 3);
-        cancel.setBounds (bounds.removeFromRight (cancelWidth).withSizeKeepingCentre (cancelWidth, 32));
+        const int cancelWidth = juce::jmin (sourceActionWidth (adapter, cancel, controlHeight), bounds.getWidth() / 3);
+        cancel.setBounds (bounds.removeFromRight (cancelWidth).withSizeKeepingCentre (cancelWidth, controlHeight));
         bounds.removeFromRight (gap);
         if (! isCache || offlineDownload)
         {
-            progress.setBounds (bounds.removeFromLeft (18).withSizeKeepingCentre (18, 18));
+            progress.setBounds (bounds.removeFromLeft (progressSize).withSizeKeepingCentre (progressSize, progressSize));
             bounds.removeFromLeft (gap);
         }
         status.setBounds (bounds);
