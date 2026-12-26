@@ -170,7 +170,8 @@
     }
     function playlistWebsite(web) {
         const fields = ['page','routes','idPrefix','listClass','libraryPage','dailyPage','likedPage','savedPage',
-            'idFormat','loginClass','trackRoutes']
+            'idFormat','loginClass','trackRoutes',
+            'loginButtonClass','scanButtonClass','loginPanelClass','libraryLinkClass','paginationClass']
         check(record(web) && Object.keys(web).every(k => fields.includes(k)), 'Invalid playlist website')
         const routes = values => {
             check(Array.isArray(values) && values.length <= 8, 'Invalid website routes')
@@ -187,6 +188,11 @@
             savedPage:optional(web.savedPage, 256, 'saved playlists path'),
             idFormat:optional(web.idFormat, 32, 'playlist ID format'),
             loginClass:optional(web.loginClass, 64, 'login marker'),
+            loginButtonClass:optional(web.loginButtonClass, 64, 'loginButtonClass'),
+            scanButtonClass:optional(web.scanButtonClass, 64, 'scanButtonClass'),
+            loginPanelClass:optional(web.loginPanelClass, 64, 'loginPanelClass'),
+            libraryLinkClass:optional(web.libraryLinkClass, 64, 'libraryLinkClass'),
+            paginationClass:optional(web.paginationClass, 64, 'paginationClass'),
             trackRoutes:Object.hasOwn(web, 'trackRoutes') ? routes(web.trackRoutes) : []
         }
     }

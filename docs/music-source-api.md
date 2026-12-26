@@ -38,7 +38,7 @@ macOS 直装版 Moonwake 可以运行用户导入的单个 UTF-8 JavaScript 文�
 
 ## Moonwake Source API 1
 
-`moonwake.version` 为字符串 `1.3.0`。脚本调用一次 `moonwake.register(manifest, handler)`。注册可以在异步 HTTP 回调中完成。每次检查或调用都会创建新的脚本上下文，handler 接收 `{ provider, action, params }` 并返回 Promise。
+`moonwake.version` 为字符串 `1.4.0`。脚本调用一次 `moonwake.register(manifest, handler)`。注册可以在异步 HTTP 回调中完成。每次检查或调用都会创建新的脚本上下文，handler 接收 `{ provider, action, params }` 并返回 Promise。
 
 ```js
 moonwake.register({
@@ -82,7 +82,7 @@ Online 默认发送 `type: "all"`。输入 `type:songs`、`type:artists` 或 `ty
 
 脚本的常规 handler 继续处理公开目录。个人目录支持三种接入方式。
 
-- **网站账号**，使用 `account.website`。1.2 支持手动添加网页歌单。1.3 新增独立登录环境、个人目录、喜欢与每日推荐。
+- **网站账号**，使用 `account.website`。1.2 支持手动添加网页歌单。1.3 新增独立登录环境、个人目录、喜欢与每日推荐。1.4 新增站内登录面板和个人歌单翻页。
 - **平台已有扫码和歌单 API**，使用 1.1 新增的 `account.adapter`，由本地扩展适配平台接口。适用于同一 HTTPS 来源的扫码授权和 Bearer 只读歌单服务。
 - **服务使用默认设备授权和歌单接口**，省略 `adapter`，沿用 1.0 行为。下例使用示例域名。
 
@@ -152,7 +152,7 @@ account: {
 | 字段 | 用途 |
 | --- | --- |
 | `page` | 首次登录入口，由平台显示二维码或其他登录选项。 |
-| `libraryPage` | 个人歌单页。省略时采用手动浏览。 |
+| `libraryPage` | 固定的个人歌单页。也可通过 `libraryLinkClass` 发现个人入口。两者都省略时采用手动浏览。 |
 | `loginClass` | 登录成功后才可见的头像或头像容器类名，供宿主识别进入个人页的时机。 |
 | `savedPage` | 可选的收藏歌单页。 |
 | `likedPage`、`dailyPage` | 可选的喜欢、每日推荐曲目页。宿主将页面实际展示的歌曲按顺序保存为本地列表。 |
@@ -162,7 +162,21 @@ account: {
 | `listClass` | 可选，个人目录中包含歌单列表项的分组或行类名。可见的 `li` 或 `role="listitem"` 可通过 `data-collection-id`、`data-playlist-id` 或 `data-id` 标注歌单编号，使用 `itemprop="name"` 或标题元素标注名称。 |
 | `trackRoutes` | 最多 8 个同站曲目链接前缀，提取的 ID 应能直接传给 `details`，区分大小写。 |
 
-用户点击 **Sign in** 后在服务网站授权。Moonwake 等待个人页内容稳定后读取歌单名称与编号。普通歌单继续调用 `playlist` 翻页；喜欢与日推曲目列表通过 `details` 每次查询最多 50 首。平台只展示部分内容时，可选 **Browse website** 逐页添加。曲目快照反映上次读取时网站展示的内容，刷新时以服务当前可见内容为准。
+#### 站内登录面板和歌单分页（1.4）
+
+以下字段均为可选的单个 HTML 类名，使用英文字母、数字、下划线和连字符，最多 64 个字符。扩展应先按 `moonwake.version` 判断宿主是否支持 1.4。旧版宿主继续使用原有的 `website` 字段。
+
+| 字段 | 用途 |
+| --- | --- |
+| `loginPanelClass` | 官方登录面板。宿主展示完整控件，包括站点提供的扫码方式、协议和授权选项。 |
+| `loginButtonClass` | 登录入口或其容器。宿主只在显示登录面板时打开有明确登录文字的可见入口。 |
+| `scanButtonClass` | 官方登录面板中的扫码方式切换入口，适用于默认显示其他登录方式的站点。 |
+| `libraryLinkClass` | 账号导航容器。适用于个人页地址随账号变化的站点。宿主从带有个人歌单或个人主页文字的同站链接中读取路径。 |
+| `paginationClass` | 当前个人目录或曲目页的翻页控件容器。宿主跟随可用的下一页按钮，保留分页顺序。 |
+
+**Sign in** 使用服务网站的原始 WebKit 视图。用户自行选择登录方式、阅读协议并确认授权。其他登录窗口只显示服务方页面。扩展仅声明类名和路径，宿主执行固定的界面操作。**Open website** 可随时展开原页面。
+
+登录后，Moonwake 等待个人页内容稳定，再读取歌单名称、编号和可见封面。普通歌单通过 `playlist` 按需翻页，喜欢与日推的曲目快照通过 `details` 每批查询最多 50 首。每组最多自动读取 200 页，每个目录最多保存 1000 份歌单，每份曲目快照上限为 10000 首。重复页、无法识别的个人入口或未完成的分页会提示用户核对。**Browse website** 可以逐页补充网站实际展示的内容。
 
 WebKit 为不同来源和账号隔离站点数据。宿主管理登录环境标识，扩展只接收常规目录参数。替换扩展、切换账号或退出登录时，旧账号的本地访问会被移除。网页中的授权有效期由平台决定。
 

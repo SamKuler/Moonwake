@@ -61,6 +61,7 @@ private:
             const auto libraryWebsite = R"JS({serviceUrl:'https://example.test',
                 capabilities:['login','playlists','liked','daily','logout'],website:{
                 page:'/login',libraryPage:'/#/my',likedPage:'/my/liked',savedPage:'/my/saved',dailyPage:'/today',
+                loginButtonClass:'login',scanButtonClass:'scan',loginPanelClass:'modal',paginationClass:'pager',
                 loginClass:'signed-in',idFormat:'alphanumeric',routes:['/songlist/gcid_'],
                 trackRoutes:['/song?id=','/n/ryqq_v2/songDetail/']}})JS";
             const auto withDetails = "'collections','playlist','details'";
@@ -72,6 +73,8 @@ private:
                 expect (web.libraryPage == "/#/my" && web.dailyPage == "/today" && web.likedPage == "/my/liked"
                         && web.savedPage == "/my/saved" && web.loginClass == "signed-in" && web.idFormat == "alphanumeric");
                 expect (web.trackRoutes == juce::StringArray { "/song?id=", "/n/ryqq_v2/songDetail/" });
+                expect (web.loginButtonClass == "login" && web.scanButtonClass == "scan"
+                        && web.loginPanelClass == "modal" && web.paginationClass == "pager");
                 expect (web.profileID.isEmpty() && web.saved.empty());
             }
             expect (inspect (libraryWebsite).status.failed());
@@ -93,7 +96,9 @@ private:
                                  + undeclared + ":'/feed'},capabilities:['login','playlists','logout']}").status.failed(), undeclared);
             for (const auto* field : { "libraryPage:'//other.test'", "dailyPage:'https://other.test/today'",
                                        "likedPage:'//other.test/liked'", "savedPage:'//other.test/saved'",
-                                       "loginClass:'body input'", "idFormat:'url'", "trackRoutes:['//other.test/song/']",
+                                       "loginClass:'body input'", "loginPanelClass:'body > form'", "libraryLinkClass:'a[href]'",
+                                       "loginButtonClass:'a,button'", "scanButtonClass:'*'", "paginationClass:'a.next'",
+                                       "idFormat:'url'", "trackRoutes:['//other.test/song/']",
                                        "trackRoutes:Array(9).fill('/song/')", "profileID:'27e8c92924d1463d8bf8110bce9589b2'" })
                 expect (inspect (juce::String ("{serviceUrl:'https://example.test',website:{page:'/',routes:['/list/'],")
                                  + field + "}}", withDetails).status.failed(), field);

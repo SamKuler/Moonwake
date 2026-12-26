@@ -60,7 +60,8 @@ public:
         {
             expect (file.replaceWithText (R"JS(
               moonwake.register({name:'Website',providers:[{id:'web',name:'Web',actions:['collections','playlist'],
-                account:{serviceUrl:'https://music.example',website:{page:'/#/my',routes:['/playlist?id=','/sets/'],listClass:'library',idPrefix:'set-'}}}]},
+                account:{serviceUrl:'https://music.example',website:{page:'/#/my',routes:['/playlist?id=','/sets/'],listClass:'library',idPrefix:'set-',
+                  loginButtonClass:'open',scanButtonClass:'scan',loginPanelClass:'box',libraryLinkClass:'profile',paginationClass:'pages'}}}]},
                 async ({action,params})=>action==='collections'?{items:[],nextCursor:null}:
                 {id:params.input,name:'Test',items:[{id:'one',title:'Sea',artists:['Test'],album:'Sky',durationSeconds:5}],nextCursor:null})
             )JS"));
@@ -108,17 +109,16 @@ public:
             expect (received->value() == Items { { "set-7", "One", {}, {}, "https://art.example/set.jpg" },
                                                 { "set-9", "Two" }, { "set-101", "Saved" }, { "set-42", "Dawn" }, { "set-88", "Second" } });
 
-            beginTest ("Only the requested personal page supplies songs, preserving MID case, order and separate occurrences");
             auto options = account;
             options.website.loginClass = "account";
             options.website.libraryPage = "/me/created";
             options.website.likedPage = "/me/tracks";
             options.website.dailyPage = "/me/daily";
             options.website.trackRoutes = { "/song/" };
-            const auto inspect = [&] (const juce::String& path)
+            const auto inspect = [&] (const juce::String& path, PlaylistWebsite::Step action = PlaylistWebsite::Step::read)
             {
                 auto result = std::make_shared<std::optional<PlaylistWebsite::Page>>();
-                PlaylistWebsite::inspect (browser, options, path, [result] (PlaylistWebsite::Page page) { *result = std::move (page); });
+                PlaylistWebsite::inspect (browser, options, path, [result] (PlaylistWebsite::Page page) { *result = std::move (page); }, action);
                 expect (waitForPage ([&] { return result->has_value(); }));
                 return result->value_or (PlaylistWebsite::Page {});
             };
@@ -127,9 +127,75 @@ public:
                 [browser loadHTMLString:markup baseURL:[NSURL URLWithString:[@"https://music.example" stringByAppendingString:path]]];
                 expect (waitForPage ([&] { return [browser.URL.path isEqualToString:path] && ! browser.loading; }));
             };
-            page (@"/", @"<a href='/sets/55'>Public recommendation</a>");
+            beginTest ("The official login viewport follows the sign-in canvas and leaves unrelated canvases alone");
+            options.website.page = "/login";
+            page (@"/login", @"<div><p>扫码登录</p><div><canvas width=152 height=152></canvas></div></div>");
+            const auto login = inspect ("/me/created");
+            expect (juce::exactlyEqual (login.signInCode.size.width, 152.0) && !login.avatar && login.entries.empty());
+            auto* preview = [[MWWebsiteLoginView alloc] initWithBrowser:browser];
+            preview.frame = NSMakeRect (0, 0, 520, 320);
+            [preview showCode:login.signInCode];
+            [preview layoutSubtreeIfNeeded];
+            const auto clip = browser.superview;
+            auto target = login.signInCode;
+            if (! browser.flipped) target.origin.y = NSHeight (browser.frame) - NSMaxY (login.signInCode);
+            const auto mapped = [browser convertRect:target toView:clip];
+            expect (NSContainsRect (clip.bounds, mapped) && NSContainsRect (preview.bounds, clip.frame)
+                    && NSWidth (clip.frame) < 200, juce::String::fromUTF8 (NSStringFromRect (mapped).UTF8String)
+                        + " inside " + juce::String::fromUTF8 (NSStringFromRect (clip.bounds).UTF8String));
+            page (@"/", @"<div>扫码登录<div><canvas width=152 height=152></canvas></div></div><a href='/sets/55'>Public recommendation</a>");
             auto home = inspect ("/me/created");
-            expect (! home.avatar && ! home.inLibrary && home.entries.empty());
+            expect (NSIsEmptyRect (home.signInCode) && ! home.avatar && ! home.inLibrary && home.entries.empty());
+
+            beginTest ("The compact view hides a scanned code while the same browser loads the account library");
+            page (@"/login", @"<p>请在手机上确认登录</p>");
+            const auto pending = inspect ("/me/created");
+            [preview showCode:pending.signInCode];
+            [preview layoutSubtreeIfNeeded];
+            expect (preview.compact && NSIsEmptyRect (clip.frame) && ! pending.avatar && pending.entries.empty());
+            page (@"/me/created", @"<div class='account'><img width=12 height=12></div>"
+                   "<ul class='library'><li data-id='27'><h3>Mix</h3></li></ul>");
+            const auto signedIn = inspect ("/me/created");
+            expect (signedIn.avatar && signedIn.inLibrary && signedIn.entries.size() == 1
+                    && signedIn.entries.front().id == "set-27" && preview.compact);
+            beginTest ("A declared login panel opens the scan tab and keeps the provider's full choice of sign-in methods");
+            page (@"/login", @"<form><button class=open onclick='document.body.innerHTML=0'>登录</button></form>"
+                  "<div class=open><span onclick='this.hidden=true;document.querySelector(&quot;.scan&quot;).hidden=false'>登录</span> / 注册</div>"
+                  "<div hidden class=scan onclick='this.hidden=true;document.querySelector(&quot;.box&quot;).hidden=false'>扫码登录更安全</div>"
+                  "<div hidden class=box style='width:700px;height:514px'>扫码登录<iframe src='about:blank'></iframe></div>");
+            const auto show = PlaylistWebsite::Step::presentLogin;
+            expect (NSIsEmptyRect (inspect ("/me/created").signInCode));
+            inspect ("/me/created", show);
+            inspect ("/me/created", show);
+            auto panel = inspect ("/me/created", show);
+            expect (panel.loginPanel && juce::exactlyEqual (NSWidth (panel.signInCode), 700.0));
+            [preview showPanel:panel.signInCode];
+            [preview layoutSubtreeIfNeeded];
+            expect (NSContainsRect (preview.bounds, clip.frame) && juce::exactlyEqual (NSHeight (clip.bounds), 514.0));
+            [preview showWebsite];
+            [preview layoutSubtreeIfNeeded];
+            expect (NSEqualRects (browser.frame, preview.bounds));
+            beginTest ("Dynamic account navigation ignores the home feed, cross-site links and unrelated profile areas");
+            options.website.libraryPage.clear();
+            page (@"/login", @"<a href='/sets/77'>Recommendation</a><a href='/unrelated'>我的歌单</a>"
+                  "<div class=profile><a href='https://elsewhere.example/a'>我的音乐</a></div>");
+            auto publicHome = inspect ("/login", show);
+            expect (publicHome.libraryLink.isEmpty() && publicHome.entries.empty());
+            page (@"/login", @"<div class=profile><a href='/u/me'>我的歌单</a></div>");
+            expect (inspect ("/login", show).libraryLink == "/u/me");
+            options.website.libraryPage = "/me/created";
+            beginTest ("Only a personal feed's next-page control advances, retaining repeated songs and disabling the last page");
+            page (@"/me/tracks", @"<ul><li><a href='/song/A'>One</a></li></ul>"
+                  "<button class=next onclick='document.body.innerHTML=0'>Next track</button>"
+                  "<div class=pages><span class=current>1</span><button class=next onclick='this.disabled=true;"
+                  "document.querySelector(&quot;.current&quot;).innerText=2;document.querySelector(&quot;ul&quot;).innerHTML+=document.querySelector(&quot;ul&quot;).innerHTML'>›</button></div>");
+            const auto firstBatch = inspect ("/me/tracks");
+            expect (firstBatch.hasNext && firstBatch.pageNumber == "1" && ! firstBatch.advanced);
+            expect (inspect ("/me/tracks", PlaylistWebsite::Step::advance).advanced);
+            const auto secondBatch = inspect ("/me/tracks");
+            expect (! secondBatch.hasNext && secondBatch.pageNumber == "2" && secondBatch.entries.size() == 1
+                    && secondBatch.entries.front().tracks == juce::StringArray { "A", "A" });
+            beginTest ("Only the requested personal page supplies songs, preserving MID case, order and separate occurrences");
             page (@"/me/tracks", @"<div class='account'><img width=12 height=12></div>"
                    "<ul><li><a href='/song/Aa'>A</a><a href='/song/Aa'>A</a></li>"
                    "<li><a href='/song/Bb'>B</a></li><li><a href='/song/Aa'>A</a></li></ul>"
@@ -162,8 +228,15 @@ public:
                    "<li data-playlist-id='set_b'><h3>Studio</h3></li><li data-user-id='12'>Account</li></ul>"
                    "<a rel='next' href='/me/created?p=2'>More</a>");
             const auto paged = inspect ("/me/created");
-            expect (paged.incomplete && paged.entries.size() == 2 && paged.entries.front().id == "set_a"
+            expect (paged.hasNext && !paged.incomplete && paged.entries.size() == 2 && paged.entries.front().id == "set_a"
                     && paged.entries.front().name == "Songs" && paged.entries.back().id == "set_b");
+            beginTest ("Visible lazy images and CSS covers keep only their public HTTPS paths");
+            page (@"/me/created", @"<meta http-equiv='Content-Security-Policy' content=\"img-src 'none'\">"
+                  "<ul class=collection><li data-id='a'><img width=48 height=48 data-src='//art.example/a.jpg?size=48'>My mix</li>"
+                  "<li data-id='b' style='background-image:url(https://art.example/b.jpg#crop)'>Road</li></ul>");
+            const auto covers = inspect ("/me/created");
+            expect (covers.entries.size() == 2 && covers.entries[0].previewArtworkUrl == "https://art.example/a.jpg"
+                    && covers.entries[1].previewArtworkUrl == "https://art.example/b.jpg");
         }
         else
         {
@@ -196,6 +269,12 @@ public:
             expect (state.collections && ! state.collections->items.empty()
                     && state.collections->items.front().artworkUrl == "https://art.example/set.jpg");
         PlayerMusicSources reopened (player, store, runtime, credentials);
+        if (live.isEmpty())
+        {
+            const auto& savedWeb = reopened.view().configuration.importedSources.front().providers.at (provider).account.website;
+            expect (savedWeb.loginPanelClass == "box" && savedWeb.loginButtonClass == "open" && savedWeb.scanButtonClass == "scan"
+                    && savedWeb.libraryLinkClass == "profile" && savedWeb.paginationClass == "pages");
+        }
         reopened.accountPlaylists (id, provider);
         const auto& view = reopened.view();
         if (! view.collections || view.collections->items.size() != received->value().size()) { expect (false); return; }

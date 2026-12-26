@@ -48,7 +48,9 @@ Library → Playlists → Play history 按时间倒序显示最近 500 次播放
 
 ### 网站账号
 
-在 **Online** 选择 **… → Account → Sign in**，核对网站后在平台页面完成登录。支持自动加载的来源会打开个人歌单，有些来源另有收藏、喜欢或每日推荐。重启 Moonwake 后可直接打开已保存的目录。点击刷新图标读取网站当前内容，平台登录过期时按提示重新登录。
+在 **Online → My playlists** 选择 **Sign in**，核对窗口顶部的服务地址。支持扫码的来源会在 Moonwake 内显示官方登录面板。按网站提示选择登录方式，用手机 App 扫码并确认。部分网站会另开授权窗口，请核对窗口顶部的网址。Moonwake 会自动读取个人目录，并在网站提供下一页时继续同步。部分来源还提供收藏、喜欢或每日推荐。二维码过期时点 **Refresh code** 或 **Restart sign-in**，需要其他登录方式时点 **Open website** 查看完整页面。
+
+重启 Moonwake 后可直接打开已保存的目录。选择 **Refresh my playlists** 更新列表，平台登录过期时按提示重新登录。
 
 **… → Account → Browse website** 可补充网页上展示的列表，打开目标页面后点 **Add playlists from page**，可继续翻页添加，最后点 **Done**。已添加的歌单按 ID 去重。普通歌单通过目录接口读取曲目，受平台可见范围限制。喜欢及日推等网页曲目列表只包含上次读取时展示的条目。
 

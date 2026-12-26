@@ -294,12 +294,17 @@ MusicSourceJobResult<ImportedMusicSource> MusicSourceRuntime::inspect (const juc
                     }
                     return true;
                 };
-                if (! fields || fields->getProperties().size() != 11
+                if (! fields || fields->getProperties().size() != 16
                     || ! readString ("page", web.page) || ! readString ("idPrefix", web.idPrefix)
                     || ! readString ("listClass", web.listClass) || ! readString ("loginClass", web.loginClass)
                     || ! readString ("libraryPage", web.libraryPage) || ! readString ("dailyPage", web.dailyPage)
                     || ! readString ("likedPage", web.likedPage) || ! readString ("savedPage", web.savedPage)
                     || ! readString ("idFormat", web.idFormat)
+                    || ! readString ("loginButtonClass", web.loginButtonClass)
+                    || ! readString ("scanButtonClass", web.scanButtonClass)
+                    || ! readString ("loginPanelClass", web.loginPanelClass)
+                    || ! readString ("libraryLinkClass", web.libraryLinkClass)
+                    || ! readString ("paginationClass", web.paginationClass)
                     || ! readRoutes (value["routes"], web.routes) || ! readRoutes (value["trackRoutes"], web.trackRoutes))
                     return fail<ImportedMusicSource> ("Invalid playlist website.");
                 if (! web.trackRoutes.isEmpty() && ! descriptor.actions.contains ("details"))

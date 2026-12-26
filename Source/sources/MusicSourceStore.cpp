@@ -78,7 +78,8 @@ bool MusicSourceAccount::isValid() const
         || (website.idPrefix.isNotEmpty() && ! TrackSource::isValidIdentifier (website.idPrefix))) return false;
     for (const auto& page : { website.libraryPage, website.dailyPage, website.likedPage, website.savedPage })
         if (page.isNotEmpty() && ! path (page)) return false;
-    for (const auto& cssClass : { website.listClass, website.loginClass })
+    for (const auto& cssClass : { website.listClass, website.loginClass, website.loginButtonClass, website.scanButtonClass,
+                                  website.loginPanelClass, website.libraryLinkClass, website.paginationClass })
         if (cssClass.length() > 64 || ! cssClass.containsOnly (wordChars)) return false;
     if (website.profileID.isNotEmpty())
     {
@@ -113,7 +114,7 @@ bool MusicSourceAccount::isValid() const
 namespace
 {
 constexpr int schemaVersion = 3, accountSchemaVersion = 4, adapterSchemaVersion = 5, websiteSchemaVersion = 6,
-              websiteLibrarySchemaVersion = 7, capabilitiesSchemaVersion = 8;
+              websiteLibrarySchemaVersion = 7, capabilitiesSchemaVersion = 8, websitePanelSchemaVersion = 9;
 constexpr int maxConfigBytes = 2 * 1024 * 1024;
 
 int optionalAttributes (const juce::XmlElement& element, std::initializer_list<const char*> names)
@@ -198,7 +199,7 @@ juce::Result MusicSourceStore::load (MusicSourceConfiguration& configuration) co
     const auto content = file.loadFileAsString();
     const auto root = content.contains ("<!DOCTYPE") ? nullptr : juce::XmlDocument::parse (content);
     if (root == nullptr || ! root->hasTagName ("MusicSources")
-        || (root->getIntAttribute ("version") < 1 || root->getIntAttribute ("version") > capabilitiesSchemaVersion))
+        || (root->getIntAttribute ("version") < 1 || root->getIntAttribute ("version") > websitePanelSchemaVersion))
         return juce::Result::fail ("Unsupported music source configuration.");
 
     MusicSourceConfiguration restored;
@@ -273,10 +274,13 @@ juce::Result MusicSourceStore::load (MusicSourceConfiguration& configuration) co
                     if (root->getIntAttribute ("version") >= websiteSchemaVersion && field->hasTagName ("Website"))
                     {
                         const bool extended = root->getIntAttribute ("version") >= websiteLibrarySchemaVersion;
+                        const auto panels = root->getIntAttribute ("version") >= websitePanelSchemaVersion
+                            ? optionalAttributes (*field, { "loginButtonClass", "scanButtonClass", "loginPanelClass",
+                                                            "libraryLinkClass", "paginationClass" }) : 0;
                         const auto extra = extended ? optionalAttributes (*field, { "libraryPage", "dailyPage", "likedPage", "savedPage",
                                                                                    "idFormat", "loginClass", "trackRoutes", "profileID" }) : 0;
                         if (descriptor.account.serviceUrl.isNotEmpty()
-                            || field->getNumAttributes() != 4 + int (field->hasAttribute ("listClass")) + extra + int (declared)
+                            || field->getNumAttributes() != 4 + int (field->hasAttribute ("listClass")) + extra + panels + int (declared)
                             || field->getStringAttribute ("serviceUrl").isEmpty() || field->getStringAttribute ("page").isEmpty()
                             || ! field->hasAttribute ("idPrefix") || ! field->hasAttribute ("routes"))
                             return juce::Result::fail ("Invalid playlist website.");
@@ -292,6 +296,11 @@ juce::Result MusicSourceStore::load (MusicSourceConfiguration& configuration) co
                         web.savedPage = field->getStringAttribute ("savedPage");
                         web.idFormat = field->getStringAttribute ("idFormat");
                         web.loginClass = field->getStringAttribute ("loginClass");
+                        web.loginButtonClass = field->getStringAttribute ("loginButtonClass");
+                        web.scanButtonClass = field->getStringAttribute ("scanButtonClass");
+                        web.loginPanelClass = field->getStringAttribute ("loginPanelClass");
+                        web.libraryLinkClass = field->getStringAttribute ("libraryLinkClass");
+                        web.paginationClass = field->getStringAttribute ("paginationClass");
                         web.profileID = field->getStringAttribute ("profileID");
                         web.trackRoutes = juce::StringArray::fromTokens (field->getStringAttribute ("trackRoutes"), "|", {});
                         for (const auto* row : field->getChildIterator())
@@ -421,6 +430,14 @@ juce::Result MusicSourceStore::save (const MusicSourceConfiguration& configurati
                 if (web.savedPage.isNotEmpty()) website->setAttribute ("savedPage", web.savedPage);
                 if (web.idFormat.isNotEmpty()) website->setAttribute ("idFormat", web.idFormat);
                 if (web.loginClass.isNotEmpty()) website->setAttribute ("loginClass", web.loginClass);
+                if (web.loginButtonClass.isNotEmpty() || web.scanButtonClass.isNotEmpty() || web.loginPanelClass.isNotEmpty()
+                    || web.libraryLinkClass.isNotEmpty() || web.paginationClass.isNotEmpty())
+                    root.setAttribute ("version", websitePanelSchemaVersion);
+                if (web.loginButtonClass.isNotEmpty()) website->setAttribute ("loginButtonClass", web.loginButtonClass);
+                if (web.scanButtonClass.isNotEmpty()) website->setAttribute ("scanButtonClass", web.scanButtonClass);
+                if (web.loginPanelClass.isNotEmpty()) website->setAttribute ("loginPanelClass", web.loginPanelClass);
+                if (web.libraryLinkClass.isNotEmpty()) website->setAttribute ("libraryLinkClass", web.libraryLinkClass);
+                if (web.paginationClass.isNotEmpty()) website->setAttribute ("paginationClass", web.paginationClass);
                 if (web.profileID.isNotEmpty()) website->setAttribute ("profileID", web.profileID);
                 if (! web.trackRoutes.isEmpty()) website->setAttribute ("trackRoutes", web.trackRoutes.joinIntoString ("|"));
                 for (const auto& item : web.saved)

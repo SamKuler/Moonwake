@@ -28,22 +28,36 @@ namespace
 {
 NSString* native (const juce::String& value) { return [NSString stringWithUTF8String:value.toRawUTF8()]; }
 
-// Only inspect rendered playlist links after a user action. The extension supplies
-// literal path prefixes and an optional list class, never executable code.
+// The extension supplies path prefixes and class names. All interactions with the
+// visible site are owned by the host and run in WebKit's isolated client world.
 constexpr auto reader = R"JS(
 if (location.origin !== new URL(origin).origin) return {}
 const found = new Map()
 const visible = el => !!el && el.getClientRects().length > 0
     && el.ownerDocument.defaultView.getComputedStyle(el).visibility === 'visible'
 function cover(row) {
-    const img = row?.querySelector('img')
-    if (!visible(img)) return ''
-    try {
-        const url = new URL(img.currentSrc || img.src)
-        if (url.protocol !== 'https:' || url.username || url.password || url.port) return ''
-        const path = url.origin + url.pathname
-        return path.length <= 2048 ? path : ''
-    } catch { return '' }
+    if (!visible(row)) return ''
+    function publicPath(raw) {
+        if (!raw) return ''
+        try {
+            const url = new URL(raw, row.ownerDocument.baseURI)
+            if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.port) return ''
+            const path = 'https://' + url.hostname + url.pathname
+            return path.length <= 2048 ? path : ''
+        } catch { return '' }
+    }
+    for (const img of row.querySelectorAll('img')) {
+        if (!visible(img)) continue
+        const path = publicPath(img.dataset.src) || publicPath(img.dataset.original) || publicPath(img.currentSrc || img.src)
+        if (path) return path
+    }
+    for (const el of [row, ...row.querySelectorAll('[style], [class*="cover"]')]) {
+        if (!visible(el)) continue
+        const bg = el.ownerDocument.defaultView.getComputedStyle(el).backgroundImage
+        const path = publicPath(/^url\(["']?([^"']+)["']?\)$/.exec(bg)?.[1])
+        if (path) return path
+    }
+    return ''
 }
 function add(id, name, category = '', tracks = [], artwork = '') {
     if (!id || !name) return
@@ -78,11 +92,77 @@ for (const f of document.querySelectorAll('iframe')) {
     if (d && d.location.origin === location.origin) docs.push(d)
 }
 docs.push(document)
+const byClass = (doc, name) => name ? Array.from(doc.getElementsByClassName(name)) : []
+function exposed(el) {
+    if (!visible(el)) return false
+    const r = el.getBoundingClientRect()
+    const top = el.ownerDocument.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+    return !!top && el.contains(top)
+}
+function reveal(name, label) {
+    for (const group of byClass(document, name)) {
+        for (const el of [group, ...group.querySelectorAll('span,a,button,[role="button"]')]) {
+            const link = el.closest('a[href]')
+            if (!exposed(el) || !label.test(el.innerText?.trim() || '') || el.closest('form') ||
+                el.querySelector('input,textarea,select') || (link && link.origin !== location.origin)) continue
+            el.click()
+            return true
+        }
+    }
+    return false
+}
+if (libraryLinkClass && onPage(new URL(location.href), loginPage)) {
+    for (const group of byClass(document, libraryLinkClass)) {
+        for (const a of group.querySelectorAll('a[href]')) {
+            if (!visible(a) || !/^(我的音乐|我的歌单|个人主页|我的主页|My Music|My playlists)$/i.test(a.innerText.trim() || a.title)) continue
+            const url = new URL(a.href)
+            if (url.origin === location.origin && !url.username && !url.password && !url.search &&
+                !url.hash && /^\/[A-Za-z0-9_/-]{1,255}$/.test(url.pathname) && url.pathname !== location.pathname)
+                return {libraryLink:url.pathname}
+        }
+    }
+}
+if (loginPanelClass && onPage(new URL(location.href), loginPage)) {
+    for (const panel of byClass(document, loginPanelClass)) {
+        if (!exposed(panel) || !/登录|扫码|微信|sign in/i.test(panel.innerText)) continue
+        const r = panel.getBoundingClientRect()
+        if (r.width >= 150 && r.height >= 120 && r.width <= 900 && r.height <= 700)
+            return {loginPanel:true,code:{x:r.left,y:r.top,width:r.width,height:r.height}}
+    }
+    if (presentLogin && !globalThis.mwScanOpened)
+        globalThis.mwScanOpened = reveal(scanButtonClass, /^(扫码登录(更安全)?|二维码登录|Scan QR code)$/i)
+    if (presentLogin && !globalThis.mwLoginOpened && !globalThis.mwScanOpened)
+        globalThis.mwLoginOpened = reveal(loginButtonClass, /^(登\s*录|Sign in|Log in)$/i)
+}
+// Keep the live sign-in challenge inside the provider's view. Only its position
+// crosses the WebKit boundary, including the offset of a same-origin frame.
+function signInCode() {
+    if (!onPage(new URL(location.href), loginPage)) return null
+    for (const doc of docs) {
+        const frame = doc.defaultView.frameElement?.getBoundingClientRect()
+        for (const canvas of doc.querySelectorAll('canvas')) {
+            if (!visible(canvas)) continue
+            const r = canvas.getBoundingClientRect()
+            if (r.width < 96 || r.width > 256 || Math.abs(r.width - r.height) > 1) continue
+            const scope = canvas.parentElement?.parentElement
+            if (!scope || !/扫码|扫一扫|扫描二维码|scan (?:the )?QR/i.test(scope.innerText)) continue
+            const x = r.left + (frame?.left || 0), y = r.top + (frame?.top || 0)
+            if (x >= 0 && y >= 0 && x + r.width <= innerWidth && y + r.height <= innerHeight)
+                return {x, y, width:r.width, height:r.height}
+        }
+    }
+    return null
+}
+const code = signInCode()
+if (code) return {code}
+// A provider with a user-specific library link must never import the home feed.
+if (libraryLinkClass && expected && !libraryPage) return {}
 const avatar = !!loginClass && docs.some(d => Array.from(d.getElementsByClassName(loginClass)).some(el =>
     visible(el) && (el.tagName === 'IMG' || Array.from(el.querySelectorAll('img')).some(visible)
         || d.defaultView.getComputedStyle(el).backgroundImage !== 'none')))
 let inLibrary = false
 let incomplete = false
+let next, pageNumber = ''
 for (const doc of docs) {
     const url = new URL(doc.location.href)
     const current = match(url, routes)
@@ -144,22 +224,47 @@ for (const doc of docs) {
         }
         if (songPage || current || (expected && hasList)) continue
         const id = match(target, routes)
-        if (id) add(prefix + id, a.title || a.innerText || a.querySelector('img')?.alt, category, [], cover(a))
+        if (id) add(prefix + id, a.title || a.innerText || a.querySelector('img')?.alt, category, [], cover(a) || cover(a.closest('li,[role="listitem"]')))
     }
     if (tracks.length > 10000) { incomplete = true; continue }
     if (daily || liked) {
-        if (tracks.length) add(daily ? 'web.daily' : 'web.liked', daily ? 'Daily picks' : 'Liked songs', daily ? 'Daily picks' : 'Liked', tracks)
+        if (tracks.length) add(daily ? 'web.daily' : 'web.liked', daily ? 'Daily picks' : 'Liked songs', daily ? 'Daily picks' : 'Liked',
+            tracks, cover(seenRows.values().next().value))
     } else if (current && !expected) {
         const main = doc.querySelector('main,[role="main"]') || doc
         const heading = Array.from(main.querySelectorAll('h1,[role="heading"][aria-level="1"]')).find(visible)
             || Array.from(main.querySelectorAll('h2,[role="heading"]')).find(visible)
         add(prefix + current, heading?.innerText || doc.title)
     }
-    const pagination = '[rel~="next"],[aria-label="Next page" i],.next,:is(nav,[role="navigation"],[class*="pagin"]) :is([class$="_next"],[class$="-next"])'
-    if (found.size >= 1000 || (expected && Array.from(doc.querySelectorAll(pagination)).some(el =>
-        visible(el) && !el.matches(':disabled,[aria-disabled=true],.disabled')))) incomplete = true
+    if (found.size >= 1000) incomplete = true
+    if (!expected || !found.size) continue
+    const groupsNav = [...byClass(doc, paginationClass), ...doc.querySelectorAll('nav,[role="navigation"],[class*="pagin"],[class*="page_nav"]')]
+    for (const nav of groupsNav) {
+        const currentPage = nav.querySelector('[aria-current=page],.current,.active,.current_page')
+        if (visible(currentPage) && /^\d+$/.test(currentPage.innerText.trim())) {
+            pageNumber = currentPage.innerText.trim()
+            break
+        }
+    }
+    const candidates = [...doc.querySelectorAll('[rel~="next"],[aria-label="Next page" i],[aria-label="下一页"],.next'),
+        ...groupsNav.flatMap(nav => [...nav.querySelectorAll('a,button,[role="button"]')])]
+    for (const el of candidates) {
+        if (!visible(el) || el.matches(':disabled,[aria-disabled=true],.disabled,[class*="disable"]')) continue
+        const inNav = groupsNav.find(nav => nav.contains(el))
+        const title = el.getAttribute('aria-label') || el.title || el.innerText?.trim() || ''
+        if (!el.matches('[rel~="next"]') && !/^(下一页|Next( page)?)[>›»]?$/i.test(title) &&
+            !(inNav && el.matches('.next,[class$="_next"],[class$="-next"]'))) continue
+        if (el.closest('form') || !el.matches('a,button,[role="button"]') ||
+            (el.href && el.origin !== location.origin && !/^javascript:(;|void\(0\);?)$/i.test(el.href))) {
+            incomplete = true
+            continue
+        }
+        next = el
+        break
+    }
 }
-return {entries:Array.from(found.values()), avatar, inLibrary, incomplete}
+if (advance && next) { next.click(); return {advanced:true} }
+return {entries:Array.from(found.values()), avatar, inLibrary, incomplete, hasNext:!!next, pageNumber}
 )JS";
 
 NSArray<NSString*>* strings (const juce::StringArray& values)
@@ -171,14 +276,18 @@ NSArray<NSString*>* strings (const juce::StringArray& values)
 }
 
 void PlaylistWebsite::inspect (WKWebView* view, const MusicSourceAccount& account, const juce::String& expectedPath,
-                               std::function<void (Page)> completion)
+                               std::function<void (Page)> completion, Step action)
 {
     const auto& web = account.website;
     NSDictionary* args = @{ @"routes":strings (web.routes), @"trackRoutes":strings (web.trackRoutes),
         @"prefix":native (web.idPrefix), @"wordIDs":@(web.idFormat == "alphanumeric"), @"origin":native (account.serviceUrl),
         @"listClass":native (web.listClass), @"loginClass":native (web.loginClass), @"libraryPage":native (web.libraryPage),
         @"dailyPage":native (web.dailyPage), @"savedPage":native (web.savedPage), @"likedPage":native (web.likedPage),
-        @"expected":native (expectedPath) };
+        @"loginPage":native (web.page), @"expected":native (expectedPath),
+        @"loginPanelClass":native (web.loginPanelClass), @"loginButtonClass":native (web.loginButtonClass),
+        @"scanButtonClass":native (web.scanButtonClass), @"libraryLinkClass":native (web.libraryLinkClass),
+        @"paginationClass":native (web.paginationClass), @"presentLogin":@(action == Step::presentLogin),
+        @"advance":@(action == Step::advance) };
     [view callAsyncJavaScript:native (juce::String::fromUTF8 (reader)) arguments:args
                       inFrame:nil inContentWorld:WKContentWorld.defaultClientWorld
             completionHandler:^(id result, NSError* error)
@@ -186,7 +295,15 @@ void PlaylistWebsite::inspect (WKWebView* view, const MusicSourceAccount& accoun
         Page page;
         if (! error && [result isKindOfClass:NSDictionary.class])
         {
+            if (NSDictionary* code = result[@"code"]; [code isKindOfClass:NSDictionary.class])
+                page.signInCode = NSMakeRect ([code[@"x"] doubleValue], [code[@"y"] doubleValue],
+                                              [code[@"width"] doubleValue], [code[@"height"] doubleValue]);
             page.avatar = [result[@"avatar"] boolValue];
+            page.loginPanel = [result[@"loginPanel"] boolValue];
+            page.hasNext = [result[@"hasNext"] boolValue];
+            page.advanced = [result[@"advanced"] boolValue];
+            if (NSString* number = result[@"pageNumber"]) page.pageNumber = juce::String::fromUTF8 (number.UTF8String);
+            if (NSString* path = result[@"libraryLink"]) page.libraryLink = juce::String::fromUTF8 (path.UTF8String);
             page.inLibrary = [result[@"inLibrary"] boolValue];
             page.incomplete = [result[@"incomplete"] boolValue];
             for (NSDictionary* entry in result[@"entries"])
@@ -210,16 +327,161 @@ void PlaylistWebsite::readPage (WKWebView* view, const MusicSourceAccount& accou
     inspect (view, account, {}, [receive = std::move (completion)] (Page page) { receive (std::move (page.entries)); });
 }
 
+// A viewport onto the site's own sign-in control. The same WebKit instance
+// continues through approval, library sync and the optional full-page view.
+@implementation MWWebsiteLoginView
+{
+    NSView* viewport;
+    NSProgressIndicator* spinner;
+    NSTextField* heading;
+    NSRect code;
+}
+- (instancetype)initWithBrowser:(WKWebView*)view
+{
+    self = [super initWithFrame:NSZeroRect];
+    if (!self) return nil;
+    _browser = view;
+    _compact = YES;
+    viewport = [NSView new];
+    viewport.clipsToBounds = YES;
+    [viewport addSubview:view];
+    [self addSubview:viewport];
+    spinner = [NSProgressIndicator new];
+    spinner.style = NSProgressIndicatorStyleSpinning;
+    spinner.displayedWhenStopped = NO;
+    [self addSubview:spinner];
+    heading = [NSTextField labelWithString:@"Scan to sign in"];
+    heading.font = [NSFont preferredFontForTextStyle:NSFontTextStyleTitle2 options:@{}];
+    heading.alignment = NSTextAlignmentCenter;
+    [self addSubview:heading];
+    [self showCode:NSZeroRect];
+    return self;
+}
+- (void)showCode:(NSRect)rect
+{
+    if (! _compact) return;
+    code = rect;
+    heading.hidden = NSIsEmptyRect (code);
+    if (NSIsEmptyRect (code)) [spinner startAnimation:nil];
+    else [spinner stopAnimation:nil];
+    self.needsLayout = YES;
+}
+- (void)showWebsite
+{
+    _compact = NO;
+    [spinner stopAnimation:nil];
+    heading.hidden = YES;
+    self.needsLayout = YES;
+}
+- (void)showPanel:(NSRect)rect
+{
+    [self showCode:rect];
+    heading.hidden = YES;
+}
+- (void)layout
+{
+    [super layout];
+    if (! _compact)
+    {
+        viewport.frame = self.bounds;
+        viewport.bounds = self.bounds;
+        _browser.frame = viewport.bounds;
+        return;
+    }
+    const auto cx = NSMidX (self.bounds), cy = NSMidY (self.bounds);
+    spinner.frame = NSMakeRect (cx - 16, cy - 16, 32, 32);
+    const auto region = heading.hidden ? NSIntegralRect (code) : NSIntegralRect (NSInsetRect (code, -12, -12));
+    const auto titleSpace = ! heading.hidden && self.bounds.size.height >= region.size.height + 54 ? 48.0 : 0.0;
+    heading.frame = NSMakeRect (0, cy + (region.size.height + titleSpace) / 2 - 32, self.bounds.size.width, titleSpace > 0 ? 32 : 0);
+    const auto scale = NSIsEmptyRect (region) ? 1.0 : std::min ({ 1.0, NSWidth (self.bounds) / NSWidth (region),
+                                                               NSHeight (self.bounds) / NSHeight (region) });
+    const auto w = NSWidth (region) * scale, h = NSHeight (region) * scale;
+    viewport.frame = NSMakeRect (std::round (cx - w / 2), std::round (cy - (h + titleSpace) / 2), w, h);
+    viewport.bounds = NSMakeRect (0, 0, NSWidth (region), NSHeight (region));
+    // WebKit reports top-left CSS coordinates. Keep a desktop viewport at 1:1.
+    _browser.frame = NSMakeRect (-NSMinX (region), NSMaxY (region) - 760, 1100, 760);
+}
+@end
+
+// The provider may open a separate sign-in window from a user gesture. Keep
+// WebKit's opener intact and never run the playlist reader in this window.
+@interface MWWebsiteSignInWindow : NSPanel <WKNavigationDelegate, WKUIDelegate>
+@property (nonatomic, readonly) WKWebView* page;
+- (instancetype)initWithConfiguration:(WKWebViewConfiguration*)config owner:(NSWindow*)owner;
+@end
+
+@implementation MWWebsiteSignInWindow
+{
+    NSTextField* address;
+}
+- (instancetype)initWithConfiguration:(WKWebViewConfiguration*)config owner:(NSWindow*)owner
+{
+    const auto size = owner.contentView.bounds.size;
+    self = [super initWithContentRect:NSMakeRect (0, 0, std::min (size.width - 32, 840.0), std::min (size.height - 60, 620.0))
+        styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];
+    if (!self) return nil;
+    _page = [[WKWebView alloc] initWithFrame:NSZeroRect configuration:config];
+    _page.navigationDelegate = self;
+    _page.UIDelegate = self;
+    address = [NSTextField labelWithString:@"Loading…"];
+    address.lineBreakMode = NSLineBreakByTruncatingMiddle;
+    auto* cancel = [NSButton buttonWithTitle:@"Close" target:self action:@selector(dismissSignIn:)];
+    cancel.keyEquivalent = @"\033";
+    auto* bar = [NSStackView stackViewWithViews:@[address, cancel]];
+    bar.edgeInsets = NSEdgeInsetsMake (0, 12, 0, 12);
+    [address setContentHuggingPriority:NSLayoutPriorityDefaultLow forOrientation:NSLayoutConstraintOrientationHorizontal];
+    NSView* content = self.contentView;
+    if (!content) return nil;
+    for (NSView* item in @[bar, _page])
+    {
+        item.translatesAutoresizingMaskIntoConstraints = NO;
+        [content addSubview:item];
+    }
+    [NSLayoutConstraint activateConstraints:@[
+        [bar.topAnchor constraintEqualToAnchor:content.topAnchor],
+        [bar.leadingAnchor constraintEqualToAnchor:content.leadingAnchor],
+        [bar.trailingAnchor constraintEqualToAnchor:content.trailingAnchor],
+        [bar.heightAnchor constraintEqualToConstant:42],
+        [_page.topAnchor constraintEqualToAnchor:bar.bottomAnchor],
+        [_page.leadingAnchor constraintEqualToAnchor:content.leadingAnchor],
+        [_page.trailingAnchor constraintEqualToAnchor:content.trailingAnchor],
+        [_page.bottomAnchor constraintEqualToAnchor:content.bottomAnchor]
+    ]];
+    return self;
+}
+- (void)dismissSignIn:(id)sender { [self.sheetParent endSheet:self]; }
+- (void)webViewDidClose:(WKWebView*)view { [self dismissSignIn:nil]; }
+- (void)webView:(WKWebView*)view decidePolicyForNavigationAction:(WKNavigationAction*)action
+    decisionHandler:(void (^)(WKNavigationActionPolicy))decision
+{
+    NSURL* url = action.request.URL;
+    const bool secure = [url.scheme.lowercaseString isEqualToString:@"https"] && !url.user && !url.password;
+    decision (secure || [url.absoluteString isEqualToString:@"about:blank"]
+                  ? WKNavigationActionPolicyAllow : WKNavigationActionPolicyCancel);
+}
+- (void)webView:(WKWebView*)view didCommitNavigation:(WKNavigation*)navigation
+{
+    address.stringValue = view.URL.host ? view.URL.host : @"Loading…";
+}
+- (void)webView:(WKWebView*)view requestMediaCapturePermissionForOrigin:(WKSecurityOrigin*)origin
+    initiatedByFrame:(WKFrameInfo*)frame type:(WKMediaCaptureType)type decisionHandler:(void (^)(WKPermissionDecision))decision
+{
+    decision (WKPermissionDecisionDeny);
+}
+@end
+
 @interface MWPlaylistWebsite : NSObject <WKNavigationDelegate, WKUIDelegate>
 {
     MusicSourceAccount account;
     WebsitePlaylists::Items selection, previous;
     PlaylistWebsite::Mode mode;
-    juce::StringArray pages;
+    juce::StringArray pages, visited;
     int generation, step, waiting;
-    bool partial, retried;
+    bool partial, retried, advancing;
     NSPanel* sheet;
     WKWebView* browser;
+    MWWebsiteLoginView* login;
+    NSSize expandedSize;
     NSTextField* status;
     NSButton* add;
     NSButton* done;
@@ -239,13 +501,22 @@ void PlaylistWebsite::readPage (WKWebView* view, const MusicSourceAccount& accou
     account = settings;
     mode = operation;
     const auto& web = account.website;
-    if (web.libraryPage.isEmpty()) mode = PlaylistWebsite::Mode::browse;
+    if (web.libraryPage.isEmpty() && web.libraryLinkClass.isNotEmpty() && mode != PlaylistWebsite::Mode::browse)
+    {
+        mode = PlaylistWebsite::Mode::signIn;
+        pages.add (web.page);
+    }
+    else if (web.libraryPage.isEmpty()) mode = PlaylistWebsite::Mode::browse;
     else for (const auto& page : { web.libraryPage, web.savedPage, web.likedPage, web.dailyPage })
         if (page.isNotEmpty()) pages.addIfNotAlreadyThere (page);
     auto size = window.contentView.bounds.size;
     const auto width = std::min (1120.0, size.width - 40);
     const auto height = std::min (760.0, size.height - 66);
-    sheet = [[NSPanel alloc] initWithContentRect:NSMakeRect (0, 0, width, height)
+    expandedSize = NSMakeSize (width, height);
+    const bool compact = mode != PlaylistWebsite::Mode::browse &&
+        (web.loginPanelClass.isNotEmpty() || (web.loginClass.isNotEmpty() && web.page != web.libraryPage));
+    const auto sheetSize = compact ? NSMakeSize (std::min (width, 526.0), std::min (height, 438.0)) : expandedSize;
+    sheet = [[NSPanel alloc] initWithContentRect:NSMakeRect (0, 0, sheetSize.width, sheetSize.height)
         styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];
     sheet.title = native (juce::String::fromUTF8 ("My playlists   ·   ") + settings.serviceUrl);
     auto* config = [WKWebViewConfiguration new];
@@ -257,11 +528,14 @@ void PlaylistWebsite::readPage (WKWebView* view, const MusicSourceAccount& accou
             config.websiteDataStore = [WKWebsiteDataStore dataStoreForIdentifier:identifier];
         }
     config.mediaTypesRequiringUserActionForPlayback = WKAudiovisualMediaTypeAll;
+    config.preferences.javaScriptCanOpenWindowsAutomatically = NO;
     browser = [[WKWebView alloc] initWithFrame:NSZeroRect configuration:config];
     browser.navigationDelegate = self;
     browser.UIDelegate = self;
-    browser.pageZoom = std::min (1.0, width / 1140.0);
-    auto* content = [[MWPlaylistWebsiteView alloc] initWithFrame:sheet.contentView.bounds page:browser
+    if (compact) login = [[MWWebsiteLoginView alloc] initWithBrowser:browser];
+    else browser.pageZoom = std::min (1.0, width / 1140.0);
+    NSView* pageView = compact ? (NSView*)login : browser;
+    auto* content = [[MWPlaylistWebsiteView alloc] initWithFrame:sheet.contentView.bounds page:pageView
         origin:native (settings.serviceUrl) persistent:config.websiteDataStore.isPersistent target:self];
     sheet.contentView = content;
     [content applySkin:tokens dark:dark];
@@ -276,6 +550,16 @@ void PlaylistWebsite::readPage (WKWebView* view, const MusicSourceAccount& accou
         done.hidden = YES;
         status.stringValue = @"Sign in on the website. Your playlists will load automatically.";
     }
+    if (compact)
+    {
+        back.hidden = YES;
+        content.startPage.title = web.loginPanelClass.isEmpty() ? @"Refresh code" : @"Restart sign-in";
+        content.startPage.toolTip = @"Request a new sign-in code from the website";
+        content.startPage.hidden = YES;
+        add.title = @"Open website";
+        add.toolTip = @"Continue in the full sign-in page";
+        status.stringValue = @"Loading sign-in…";
+    }
     [content layoutSubtreeIfNeeded];
     [window beginSheet:sheet completionHandler:^(NSModalResponse response)
     {
@@ -285,6 +569,7 @@ void PlaylistWebsite::readPage (WKWebView* view, const MusicSourceAccount& accou
         self->browser.navigationDelegate = nil;
         self->browser.UIDelegate = nil;
         self->browser = nil;
+        self->login = nil;
         self->sheet = nil;
         completion (response == NSModalResponseOK ? std::move (self->selection) : WebsitePlaylists::Items {});
     }];
@@ -309,12 +594,40 @@ void PlaylistWebsite::readPage (WKWebView* view, const MusicSourceAccount& accou
 
 - (void)loadLibrary:(id)sender
 {
+    if (login.compact)
+    {
+        waiting = 0;
+        ((MWPlaylistWebsiteView*) sheet.contentView).startPage.hidden = YES;
+        [login showCode:NSZeroRect];
+        status.stringValue = @"Loading sign-in…";
+        if ([browser.URL.absoluteString isEqualToString:native (account.serviceUrl + account.website.page)])
+            [browser reload];
+        else [self loadPath:account.website.page];
+        return;
+    }
     [self browseManually];
     [self loadPath:account.website.page];
 }
 
+- (void)expandWebsite
+{
+    if (!login.compact) return;
+    [login showWebsite];
+    back.hidden = NO;
+    auto* startPage = ((MWPlaylistWebsiteView*) sheet.contentView).startPage;
+    startPage.hidden = NO;
+    startPage.title = @"Start page";
+    startPage.toolTip = @"Return to the website’s sign-in page";
+    browser.pageZoom = std::min (1.0, expandedSize.width / 1140.0);
+    [sheet setContentSize:expandedSize];
+    add.title = @"Browse manually";
+    add.toolTip = @"Select playlist pages yourself";
+    status.stringValue = @"Sign in to load your playlists automatically.";
+}
+
 - (void)browseManually
 {
+    [self expandWebsite];
     ++generation;
     mode = PlaylistWebsite::Mode::browse;
     add.title = @"Add playlists from page";
@@ -335,9 +648,19 @@ void PlaylistWebsite::readPage (WKWebView* view, const MusicSourceAccount& accou
     for (auto& item : received)
     {
         auto it = std::find_if (selection.begin(), selection.end(), [&] (const auto& other) { return item.id == other.id; });
-        if (it == selection.end()) { selection.push_back (std::move (item)); continue; }
+        if (it == selection.end())
+        {
+            if (selection.size() >= 1000) { partial = true; break; }
+            selection.push_back (std::move (item));
+            continue;
+        }
         if (item.previewArtworkUrl.isNotEmpty()) it->previewArtworkUrl = std::move (item.previewArtworkUrl);
-        if (! item.tracks.isEmpty() && it->tracks != item.tracks)
+        if (mode == PlaylistWebsite::Mode::refresh && ! item.tracks.isEmpty())
+        {
+            if (it->tracks.size() + item.tracks.size() > 10000) partial = true;
+            else it->tracks.addArray (item.tracks);
+        }
+        else if (! item.tracks.isEmpty() && it->tracks != item.tracks)
         {
             // When paging a list, append only new visible rows. Preserve duplicates within a single page.
             for (const auto& track : item.tracks) it->tracks.addIfNotAlreadyThere (track);
@@ -349,6 +672,7 @@ void PlaylistWebsite::readPage (WKWebView* view, const MusicSourceAccount& accou
 
 - (void)addPage:(id)sender
 {
+    if (login.compact) { [self expandWebsite]; return; }
     if (mode != PlaylistWebsite::Mode::browse)
     {
         [self browseManually];
@@ -373,7 +697,10 @@ void PlaylistWebsite::readPage (WKWebView* view, const MusicSourceAccount& accou
 
 - (void)nextPage
 {
+    [login showCode:NSZeroRect];
     previous.clear();
+    visited.clear();
+    advancing = false;
     waiting = 0;
     if (step >= pages.size())
     {
@@ -394,31 +721,82 @@ void PlaylistWebsite::readPage (WKWebView* view, const MusicSourceAccount& accou
 
 - (void)checkLibrary
 {
-    if (! sheet || mode == PlaylistWebsite::Mode::browse) return;
+    if (! sheet || sheet.attachedSheet || mode == PlaylistWebsite::Mode::browse) return;
     const auto ticket = generation;
     __weak MWPlaylistWebsite* weakSelf = self;
     dispatch_after (dispatch_time (DISPATCH_TIME_NOW, 550 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^
     {
         MWPlaylistWebsite* owner = weakSelf;
-        if (! owner || ! owner->sheet || owner->generation != ticket || ! owner->browser) return;
+        if (! owner || ! owner->sheet || owner->sheet.attachedSheet || owner->generation != ticket || ! owner->browser) return;
         const auto target = owner->pages[owner->step];
+        const auto action = owner->advancing ? PlaylistWebsite::Step::advance :
+            owner->mode == PlaylistWebsite::Mode::signIn && owner->login.compact
+                ? PlaylistWebsite::Step::presentLogin : PlaylistWebsite::Step::read;
         PlaylistWebsite::inspect (owner->browser, owner->account, target, [owner, ticket] (PlaylistWebsite::Page page)
         {
             if (! owner->sheet || owner->generation != ticket) return;
             [owner acceptPage:std::move (page)];
-        });
+        }, action);
     });
 }
 
 - (void)acceptPage:(PlaylistWebsite::Page)page
 {
+    if (advancing)
+    {
+        advancing = false;
+        if (page.advanced) { [self checkLibrary]; return; }
+        partial = true;
+        ++step;
+        [self nextPage];
+        return;
+    }
     if (mode == PlaylistWebsite::Mode::signIn)
     {
-        if (! page.avatar && (! page.inLibrary || page.entries.empty()))
+        auto* startPage = ((MWPlaylistWebsiteView*) sheet.contentView).startPage;
+        if (login.compact && ! NSIsEmptyRect (page.signInCode))
         {
+            waiting = 0;
+            if (page.loginPanel)
+            {
+                const auto rect = NSIntegralRect (page.signInCode);
+                const auto desired = NSMakeSize (std::min (expandedSize.width, std::max (526.0, NSWidth (rect) + 24)),
+                                                  std::min (expandedSize.height, std::max (438.0, NSHeight (rect) + 116)));
+                if (! NSEqualSizes (sheet.contentView.bounds.size, desired)) [sheet setContentSize:desired];
+                [login showPanel:rect];
+            }
+            else [login showCode:page.signInCode];
+            startPage.hidden = NO;
+            status.stringValue = page.loginPanel ? @"Sign in here to sync your playlists."
+                                                  : @"Scan with your music app and confirm on your phone.";
             [self checkLibrary];
             return;
         }
+        if (page.libraryLink.isNotEmpty())
+        {
+            account.website.libraryPage = page.libraryLink;
+            pages.set (0, page.libraryLink);
+        }
+        else if (! page.avatar && (! page.inLibrary || page.entries.empty()))
+        {
+            if (login.compact && ! startPage.hidden)
+            {
+                [login showCode:NSZeroRect];
+                status.stringValue = @"Confirm on your phone to continue.";
+                if (account.website.libraryLinkClass.isNotEmpty() && ++waiting >= 16)
+                {
+                    [self browseManually];
+                    status.stringValue = @"Open your personal playlists to add them from the website.";
+                    return;
+                }
+            }
+            else if (login.compact && ++waiting >= 12) [self expandWebsite];
+            [self checkLibrary];
+            return;
+        }
+        [login showCode:NSZeroRect];
+        if (login.compact) startPage.hidden = YES;
+        waiting = 0;
         mode = PlaylistWebsite::Mode::refresh;
         if (! page.inLibrary)
         {
@@ -431,9 +809,35 @@ void PlaylistWebsite::readPage (WKWebView* view, const MusicSourceAccount& accou
     {
         if (page.entries == previous)
         {
+            juce::MemoryOutputStream identity;
+            identity.writeString (page.pageNumber);
+            for (const auto& item : page.entries)
+            {
+                identity.writeString (item.id);
+                for (const auto& track : item.tracks) identity.writeString (track);
+            }
+            const auto key = juce::SHA256 (identity.getMemoryBlock()).toHexString();
+            if (visited.contains (key))
+            {
+                if (waiting < 12) { [self checkLibrary]; return; }
+                partial = true;
+                ++step;
+                [self nextPage];
+                return;
+            }
+            visited.add (key);
             [self merge:std::move (page.entries)];
-            // Pagination in one section must not suppress the later sections.
             partial = partial || page.incomplete;
+            if (page.hasNext && ! page.incomplete && visited.size() < 200 && selection.size() < 1000)
+            {
+                advancing = true;
+                waiting = 0;
+                previous.clear();
+                status.stringValue = [NSString stringWithFormat:@"Loading page %d…", visited.size() + 1];
+                [self checkLibrary];
+                return;
+            }
+            if (page.hasNext) partial = true;
             ++step;
             [self nextPage];
             return;
@@ -455,12 +859,29 @@ void PlaylistWebsite::readPage (WKWebView* view, const MusicSourceAccount& accou
             [self loadPath:account.website.page];
             return;
         }
-        if (! page.inLibrary || ! previous.empty()) partial = true;
+        if (! page.inLibrary || ! previous.empty() || ! visited.isEmpty() || page.incomplete) partial = true;
         ++step;
         [self nextPage];
         return;
     }
     [self checkLibrary];
+}
+
+- (WKWebView*)webView:(WKWebView*)view createWebViewWithConfiguration:(WKWebViewConfiguration*)configuration
+    forNavigationAction:(WKNavigationAction*)action windowFeatures:(WKWindowFeatures*)features
+{
+    if (!sheet || sheet.attachedSheet || mode != PlaylistWebsite::Mode::signIn || !action.sourceFrame.mainFrame
+        || !login.compact || account.website.loginPanelClass.isEmpty()) return nil;
+    ++generation;
+    auto* panel = [[MWWebsiteSignInWindow alloc] initWithConfiguration:configuration owner:sheet.sheetParent];
+    [sheet beginSheet:panel completionHandler:^(NSModalResponse)
+    {
+        [panel.page stopLoading];
+        self->waiting = 0;
+        ++self->generation;
+        [self checkLibrary];
+    }];
+    return panel.page;
 }
 
 - (void)webView:(WKWebView*)view decidePolicyForNavigationAction:(WKNavigationAction*)action
@@ -477,6 +898,13 @@ void PlaylistWebsite::readPage (WKWebView* view, const MusicSourceAccount& accou
     }
     const bool trusted = secure && SourceHttp::sameOrigin (juce::URL::createWithoutParsing (account.serviceUrl),
         juce::URL::createWithoutParsing (juce::String::fromUTF8 (url.absoluteString.UTF8String).upToFirstOccurrenceOf ("#", false, false)));
+    if (!action.targetFrame && action.sourceFrame.mainFrame && mode == PlaylistWebsite::Mode::signIn
+        && login.compact && account.website.loginPanelClass.isNotEmpty()
+        && (secure || [url.absoluteString isEqualToString:@"about:blank"]))
+    {
+        decision (WKNavigationActionPolicyAllow);
+        return;
+    }
     if (! trusted)
     {
         decision (WKNavigationActionPolicyCancel);
@@ -492,7 +920,12 @@ void PlaylistWebsite::readPage (WKWebView* view, const MusicSourceAccount& accou
     decision (WKNavigationActionPolicyAllow);
 }
 
-- (void)webView:(WKWebView*)view didStartProvisionalNavigation:(WKNavigation*)navigation { ++generation; add.enabled = NO; }
+- (void)webView:(WKWebView*)view didStartProvisionalNavigation:(WKNavigation*)navigation
+{
+    ++generation;
+    advancing = false;
+    add.enabled = NO;
+}
 - (void)webView:(WKWebView*)view didFinishNavigation:(WKNavigation*)navigation
 {
     ++generation;
@@ -546,6 +979,8 @@ NSFont* websiteFont (const SkinFontValue* font, CGFloat size)
     NSLayoutConstraint* toolbarHeight;
     NSLayoutConstraint* footerHeight;
 }
+
+- (NSButton*)startPage { return library; }
 
 - (instancetype)initWithFrame:(NSRect)frame page:(NSView*)page origin:(NSString*)origin
                    persistent:(BOOL)persistent target:(id)target
@@ -713,9 +1148,15 @@ void OnlineMusicPanel::openPlaylistWebsite (bool switchAccount, bool manual)
                 const auto* current = OnlineMusicCatalog::selected (safe->sources.view().configuration, key, false);
                 if (current && current->id == id && current->digest == digest && current->providers.at (key).account.website.profileID == oldID)
                 {
+                    const auto count = static_cast<int> (entries.size());
                     auto result = safe->sources.saveWebsitePlaylists (id, key, digest, std::move (entries), profile);
                     safe->refresh();
-                    if (result.wasOk()) return;
+                    if (result.wasOk())
+                    {
+                        if (safe && safe->onNotice)
+                            safe->onNotice ("Synced " + juce::String (count) + (count == 1 ? " playlist" : " playlists"));
+                        return;
+                    }
                 }
             }
             if (fresh) WebsiteSession::remove (profile, [] (juce::Result result)

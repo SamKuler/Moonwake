@@ -24,6 +24,7 @@ struct WebsitePlaylists
     juce::String libraryPage, idFormat, loginClass, profileID, dailyPage, likedPage, savedPage;
     juce::StringArray trackRoutes;
     Items saved;
+    juce::String loginButtonClass, scanButtonClass, loginPanelClass, libraryLinkClass, paginationClass;
     bool operator== (const WebsitePlaylists&) const = default;
 };
 

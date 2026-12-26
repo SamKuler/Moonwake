@@ -336,7 +336,7 @@ if (APPLE AND NOT MOONWAKE_IS_APPSTORE_BUILD)
         PROPERTIES COMPILE_FLAGS "-fobjc-arc")
     target_link_libraries(MoonwakeMediaSession PRIVATE "-framework AppKit")
 
-    set(moonwake_source_api_version "1.3.0")
+    set(moonwake_source_api_version "1.4.0")
     set_property(SOURCE Source/ui/HelpTopics.cpp Source/sources/SourceScriptBridge.mm APPEND PROPERTY
         COMPILE_DEFINITIONS MOONWAKE_SOURCE_API_VERSION="${moonwake_source_api_version}")
     set(guide_source "${CMAKE_CURRENT_SOURCE_DIR}/docs/music-source-api.md")
