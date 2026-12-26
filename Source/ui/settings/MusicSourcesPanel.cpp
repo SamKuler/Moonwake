@@ -1,11 +1,11 @@
 #include "MusicSourcesPanel.h"
+#include "i18n/TranslationManager.h"
 #include "ui/SkinMenu.h"
 #include "ui/SourcePanelActions.h"
 
 namespace
 {
 constexpr std::array<int, 6> cacheBudgetsMiB { 256, 512, 1024, 2048, 4096, 8192 };
-constexpr auto saveBeforeImport = "Save the connection to import.";
 using DownloadState = OfflineRecording::State;
 
 bool canRetry (const OfflineRecording& item)
@@ -18,14 +18,14 @@ juce::String offlineDetail (const OfflineRecording& item)
     switch (item.state)
     {
         case DownloadState::saved: return juce::File::descriptionOfSizeInBytes (item.bytes);
-        case DownloadState::queued: return "Queued";
+        case DownloadState::queued: return I18n::tr ("library.queued");
         case DownloadState::downloading:
             return item.bytes > 0 ? juce::String (juce::roundToInt (100.0 * static_cast<double> (item.received)
                                                     / static_cast<double> (item.bytes))) + "%"
-                                  : juce::String::fromUTF8 ("Starting…");
-        case DownloadState::cancelling: return juce::String::fromUTF8 ("Stopping…");
-        case DownloadState::cancelled: return item.received > 0 ? "Paused" : "Cancelled";
-        case DownloadState::failed: return "Failed";
+                                  : I18n::tr ("library.startingAction");
+        case DownloadState::cancelling: return I18n::tr ("library.stoppingAction");
+        case DownloadState::cancelled: return item.received > 0 ? I18n::tr ("library.paused") : I18n::tr ("library.cancelled");
+        case DownloadState::failed: return I18n::tr ("library.failed");
     }
     return {};
 }
@@ -50,13 +50,13 @@ void populate (juce::ComboBox& box, const juce::StringArray& names, int selected
 
 juce::String capabilityName (const juce::String& action)
 {
-    static const std::map<juce::String, juce::String> names {
-        { "resolve", "Playback" }, { "musicUrl", "Playback" }, { "details", "Tracks" },
-        { "album", "Albums" }, { "artist", "Artists" },
-        { "search", "Search" }, { "playlist", "Playlists" }, { "lyrics", "Lyrics" },
-        { "lyric", "Lyrics" }, { "artwork", "Cover artwork" }, { "pic", "Cover artwork" }
+    static const std::map<juce::String, const char*> names {
+        { "resolve", "library.playback" }, { "musicUrl", "library.playback" }, { "details", "library.tracks" },
+        { "album", "library.albums" }, { "artist", "library.artists" },
+        { "search", "library.search" }, { "playlist", "library.playlists" }, { "lyrics", "library.lyrics" },
+        { "lyric", "library.lyrics" }, { "artwork", "library.coverArtwork" }, { "pic", "library.coverArtwork" }
     };
-    if (const auto found = names.find (action); found != names.end()) return found->second;
+    if (const auto found = names.find (action); found != names.end()) return I18n::tr (found->second);
     return action.substring (0, 1).toUpperCase() + action.substring (1).replaceCharacters ("_-", "  ");
 }
 
@@ -65,7 +65,7 @@ juce::String summarise (const ImportedMusicSource& source)
     juce::StringArray summary, actions;
     if (source.version.isNotEmpty()) summary.add ("v" + source.version.trimCharactersAtStart ("vV"));
     summary.add (juce::String (static_cast<int> (source.providers.size()))
-                 + (source.providers.size() == 1 ? " provider" : " providers"));
+                 + (source.providers.size() == 1 ? I18n::tr ("library.providerSuffix") : I18n::tr ("library.providersSuffix")));
     for (const auto& [id, provider] : source.providers)
         for (const auto& action : provider.actions)
             actions.addIfNotAlreadyThere (capabilityName (action));
@@ -78,7 +78,7 @@ juce::StringArray describe (const ImportedMusicSource& source, bool reviewing)
     const auto separator = juce::String::fromUTF8 (" · ");
     juce::StringArray lines, identity;
     if (reviewing) lines.add (source.name);
-    if (reviewing && source.version.isNotEmpty()) identity.add ("Version " + source.version);
+    if (reviewing && source.version.isNotEmpty()) identity.add (I18n::tr ("library.versionPrefix") + source.version);
     if (source.author.isNotEmpty()) identity.add (source.author);
     if (! identity.isEmpty()) lines.add (identity.joinIntoString (separator));
     for (const auto& [id, provider] : source.providers)
@@ -92,30 +92,30 @@ juce::StringArray describe (const ImportedMusicSource& source, bool reviewing)
                         : action == "artist" || action == "album" || action == "details" ? details : media;
             group.addIfNotAlreadyThere (capabilityName (action));
         }
-        if (! browse.isEmpty()) lines.add ("Browse" + separator + browse.joinIntoString (", "));
-        if (! details.isEmpty()) lines.add ("Details" + separator + details.joinIntoString (", "));
+        if (! browse.isEmpty()) lines.add (I18n::tr ("library.browse") + separator + browse.joinIntoString (", "));
+        if (! details.isEmpty()) lines.add (I18n::tr ("library.details") + separator + details.joinIntoString (", "));
         if (! media.isEmpty())
         {
             if (browse.isEmpty() && details.isEmpty()) lines.set (lines.size() - 1, name + separator + media.joinIntoString (", "));
-            else lines.add ("Media" + separator + media.joinIntoString (", "));
+            else lines.add (I18n::tr ("library.media") + separator + media.joinIntoString (", "));
         }
-        if (! provider.qualities.isEmpty()) lines.add ("Quality" + separator + provider.qualities.joinIntoString (", "));
+        if (! provider.qualities.isEmpty()) lines.add (I18n::tr ("library.quality") + separator + provider.qualities.joinIntoString (", "));
        #if JUCE_MAC && ! MOONWAKE_DISTRIBUTION_APPSTORE
         if (provider.hasValidAccount (source.protocol))
         {
             const auto& account = provider.account;
-            lines.add ((account.usesWebsite() ? "Website (WebKit)" : "Account API") + separator + account.serviceUrl);
+            lines.add ((account.usesWebsite() ? I18n::tr ("library.websiteWebKit") : I18n::tr ("library.accountAPI")) + separator + account.serviceUrl);
             const auto& features = account.capabilities;
             const bool legacy = features.isEmpty();
-            juce::StringArray access { account.usesWebsite() ? "Sign in" : "QR sign-in" }, library { "Playlists" };
-            if (features.contains ("account")) access.add ("Profile");
-            access.add ("Disconnect");
-            if (features.contains ("liked") || (legacy && account.website.likedPage.isNotEmpty())) library.add ("Liked songs");
-            if (features.contains ("daily") || (legacy && account.website.dailyPage.isNotEmpty())) library.add ("Daily picks");
-            if (features.contains ("recommendations")) library.add ("Recommendations");
-            lines.add ("Account" + separator + access.joinIntoString (", "));
-            lines.add ("Library" + separator + library.joinIntoString (", "));
-            if (account.scope.isNotEmpty()) lines.add ("Requested access" + separator + account.scope);
+            juce::StringArray access { account.usesWebsite() ? I18n::tr ("library.signIn") : I18n::tr ("library.qrSignIn") }, library { I18n::tr ("library.playlists") };
+            if (features.contains ("account")) access.add (I18n::tr ("library.profile"));
+            access.add (I18n::tr ("library.disconnect"));
+            if (features.contains ("liked") || (legacy && account.website.likedPage.isNotEmpty())) library.add (I18n::tr ("library.likedSongs"));
+            if (features.contains ("daily") || (legacy && account.website.dailyPage.isNotEmpty())) library.add (I18n::tr ("library.dailyPicks"));
+            if (features.contains ("recommendations")) library.add (I18n::tr ("library.recommendations"));
+            lines.add (I18n::tr ("library.account") + separator + access.joinIntoString (", "));
+            lines.add (I18n::tr ("library.library") + separator + library.joinIntoString (", "));
+            if (account.scope.isNotEmpty()) lines.add (I18n::tr ("library.requestedAccess") + separator + account.scope);
         }
        #endif
     }
@@ -124,7 +124,7 @@ juce::StringArray describe (const ImportedMusicSource& source, bool reviewing)
 }
 
 MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& skin, MusicDirectoriesPanel& directories, OpenLink opener)
-    : sources (s), adapter (skin), localFolders (directories), openLink (std::move (opener)), items (skin, "Item", "Path", "Type")
+    : sources (s), adapter (skin), localFolders (directories), openLink (std::move (opener)), items (skin, I18n::tr ("library.item"), I18n::tr ("library.path"), I18n::tr ("library.type"))
 {
     addAndMakeVisible (scroll);
     addChildComponent (feedback);
@@ -137,33 +137,24 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
         if (! dynamic_cast<juce::Label*> (&c)) c.setExplicitFocusOrder (++order);
     };
     addControl (areaLabel); addControl (area);
-    label (areaLabel, "Music Sources"); area.setTitle ("Music Sources");
-    area.addItem ("Folders", folders);
+    area.addItem (I18n::tr ("library.folders"), folders);
     area.addItem ("WebDAV", webDav);
-    if (MusicSourceRuntime::available) area.addItem ("Extensions", extensions);
-    area.addItem ("Cache", cache);
+    if (MusicSourceRuntime::available) area.addItem (I18n::tr ("library.extensions"), extensions);
+    area.addItem (I18n::tr ("library.cache"), cache);
     area.setSelectedId (folders, juce::dontSendNotification);
     form.addChildComponent (folderContent);
-    folderContent.setTitle ("Local music folders");
     localFolders.addTo (folderContent);
     for (size_t i = 0; i < navigation.size(); ++i)
     {
         auto& tab = navigation[i];
         tab.setRadioGroupId (1); tab.setClickingTogglesState (true);
-        tab.setButtonText (area.getItemText (static_cast<int> (i)));
-        tab.setTitle (tab.getButtonText() + " settings");
         tab.setToggleState (i == 0, juce::dontSendNotification);
         tab.onClick = [this, i] { area.setSelectedItemIndex (static_cast<int> (i), juce::sendNotificationSync); };
         addControl (tab);
     }
     addControl (connectionLabel); addControl (connections); addControl (connectionActions);
-    label (connectionLabel, "Connection"); connections.setTitle ("Saved WebDAV connection");
-    const juce::StringArray names { "Name", "Server URL", "Root path", "User", "Password" };
     for (size_t i = 0; i < fields.size(); ++i)
     {
-        const auto& fieldName = names[static_cast<int> (i)];
-        label (fieldLabels[i], i < 2 ? fieldName + " (required)" : fieldName);
-        fields[i].setTitle (fieldName);
         addControl (fieldLabels[i]); addControl (fields[i]);
         fields[i].onTextChange = [this]
         {
@@ -172,12 +163,7 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
             refresh();
         };
     }
-    fields[0].setDescription ("Required to save a connection.");
-    fields[1].setDescription ("Required to test, browse or save a connection.");
     fields[4].setPasswordCharacter (0x2022);
-    fields[4].setTooltip ("Leave blank to keep the saved password for this server and user.");
-    test.setTooltip ("Check the server and credentials before saving.");
-    list.setTooltip ("Browse folders before or after saving the connection.");
     for (auto* c : std::initializer_list<juce::Component*> { &test, &list, &save, &directory, &up, &edit, &open, &add, &items,
         &budgetLabel, &cacheBudget, &usage, &measure, &clear, &cacheModeLabel, &cacheMode, &preloadLabel, &preloadCount, &preloadStatus,
         &playbackHeading, &storageHeading, &offlineHeading, &coverBudgetLabel, &coverBudget, &coverUsage, &coverDetail, &cleanCovers, &clearOnline }) addControl (*c);
@@ -186,31 +172,12 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
             &guide, &inspect, &accept, &dismiss, &providerLabel, &provider, &catalogueLabel, &catalogue, &playbackLabel,
             &playback, &qualityLabel, &quality, &lyricsLabel, &lyrics, &updateNotice, &homepage, &updateLink,
             &assignments, &candidate, &extensionSummary, &extensionDetails }) addControl (*c);
-    label (assignments, "Online Sources");
-    label (candidate, "Package to install");
-    status.setTitle ("Source task status"); progress.setTitle ("Source task progress");
     feedback.addAndMakeVisible (status); feedback.addAndMakeVisible (progress); feedback.addAndMakeVisible (cancel);
-    cancel.setTitle ("Cancel source task");
-    cancel.setTooltip ("Cancel the active source task");
     cancel.setExplicitFocusOrder (++order);
-    for (const auto& [l, box, name] : { std::tuple { &extensionLabel, &installed, "Installed extensions" },
-        { &providerLabel, &provider, "Provider" }, { &catalogueLabel, &catalogue, "Catalogue source" },
-        { &playbackLabel, &playback, "Playback source" }, { &qualityLabel, &quality, "Audio quality" },
-        { &lyricsLabel, &lyrics, "Lyrics source" }, { &budgetLabel, &cacheBudget, "Audio cache budget" },
-        { &cacheModeLabel, &cacheMode, "Current track caching" }, { &preloadLabel, &preloadCount, "Upcoming tracks" } })
-    { label (*l, name); box->setTitle (name); }
     cacheMode.setComponentID ("musicSources.cacheMode");
     preloadCount.setComponentID ("musicSources.preloadCount");
     preloadStatus.setComponentID ("musicSources.preloadStatus");
-    preloadStatus.setTitle ("Audio preload status");
-    cacheMode.setTooltip ("Cache the current recording in the background, or fetch audio as playback needs it.");
-    preloadCount.setTooltip ("Preload upcoming recordings in playback order, including shuffle and Play Next.");
-    provider.setTooltip ("Pair extensions that use the same track IDs.");
-    catalogue.setTooltip ("Find music and read playlists, album credits and track details.");
-    playback.setTooltip ("Get an audio link for the selected track. LX playback also needs catalogue details.");
     lyrics.setComponentID ("musicSources.lyricsSource");
-    lyrics.setTooltip ("Use an extension for this provider, or match recordings in LRCLIB.");
-    items.setTitle ("WebDAV directory");
     items.getViewport()->setScrollBarsShown (true, false);
     items.rowCount = [this]
     {
@@ -230,7 +197,7 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
             return SourceItemTable::Row { recording.title, recording.connection, detail, {}, tip };
         }
         const auto& e = displayedEntries[static_cast<size_t> (i)];
-        return SourceItemTable::Row { e.displayName, e.path, e.directory ? "Folder" : "File", {}, e.displayName + "\n" + e.path };
+        return SourceItemTable::Row { e.displayName, e.path, e.directory ? I18n::tr ("library.folder") : I18n::tr ("library.file"), {}, e.displayName + "\n" + e.path };
     };
     items.selectionChanged = [this]
     {
@@ -301,14 +268,8 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
     installed.onChange = [this]
     { if (! updating) { extensionId = extensionIds[installed.getSelectedItemIndex()]; refresh(); } };
     guide.setComponentID ("musicSources.extensionGuide");
-    guide.setTitle ("Music source developer guide");
-    guide.setTooltip ("Write a music source extension and save an offline example");
     guide.onClick = [this] { if (onOpenExtensionGuide) onOpenExtensionGuide(); };
-    inspect.setTitle ("Import extension");
-    inspect.setTooltip ("Import a JavaScript file for search, playback or lyrics.");
     inspect.onClick = [this] { chooseScript ({}); };
-    dismiss.setTitle ("Cancel extension review");
-    dismiss.setTooltip ("Discard this package and return to installed extensions.");
     dismiss.onClick = [this]
     {
         sources.discardInspected();
@@ -316,19 +277,9 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
         refresh();
     };
     extensionDetails.setComponentID ("musicSources.extensionDetails");
-    extensionDetails.setTitle ("Extension details");
     extensionDetails.setClickingTogglesState (true);
     extensionDetails.onClick = [this] { refresh(); };
     extensionActions.onClick = [this] { showExtensionActions(); };
-    for (const auto& [button, name] : { std::pair { &extensionActions, "Extension actions" },
-         { &connectionActions, "Connection actions" }, { &up, "Parent folder" }, { &measure, "Refresh cache usage" },
-         { &edit, "Edit connection" }, { &open, "Open folder" }, { &homepage, "Homepage" }, { &updateLink, "Update link" } })
-    {
-        button->setTitle (name);
-        button->setTooltip (name);
-    }
-    extensionActions.setTooltip ("Replace, roll back or remove this extension.\nAllow HTTP enables unencrypted traffic.");
-    extensionActions.setDescription ("Manage this extension and its network settings. Allow HTTP also applies to audio links.");
     accept.onClick = [this]
     {
         if (sources.acceptInspected (replacementId).wasOk())
@@ -338,9 +289,7 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
         }
         refresh();
     };
-    enabled.setTitle ("Enable extension");
     enabled.onClick = [this] { sources.setEnabled (extensionId, enabled.getToggleState()); refresh(); };
-    updateNotice.setTitle ("Source update");
     updateNotice.setReadOnly (true);
     updateNotice.setMultiLine (true, true);
     updateNotice.setCaretVisible (false);
@@ -376,23 +325,16 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
             sources.setAudioCacheBudget (static_cast<juce::int64> (cacheBudget.getSelectedId()) * 1024 * 1024);
         refresh();
     };
-    cacheMode.addItem ("Buffer as needed", 1);
-    cacheMode.addItem ("Cache entire track", 2);
+    cacheMode.addItem (I18n::tr ("library.bufferAsNeeded"), 1);
+    cacheMode.addItem (I18n::tr ("library.cacheEntireTrack"), 2);
     for (const int count : { 0, 1, 2, 3, 5 })
-        preloadCount.addItem (count == 0 ? "Off" : juce::String (count) + (count == 1 ? " track" : " tracks"), count + 1);
+        preloadCount.addItem (count == 0 ? I18n::tr ("library.off") : juce::String (count) + (count == 1 ? I18n::tr ("library.trackSuffix") : I18n::tr ("library.tracksSuffix")), count + 1);
     cacheMode.onChange = preloadCount.onChange = [this]
     {
         if (! updating) sources.setAudioCachePolicy (cacheMode.getSelectedId() == 2, preloadCount.getSelectedId() - 1);
     };
-    label (playbackHeading, "Playback");
-    label (storageHeading, "Storage");
-    label (offlineHeading, "Offline");
-    label (budgetLabel, "Audio cache limit");
-    label (coverBudgetLabel, "Online cover limit");
-    coverBudget.setTitle (coverBudgetLabel.getText());
     coverBudget.setComponentID ("musicSources.coverBudget");
-    coverBudget.setTooltip ("Remove older online covers above the limit. Covers download again on demand.");
-    coverBudget.addItem ("Unlimited", 1);
+    coverBudget.addItem (I18n::tr ("library.unlimited"), 1);
     for (const int mib : { 64, 128, 256, 512, 1024, 2048 })
         coverBudget.addItem (mib < 1024 ? juce::String (mib) + " MiB" : juce::String (mib / 1024) + " GiB", mib);
     coverBudget.onChange = [this]
@@ -404,18 +346,9 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
         refresh();
     };
     coverUsage.setComponentID ("musicSources.coverUsage");
-    coverUsage.setTitle ("Cover storage");
     coverDetail.setComponentID ("musicSources.coverDetail");
-    coverDetail.setTitle ("Cover cache details");
     cleanCovers.setComponentID ("musicSources.cleanCovers");
     clearOnline.setComponentID ("musicSources.clearOnline");
-    cleanCovers.setTitle (cleanCovers.getButtonText());
-    clearOnline.setTitle (clearOnline.getButtonText());
-    cleanCovers.setTooltip ("Keep covers used by your library, queue, playlists and saved sessions. Share identical PNG data.");
-    clearOnline.setTooltip ("Remove downloadable covers. The current cover, local artwork and offline recordings stay in place.");
-    clear.setTitle (clear.getButtonText());
-    clear.setTooltip ("Remove unused audio from the cache. Saved offline recordings stay available.");
-    measure.setTooltip ("Refresh audio and cover storage");
     cleanCovers.onClick = [this] { inspectCovers (ArtworkStore::Action::cleanUnused); };
     clearOnline.onClick = [this] { inspectCovers (ArtworkStore::Action::clearOnline); };
     measure.onClick = [this] { sources.inspectAudioCache(); inspectCovers (ArtworkStore::Action::measure); };
@@ -423,7 +356,121 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
     scroll.watchNestedViewports();
     progress.setPercentageDisplay (false);
     progress.setStyle (juce::ProgressBar::Style::circular);
-    refresh();
+    I18n::bind (*this, [this]
+    {
+        for (const auto& [control, caption] : std::initializer_list<std::pair<juce::Button*, juce::String>> {
+            { &cleanCovers, I18n::tr ("library.cleanUnusedCovers") },
+            { &clearOnline, I18n::tr ("library.clearOnlineCovers") },
+            { &extensionDetails, I18n::tr ("library.details") },
+            { &test, I18n::tr ("library.test") },
+            { &save, I18n::tr ("library.save") },
+            { &list, I18n::tr ("library.browse") },
+            { &connectionActions, I18n::tr ("library.actions") },
+            { &edit, I18n::tr ("library.editConnection") },
+            { &up, I18n::tr ("library.up") },
+            { &open, I18n::tr ("library.openFolder") },
+            { &add, I18n::tr ("library.importSelection") },
+            { &cancel, I18n::tr ("library.cancel") },
+            { &guide, I18n::tr ("library.developerGuide") },
+            { &inspect, I18n::tr ("library.importExtension") },
+            { &accept, I18n::tr ("library.install") },
+            { &dismiss, I18n::tr ("library.cancel") },
+            { &extensionActions, I18n::tr ("library.actions") },
+            { &homepage, I18n::tr ("library.homepage") },
+            { &updateLink, I18n::tr ("library.updateLink") },
+            { &clear, I18n::tr ("library.clearUnusedAudio") },
+            { &measure, I18n::tr ("library.refreshUsage") },
+            { &enabled, I18n::tr ("library.enable") } })
+        {
+            control->setName (caption);
+            control->setButtonText (caption);
+        }
+        label (areaLabel, I18n::tr ("library.musicSources")); area.setTitle (I18n::tr ("library.musicSources"));
+        folderContent.setTitle (I18n::tr ("library.localMusicFolders"));
+        label (connectionLabel, I18n::tr ("library.connection")); connections.setTitle (I18n::tr ("library.savedWebDAVConnection"));
+        const juce::StringArray names { I18n::tr ("library.name"), I18n::tr ("library.serverURL"), I18n::tr ("library.rootPath"), I18n::tr ("library.user"), I18n::tr ("library.password") };
+        for (size_t i = 0; i < fields.size(); ++i)
+        {
+            const auto& fieldName = names[static_cast<int> (i)];
+            label (fieldLabels[i], i < 2 ? I18n::format ("library.requiredField", {{ "field", fieldName }}) : fieldName);
+            fields[i].setTitle (fieldName);
+        }
+        fields[0].setDescription (I18n::tr ("library.requiredToSaveAConnectionMessage"));
+        fields[1].setDescription (I18n::tr ("library.connectionRequirements"));
+        fields[4].setTooltip (I18n::tr ("library.keepPasswordHint"));
+        test.setTooltip (I18n::tr ("library.connectionTestHint"));
+        list.setTooltip (I18n::tr ("library.webDavBrowseHint"));
+        label (assignments, I18n::tr ("library.onlineSources"));
+        label (candidate, I18n::tr ("library.packageToInstall"));
+        status.setTitle (I18n::tr ("library.sourceTaskStatus")); progress.setTitle (I18n::tr ("library.sourceTaskProgress"));
+        cancel.setTitle (I18n::tr ("library.cancelSourceTask"));
+        cancel.setTooltip (I18n::tr ("library.cancelTheActiveSourceTask"));
+        for (const auto& [l, box, name] : { std::tuple { &extensionLabel, &installed, I18n::tr ("library.installedExtensions") },
+            { &providerLabel, &provider, I18n::tr ("library.provider") }, { &catalogueLabel, &catalogue, I18n::tr ("library.catalogueSource") },
+            { &playbackLabel, &playback, I18n::tr ("library.playbackSource") }, { &qualityLabel, &quality, I18n::tr ("library.audioQuality") },
+            { &lyricsLabel, &lyrics, I18n::tr ("library.lyricsSource") }, { &budgetLabel, &cacheBudget, I18n::tr ("library.audioCacheBudget") },
+            { &cacheModeLabel, &cacheMode, I18n::tr ("library.currentTrackCaching") }, { &preloadLabel, &preloadCount, I18n::tr ("library.upcomingTracks") } })
+        { label (*l, name); box->setTitle (name); }
+        preloadStatus.setTitle (I18n::tr ("library.audioPreloadStatus"));
+        cacheMode.setTooltip (I18n::tr ("library.cacheModeHint"));
+        preloadCount.setTooltip (I18n::tr ("library.preloadOrderHint"));
+        provider.setTooltip (I18n::tr ("library.sourcePairingHint"));
+        catalogue.setTooltip (I18n::tr ("library.catalogueHint"));
+        playback.setTooltip (I18n::tr ("library.playbackSourceHint"));
+        lyrics.setTooltip (I18n::tr ("library.lyricsSourceHint"));
+        items.setTitle (I18n::tr ("library.webdavDirectory"));
+        guide.setTitle (I18n::tr ("library.musicSourceDeveloperGuide"));
+        guide.setTooltip (I18n::tr ("library.writeAMusicSourceExtensionAndSaveAn"));
+        inspect.setTitle (I18n::tr ("library.importExtension"));
+        inspect.setTooltip (I18n::tr ("library.importExtensionHint"));
+        dismiss.setTitle (I18n::tr ("library.cancelExtensionReview"));
+        dismiss.setTooltip (I18n::tr ("library.discardPackageHint"));
+        extensionDetails.setTitle (I18n::tr ("library.extensionDetails"));
+        for (const auto& [button, name] : { std::pair { &extensionActions, I18n::tr ("library.extensionActions") },
+             { &connectionActions, I18n::tr ("library.connectionActions") }, { &up, I18n::tr ("library.parentFolder") }, { &measure, I18n::tr ("library.refreshCacheUsage") },
+             { &edit, I18n::tr ("library.editConnection") }, { &open, I18n::tr ("library.openFolder") }, { &homepage, I18n::tr ("library.homepage") }, { &updateLink, I18n::tr ("library.updateLink") } })
+        {
+            button->setTitle (name);
+            button->setTooltip (name);
+        }
+        extensionActions.setTooltip (I18n::tr ("library.extensionActionsHint"));
+        extensionActions.setDescription (I18n::tr ("library.extensionNetworkHint"));
+        enabled.setTitle (I18n::tr ("library.enableExtension"));
+        updateNotice.setTitle (I18n::tr ("library.sourceUpdate"));
+        label (playbackHeading, I18n::tr ("library.playback"));
+        label (storageHeading, I18n::tr ("library.storage"));
+        label (offlineHeading, I18n::tr ("library.offline"));
+        label (budgetLabel, I18n::tr ("library.audioCacheLimit"));
+        label (coverBudgetLabel, I18n::tr ("library.onlineCoverLimit"));
+        coverBudget.setTitle (coverBudgetLabel.getText());
+        coverBudget.setTooltip (I18n::tr ("library.coverLimitHint"));
+        coverUsage.setTitle (I18n::tr ("library.coverStorage"));
+        coverDetail.setTitle (I18n::tr ("library.coverCacheDetails"));
+        cleanCovers.setTitle (cleanCovers.getButtonText());
+        clearOnline.setTitle (clearOnline.getButtonText());
+        cleanCovers.setTooltip (I18n::tr ("library.unusedCoversHint"));
+        clearOnline.setTooltip (I18n::tr ("library.clearCoversHint"));
+        clear.setTitle (clear.getButtonText());
+        clear.setTooltip (I18n::tr ("library.clearAudioHint"));
+        measure.setTooltip (I18n::tr ("library.refreshAudioAndCoverStorage"));
+        const auto selectedArea = area.getSelectedId();
+        area.changeItemText (folders, I18n::tr ("library.folders"));
+        if (MusicSourceRuntime::available) area.changeItemText (extensions, I18n::tr ("library.extensions"));
+        area.changeItemText (cache, I18n::tr ("library.cache"));
+        area.setSelectedId (selectedArea, juce::dontSendNotification);
+        for (size_t i = 0; i < navigation.size(); ++i)
+        {
+            auto& tab = navigation[i];
+            tab.setButtonText (area.getItemText (static_cast<int> (i)));
+            tab.setTitle (I18n::format ("library.settingsFor", {{ "target", tab.getButtonText() }}));
+        }
+        cacheMode.changeItemText (1, I18n::tr ("library.bufferAsNeeded"));
+        cacheMode.changeItemText (2, I18n::tr ("library.cacheEntireTrack"));
+        for (const int count : { 0, 1, 2, 3, 5 })
+            preloadCount.changeItemText (count + 1, count == 0 ? I18n::tr ("library.off") : juce::String (count) + (count == 1 ? I18n::tr ("library.trackSuffix") : I18n::tr ("library.tracksSuffix")));
+        coverBudget.changeItemText (1, I18n::tr ("library.unlimited"));
+        refresh();
+    });
     startTimer (500);
 }
 void MusicSourcesPanel::timerCallback()
@@ -577,7 +624,7 @@ void MusicSourcesPanel::filesDropped (const juce::StringArray& files, int, int)
 
 void MusicSourcesPanel::chooseScript (juce::String replaceId)
 {
-    chooser = std::make_unique<juce::FileChooser> ("Inspect a music source extension", juce::File {}, "*.js");
+    chooser = std::make_unique<juce::FileChooser> (I18n::tr ("library.inspectAMusicSourceExtension"), juce::File {}, "*.js");
     chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
         [safe = juce::Component::SafePointer<MusicSourcesPanel> (this), replaceId] (const auto& fc)
         {
@@ -628,15 +675,15 @@ juce::PopupMenu MusicSourcesPanel::createExtensionActionsMenu()
             safe->refresh();
         }
     };
-    menu.addItem (juce::PopupMenu::Item (juce::String::fromUTF8 ("Replace extension…")).setID (1)
+    menu.addItem (juce::PopupMenu::Item (I18n::tr ("library.replaceExtensionAction")).setID (1)
         .setAction ([invoke] { invoke (1); }));
-    menu.addItem (juce::PopupMenu::Item ("Roll back extension").setID (2).setEnabled (selected->rollbackDigest.isNotEmpty())
+    menu.addItem (juce::PopupMenu::Item (I18n::tr ("library.rollBackExtension")).setID (2).setEnabled (selected->rollbackDigest.isNotEmpty())
         .setAction ([invoke] { invoke (2); }));
     menu.addSeparator();
-    menu.addItem (juce::PopupMenu::Item ("Allow HTTP").setID (4).setTicked (selected->allowInsecureHttp)
+    menu.addItem (juce::PopupMenu::Item (I18n::tr ("library.allowHTTP")).setID (4).setTicked (selected->allowInsecureHttp)
         .setAction ([invoke] { invoke (4); }));
     menu.addSeparator();
-    menu.addItem (juce::PopupMenu::Item (juce::String::fromUTF8 ("Remove extension…")).setID (3)
+    menu.addItem (juce::PopupMenu::Item (I18n::tr ("library.removeExtensionAction")).setID (3)
         .setAction ([invoke] { invoke (3); }));
     return menu;
 }
@@ -644,9 +691,9 @@ juce::PopupMenu MusicSourcesPanel::createExtensionActionsMenu()
 void MusicSourcesPanel::confirmRemoval (bool connection)
 {
     juce::PopupMenu menu;
-    menu.addSectionHeader (connection ? "Saved settings for this connection will be removed."
-                                      : "Removing an extension also clears its sign-in data.");
-    menu.addItem (1, "Remove " + (connection ? connections.getText() : installed.getText()));
+    menu.addSectionHeader (connection ? I18n::tr ("library.removeConnectionWarning")
+                                      : I18n::tr ("library.extensionRemovalWarning"));
+    menu.addItem (1, I18n::tr ("library.removePrefix") + (connection ? connections.getText() : installed.getText()));
     SkinMenu::show (std::move (menu), juce::PopupMenu::Options().withTargetComponent (connection ? &connectionActions : &extensionActions),
         [safe = juce::Component::SafePointer<MusicSourcesPanel> (this), id = connection ? connectionId : extensionId, connection] (int result)
         {
@@ -671,8 +718,8 @@ void MusicSourcesPanel::inspectCovers (ArtworkStore::Action action)
     cleanCovers.setEnabled (false);
     clearOnline.setEnabled (false);
     coverBudget.setEnabled (false);
-    label (coverUsage, juce::String::fromUTF8 (action == ArtworkStore::Action::measure
-        ? "Checking covers…" : "Cleaning covers…"));
+    label (coverUsage, (action == ArtworkStore::Action::measure
+        ? I18n::tr ("library.checkingCoversAction") : I18n::tr ("library.cleaningCoversAction")));
     label (coverDetail, {});
     sources.inspectArtworkCache (action, [safe = juce::Component::SafePointer<MusicSourcesPanel> (this), action]
         (ArtworkStore::Usage result)
@@ -682,13 +729,13 @@ void MusicSourcesPanel::inspectCovers (ArtworkStore::Action action)
         if (action != ArtworkStore::Action::measure && safe->onArtworkCacheCleaned)
             safe->onArtworkCacheCleaned();
         const auto separator = juce::String::fromUTF8 (" · ");
-        auto summary = juce::String (result.count) + (result.count == 1 ? " cover" : " covers")
+        auto summary = juce::String (result.count) + (result.count == 1 ? I18n::tr ("library.coverSuffix") : I18n::tr ("library.coversSuffix"))
             + separator + juce::File::descriptionOfSizeInBytes (result.bytes);
         if (action != ArtworkStore::Action::measure)
-            summary += separator + juce::File::descriptionOfSizeInBytes (result.freed) + " freed";
+            summary += separator + juce::File::descriptionOfSizeInBytes (result.freed) + I18n::tr ("library.freedSuffix");
         label (safe->coverUsage, summary);
         label (safe->coverDetail, result.error.isNotEmpty() ? result.error : juce::String (result.unused)
-            + " unused" + separator + juce::File::descriptionOfSizeInBytes (result.onlineBytes) + " online");
+            + I18n::tr ("library.unusedSuffix") + separator + juce::File::descriptionOfSizeInBytes (result.onlineBytes) + I18n::tr ("library.onlineSuffix"));
         safe->cleanCovers.setEnabled (result.error.isEmpty() && result.count > 0);
         safe->clearOnline.setEnabled (result.error.isEmpty() && result.online > 0);
         safe->coverBudget.setEnabled (! safe->sources.view().busy);
@@ -705,7 +752,7 @@ void MusicSourcesPanel::updatePreferences()
             if (! providerIds.contains (id)) { providerIds.add (id); providerNames.add (p.name); }
     if (! providerIds.contains (providerId)) providerId = providerIds[0];
     populate (provider, providerNames, providerIds.indexOf (providerId));
-    juce::StringArray names, players, lyricNames { "Automatic", "LRCLIB" };
+    juce::StringArray names, players, lyricNames { I18n::tr ("library.automatic"), "LRCLIB" };
     lyricsIds = { juce::String {}, MusicSourcePreference::lrclib };
     catalogIds.clear(); playbackIds.clear();
     for (const auto& s : config.importedSources)
@@ -716,23 +763,23 @@ void MusicSourcesPanel::updatePreferences()
     }
     const auto* cat = OnlineMusicCatalog::selected (config, providerId, false);
     const auto* play = OnlineMusicCatalog::selected (config, providerId, true);
-    juce::String pairing = "Online Sources";
-    if (cat && ! play) pairing += juce::String::fromUTF8 (" · Playback requires a source with Resolve.");
-    else if (play && ! cat) pairing += juce::String::fromUTF8 (" · Browsing requires a catalogue for this provider.");
+    juce::String pairing = I18n::tr ("library.onlineSources");
+    if (cat && ! play) pairing += I18n::tr ("library.resolveRequired");
+    else if (play && ! cat) pairing += I18n::tr ("library.providerNeedsCatalogue");
     else if (play && cat && play->protocol == MusicSourceProtocol::lxDesktop
              && ! OnlineMusicCatalog::supports (*cat, providerId, "details"))
-        pairing += juce::String::fromUTF8 (" · LX playback requires catalogue Details.");
+        pairing += I18n::tr ("library.sourceNeedsLxDetails");
     label (assignments, pairing);
     populate (catalogue, names, cat ? catalogIds.indexOf (cat->id) : -1);
-    catalogue.setTextWhenNothingSelected (names.isEmpty() ? "No catalogue extension" : "Choose catalogue");
+    catalogue.setTextWhenNothingSelected (names.isEmpty() ? I18n::tr ("library.noCatalogueExtension") : I18n::tr ("library.chooseCatalogue"));
     populate (playback, players, play ? playbackIds.indexOf (play->id) : -1);
-    playback.setTextWhenNothingSelected (players.isEmpty() ? "No playback extension" : "Choose playback source");
+    playback.setTextWhenNothingSelected (players.isEmpty() ? I18n::tr ("library.noPlaybackExtension") : I18n::tr ("library.choosePlaybackSource"));
     auto qualities = play ? play->providers.at (providerId).qualities : juce::StringArray {};
-    qualities.insert (0, "Source default");
+    qualities.insert (0, I18n::tr ("library.sourceDefault"));
     const auto pref = config.preferences.find (providerId);
     const auto lyricId = pref != config.preferences.end() ? pref->second.lyrics : juce::String {};
     populate (lyrics, lyricNames, lyricsIds.indexOf (lyricId));
-    lyrics.setTextWhenNothingSelected ("Source unavailable (using LRCLIB)");
+    lyrics.setTextWhenNothingSelected (I18n::tr ("library.sourceUnavailableUsingLRCLIB"));
     const auto q = pref != config.preferences.end() ? pref->second.quality : juce::String {};
     populate (quality, qualities, juce::jmax (0, qualities.indexOf (q)));
     catalogue.setEnabled (! names.isEmpty()); playback.setEnabled (! players.isEmpty()); quality.setEnabled (qualities.size() > 1);
@@ -821,23 +868,23 @@ void MusicSourcesPanel::refreshContent()
                                juce::dontSendNotification);
     coverBudget.setTextWhenNothingSelected (juce::File::descriptionOfSizeInBytes (config.artworkCacheBudget));
     connectionIds.clear(); connectionIds.add ({});
-    juce::StringArray names { "New connection" };
+    juce::StringArray names { I18n::tr ("library.newConnection") };
     for (const auto& c : config.webDavConnections) { names.add (c.name); connectionIds.add (c.id); }
     populate (connections, names, connectionIds.indexOf (connectionId));
-    label (connectionLabel, config.webDavConnections.empty() ? "New connection" : "Connection");
+    label (connectionLabel, config.webDavConnections.empty() ? I18n::tr ("library.newConnection") : I18n::tr ("library.connection"));
     const bool hasServer = fields[1].getText().trim().isNotEmpty();
     const bool canSave = hasServer && fields[0].getText().trim().isNotEmpty();
     test.setEnabled (! v.busy && hasServer); list.setEnabled (! v.busy && hasServer);
     save.setEnabled (! v.busy && canSave);
-    save.setTooltip (canSave ? "Save the connection to browse and import music." : "Enter a Name and Server URL to save.");
+    save.setTooltip (canSave ? I18n::tr ("library.saveToBrowseHint") : I18n::tr ("library.enterANameAndServerURLToSaveMessage"));
     extensionIds.clear(); names.clear();
     for (const auto& s : config.importedSources) { names.add (s.name); extensionIds.add (s.id); }
     populate (installed, names, extensionIds.indexOf (extensionId));
-    installed.setTextWhenNothingSelected ("No imported extensions");
+    installed.setTextWhenNothingSelected (I18n::tr ("library.noImportedExtensions"));
     auto* source = extension();
     enabled.setToggleState (source && source->enabled, juce::dontSendNotification);
-    enabled.setButtonText (enabled.getToggleState() ? "Enabled" : "Enable");
-    enabled.setTooltip (enabled.getToggleState() ? "Disable this extension" : "Enable this extension");
+    enabled.setButtonText (enabled.getToggleState() ? I18n::tr ("library.enabled") : I18n::tr ("library.enable"));
+    enabled.setTooltip (enabled.getToggleState() ? I18n::tr ("library.disableThisExtension") : I18n::tr ("library.enableThisExtension"));
     enabled.setEnabled (source && ! v.busy);
     extensionActions.setEnabled (source && ! v.busy && ! v.inspected);
     inspect.setEnabled (! v.busy);
@@ -845,7 +892,7 @@ void MusicSourcesPanel::refreshContent()
     dismiss.setEnabled (! v.busy);
     const bool expanded = extensionDetails.getToggleState();
     label (extensionSummary, source ? summarise (*source) : juce::String {});
-    extensionDetails.setTooltip (expanded ? "Hide extension details" : "Show providers, capabilities and audio quality");
+    extensionDetails.setTooltip (expanded ? I18n::tr ("library.hideExtensionDetails") : I18n::tr ("library.extensionDetailsHint"));
     JuceSkinAdapter::setButtonMark (extensionDetails, expanded ? JuceSkinAdapter::ButtonMark::hideSection
                                                               : JuceSkinAdapter::ButtonMark::showSection);
     auto* detail = v.inspected ? &*v.inspected : expanded ? source : nullptr;
@@ -857,11 +904,11 @@ void MusicSourcesPanel::refreshContent()
             const auto& website = entry.second.account.website;
             return website.profileID.isNotEmpty() || ! website.saved.empty();
         }))
-        lines.insert (0, "Update signs you out of My playlists.");
+        lines.insert (0, I18n::tr ("library.updateSignsYouOutOfMyPlaylistsMessage"));
    #endif
     if (MusicSourceRuntime::available && ! source && ! v.inspected && displayedArea == extensions)
-        lines = { "Import a trusted .js file to browse playlists, find lyrics or play music.",
-                  "Save an offline example from Developer guide to get started." };
+        lines = { I18n::tr ("library.trustedExtensionHint"),
+                  I18n::tr ("library.offlineExampleHint") };
     const auto log = detail ? detail->updateLog : juce::String {};
     if (updateNotice.getText() != log) updateNotice.setText (log, false);
     homepage.setTooltip (detail ? detail->homepage : juce::String {});
@@ -872,8 +919,8 @@ void MusicSourcesPanel::refreshContent()
         if (i == metadata.size()) form.addAndMakeVisible (metadata.add (std::make_unique<juce::Label>()));
         label (*metadata[i], lines[i]);
     }
-    candidate.setText (replacementId.isEmpty() ? "Review extension" : "Review replacement", juce::dontSendNotification);
-    accept.setButtonText (replacementId.isEmpty() ? "Install" : "Install replacement");
+    candidate.setText (replacementId.isEmpty() ? I18n::tr ("library.reviewExtension") : I18n::tr ("library.reviewReplacement"), juce::dontSendNotification);
+    accept.setButtonText (replacementId.isEmpty() ? I18n::tr ("library.install") : I18n::tr ("library.installReplacement"));
     updatePreferences();
     const bool isCache = displayedArea == cache;
     if (isCache)
@@ -884,28 +931,28 @@ void MusicSourcesPanel::refreshContent()
         displayedOffline.insert (displayedOffline.end(), v.offlineRecordings.begin(), v.offlineRecordings.end());
         const auto next = std::find_if (displayedOffline.begin(), displayedOffline.end(),
             [&] (const auto& item) { return item.key == selected && (item.state == DownloadState::saved) == saved; });
-        items.setTitle ("WebDAV downloads and offline recordings");
-        items.getHeader().setColumnName (1, "Recording");
-        items.getHeader().setColumnName (2, "Connection");
-        items.getHeader().setColumnName (3, "Status");
+        items.setTitle (I18n::tr ("library.webdavDownloadsAndOfflineRecordings"));
+        items.getHeader().setColumnName (1, I18n::tr ("library.recording"));
+        items.getHeader().setColumnName (2, I18n::tr ("library.connection"));
+        items.getHeader().setColumnName (3, I18n::tr ("library.status"));
         items.updateContent();
         if (next == displayedOffline.end()) items.deselectAllRows();
         else items.selectRow (static_cast<int> (next - displayedOffline.begin()), true);
         juce::int64 bytes = 0;
         for (const auto& entry : v.offlineRecordings) bytes += entry.bytes;
         const auto separator = juce::String::fromUTF8 (" · ");
-        label (directory, displayedOffline.empty() ? "No saved WebDAV recordings"
-            : "WebDAV" + separator + juce::String (v.offlineDownloads.size()) + " downloads"
-                + separator + juce::String (v.offlineRecordings.size()) + " saved"
+        label (directory, displayedOffline.empty() ? I18n::tr ("library.noSavedWebDAVRecordings")
+            : "WebDAV" + separator + juce::String (v.offlineDownloads.size()) + I18n::tr ("library.downloadsSuffix")
+                + separator + juce::String (v.offlineRecordings.size()) + I18n::tr ("library.savedSuffix")
                 + separator + juce::File::descriptionOfSizeInBytes (bytes));
         updateOfflineActions();
     }
     else
     {
-        items.setTitle ("WebDAV directory");
-        items.getHeader().setColumnName (1, "Item");
-        items.getHeader().setColumnName (2, "Path");
-        items.getHeader().setColumnName (3, "Type");
+        items.setTitle (I18n::tr ("library.webdavDirectory"));
+        items.getHeader().setColumnName (1, I18n::tr ("library.item"));
+        items.getHeader().setColumnName (2, I18n::tr ("library.path"));
+        items.getHeader().setColumnName (3, I18n::tr ("library.type"));
         label (directory, fields[0].getText().trim() + "  /" + v.directory);
         updateDirectoryActions();
     }
@@ -919,28 +966,28 @@ void MusicSourcesPanel::refreshContent()
         if (v.error.isNotEmpty()) statusParts.add (v.error);
     }
     if (v.busy && v.error.isEmpty())
-        statusParts.add (v.processed > 0 ? "Processed " + juce::String (v.processed)
-            : juce::String::fromUTF8 (isCache && ! cacheReadPending ? "Updating audio cache…" : "Working…"));
+        statusParts.add (v.processed > 0 ? I18n::tr ("library.processedPrefix") + juce::String (v.processed)
+            : (isCache && ! cacheReadPending ? I18n::tr ("library.updatingAudioCacheAction") : I18n::tr ("library.workingAction")));
     else if (isWebDav && ! v.busy)
     {
         if (connectionFeedback.isNotEmpty()) statusParts.add (connectionFeedback);
         else if (v.error.isEmpty())
         {
-            if (tested) statusParts.add ("Connection successful.");
-            else if (browsing && ! canImportSelection()) statusParts.add (saveBeforeImport);
+            if (tested) statusParts.add (I18n::tr ("library.connectionSuccessfulMessage"));
+            else if (browsing && ! canImportSelection()) statusParts.add (I18n::tr ("library.saveTheConnectionToImportMessage"));
         }
     }
     if (isCache && v.offlineStatus.isNotEmpty()) statusParts.insert (0, v.offlineStatus);
-    const auto cancelAction = isCache && v.offlineProgress >= 0 ? "Cancel all offline downloads" : "Cancel source task";
+    const auto cancelAction = isCache && v.offlineProgress >= 0 ? I18n::tr ("library.cancelAllOfflineDownloads") : I18n::tr ("library.cancelSourceTask");
     cancel.setTitle (cancelAction);
     cancel.setTooltip (cancelAction);
     label (status, statusParts.joinIntoString (" "));
     progressValue = isCache ? v.offlineProgress : -1;
     if (v.cacheUsage)
-        label (usage, juce::File::descriptionOfSizeInBytes (v.cacheUsage->used) + " used of "
+        label (usage, juce::File::descriptionOfSizeInBytes (v.cacheUsage->used) + I18n::tr ("library.usedOf")
             + juce::File::descriptionOfSizeInBytes (v.cacheUsage->limit)
             + (v.cacheUsage->cleared > 0 ? juce::String::fromUTF8 (" · ")
-                + juce::File::descriptionOfSizeInBytes (v.cacheUsage->cleared) + " cleared" : juce::String {}));
+                + juce::File::descriptionOfSizeInBytes (v.cacheUsage->cleared) + I18n::tr ("library.clearedSuffix") : juce::String {}));
     items.updateContent(); items.repaint(); resized();
 }
 void MusicSourcesPanel::updateDirectoryActions()
@@ -949,15 +996,15 @@ void MusicSourcesPanel::updateDirectoryActions()
     const auto* selected = entry();
     const bool importable = canImportSelection();
     const bool needsSave = browsing && ! v.busy && v.error.isEmpty() && ! importable;
-    open.setButtonText ("Open folder");
-    open.setTitle ("Open folder");
-    open.setTooltip ("Open folder");
+    open.setButtonText (I18n::tr ("library.openFolder"));
+    open.setTitle (I18n::tr ("library.openFolder"));
+    open.setTooltip (I18n::tr ("library.openFolder"));
     open.setEnabled (! v.busy && selected && selected->directory);
     add.setEnabled (importable);
-    add.setButtonText (selected ? "Import selection" : "Import current folder");
+    add.setButtonText (selected ? I18n::tr ("library.importSelection") : I18n::tr ("library.importCurrentFolder"));
     add.setTitle (add.getButtonText());
-    add.setTooltip (needsSave ? saveBeforeImport : add.getButtonText());
-    edit.setTooltip (needsSave ? "Edit or save this connection." : "Edit connection");
+    add.setTooltip (needsSave ? I18n::tr ("library.saveTheConnectionToImportMessage") : add.getButtonText());
+    edit.setTooltip (needsSave ? I18n::tr ("library.editOrSaveThisConnectionMessage") : I18n::tr ("library.editConnection"));
     up.setEnabled (! v.busy && v.directory.isNotEmpty());
 }
 
@@ -974,27 +1021,27 @@ void MusicSourcesPanel::updateOfflineActions()
     if (selected && selected->state != DownloadState::saved)
     {
         const bool retry = canRetry (*selected);
-        const auto action = retry ? (selected->received > 0 ? "Resume download" : "Retry download") : "Cancel download";
+        const auto action = retry ? (selected->received > 0 ? I18n::tr ("library.resumeDownload") : I18n::tr ("library.retryDownload")) : I18n::tr ("library.cancelDownload");
         open.setButtonText (action);
         open.setTitle (action);
         open.setTooltip (selected->error.isNotEmpty() ? selected->error : juce::String (action));
         open.setEnabled (selected->state != DownloadState::cancelling);
-        add.setButtonText ("Discard download");
-        add.setTitle ("Discard download");
-        add.setTooltip ("Delete the unfinished download and keep any saved copy");
+        add.setButtonText (I18n::tr ("library.discardDownload"));
+        add.setTitle (I18n::tr ("library.discardDownload"));
+        add.setTooltip (I18n::tr ("library.discardDownloadHint"));
         add.setEnabled (retry && ! sources.view().offlineBusy);
         return;
     }
-    open.setButtonText ("Play offline");
-    open.setTitle ("Play offline");
+    open.setButtonText (I18n::tr ("library.playOffline"));
+    open.setTitle (I18n::tr ("library.playOffline"));
     const bool playable = selected && sources.canPlayOffline (selected->key);
     open.setTooltip (selected && ! playable && ! sources.view().offlineBusy
-        ? "A matching saved copy and library entry are required."
-        : "Play the selected recording from its saved copy");
+        ? I18n::tr ("library.offlineMatchRequired")
+        : I18n::tr ("library.playOfflineHint"));
     open.setEnabled (playable);
-    add.setButtonText ("Remove offline copy");
-    add.setTitle ("Remove offline copy");
-    add.setTooltip ("Remove the local copy of the selected recording");
+    add.setButtonText (I18n::tr ("library.removeOfflineCopy"));
+    add.setTitle (I18n::tr ("library.removeOfflineCopy"));
+    add.setTooltip (I18n::tr ("library.removeOfflineCopyHint"));
     add.setEnabled (selected && ! sources.view().offlineBusy);
 }
 
@@ -1214,7 +1261,7 @@ void MusicSourcesPanel::resized()
                 auto selector = line (controlHeight);
                 actions (selector, { &extensionActions }, true);
                 selector.removeFromRight (gap);
-                const auto stateWidth = sourceActionWidth (adapter, enabled, controlHeight, "Enabled");
+                const auto stateWidth = sourceActionWidth (adapter, enabled, controlHeight, I18n::tr ("library.enabled"));
                 place (enabled, selector.removeFromRight (stateWidth));
                 selector.removeFromRight (gap);
                 place (installed, selector);

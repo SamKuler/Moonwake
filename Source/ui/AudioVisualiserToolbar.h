@@ -1,4 +1,6 @@
 #pragma once
+
+#include "i18n/TranslationManager.h"
 #include "AudioVisualiserFeed.h"
 #include "app/VisualiserWindows.h"
 #include "JuceSkinAdapter.h"
@@ -29,8 +31,8 @@ private:
     JuceSkinAdapter& adapter;
     const juce::Component& owner;
     const bool allowTrack;
-    juce::ToggleButton freeze { "Freeze" };
-    juce::TextButton clear { "Clear" }, window { "Open window" }, addPanel { "Add panel" }, tapButton;
+    juce::ToggleButton freeze { I18n::tr ("studio.freeze") };
+    juce::TextButton clear, window, addPanel, tapButton;
     std::function<void (VisualiserPlot)> add;
     std::function<void (VisualiserPlot)> createWindow;
     std::function<void()> freezeAll, clearAll;

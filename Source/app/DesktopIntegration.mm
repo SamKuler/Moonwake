@@ -1,4 +1,5 @@
 #import <Cocoa/Cocoa.h>
+#include "i18n/TranslationManager.h"
 #import <Carbon/Carbon.h>
 #import <QuartzCore/QuartzCore.h>
 #include "DesktopIntegration.h"
@@ -15,19 +16,18 @@
 namespace
 {
 NSString* ns (const juce::String& s) { return [NSString stringWithUTF8String:s.toRawUTF8()]; }
-NSArray<NSString*>* actions() { return @[@"Play / Pause", @"Previous", @"Next", @"Show Moonwake", @"Desktop Lyrics"]; }
 NSString* keyName (int key)
 {
     switch (key)
     {
-        case 49: return @"Space";
+        case 49: return ns (I18n::tr ("help.menubar.space"));
         case 123: return @"←";
         case 124: return @"→";
         case 125: return @"↓";
         case 126: return @"↑";
     }
     TISInputSourceRef source = TISCopyCurrentASCIICapableKeyboardLayoutInputSource();
-    if (source == nullptr) return [NSString stringWithFormat:@"Key %d", key];
+    if (source == nullptr) return ns (I18n::format ("help.menubar.key", {{"key", juce::String (key)}}));
     auto data = static_cast<CFDataRef> (TISGetInputSourceProperty (source, kTISPropertyUnicodeKeyLayoutData));
     UniChar chars[8]{};
     UniCharCount count = 0;
@@ -39,7 +39,7 @@ NSString* keyName (int key)
     CFRelease (source);
     if (count && chars[0] >= 32 && chars[0] < 0xf700)
         return [[NSString stringWithCharacters:chars length:count] uppercaseString];
-    return [NSString stringWithFormat:@"Key %d", key];
+    return ns (I18n::format ("help.menubar.key", {{"key", juce::String (key)}}));
 }
 NSString* shortcutName (DesktopShortcut k)
 {
@@ -137,11 +137,16 @@ public:
             [caption updateText:text reduceMotion:NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion
                   lyricProgress:progress ? @(*progress) : nil atTime:CACurrentMediaTime()];
             auto menu = item.menu;
-            [menu itemWithTag:0].title = s.playing ? @"Pause" : @"Play";
+            [menu itemWithTag:0].title = s.playing ? ns (I18n::tr ("help.menubar.pause")) : ns (I18n::tr ("help.menubar.play"));
+            [menu itemWithTag:1].title = ns (I18n::tr ("help.menubar.previous"));
+            [menu itemWithTag:2].title = ns (I18n::tr ("help.menubar.next"));
+            [menu itemWithTag:3].title = ns (I18n::tr ("help.menubar.show"));
+            [menu itemWithTag:5].title = ns (I18n::tr ("help.menubar.unlock"));
+            [menu itemWithTag:6].title = ns (I18n::tr ("help.menubar.settings"));
             [menu itemWithTag:0].enabled = s.canPlayPause;
             [menu itemWithTag:1].enabled = s.canPrevious;
             [menu itemWithTag:2].enabled = s.canNext;
-            [menu itemWithTag:4].title = s.lyricsVisible ? @"Hide Desktop Lyrics" : @"Show Desktop Lyrics";
+            [menu itemWithTag:4].title = s.lyricsVisible ? ns (I18n::tr ("help.menubar.hideLyrics")) : ns (I18n::tr ("help.menubar.showLyrics"));
             [menu itemWithTag:5].enabled = s.lyricsLocked;
             const auto& release = service.release();
             auto notice = [menu itemWithTag:7];
@@ -213,8 +218,7 @@ private:
         for (NSInteger i = 0; i < 8; ++i)
         {
             if (i == 3 || i == 6) [menu addItem:[NSMenuItem separatorItem]];
-            NSString* title = i < 5 ? actions()[static_cast<NSUInteger> (i)] : i == 5 ? @"Unlock Desktop Lyrics" : @"Menu Bar Settings…";
-            NSMenuItem* entry = [menu addItemWithTitle:title action:@selector(invoke:) keyEquivalent:@""];
+            NSMenuItem* entry = [menu addItemWithTitle:@"" action:@selector(invoke:) keyEquivalent:@""];
             entry.target = target;
             entry.tag = i;
         }

@@ -1,4 +1,5 @@
 #include "PlaylistImportReview.h"
+#include "i18n/TranslationManager.h"
 
 #include "JuceSkinAdapter.h"
 #include "library/LibraryFilter.h"
@@ -27,13 +28,13 @@ public:
     PlaylistImportReview (JuceSkinAdapter& skin, LibraryImportResult imported)
         : adapter (skin), result (std::move (imported))
     {
-        setName ("Review playlist matches");
+        setName (I18n::tr ("library.reviewPlaylistMatches"));
         setFocusContainerType (FocusContainerType::keyboardFocusContainer);
-        query.setName ("Search library for a replacement track");
-        query.setTextToShowWhenEmpty ("Search by song, artist or album", juce::Colours::transparentBlack);
-        scope.setName ("Candidate source");
-        scope.addItem ("Suggested tracks", 1);
-        scope.addItem ("Search library", 2);
+        query.setName (I18n::tr ("library.searchLibraryForAReplacementTrack"));
+        query.setTextToShowWhenEmpty (I18n::tr ("library.searchBySongArtistOrAlbum"), juce::Colours::transparentBlack);
+        scope.setName (I18n::tr ("library.candidateSource"));
+        scope.addItem (I18n::tr ("library.suggestedTracks"), 1);
+        scope.addItem (I18n::tr ("library.searchLibrary"), 2);
         int order = 1;
         for (auto* control : std::array<juce::Component*, 13> {
                 &heading, &details, &query, &scope, &matches, &previous, &use, &repeat, &skip, &next, &preview, &save, &cancel })
@@ -62,7 +63,7 @@ public:
         next.onClick = [this] { showRow (current + 1); };
         use.onClick = [this] { assign (matches.getSelectedRow()); };
         repeat.onClick = [this] { assign (matches.getSelectedRow(), true); };
-        repeat.setTooltip ("Use this track for every occurrence of the same title, artist and album in this import");
+        repeat.setTooltip (I18n::tr ("library.useThisTrackForEveryOccurrenceOfThe"));
         skip.onClick = [this] { assign (-1); };
         save.onClick = [this] { exitModalState (1); };
         cancel.onClick = [this] { exitModalState (0); };
@@ -141,10 +142,10 @@ private:
     {
         current = index;
         auto& item = row();
-        heading.setText ("Review " + juce::String (index + 1) + " / " + juce::String (result.reviewRows.size())
-            + (item.choice ? "    Matched" : item.ambiguous ? "    Multiple matches" : "    No exact match"),
+        heading.setText (I18n::tr ("library.reviewPrefix") + juce::String (index + 1) + " / " + juce::String (result.reviewRows.size())
+            + (item.choice ? I18n::tr ("library.matchedSuffix") : item.ambiguous ? I18n::tr ("library.multipleMatchesSuffix") : I18n::tr ("library.noExactMatchSuffix")),
             juce::dontSendNotification);
-        const auto label = item.location + "    " + (item.title.isEmpty() ? "Unknown track" : item.title)
+        const auto label = item.location + "    " + (item.title.isEmpty() ? I18n::tr ("library.unknownTrack") : item.title)
             + (item.artist.isNotEmpty() ? " / " + item.artist : juce::String())
             + (item.album.isNotEmpty() ? " / " + item.album : juce::String());
         details.setText (label, juce::dontSendNotification);
@@ -157,8 +158,8 @@ private:
         query.setText (suggestions || item.choice ? juce::String() : item.title, false);
         refreshCandidates();
         const auto included = result.tracks.size() + result.assignedReviewRows;
-        const auto summary = juce::String (included) + " to import, "
-            + juce::String (result.reviewRows.size() - result.assignedReviewRows) + " to skip";
+        const auto summary = I18n::format ("library.importSummary", { { "included", juce::String (included) },
+            { "skipped", juce::String (result.reviewRows.size() - result.assignedReviewRows) } });
         preview.setText (summary, juce::dontSendNotification);
         preview.setTooltip (summary);
         save.setEnabled (included > 0);
@@ -185,7 +186,7 @@ private:
             if (found != indices.end()) matches.selectRow (static_cast<int> (found - indices.begin()));
         }
         selectedRowsChanged (matches.getSelectedRow());
-        use.setButtonText (indices.empty() ? "No results" : "Use track");
+        use.setButtonText (indices.empty() ? I18n::tr ("library.noResults") : I18n::tr ("library.useTrack"));
         matches.repaint();
     }
 
@@ -235,9 +236,9 @@ private:
     juce::Label heading, details, preview;
     juce::TextEditor query;
     juce::ComboBox scope;
-    juce::ListBox matches { "Matching library tracks" };
-    juce::TextButton previous { "Previous" }, use { "Use track" }, repeat { "Use for repeats" }, skip { "Skip" }, next { "Next" };
-    juce::TextButton save { "Import" }, cancel { "Cancel" };
+    juce::ListBox matches { I18n::tr ("library.matchingLibraryTracks") };
+    juce::TextButton previous { I18n::tr ("library.previous") }, use { I18n::tr ("library.useTrack") }, repeat { I18n::tr ("library.useForRepeats") }, skip { I18n::tr ("library.skip") }, next { I18n::tr ("library.next") };
+    juce::TextButton save { I18n::tr ("library.import") }, cancel { I18n::tr ("library.cancel") };
 };
 }
 

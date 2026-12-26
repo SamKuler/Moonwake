@@ -1,4 +1,5 @@
 #include "MusicDirectoriesPanel.h"
+#include "i18n/TranslationManager.h"
 
 #include "SettingsSkinContext.h"
 #include "ui/SourcePanelActions.h"
@@ -9,10 +10,9 @@ class MusicDirectoriesPanel::DirectoryList final : public juce::ListBox,
                                                    private juce::ListBoxModel
 {
 public:
-    explicit DirectoryList (JuceSkinAdapter& skin) : juce::ListBox ("Music Folders"), adapter (skin)
+    explicit DirectoryList (JuceSkinAdapter& skin) : juce::ListBox (I18n::tr ("library.musicFolders")), adapter (skin)
     {
         setModel (this);
-        setName ("Managed music folders");
         setWantsKeyboardFocus (true);
         adapter.configureListBox (*this);
         setRowHeight (1);
@@ -52,7 +52,7 @@ public:
         juce::ListBox::paint (graphics);
         if (items.empty())
             if (const auto layout = rowLayout (getWidth()))
-                drawSlot (graphics, *layout, "empty.message", "Add a folder to keep your music library up to date.", context);
+                drawSlot (graphics, *layout, "empty.message", I18n::tr ("library.addAFolderToKeepYourMusicLibraryMessage"), context);
     }
     void resized() override
     {
@@ -72,7 +72,7 @@ private:
     {
         if (! juce::isPositiveAndBelow (index, getNumRows())) return {};
         const auto& item = items[static_cast<size_t> (index)];
-        return item.folder.getFullPathName() + (item.automatic ? ", automatic scanning" : ", scanning paused");
+        return item.folder.getFullPathName() + (item.automatic ? I18n::tr ("library.automaticScanningSuffix") : I18n::tr ("library.scanningPausedSuffix"));
     }
     std::optional<SkinResolvedRowLayout> rowLayout (int width) const
     {
@@ -110,7 +110,7 @@ private:
         drawSlot (graphics, *layout, "row.surface", {}, context);
         drawSlot (graphics, *layout, "row.name", item.folder.getFileName(), context);
         drawSlot (graphics, *layout, "row.path", item.folder.getFullPathName(), context);
-        drawSlot (graphics, *layout, "row.status", item.automatic ? "Automatic" : "Paused", context);
+        drawSlot (graphics, *layout, "row.status", item.automatic ? I18n::tr ("library.automatic") : I18n::tr ("library.paused"), context);
     }
     JuceSkinAdapter& adapter;
 };
@@ -118,26 +118,40 @@ private:
 MusicDirectoriesPanel::MusicDirectoriesPanel (JuceSkinAdapter& skin)
     : adapter (skin), directories (std::make_unique<DirectoryList> (skin))
 {
-    heading.setText ("Music Folders", juce::dontSendNotification);
-    heading.setName ("Music library settings");
-    status.setName ("Music folder scan status");
-    for (auto* button : { &add, &scan, &cancel, &remove })
+    I18n::bind (heading, [this]
     {
-        button->setTitle (button->getButtonText());
-        button->setTooltip (button->getButtonText());
-    }
-    exclusions.setTitle ("Scan exclusions");
-    exclusions.setTooltip ("Separate patterns with semicolons. * and ? match names ignoring case. "
-                           "Use a relative path for a specific subfolder. Press Return to save.");
-    exclusions.setTextToShowWhenEmpty ("Exclude e.g. *.tmp.wav; Demos; Live/Takes",
-        skin.findColour (juce::TextEditor::textColourId).withAlpha (0.65f));
+        for (const auto& [control, caption] : std::initializer_list<std::pair<juce::Button*, juce::String>> {
+            { &add, I18n::tr ("library.addFolder") },
+            { &scan, I18n::tr ("library.scanNow") },
+            { &cancel, I18n::tr ("library.cancelScan") },
+            { &remove, I18n::tr ("library.stopManaging") },
+            { &automatic, I18n::tr ("library.automaticScanning") } })
+        {
+            control->setName (caption);
+            control->setButtonText (caption);
+        }
+        heading.setText (I18n::tr ("library.musicFolders"), juce::dontSendNotification);
+        heading.setName (I18n::tr ("library.musicLibrarySettings"));
+        directories->setName (I18n::tr ("library.managedMusicFolders"));
+        directories->repaint();
+        status.setName (I18n::tr ("library.musicFolderScanStatus"));
+        for (auto* button : { &add, &scan, &cancel, &remove })
+        {
+            button->setTitle (button->getButtonText());
+            button->setTooltip (button->getButtonText());
+        }
+        exclusions.setTitle (I18n::tr ("library.scanExclusions"));
+        exclusions.setTooltip (I18n::tr ("library.exclusionsHint"));
+        exclusions.setTextToShowWhenEmpty (I18n::tr ("library.excludeEGTmpWavDemosLiveTakes"),
+            adapter.findColour (juce::TextEditor::textColourId).withAlpha (0.65f));
+        remove.setTooltip (I18n::tr ("library.stopWatchingFolderHint"));
+        automatic.setTooltip (I18n::tr ("library.scanTheSelectedFolderOnStartupAndFor"));
+    });
     exclusions.onReturnKey = [this]
     {
         if (onExclusionsChanged && editingDirectory.isNotEmpty())
             onExclusionsChanged (editingDirectory, juce::StringArray::fromTokens (exclusions.getText(), ";", ""));
     };
-    remove.setTooltip ("Stop watching the selected folder; keep its tracks and playlists");
-    automatic.setTooltip ("Scan the selected folder on startup and for later changes");
     for (auto* component : controls()) component->setLookAndFeel (&adapter);
     directories->onSelection = [this] { updateActions (taskButtons.isActive()); };
     add.onClick = [this] { if (onAdd) onAdd(); };

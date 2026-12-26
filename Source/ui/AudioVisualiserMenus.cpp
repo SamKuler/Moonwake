@@ -1,4 +1,5 @@
 #include "AudioVisualiserWindow.h"
+#include "i18n/TranslationManager.h"
 #include "ui/SkinMenu.h"
 
 void AudioVisualiserComponent::settingsMenu (size_t panel, std::optional<juce::Point<int>> screenPoint)
@@ -17,7 +18,7 @@ void AudioVisualiserComponent::settingsMenu (size_t panel, std::optional<juce::P
             safe->shared.setOptions (next);
         });
     };
-    const auto modes = [&] (auto member, std::initializer_list<const char*> names)
+    const auto modes = [&] (auto member, std::initializer_list<juce::String> names)
     {
         using Mode = std::remove_cvref_t<decltype (opts.*member)>;
         int index = 0;
@@ -27,7 +28,7 @@ void AudioVisualiserComponent::settingsMenu (size_t panel, std::optional<juce::P
             choice (menu, label, opts.*member == value, [=] (auto& next) { next.*member = value; });
         }
     };
-    const auto range = [&] (const char* name, int VisualiserOptions::* member, std::initializer_list<int> values, juce::String suffix)
+    const auto range = [&] (const juce::String& name, int VisualiserOptions::* member, std::initializer_list<int> values, juce::String suffix)
     {
         juce::PopupMenu group;
         for (int n : values)
@@ -50,14 +51,14 @@ void AudioVisualiserComponent::settingsMenu (size_t panel, std::optional<juce::P
                 if (safe && safe->isEnabled()) safe->shared.selectTap (tap);
             });
         }
-        menu.addSubMenu ("Signal source", sources);
+        menu.addSubMenu (I18n::tr ("studio.signalSource"), sources);
     }
     const auto& labels = shared.availableChannels();
     const auto pair = shared.availablePair();
     const auto labelFor = [&] (int channel)
     {
         const auto label = labels[channel];
-        return label.isNotEmpty() ? label : "Channel " + juce::String (channel + 1) + " (unavailable)";
+        return label.isNotEmpty() ? label : I18n::tr ("studio.channel") + juce::String (channel + 1) + I18n::tr ("studio.unavailable");
     };
     juce::PopupMenu input, firstChannel, secondChannel;
     for (int channel = 0; channel < labels.size(); ++channel)
@@ -71,16 +72,16 @@ void AudioVisualiserComponent::settingsMenu (size_t panel, std::optional<juce::P
             if (safe && safe->isEnabled()) safe->shared.selectSecondChannel (channel);
         });
     }
-    input.addSubMenu ("First channel", firstChannel, ! labels.isEmpty());
-    input.addSubMenu ("Second channel", secondChannel, labels.size() > 1);
+    input.addSubMenu (I18n::tr ("studio.firstChannel"), firstChannel, ! labels.isEmpty());
+    input.addSubMenu (I18n::tr ("studio.secondChannel"), secondChannel, labels.size() > 1);
     if (panel != 3)
     {
         input.addSeparator();
         const std::array names {
             labelFor (pair.left) + " / " + labelFor (pair.right),
-            juce::String ("Mid / Side"),
-            labelFor (pair.left) + " only", labelFor (pair.right) + " only",
-            juce::String ("Mid only"), juce::String ("Side only") };
+            I18n::tr ("studio.midSide"),
+            labelFor (pair.left) + I18n::tr ("studio.only"), labelFor (pair.right) + I18n::tr ("studio.only"),
+            I18n::tr ("studio.midOnly"), I18n::tr ("studio.sideOnly") };
         for (size_t i = 0; i < names.size(); ++i)
         {
             const auto mode = static_cast<VisualiserChannelMode> (i);
@@ -97,114 +98,114 @@ void AudioVisualiserComponent::settingsMenu (size_t panel, std::optional<juce::P
                     if (next.input.pair.right == channel) std::swap (next.input.pair.left, next.input.pair.right);
                     else next.input.pair.left = channel;
                 });
-        input.addSubMenu ("Single channel", singles, ! labels.isEmpty());
+        input.addSubMenu (I18n::tr ("studio.singleChannel"), singles, ! labels.isEmpty());
     }
-    menu.addSubMenu ("Panel channels", input);
+    menu.addSubMenu (I18n::tr ("studio.plot.channels"), input);
     menu.addSeparator();
     if (panel == 0)
     {
-        modes (&VisualiserOptions::spectrogram, { "Spectrogram", "3D waterfall" });
-        range ("History", &VisualiserOptions::historySeconds, { 5, 15, 30, 60 }, " s");
+        modes (&VisualiserOptions::spectrogram, { I18n::tr ("studio.spectrogram"), I18n::tr ("studio.3dWaterfall") });
+        range (I18n::tr ("studio.history"), &VisualiserOptions::historySeconds, { 5, 15, 30, 60 }, " s");
     }
     if (panel == 1)
     {
-        modes (&VisualiserOptions::spectrum, { "Continuous curve", "Discrete bands" });
-        range ("Frequency bands", &VisualiserOptions::bands, { 32, 64, 128 }, "");
-        choice (menu, "Peak hold", opts.peakHold, [] (auto& next) { next.peakHold = ! next.peakHold; });
+        modes (&VisualiserOptions::spectrum, { I18n::tr ("studio.continuousCurve"), I18n::tr ("studio.discreteBands") });
+        range (I18n::tr ("studio.frequencyBands"), &VisualiserOptions::bands, { 32, 64, 128 }, "");
+        choice (menu, I18n::tr ("studio.peakHold"), opts.peakHold, [] (auto& next) { next.peakHold = ! next.peakHold; });
     }
     if (panel <= 1)
     {
         juce::PopupMenu channels;
         const auto arrangement = panel == 0 ? &VisualiserOptions::separateSpectrogramChannels : &VisualiserOptions::separateSpectrumChannels;
-        choice (channels, "Combined energy", ! (opts.*arrangement), [=] (auto& next) { next.*arrangement = false; });
-        choice (channels, "Separate channels", opts.*arrangement, [=] (auto& next) { next.*arrangement = true; });
-        menu.addSubMenu ("Channel arrangement", channels, shared.signalCount() == 2);
+        choice (channels, I18n::tr ("studio.combinedEnergy"), ! (opts.*arrangement), [=] (auto& next) { next.*arrangement = false; });
+        choice (channels, I18n::tr ("studio.separateChannels"), opts.*arrangement, [=] (auto& next) { next.*arrangement = true; });
+        menu.addSubMenu (I18n::tr ("studio.channelArrangement"), channels, shared.signalCount() == 2);
         auto member = panel == 0 ? &VisualiserOptions::historyFrequency : &VisualiserOptions::spectrumFrequency;
         const auto& f = opts.*member;
         juce::PopupMenu scales, limits, levels;
         int i = 0;
-        for (auto label : { "Linear", "Logarithmic", "Mel" })
+        for (auto label : { I18n::tr ("studio.plot.linearScale"), I18n::tr ("studio.logarithmic"), I18n::tr ("studio.mel") })
         {
             auto val = static_cast<VisualiserScale> (i++);
             choice (scales, label, val == f.scale, [=] (auto& next) { (next.*member).scale = val; });
         }
-        choice (limits, "Full range (Nyquist)", f.maximumHz == 0, [=] (auto& next) { (next.*member).maximumHz = 0; });
+        choice (limits, I18n::tr ("studio.fullRangeNyquist"), f.maximumHz == 0, [=] (auto& next) { (next.*member).maximumHz = 0; });
         for (int hz : { 2000, 10000, 20000 })
             choice (limits, juce::String (hz / 1000) + " kHz", hz == f.maximumHz, [=] (auto& next) { (next.*member).maximumHz = hz; });
         for (int db : { 60, 90, 120 })
-            choice (levels, juce::String (-db) + " to 0 dBFS", db == f.levelRange, [=] (auto& next) { (next.*member).levelRange = db; });
-        menu.addSubMenu ("Frequency scale", scales);
-        menu.addSubMenu ("Frequency limit", limits);
-        menu.addSubMenu ("Level range", levels);
+            choice (levels, juce::String (-db) + I18n::tr ("studio.to0Dbfs"), db == f.levelRange, [=] (auto& next) { (next.*member).levelRange = db; });
+        menu.addSubMenu (I18n::tr ("studio.frequencyScale"), scales);
+        menu.addSubMenu (I18n::tr ("studio.frequencyLimit"), limits);
+        menu.addSubMenu (I18n::tr ("studio.levelRange"), levels);
     }
     if (panel == 2)
     {
-        modes (&VisualiserOptions::waveform, { "Peak envelope", "Sample scope" });
+        modes (&VisualiserOptions::waveform, { I18n::tr ("studio.peakEnvelope"), I18n::tr ("studio.sampleScope") });
         if (opts.waveform == WaveformMode::overview)
-            range ("Time range", &VisualiserOptions::overviewSeconds, { 1, 5, 15, 30, 60 }, " s");
+            range (I18n::tr ("studio.timeRange"), &VisualiserOptions::overviewSeconds, { 1, 5, 15, 30, 60 }, " s");
         else
-            range ("Time range", &VisualiserOptions::scopeMs, { 5, 10, 20, 50, 100 }, " ms");
+            range (I18n::tr ("studio.timeRange"), &VisualiserOptions::scopeMs, { 5, 10, 20, 50, 100 }, " ms");
         juce::PopupMenu amplitude, channels;
         for (float v : { 0.f, 1.f, 0.5f, 0.25f })
-            choice (amplitude, juce::exactlyEqual (v, 0.0f) ? juce::String ("Auto") : visualiserAmplitudeLabel (v),
+            choice (amplitude, juce::exactlyEqual (v, 0.0f) ? I18n::tr ("studio.auto") : visualiserAmplitudeLabel (v),
                     juce::exactlyEqual (opts.amplitude, v), [=] (auto& next) { next.amplitude = v; });
-        choice (channels, "Separate channels", ! opts.overlay, [] (auto& n) { n.overlay = false; });
-        choice (channels, "Overlay channels", opts.overlay, [] (auto& n) { n.overlay = true; });
-        menu.addSubMenu ("Amplitude", amplitude);
-        menu.addSubMenu ("Channel arrangement", channels, shared.signalCount() == 2);
+        choice (channels, I18n::tr ("studio.separateChannels"), ! opts.overlay, [] (auto& n) { n.overlay = false; });
+        choice (channels, I18n::tr ("studio.overlayChannels"), opts.overlay, [] (auto& n) { n.overlay = true; });
+        menu.addSubMenu (I18n::tr ("studio.amplitude"), amplitude);
+        menu.addSubMenu (I18n::tr ("studio.channelArrangement"), channels, shared.signalCount() == 2);
     }
     if (panel == 3)
     {
-        modes (&VisualiserOptions::stereo, { "Vectorscope (M / S)", "XY (L / R)", "Relative energy fan", "3D time trail", "Polar Sample", "Polar Level (Peak)" });
+        modes (&VisualiserOptions::stereo, { I18n::tr ("studio.vectorscopeMS"), I18n::tr ("studio.xyLR"), I18n::tr ("studio.relativeEnergyFan"), I18n::tr ("studio.3dTimeTrail"), I18n::tr ("studio.polarSampleLabel"), I18n::tr ("studio.polarLevelPeak") });
         if (opts.stereo == StereoMode::trail)
-            range ("Trail length", &VisualiserOptions::trailMs, { 100, 500, 1000, 2000 }, " ms");
+            range (I18n::tr ("studio.trailLength"), &VisualiserOptions::trailMs, { 100, 500, 1000, 2000 }, " ms");
     }
     if ((panel == 0 && opts.spectrogram == SpectrogramMode::waterfall) || (panel == 3 && opts.stereo == StereoMode::trail))
     {
         auto member = panel == 0 ? &VisualiserOptions::waterfallCamera : &VisualiserOptions::stereoCamera;
         juce::PopupMenu camera;
-        for (auto [name, preset] : std::initializer_list<std::pair<const char*, PlotCamera>> {
-                { "Reset view", {} }, { "Front", { 0, 0, 1 } }, { "Top", { 0, 1.45f, 1 } },
-                { "Side", { 1.55f, 0.1f, 1 } } })
+        for (auto [name, preset] : std::initializer_list<std::pair<juce::String, PlotCamera>> {
+                { I18n::tr ("studio.resetView"), {} }, { I18n::tr ("studio.front"), { 0, 0, 1 } }, { I18n::tr ("studio.top"), { 0, 1.45f, 1 } },
+                { I18n::tr ("studio.side"), { 1.55f, 0.1f, 1 } } })
             choice (camera, name, opts.*member == preset, [=] (auto& n) { n.*member = preset; });
-        menu.addSubMenu ("View angle", camera);
+        menu.addSubMenu (I18n::tr ("studio.viewAngle"), camera);
     }
     juce::PopupMenu palette;
     int colour = 0;
-    for (auto name : { "Theme", "Monochrome", "Ice", "Ember", "Violet", "Inferno", "Viridis", "Phosphor" })
+    for (auto name : { I18n::tr ("studio.theme"), I18n::tr ("studio.monochrome"), I18n::tr ("studio.ice"), I18n::tr ("studio.ember"), I18n::tr ("studio.violet"), I18n::tr ("studio.inferno"), I18n::tr ("studio.viridis"), I18n::tr ("studio.phosphor") })
     {
         const auto val = static_cast<SignalPalette> (colour++);
         choice (palette, name, opts.palettes[panel] == val, [=] (auto& n) { n.palettes[panel] = val; });
     }
-    menu.addSubMenu ("Signal colours", palette);
+    menu.addSubMenu (I18n::tr ("studio.signalColours"), palette);
     menu.addSeparator();
     juce::PopupMenu plots;
     for (auto plot : visualiserPlots)
-        plots.addItem (visualiserPlotTitles[static_cast<size_t> (plot)], true, plot == currentPlot, [safe, plot]
+        plots.addItem (visualiserPlotTitle (plot), true, plot == currentPlot, [safe, plot]
         {
             if (! safe || ! safe->isEnabled()) return;
             safe->setPlot (plot);
             if (safe->onPlotChanged) safe->onPlotChanged (plot);
         });
-    menu.addSubMenu ("Chart type", plots);
-    if (onOpenWindow) menu.addItem ("Open in window", [safe] { if (safe && safe->isEnabled() && safe->onOpenWindow) safe->onOpenWindow(); });
-    if (onDuplicate) menu.addItem ("Duplicate panel", [safe] { if (safe && safe->isEnabled() && safe->onDuplicate) safe->onDuplicate(); });
+    menu.addSubMenu (I18n::tr ("studio.chartType"), plots);
+    if (onOpenWindow) menu.addItem (I18n::tr ("studio.openInWindow"), [safe] { if (safe && safe->isEnabled() && safe->onOpenWindow) safe->onOpenWindow(); });
+    if (onDuplicate) menu.addItem (I18n::tr ("studio.duplicatePanel"), [safe] { if (safe && safe->isEnabled() && safe->onDuplicate) safe->onDuplicate(); });
     if (auto* host = findParentComponentOfClass<AudioVisualiserWindow>())
-        menu.addItem ("Keep window on top", true, host->isAlwaysOnTop(), [safe]
+        menu.addItem (I18n::tr ("studio.keepWindowOnTop"), true, host->isAlwaysOnTop(), [safe]
         {
             if (safe && safe->isEnabled())
                 if (auto* window = safe->findParentComponentOfClass<AudioVisualiserWindow>()) window->togglePin();
         });
     menu.addSeparator();
-    menu.addItem ("Freeze this panel", true, shared.isFrozen(), [safe]
+    menu.addItem (I18n::tr ("studio.freezeThisPanel"), true, shared.isFrozen(), [safe]
     {
         if (safe && safe->isEnabled()) safe->shared.setFrozen (! safe->shared.isFrozen());
     });
-    menu.addItem ("Clear this panel", [safe] { if (safe && safe->isEnabled()) safe->shared.clear(); });
+    menu.addItem (I18n::tr ("studio.clearThisPanel"), [safe] { if (safe && safe->isEnabled()) safe->shared.clear(); });
     if (onRemove)
     {
         menu.addSeparator();
-        menu.addItem ("Remove panel", [safe] { if (safe && safe->isEnabled() && safe->onRemove) safe->onRemove(); });
+        menu.addItem (I18n::tr ("studio.removePanel"), [safe] { if (safe && safe->isEnabled() && safe->onRemove) safe->onRemove(); });
     }
     auto anchor = juce::PopupMenu::Options().withTargetComponent (&settings);
     if (screenPoint) anchor = anchor.withTargetScreenArea ({ screenPoint->x, screenPoint->y, 1, 1 });

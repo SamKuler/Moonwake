@@ -1,6 +1,7 @@
 #pragma once
 
 #include "JuceSkinAdapter.h"
+#include "i18n/TranslationManager.h"
 
 #include <cmath>
 
@@ -22,7 +23,7 @@ public:
         lines.clear();
         if (! style || style->bounds.isEmpty())
         {
-            setTooltip (getText() + "\nClick to copy.");
+            setTooltip (getText() + "\n" + I18n::tr ("player.clickToCopy"));
             return base;
         }
 
@@ -61,7 +62,7 @@ public:
         scrollPosition = static_cast<float> (firstLine);
         thumb = style->colour.withMultipliedAlpha (0.45f);
         thumbArea = { style->bounds.getRight() + 3.0f, inset, 2.0f, innerHeight - inset };
-        setTooltip (lastStart() > 0 ? "Scroll to read. Click to copy the full message." : "Click to copy.");
+        setTooltip (lastStart() > 0 ? I18n::tr ("player.scrollToRead") : I18n::tr ("player.clickToCopy"));
         repaint();
         return size;
     }

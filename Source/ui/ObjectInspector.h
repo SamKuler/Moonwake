@@ -1,5 +1,6 @@
 #pragma once
 
+#include "i18n/TranslationManager.h"
 #include "ConsoleKnob.h"
 #include "audio/ObjectMix.h"
 
@@ -50,7 +51,7 @@ private:
     const SpatialRoom::Style& style;
     std::vector<Item> items;
     std::optional<uint64_t> hovered;
-    juce::ListBox list { "Source objects", this };
+    juce::ListBox list { I18n::tr ("studio.sourceObjects"), this };
     int current = -1;
     bool showMix = false;
     bool hasPosition = false;
@@ -58,10 +59,10 @@ private:
     ObjectAudio::ObjectEdit edit;
     ObjectAudio::Position source {};
 
-    juce::TextButton follow { "Follow source" }, fixed { "Fixed" };
-    ConsoleKnob x { "X / Right", 0, 1, .5, ConsoleKnob::Scale::linear, {}, 3 };
-    ConsoleKnob y { "Y / Back", 0, 1, .5, ConsoleKnob::Scale::linear, {}, 3 };
-    ConsoleKnob z { "Z / Up", -1, 1, 0, ConsoleKnob::Scale::bipolar, {}, 3 };
-    juce::TextButton reset { "Reset object" }, resetAll { "Reset all" };
+    juce::TextButton follow, fixed;
+    ConsoleKnob x { "studio.xRight", 0, 1, .5, ConsoleKnob::Scale::linear, {}, 3 };
+    ConsoleKnob y { "studio.yBack", 0, 1, .5, ConsoleKnob::Scale::linear, {}, 3 };
+    ConsoleKnob z { "studio.zUp", -1, 1, 0, ConsoleKnob::Scale::bipolar, {}, 3 };
+    juce::TextButton reset, resetAll;
     juce::Rectangle<int> heading, position;
 };

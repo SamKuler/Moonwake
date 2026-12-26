@@ -1,4 +1,5 @@
 #include "UpdateService.h"
+#include "i18n/TranslationManager.h"
 #include "platform/StrictUtf8.h"
 #include "sources/SourceHttp.h"
 #include <regex>
@@ -145,14 +146,14 @@ juce::String UpdateService::Result::description() const
 {
     switch (status)
     {
-        case Status::idle: return "Check for Updates";
-        case Status::checking: return "Checking for updates...";
-        case Status::update: return "Update available: " + version;
-        case Status::current: return "Moonwake is up to date";
-        case Status::network: return "Could not read the GitHub releases feed";
-        case Status::unpublished: return "No published release for this channel";
-        case Status::missingAsset: return version + " has no macOS installer";
-        case Status::appStore: return "Updates are managed by the App Store";
+        case Status::idle: return I18n::tr ("help.updates.check");
+        case Status::checking: return I18n::tr ("help.updates.checking");
+        case Status::update: return I18n::format ("help.updates.available", {{"version", version}});
+        case Status::current: return I18n::tr ("help.updates.upToDate");
+        case Status::network: return I18n::tr ("help.updates.offline");
+        case Status::unpublished: return I18n::tr ("help.updates.unpublished");
+        case Status::missingAsset: return I18n::format ("help.updates.missing", {{"version", version}});
+        case Status::appStore: return I18n::tr ("help.updates.store");
     }
     return {};
 }

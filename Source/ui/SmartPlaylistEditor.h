@@ -42,7 +42,7 @@ private:
     juce::Label heading, nameLabel, preview;
     juce::TextEditor name;
     juce::ComboBox match;
-    juce::TextButton add { "Add rule" }, save { "Save playlist" }, cancel { "Cancel" };
+    juce::TextButton add, save, cancel;
     SmartPlaylistRules draft;
     PreviewCount previewCount;
     Save saveCallback;

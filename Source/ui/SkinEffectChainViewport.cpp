@@ -1,10 +1,16 @@
+#include "i18n/TranslationManager.h"
 #include "SkinEffectChainViewport.h"
 
 #include "JuceSkinAdapter.h"
 
 SkinEffectChainViewport::SkinEffectChainViewport()
 {
-    addButton.setTooltip ("Choose an effect to add to the rack");
+    I18n::bind (*this, [this]
+    {
+        addButton.setButtonText (I18n::tr ("player.addEffect"));
+        addButton.setTitle (addButton.getButtonText());
+        addButton.setTooltip (I18n::tr ("player.chooseAnEffectToAddToThe"));
+    });
     addButton.onClick = [this] { if (onAddEffect) onAddEffect(); };
 }
 

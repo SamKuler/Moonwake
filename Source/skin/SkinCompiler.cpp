@@ -821,6 +821,7 @@ std::shared_ptr<const CompiledSkin> SkinCompiler::compile (
         if (report.hasErrors()) return {};
         for (auto& [name, renderer] : localRenderers)
         {
+            renderer.renderer.localiseCaptions = manifest->id == "builtin.default" || manifest->id == "builtin.foundation";
             // Version requirements belong to declarations in this package; Foundation supplies its own defaults.
             const auto tiled = [] (const SkinRenderPropertyBinding& binding)
             {

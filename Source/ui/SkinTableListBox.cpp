@@ -1,3 +1,4 @@
+#include "i18n/TranslationManager.h"
 #include "SkinTableListBox.h"
 
 #include "JuceSkinAdapter.h"
@@ -9,7 +10,7 @@ SkinTableListBox::SkinTableListBox()
 
 juce::String SkinTableListBox::getNameForRow (int row)
 {
-    return accessibleRowName ? accessibleRowName (row) : "Row " + juce::String (row + 1);
+    return accessibleRowName ? accessibleRowName (row) : I18n::tr ("player.row") + juce::String (row + 1);
 }
 
 void SkinTableListBox::setPresentation (const juce::String& nextPresentation)
@@ -131,7 +132,7 @@ void SkinTableListBox::layoutPresentationColumns()
             customTableColumns = false;
         }
         header.setColumnVisible (4, split);
-        header.setColumnName (2, split ? "Artist" : "Artist / album");
+        header.setColumnName (2, split ? I18n::tr ("player.artist") : I18n::tr ("player.artistAlbum"));
         if (split != splitMetadataColumns)
         {
             splitMetadataColumns = split;

@@ -1,4 +1,5 @@
 #include "LyricsComponent.h"
+#include "i18n/TranslationManager.h"
 
 #include "JuceSkinAdapter.h"
 #include "UiContentTransition.h"
@@ -9,8 +10,13 @@
 LyricsComponent::LyricsComponent()
 {
     setWantsKeyboardFocus (true);
-    setTitle ("Lyrics");
-    setDescription ("Use arrow keys to browse lyrics, Enter to seek, and Home to follow playback.");
+    I18n::bind (*this, [this]
+    {
+        setTitle (I18n::tr ("help.settings.lyrics"));
+        setDescription (I18n::tr ("help.lyrics.instructions"));
+        refreshTranslatedStatus();
+        repaint();
+    });
 }
 
 LyricsComponent::~LyricsComponent() { stopTimer(); }
@@ -107,6 +113,26 @@ void LyricsComponent::setPlaybackPosition (double seconds, const juce::String& t
 }
 
 void LyricsComponent::setStatus (juce::String title, juce::String detail)
+{
+    statusTitleId.clear();
+    statusDetailText = {};
+    setStatusText (std::move (title), std::move (detail));
+}
+
+void LyricsComponent::setTranslatedStatus (juce::String titleId, std::function<juce::String()> detail)
+{
+    statusTitleId = std::move (titleId);
+    statusDetailText = std::move (detail);
+    refreshTranslatedStatus();
+}
+
+void LyricsComponent::refreshTranslatedStatus()
+{
+    if (statusTitleId.isNotEmpty())
+        setStatusText (I18n::tr (statusTitleId), statusDetailText ? statusDetailText() : juce::String {});
+}
+
+void LyricsComponent::setStatusText (juce::String title, juce::String detail)
 {
     if (statusTitle == title && statusDetail == detail) return;
     statusTitle = std::move (title);
@@ -670,7 +696,7 @@ void LyricsComponent::paint (juce::Graphics& graphics)
         if (rows.empty() || first < 0)
         {
             auto status = contextFor (-1, area);
-            status.primaryText = rows.empty() ? statusTitle : juce::String ("Instrumental intro");
+            status.primaryText = rows.empty() ? statusTitle : I18n::tr ("help.lyrics.intro");
             adapter->drawCustomSlot (graphics, *this, SkinRenderTarget::lyrics, "empty.title", SkinRenderTarget::label, status);
             return;
         }
@@ -939,7 +965,7 @@ std::unique_ptr<juce::AccessibilityHandler> LyricsComponent::createAccessibility
         if (document->isSynced())
         {
             const auto index = keyboardLine >= 0 ? keyboardLine : activeLine;
-            return index >= 0 ? rowText (index) : juce::String ("Lyrics have not started");
+            return index >= 0 ? rowText (index) : I18n::tr ("help.lyrics.notStarted");
         }
         juce::StringArray text;
         for (size_t i = 0; i < rows.size(); ++i) text.add (rowText (static_cast<int> (i)));

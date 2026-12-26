@@ -21,7 +21,7 @@ private:
     class AddButton final : public juce::TextButton
     {
     public:
-        explicit AddButton (SkinEffectChainViewport& viewport) : TextButton ("Add effect"), owner (viewport) {}
+        explicit AddButton (SkinEffectChainViewport& viewport) : owner (viewport) {}
         void paintButton (juce::Graphics&, bool over, bool down) override;
         void focusGained (FocusChangeType cause) override
         { TextButton::focusGained (cause); owner.reveal (*this); }

@@ -1,4 +1,5 @@
 #include "PluginFilterControls.h"
+#include "i18n/TranslationManager.h"
 
 #include <array>
 
@@ -24,12 +25,25 @@ void populate (juce::ComboBox& box, juce::StringArray values, const juce::String
 
 PluginFilterControls::PluginFilterControls()
 {
-    search.setTitle ("Search plug-ins");
-    search.setTextToShowWhenEmpty ("Search plug-ins", juce::Colours::transparentBlack);
-    type.setTitle ("Filter plug-ins by type");
-    type.setTooltip ("Types reported by the plug-in");
-    manufacturer.setTitle ("Filter plug-ins by manufacturer");
-    format.setTitle ("Filter plug-ins by format");
+    I18n::bind (search, [this]
+    {
+        search.setTitle (I18n::tr ("studio.searchPlugIns"));
+        search.setTextToShowWhenEmpty (I18n::tr ("studio.searchPlugIns"), juce::Colours::transparentBlack);
+        type.setTitle (I18n::tr ("studio.filterPlugInsByType"));
+        type.setTooltip (I18n::tr ("studio.typesReportedByThePlugIn"));
+        manufacturer.setTitle (I18n::tr ("studio.filterPlugInsByManufacturer"));
+        format.setTitle (I18n::tr ("studio.filterPlugInsByFormat"));
+        const auto update = [] (juce::ComboBox& box, const juce::String& name)
+        {
+            if (box.getNumItems() == 0) return;
+            const auto selected = box.getSelectedId();
+            box.changeItemText (1, name);
+            box.setSelectedId (selected, juce::dontSendNotification);
+        };
+        update (type, I18n::tr ("studio.allTypes"));
+        update (manufacturer, I18n::tr ("studio.allManufacturers"));
+        update (format, I18n::tr ("studio.allFormats"));
+    });
     search.onTextChange = [this] { if (onChange) onChange(); };
     for (auto* box : { &type, &manufacturer, &format })
         box->onChange = [this] { if (onChange) onChange(); };
@@ -45,10 +59,10 @@ void PluginFilterControls::setPlugins (const juce::Array<juce::PluginDescription
         manufacturers.add (PluginFilter::manufacturerName (plugin));
         formats.add (plugin.pluginFormatName == "AudioUnit" ? "AU" : plugin.pluginFormatName);
     }
-    populate (type, types, "All types");
-    populate (manufacturer, manufacturers, "All manufacturers");
+    populate (type, types, I18n::tr ("studio.allTypes"));
+    populate (manufacturer, manufacturers, I18n::tr ("studio.allManufacturers"));
     formats.removeEmptyStrings();
-    populate (format, formats, "All formats");
+    populate (format, formats, I18n::tr ("studio.allFormats"));
 }
 
 PluginFilter PluginFilterControls::filter() const

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "i18n/TranslationManager.h"
 #include "ConsoleKnob.h"
 #include "audio/SpatialMotion.h"
 #include <optional>
@@ -29,6 +30,7 @@ public:
 private:
     void showPage (Page);
     void update();
+    void refreshLabels();
     void publish (Spatial::Settings);
     void turn (bool horizontal, double);
     void chooseRoute();
@@ -43,10 +45,10 @@ private:
     int selected = 0;
     juce::Array<juce::AudioChannelSet::ChannelType> channels;
     std::array<juce::TextButton, maximumOutputChannels> buttons;
-    ConsoleKnob azimuth { "Azimuth", -180, 180, 0, ConsoleKnob::Scale::bipolar, juce::String::fromUTF8 ("°"), 1 };
-    ConsoleKnob elevation { "Elevation", -90, 90, 0, ConsoleKnob::Scale::bipolar, juce::String::fromUTF8 ("°"), 1 };
-    juce::TextButton ports { "Output ports" }, angles { "Positions" };
-    juce::TextButton routeButton, reset { "Reset position" }, defaults { "Reset layout" };
+    ConsoleKnob azimuth { "studio.azimuth", -180, 180, 0, ConsoleKnob::Scale::bipolar, juce::String::fromUTF8 ("°"), 1 };
+    ConsoleKnob elevation { "studio.elevation", -90, 90, 0, ConsoleKnob::Scale::bipolar, juce::String::fromUTF8 ("°"), 1 };
+    juce::TextButton ports, angles;
+    juce::TextButton routeButton, reset, defaults { I18n::tr ("studio.resetLayout") };
     juce::String error, device;
     uint64_t deviceRevision = 0;
     juce::Rectangle<int> heading, speakerArea, detail, routeHeading, footer;

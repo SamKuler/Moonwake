@@ -1,5 +1,6 @@
 #pragma once
 
+#include "i18n/TranslationManager.h"
 #include "OutputCalibrationComponent.h"
 #include "audio/OutputChannelMix.h"
 #include "audio/OutputLayout.h"
@@ -35,6 +36,6 @@ private:
     juce::AudioChannelSet channels;
     SkinResolvedRowLayout rowLayout;
     OutputCalibrationComponent stripEditor;
-    juce::TextButton closeStrip { "Close" };
+    juce::TextButton closeStrip { I18n::tr ("studio.close") };
     juce::AudioChannelSet::ChannelType activeSpeaker = juce::AudioChannelSet::unknown;
 };

@@ -23,7 +23,7 @@ public:
     [[nodiscard]] bool hasTap (VisualiserTap tap) const { return streams.contains (tap); }
     [[nodiscard]] bool canSelectTap() const { return streams.size() > 1; }
     [[nodiscard]] VisualiserTap resolveTap (VisualiserTap tap) const { return hasTap (tap) ? tap : VisualiserTap::output; }
-    [[nodiscard]] const char* tapName (VisualiserTap) const;
+    [[nodiscard]] juce::String tapName (VisualiserTap) const;
     [[nodiscard]] juce::String tapDescription (VisualiserTap) const;
     void setSignalPath (const SignalPath::Overview&, OutputLayout);
     void addConsumer (Consumer&, VisualiserInput = {});

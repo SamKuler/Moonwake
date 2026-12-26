@@ -1,4 +1,5 @@
 #include "PlaylistGridComponent.h"
+#include "i18n/TranslationManager.h"
 #include "library/ArtworkStore.h"
 #include "app/ProductPaths.h"
 
@@ -16,13 +17,13 @@ juce::String summaryText (const LibraryCollectionSummary& collection)
 {
     if (collection.id == "history")
         return ListeningReportMenu::playCount (collection.trackCount);
-    auto text = juce::String (collection.trackCount) + (collection.trackCount == 1 ? " song" : " songs");
+    auto text = juce::String (collection.trackCount) + (collection.trackCount == 1 ? I18n::tr ("library.songSuffix") : I18n::tr ("library.songsSuffix"));
     if (std::isfinite (collection.durationSeconds) && collection.durationSeconds > 0.0)
     {
         const auto minutes = std::floor (collection.durationSeconds / 60.0);
-        text += juce::String::fromUTF8 (" · ") + (minutes < 1 ? juce::String ("Under a minute")
-            : (minutes >= 60 ? juce::String (std::floor (minutes / 60.0), 0) + " hr " : juce::String {})
-                + juce::String (std::fmod (minutes, 60.0), 0) + " min");
+        text += juce::String::fromUTF8 (" · ") + (minutes < 1 ? I18n::tr ("library.underAMinute")
+            : (minutes >= 60 ? juce::String (std::floor (minutes / 60.0), 0) + I18n::tr ("library.hourUnit") : juce::String {})
+                + juce::String (std::fmod (minutes, 60.0), 0) + I18n::tr ("library.minSuffix"));
     }
     return text;
 }
@@ -115,8 +116,8 @@ public:
         if (owner.previewArtwork) return;
         auto description = collection.subtitle;
         if (collection.createdAtMs > 0)
-            description += (description.isEmpty() ? juce::String ("Created ") : juce::String::fromUTF8 (" · "))
-                + juce::Time (collection.createdAtMs).formatted ("%b %d, %Y");
+            description += (description.isEmpty() ? I18n::tr ("library.createdPrefix") : juce::String::fromUTF8 (" · "))
+                + juce::Time (collection.createdAtMs).formatted (I18n::tr ("library.dateFormat"));
         draw ("card.date", SkinRenderTarget::label, description);
     }
 
@@ -224,7 +225,7 @@ PlaylistGridComponent::PlaylistGridComponent (CoverLoader loader)
                 });
             return image;
         };
-    setTitle ("Music collections");
+    setTitle (I18n::tr ("library.musicCollections"));
     setWantsKeyboardFocus (false);
     viewport->setViewedComponent (&content, false);
     viewport->setScrollBarsShown (true, false);

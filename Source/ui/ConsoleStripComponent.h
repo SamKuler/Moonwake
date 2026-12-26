@@ -1,5 +1,6 @@
 #pragma once
 
+#include "i18n/TranslationManager.h"
 #include "ConsoleMixerComponent.h"
 #include "SkinScrollViewport.h"
 
@@ -46,11 +47,11 @@ class ConsoleStripComponent final : public juce::Component, public juce::DragAnd
     std::unique_ptr<Thumbnail> miniEq;
     std::unique_ptr<SoloSwitch> solo;
     std::unique_ptr<PeakReadout> peak;
-    juce::TextButton reference, pre, route, addEffect, addSend, dim{"Dim"}, mono{"Mono"};
+    juce::TextButton reference, pre, route, addEffect, addSend, dim, mono;
     juce::TextButton rackActions{juce::String::fromUTF8("⋯")};
     juce::ToggleButton mute{"M"};
     juce::Label gain;
-    SkinScrollViewport rack{"Inserts and sends"};
+    SkinScrollViewport rack{I18n::tr ("studio.insertsAndSends")};
     juce::Component rackContent;
     std::vector<std::unique_ptr<InsertRow>> inserts;
     std::vector<std::unique_ptr<SendRow>> sends;

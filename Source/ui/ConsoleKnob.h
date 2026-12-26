@@ -1,5 +1,6 @@
 #pragma once
 
+#include "i18n/TranslationManager.h"
 #include "skin/SkinRenderDefinition.h"
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -18,7 +19,7 @@ public:
     void setHelp (const juce::String& text)
     {
         setDescription (text);
-        dial.setTooltip (text + " Double-click to reset.");
+        dial.setTooltip (text + I18n::tr ("studio.doubleClickToResetLabel"));
         readout.setTooltip (text);
     }
     void useInlineReadout();

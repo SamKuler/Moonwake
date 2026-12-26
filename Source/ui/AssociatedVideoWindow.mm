@@ -1,4 +1,5 @@
 #include "AssociatedVideoWindow.h"
+#include "i18n/TranslationManager.h"
 #if MOONWAKE_OBJECT_AUDIO
  #include "app/MoviePresentation.h"
 #endif
@@ -17,7 +18,7 @@ struct AssociatedVideoWindow::Surface final : juce::NSViewComponent
         host.wantsLayer = YES;
         attach (layer);
         setView ((__bridge void*) host);
-        setTitle ("Associated video");
+        I18n::bind (*this, [this] { setTitle (I18n::tr ("help.video.title")); });
     }
 
     void attach (CALayer* picture)
@@ -85,9 +86,15 @@ struct AssociatedVideoWindow::Surface final : juce::NSViewComponent
 };
 
 AssociatedVideoWindow::AssociatedVideoWindow()
-    : DocumentWindow ("Associated video", juce::Colours::black, allButtons, false),
+    : DocumentWindow (I18n::tr ("help.video.title"), juce::Colours::black, allButtons, false),
       surface (std::make_unique<Surface>())
 {
+    I18n::bind (*this, [this]
+    {
+        if (! linked || key.isEmpty()) setName (I18n::tr ("help.video.title"));
+        else if (! surface->errorReported)
+            setName (I18n::format ("help.video.caption", {{"name", linked->file.getFileNameWithoutExtension()}}));
+    });
     setUsingNativeTitleBar (true);
     setResizable (true, false);
     setContentNonOwned (surface.get(), false);
@@ -120,7 +127,7 @@ void AssociatedVideoWindow::refresh()
     if (! isShowing() || isMinimised() || ! linked || key.isEmpty())
     {
         if (surface->activeFile != juce::File {}) surface->releasePlayer();
-        if (! linked || key.isEmpty()) setName ("Associated video");
+        if (! linked || key.isEmpty()) setName (I18n::tr ("help.video.title"));
         return;
     }
     if (surface->activeFile != linked->file)
@@ -132,7 +139,7 @@ void AssociatedVideoWindow::refresh()
             if (onError) onError (juce::String::fromUTF8 (e.what()));
             return;
         }
-        setName (linked->file.getFileNameWithoutExtension() + juce::String::fromUTF8 (" — Associated video"));
+        setName (I18n::format ("help.video.caption", {{"name", linked->file.getFileNameWithoutExtension()}}));
     }
 
     if (surface->errorReported) return;
@@ -156,7 +163,7 @@ void AssociatedVideoWindow::refresh()
     {
         surface->errorReported = true;
         [player pause];
-        auto message = "Could not play video " + linked->file.getFileName();
+        auto message = I18n::format ("help.video.playFailed", {{"file", linked->file.getFileName()}});
         NSError* error = item.error != nil ? item.error : player.error;
         if (error != nil) message += ": " + juce::String::fromUTF8 (error.localizedDescription.UTF8String);
         setName (message);

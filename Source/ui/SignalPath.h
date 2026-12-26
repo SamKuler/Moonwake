@@ -1,5 +1,6 @@
 #pragma once
 
+#include "i18n/TranslationManager.h"
 #include "app/PlayerViewState.h"
 #include "audio/ConsoleState.h"
 #include "audio/DopOutput.h"
@@ -13,8 +14,8 @@ struct AudioDeviceSettingsView;
 
 namespace SignalPath
 {
-inline constexpr auto sceneBypassText = "Scene bypassed";
-inline constexpr auto monitorBypassText = "Monitor bypassed";
+inline juce::String sceneBypassText() { return I18n::tr ("studio.sceneBypassed"); }
+inline juce::String monitorBypassText() { return I18n::tr ("studio.monitorBypassed"); }
 
 enum class Stage
 {

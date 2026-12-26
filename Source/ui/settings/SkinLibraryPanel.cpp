@@ -1,4 +1,5 @@
 #include "SkinLibraryPanel.h"
+#include "i18n/TranslationManager.h"
 #include "ui/SkinMenu.h"
 
 #include "SettingsSkinContext.h"
@@ -11,11 +12,15 @@ class SkinLibraryPanel::SkinListView final : public juce::ListBox,
 {
 public:
     explicit SkinListView (JuceSkinAdapter* adapterToUse)
-        : juce::ListBox ("Installed skins", nullptr),
+        : juce::ListBox (I18n::tr ("help.skin.installed"), nullptr),
           adapter (adapterToUse)
     {
-        setName ("Installed skins");
-        setTitle ("Built-in and installed player skins");
+        I18n::bind (*this, [this]
+        {
+            setName (I18n::tr ("help.skin.installed"));
+            setTitle (I18n::tr ("help.skin.description"));
+            repaint();
+        });
         setWantsKeyboardFocus (true);
         setModel (this);
         setOutlineThickness (0);
@@ -100,7 +105,7 @@ public:
         juce::ListBox::paint (graphics);
         if (selections.empty())
             if (const auto layout = rowLayout (getWidth()))
-                drawTextSlot (graphics, *layout, "empty.message", "No skins available.", "empty");
+                drawTextSlot (graphics, *layout, "empty.message", I18n::tr ("help.skin.empty"), "empty");
     }
 
     void resized() override
@@ -179,11 +184,9 @@ private:
         const auto& description = selections[static_cast<size_t> (row)];
         const auto& selection = description.selection;
         const auto active = selection == activeSelection;
-        const auto status = active ? (previewActive ? ", previewing" : ", active")
-                                   : juce::String();
-        return displayName (description) + ", " + selection.id + ", version "
-             + selection.version + ", "
-             + (description.builtIn ? "built in" : "imported") + status;
+        const auto status = active ? (previewActive ? I18n::tr ("help.skin.rowPreview") : I18n::tr ("help.skin.rowActive")) : juce::String();
+        return I18n::format ("help.skin.row", {{"name", displayName (description)}, {"id", selection.id},
+            {"version", selection.version}, {"origin", description.builtIn ? I18n::tr ("help.skin.rowBuiltIn") : I18n::tr ("help.skin.rowImported")}, {"status", status}});
     }
 
     void paintListBoxItem (int rowNumber, juce::Graphics& graphics,
@@ -234,9 +237,9 @@ private:
         drawTextSlot (graphics, *layout, "row.version", "v" + selection.version,
                       rowKey, &rowContext);
         drawTextSlot (graphics, *layout, "row.status",
-                      previewed ? "Preview"
-                                : (active ? "Active"
-                                          : (builtIn ? "Built in" : "Imported")),
+                      previewed ? I18n::tr ("help.skin.preview")
+                                : (active ? I18n::tr ("help.skin.active")
+                                          : (builtIn ? I18n::tr ("help.skin.builtIn") : I18n::tr ("help.skin.imported"))),
                       rowKey,
                       &rowContext);
     }
@@ -363,13 +366,8 @@ SkinLibraryPanel::SkinLibraryPanel (SkinManager& managerToUse,
     : manager (managerToUse),
       library (std::make_unique<SkinListView> (adapter))
 {
-    headingLabel.setText ("Skins", juce::dontSendNotification);
-    headingLabel.setName ("Skin settings");
-    headingLabel.setTitle ("Skins");
     headingLabel.setJustificationType (juce::Justification::centredLeft);
     headingLabel.addMouseListener (this, false);
-    errorLabel.setName ("Skin operation error");
-    errorLabel.setTitle ("Skin operation error");
     errorLabel.setJustificationType (juce::Justification::centredLeft);
     errorLabel.addMouseListener (this, false);
     library->addMouseListener (this, true);
@@ -379,26 +377,6 @@ SkinLibraryPanel::SkinLibraryPanel (SkinManager& managerToUse,
         showActions (*library, true);
         return true;
     };
-
-    importButton.setButtonText ("Import skin");
-    applyButton.setButtonText ("Apply");
-    cancelPreviewButton.setButtonText ("Cancel preview");
-    reloadButton.setButtonText ("Developer folder");
-    importButton.setTitle ("Import a Moonwake skin package");
-    removeButton.setTitle ("Remove the selected third-party skin version");
-    previewButton.setTitle ("Preview the selected skin without saving it");
-    applyButton.setTitle ("Apply and remember the previewed skin");
-    cancelPreviewButton.setTitle ("Cancel the current skin preview");
-    reloadButton.setTitle ("Choose or reload a developer skin directory");
-    importButton.setTooltip ("Import a Moonwake skin package");
-    removeButton.setTooltip ("Remove the selected third-party skin version");
-    previewButton.setTooltip ("Preview the selected skin without saving it");
-    applyButton.setTooltip ("Apply and remember the previewed skin");
-    cancelPreviewButton.setTooltip ("Cancel the current skin preview");
-    reloadButton.setTooltip ("Choose or reload a developer skin directory");
-
-    actionsButton.setTitle ("Skin actions");
-    actionsButton.setTooltip ("Developer tools and additional skin actions");
     actionsButton.onClick = [this] { showActions (actionsButton, false); };
 
     library->setSelectionChanged ([this] { updateActions(); });
@@ -412,7 +390,30 @@ SkinLibraryPanel::SkinLibraryPanel (SkinManager& managerToUse,
     applyButton.onClick = [this] { applyPreview(); };
     cancelPreviewButton.onClick = [this] { cancelPreview(); };
     reloadButton.onClick = [this] { reloadDeveloperSkin(); };
-    refresh();
+    I18n::bind (headingLabel, [this]
+    {
+        removeButton.setButtonText (I18n::tr ("help.skin.remove"));
+        previewButton.setButtonText (I18n::tr ("help.skin.preview"));
+        actionsButton.setButtonText (I18n::tr ("help.skin.actions"));
+        headingLabel.setName (I18n::tr ("help.skin.settings"));
+        headingLabel.setTitle (I18n::tr ("help.skin.heading"));
+        errorLabel.setName (I18n::tr ("help.skin.error"));
+        errorLabel.setTitle (I18n::tr ("help.skin.error"));
+        importButton.setButtonText (I18n::tr ("help.skin.import"));
+        applyButton.setButtonText (I18n::tr ("help.skin.apply"));
+        cancelPreviewButton.setButtonText (I18n::tr ("help.skin.cancel"));
+        importButton.setTitle (I18n::tr ("help.skin.importHint"));
+        removeButton.setTitle (I18n::tr ("help.skin.removeHint"));
+        previewButton.setTitle (I18n::tr ("help.skin.previewHint"));
+        applyButton.setTitle (I18n::tr ("help.skin.applyHint"));
+        cancelPreviewButton.setTitle (I18n::tr ("help.skin.cancelHint"));
+        reloadButton.setTitle (I18n::tr ("help.skin.developerHint"));
+        actionsButton.setTitle (I18n::tr ("help.skin.actions"));
+        for (auto* button : { &importButton, &removeButton, &previewButton, &applyButton, &cancelPreviewButton, &reloadButton })
+            button->setTooltip (button->getTitle());
+        updateErrorVisibility();
+        refresh();
+    });
 }
 
 SkinLibraryPanel::~SkinLibraryPanel()
@@ -483,7 +484,7 @@ void SkinLibraryPanel::refresh()
                             manager.activeSelection(), manager.isPreviewing());
     reloadButton.setButtonText (
         manager.developerDirectory() == juce::File()
-            ? "Developer folder" : "Reload folder");
+            ? I18n::tr ("help.skin.developer") : I18n::tr ("help.skin.reload"));
     updateActions();
     if (previousCount != library->count() && onContentHeightChanged && library->isVisible()
         && library->getProperties()[JuceSkinAdapter::presentationProperty].toString() == "fitRows")
@@ -521,7 +522,7 @@ void SkinLibraryPanel::cancelPreview()
 {
     manager.cancelPreview();
     if (statusCallback)
-        statusCallback ("Skin preview cancelled.", false);
+        statusCallback (I18n::tr ("help.skin.cancelled"), false);
     refresh();
     if (library->isShowing()) library->grabKeyboardFocus();
 }
@@ -541,64 +542,56 @@ void SkinLibraryPanel::reloadDeveloperSkin()
 void SkinLibraryPanel::perform (const Operation& operation)
 {
     SkinValidationReport report;
-    juce::String action, subject, success;
+    juce::String subject, success;
     bool completed = false;
     switch (operation.action)
     {
         case Action::importSkin:
-            action = "import";
             subject = operation.path.getFileName();
             report = manager.importSkin (operation.path);
             completed = ! report.hasErrors();
-            success = "Skin imported. Select it to preview.";
+            success = I18n::tr ("help.skin.importSuccess");
             break;
         case Action::preview:
-            action = "preview";
             subject = operation.selection.id + " " + operation.selection.version;
             completed = manager.preview (operation.selection, report);
-            success = "Previewing " + operation.selection.id + ".";
+            success = I18n::format ("help.skin.previewing", {{"id", operation.selection.id}});
             break;
         case Action::remove:
-            action = "remove";
             subject = operation.selection.id + " " + operation.selection.version;
             completed = manager.remove (operation.selection, report);
-            success = "Removed " + subject + ".";
+            success = I18n::format ("help.skin.removed", {{"subject", subject}});
             break;
         case Action::apply:
-            action = "apply";
             subject = operation.selection.id + " " + operation.selection.version;
             completed = manager.applyPreview (report);
-            success = "Skin applied.";
+            success = I18n::tr ("help.skin.applied");
             break;
         case Action::chooseDeveloperFolder:
-            action = "load developer folder";
             subject = operation.path.getFileName();
             completed = manager.setDeveloperDirectory (operation.path, report)
                      && manager.reloadDeveloperSkin (report);
-            success = "Developer skin loaded in preview mode.";
+            success = I18n::tr ("help.skin.loaded");
             break;
         case Action::reloadDeveloperFolder:
-            action = "reload developer folder";
             subject = operation.path.getFileName();
             completed = manager.reloadDeveloperSkin (report);
-            success = "Developer skin reloaded in preview mode.";
+            success = I18n::tr ("help.skin.reloaded");
             break;
     }
 
     if (! completed || report.hasErrors())
     {
-        const auto title = "Could not " + action + " " + subject + ".";
         const auto& diagnostics = report.getDiagnostics();
         const auto firstError = std::find_if (diagnostics.begin(), diagnostics.end(), [] (const auto& diagnostic)
         {
             return diagnostic.severity == SkinDiagnosticSeverity::error;
         });
-        const auto summary = firstError == diagnostics.end() ? title : title + " " + firstError->message;
-        failure = Failure { operation, summary, title + "\n" + report.toText(),
-                            "Retry " + action, ++failureSequence };
+        failure = Failure { operation, subject, firstError == diagnostics.end() ? juce::String{} : firstError->message,
+                            report.toText(), ++failureSequence };
         updateErrorVisibility();
         refresh();
-        if (statusCallback) statusCallback (failure->details, true);
+        if (statusCallback) statusCallback (errorDetails(), true);
         return;
     }
 
@@ -650,9 +643,28 @@ void SkinLibraryPanel::dismissError()
     if (statusCallback) statusCallback ({}, false);
 }
 
+juce::String SkinLibraryPanel::Failure::actionName() const
+{
+    switch (operation.action)
+    {
+        case Action::importSkin: return I18n::tr ("help.skin.actionImport");
+        case Action::preview: return I18n::tr ("help.skin.actionPreview");
+        case Action::remove: return I18n::tr ("help.skin.actionRemove");
+        case Action::apply: return I18n::tr ("help.skin.actionApply");
+        case Action::chooseDeveloperFolder: return I18n::tr ("help.skin.actionLoad");
+        case Action::reloadDeveloperFolder: return I18n::tr ("help.skin.actionReload");
+    }
+    return {};
+}
+
+juce::String SkinLibraryPanel::Failure::title() const
+{
+    return I18n::format ("help.skin.failed", {{"action", actionName()}, {"subject", subject}});
+}
+
 juce::String SkinLibraryPanel::errorDetails() const
 {
-    return failure ? failure->details : juce::String {};
+    return failure ? failure->title() + "\n" + failure->diagnostics : juce::String {};
 }
 
 bool SkinLibraryPanel::isPlaced (const juce::Component& control) const
@@ -671,18 +683,20 @@ void SkinLibraryPanel::updateErrorVisibility()
 {
     const auto hasInlineLabel = isPlaced (errorLabel);
     const auto details = errorDetails();
-    errorLabel.setText (failure ? failure->summary : juce::String {}, juce::dontSendNotification);
+    auto summary = failure ? failure->title() : juce::String {};
+    if (failure && failure->firstError.isNotEmpty()) summary += " " + failure->firstError;
+    errorLabel.setText (summary, juce::dontSendNotification);
     errorLabel.setTooltip (details);
     errorLabel.setDescription (details);
     errorLabel.setVisible (failure.has_value() && hasInlineLabel && library->isVisible());
     const auto showInHeading = failure.has_value() && ! hasInlineLabel;
-    headingLabel.setText (showInHeading ? juce::String::fromUTF8 ("Skins — ") + failure->summary : juce::String ("Skins"),
+    headingLabel.setText (showInHeading ? I18n::format ("help.skin.errorHeading", {{"summary", summary}}) : I18n::tr ("help.skin.heading"),
                           juce::dontSendNotification);
     headingLabel.setTooltip (showInHeading ? details : juce::String {});
     headingLabel.setDescription (showInHeading ? details : juce::String {});
     library->setDescription (showInHeading && ! isPlaced (headingLabel) ? details : juce::String {});
-    actionsButton.setTooltip (failure ? "Retry, copy or dismiss the skin error"
-                                      : "Developer tools and additional skin actions");
+    actionsButton.setTooltip (failure ? I18n::tr ("help.skin.retryHint")
+                                      : I18n::tr ("help.skin.actionsHint"));
 }
 
 juce::PopupMenu SkinLibraryPanel::createActionsMenu (bool recoveryOnly, CopyDetails copyDetails)
@@ -692,8 +706,8 @@ juce::PopupMenu SkinLibraryPanel::createActionsMenu (bool recoveryOnly, CopyDeta
     if (! recoveryOnly)
     {
         const auto folder = manager.developerDirectory();
-        menu.addItem (juce::String::fromUTF8 (folder == juce::File()
-            ? "Choose developer folder…" : "Reload developer folder"), [this, safe, folder]
+        menu.addItem (folder == juce::File()
+            ? I18n::tr ("help.skin.choose") : I18n::tr ("help.skin.reloadDeveloper"), [this, safe, folder]
         {
             if (safe && safe->isShowing() && manager.developerDirectory() == folder)
                 reloadDeveloperSkin();
@@ -701,7 +715,7 @@ juce::PopupMenu SkinLibraryPanel::createActionsMenu (bool recoveryOnly, CopyDeta
         if (! removeButton.isVisible())
         {
             const auto selected = library->selected();
-            menu.addItem ("Remove selected skin version", removeButton.isEnabled(), false, [this, safe, selected]
+            menu.addItem (I18n::tr ("help.skin.removeSelected"), removeButton.isEnabled(), false, [this, safe, selected]
             {
                 if (safe && safe->isShowing() && selected == library->selected() && removeButton.isEnabled())
                     removeSelected();
@@ -715,15 +729,16 @@ juce::PopupMenu SkinLibraryPanel::createActionsMenu (bool recoveryOnly, CopyDeta
         {
             return safe && failure && failure->sequence == sequence;
         };
-        menu.addItem (failure->retryLabel, canRetry (failure->operation), false, [this, stillCurrent]
+        menu.addItem (I18n::format ("help.skin.retry", {{"action", failure->actionName()}}),
+                      canRetry (failure->operation), false, [this, stillCurrent]
         {
             if (stillCurrent()) retryFailedOperation();
         });
-        menu.addItem ("Copy error details", [write = std::move (copyDetails), details = failure->details]
+        menu.addItem (I18n::tr ("help.skin.copy"), [write = std::move (copyDetails), details = errorDetails()]
         {
             write (details);
         });
-        menu.addItem ("Dismiss error", [this, stillCurrent]
+        menu.addItem (I18n::tr ("help.skin.dismiss"), [this, stillCurrent]
         {
             if (stillCurrent()) dismissError();
         });

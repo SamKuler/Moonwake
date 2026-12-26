@@ -1095,6 +1095,33 @@
                                 }
                               ],
                               "minWidth": 132
+                            },
+                            {
+                              "id": "settings-content-appearance-section-theme-field-0-language",
+                              "type": "column",
+                              "gap": 6,
+                              "grow": 1,
+                              "children": [
+                                {
+                                  "id": "settings-content-appearance-section-theme-field-0-languageLabel-field",
+                                  "type": "component",
+                                  "component": "settings.appearance.languageLabel",
+                                  "style": "label.default",
+                                  "height": 16,
+                                  "shrink": 0
+                                },
+                                {
+                                  "id": "settings-content-appearance-section-theme-field-0-language-field",
+                                  "type": "component",
+                                  "component": "settings.appearance.language",
+                                  "style": "comboBox.default",
+                                  "height": 32,
+                                  "shrink": 0,
+                                  "focusOrder": 179,
+                                  "grow": 1
+                                }
+                              ],
+                              "minWidth": 136
                             }
                           ],
                           "height": 54,

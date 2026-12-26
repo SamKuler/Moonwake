@@ -1,4 +1,5 @@
 #include "SignalPathMenu.h"
+#include "i18n/TranslationManager.h"
 #include "SignalPath.h"
 #include "JuceSkinAdapter.h"
 #include "skin/PlayerComponentCatalog.h"
@@ -7,7 +8,10 @@ namespace SignalPath
 {
 Link::Link()
 {
-    setTitle ("Open Signal Path and sound check");
+    I18n::bind (*this, [this]
+    {
+        setTitle (I18n::tr ("studio.openSignalPathAndSoundCheck"));
+    });
     setWantsKeyboardFocus (true);
     setMouseCursor (juce::MouseCursor::PointingHandCursor);
     setRepaintsOnMouseActivity (true);
@@ -32,9 +36,9 @@ juce::String Link::getTooltip()
     auto text = juce::Label::getTooltip();
     if (text.isNotEmpty()) text << "\n";
    #if JUCE_MAC
-    return text + "Open Signal Path and sound check (Cmd+Shift+I)";
+    return text + I18n::tr ("studio.openSignalPathAndSoundCheckCmd");
    #else
-    return text + "Open Signal Path and sound check (Ctrl+Shift+I)";
+    return text + I18n::tr ("studio.openSignalPathAndSoundCheckCtrl");
    #endif
 }
 
@@ -59,30 +63,30 @@ std::unique_ptr<juce::AccessibilityHandler> Link::createAccessibilityHandler()
 
 namespace
 {
-const char* label (Stage stage)
+juce::String label (Stage stage)
 {
     switch (stage)
     {
-        case Stage::source:         return "Source";
-        case Stage::decoding:       return "Decode";
-        case Stage::conversion:     return "Sample rate";
-        case Stage::ratePolicy:     return "Rate policy";
-        case Stage::channels:       return "Mix layout";
-        case Stage::normalization:  return "Normalization";
-        case Stage::spatial:        return "Scene";
-        case Stage::speed:          return "Playback speed";
-        case Stage::transition:     return "Transitions";
-        case Stage::strips:         return "Channel strips";
-        case Stage::inserts:        return "Plug-ins";
-        case Stage::master:         return "Master";
-        case Stage::comparison:     return "Level match";
-        case Stage::volume:         return "Volume";
-        case Stage::monitoring:     return "Monitoring";
-        case Stage::calibration:    return "Calibration";
-        case Stage::headphoneEq:    return "Headphone EQ";
-        case Stage::routing:        return "Output ports";
-        case Stage::device:         return "Device";
-        case Stage::systemPlayback: return "System playback";
+        case Stage::source:         return I18n::tr ("studio.source");
+        case Stage::decoding:       return I18n::tr ("studio.decode");
+        case Stage::conversion:     return I18n::tr ("studio.sampleRate");
+        case Stage::ratePolicy:     return I18n::tr ("studio.ratePolicy");
+        case Stage::channels:       return I18n::tr ("studio.mixLayout");
+        case Stage::normalization:  return I18n::tr ("studio.normalization");
+        case Stage::spatial:        return I18n::tr ("studio.scene");
+        case Stage::speed:          return I18n::tr ("studio.playbackSpeed");
+        case Stage::transition:     return I18n::tr ("studio.transitions");
+        case Stage::strips:         return I18n::tr ("studio.channelStrips");
+        case Stage::inserts:        return I18n::tr ("studio.plugIns");
+        case Stage::master:         return I18n::tr ("studio.master");
+        case Stage::comparison:     return I18n::tr ("studio.levelMatch");
+        case Stage::volume:         return I18n::tr ("studio.volume");
+        case Stage::monitoring:     return I18n::tr ("studio.monitoring");
+        case Stage::calibration:    return I18n::tr ("studio.calibration");
+        case Stage::headphoneEq:    return I18n::tr ("studio.headphoneEq");
+        case Stage::routing:        return I18n::tr ("studio.outputPorts");
+        case Stage::device:         return I18n::tr ("studio.device");
+        case Stage::systemPlayback: return I18n::tr ("studio.systemPlayback");
         case Stage::dop:            return "DSD over PCM";
     }
     return "";
@@ -102,29 +106,29 @@ Guidance guidance (SoundCheck sound)
 {
     switch (sound)
     {
-        case SoundCheck::noDevice:         return { "Output device offline", "Choose an output device in Audio settings." };
-        case SoundCheck::disconnected:     return { "All output ports disconnected", "Assign ports in Audio settings under Output routing." };
-        case SoundCheck::noTrack:          return { "Player idle", "Choose a track and press Play." };
-        case SoundCheck::unavailableTrack: return { "Track unavailable", "Check the music source or try another track." };
-        case SoundCheck::loading:          return { "Buffering audio", "Wait for the track to load, then check again." };
-        case SoundCheck::idle:             return { "Playback stopped or paused", "Press Play to start or resume this track." };
-        case SoundCheck::inputError:       return { "Live input error", "Check the audio source in Audio settings." };
-        case SoundCheck::inputWaiting:     return { "Waiting for microphone access", "Review the microphone permission prompt." };
-        case SoundCheck::inputStopped:     return { "Live input stopped", "Choose Start input in Audio settings." };
-        case SoundCheck::volumeOff:        return { "Player volume at zero", "Raise the player volume gradually." };
-        case SoundCheck::masterMuted:      return { "Master muted", "Turn off Mute on the Master in Studio B." };
-        case SoundCheck::masterFaderDown:  return { "Master fader at minimum", "Raise the Master fader gradually in Studio B." };
-        case SoundCheck::channelsMuted:    return { "All speaker channels muted", "Unmute a speaker in the Studio B mixer." };
-        case SoundCheck::calibration:      return { "Calibration test active", "Stop the test to return to the music." };
-        case SoundCheck::dopPaused:        return { "DoP paused", "Check the DAC volume, then choose Resume DoP." };
-        case SoundCheck::dopActive:        return { "DoP uses hardware volume", "Check the DAC input and hardware volume." };
-        case SoundCheck::systemPlayback:   return { "System playback controls output", "Check the system output device and volume." };
-        case SoundCheck::unroutedSignal:   return { "Only disconnected channels show level", "Check Output routing in Audio settings." };
-        case SoundCheck::routedSignal:     return { "Level on a connected output", "Check the selected device and hardware volume." };
-        case SoundCheck::quietInput:       return { "Source meter at or below -60 dBFS", "Check the source or try another passage." };
-        case SoundCheck::quietMix:         return { "Source meter active, output meter quiet", "Check Mute, Solo and routing in Studio B." };
-        case SoundCheck::quietMonitor:     return { "Mix meter active, headphone meter quiet", "Check monitoring in Audio settings." };
-        case SoundCheck::unverified:       return { "Signal level unverified", "Reopen Signal Path during playback." };
+        case SoundCheck::noDevice:         return { I18n::tr ("studio.outputDeviceOffline"), I18n::tr ("studio.chooseAnOutputDeviceInAudioSettings") };
+        case SoundCheck::disconnected:     return { I18n::tr ("studio.allOutputPortsDisconnected"), I18n::tr ("studio.assignPortsInAudioSettingsUnderOutput") };
+        case SoundCheck::noTrack:          return { I18n::tr ("studio.playerIdle"), I18n::tr ("studio.chooseATrackAndPressPlay") };
+        case SoundCheck::unavailableTrack: return { I18n::tr ("studio.trackUnavailable"), I18n::tr ("studio.checkTheMusicSourceOrTryAnother") };
+        case SoundCheck::loading:          return { I18n::tr ("studio.bufferingAudio"), I18n::tr ("studio.waitForTheTrackToLoadThen") };
+        case SoundCheck::idle:             return { I18n::tr ("studio.playbackStoppedOrPaused"), I18n::tr ("studio.pressPlayToStartOrResumeThis") };
+        case SoundCheck::inputError:       return { I18n::tr ("studio.liveInputError"), I18n::tr ("studio.checkTheAudioSourceInAudioSettings") };
+        case SoundCheck::inputWaiting:     return { I18n::tr ("studio.waitingForMicrophoneAccess"), I18n::tr ("studio.reviewTheMicrophonePermissionPrompt") };
+        case SoundCheck::inputStopped:     return { I18n::tr ("studio.liveInputStopped"), I18n::tr ("studio.chooseStartInputInAudioSettings") };
+        case SoundCheck::volumeOff:        return { I18n::tr ("studio.playerVolumeAtZero"), I18n::tr ("studio.raiseThePlayerVolumeGradually") };
+        case SoundCheck::masterMuted:      return { I18n::tr ("studio.masterMuted"), I18n::tr ("studio.turnOffMuteOnTheMasterIn") };
+        case SoundCheck::masterFaderDown:  return { I18n::tr ("studio.masterFaderAtMinimum"), I18n::tr ("studio.raiseTheMasterFaderGraduallyInStudio") };
+        case SoundCheck::channelsMuted:    return { I18n::tr ("studio.allSpeakerChannelsMuted"), I18n::tr ("studio.unmuteASpeakerInTheStudioB") };
+        case SoundCheck::calibration:      return { I18n::tr ("studio.calibrationTestActive"), I18n::tr ("studio.stopTheTestToReturnToThe") };
+        case SoundCheck::dopPaused:        return { I18n::tr ("studio.dopPaused"), I18n::tr ("studio.checkTheDacVolumeThenChooseResume") };
+        case SoundCheck::dopActive:        return { I18n::tr ("studio.dopUsesHardwareVolume"), I18n::tr ("studio.checkTheDacInputAndHardwareVolume") };
+        case SoundCheck::systemPlayback:   return { I18n::tr ("studio.systemPlaybackControlsOutput"), I18n::tr ("studio.checkTheSystemOutputDeviceAndVolume") };
+        case SoundCheck::unroutedSignal:   return { I18n::tr ("studio.onlyDisconnectedChannelsShowLevel"), I18n::tr ("studio.checkOutputRoutingInAudioSettings") };
+        case SoundCheck::routedSignal:     return { I18n::tr ("studio.levelOnAConnectedOutput"), I18n::tr ("studio.checkTheSelectedDeviceAndHardwareVolume") };
+        case SoundCheck::quietInput:       return { I18n::tr ("studio.sourceMeterAtOrBelow60Dbfs"), I18n::tr ("studio.checkTheSourceOrTryAnotherPassage") };
+        case SoundCheck::quietMix:         return { I18n::tr ("studio.sourceMeterActiveOutputMeterQuiet"), I18n::tr ("studio.checkMuteSoloAndRoutingInStudio") };
+        case SoundCheck::quietMonitor:     return { I18n::tr ("studio.mixMeterActiveHeadphoneMeterQuiet"), I18n::tr ("studio.checkMonitoringInAudioSettings") };
+        case SoundCheck::unverified:       return { I18n::tr ("studio.signalLevelUnverified"), I18n::tr ("studio.reopenSignalPathDuringPlayback") };
     }
     return {};
 }
@@ -137,7 +141,7 @@ public:
     Diagram (juce::Component& anchor, const Report& snapshot, View view, const juce::String& timestamp)
         : CustomComponent (false), details (view == View::details),
           font (anchor.getLookAndFeel().getPopupMenuFont()),
-          title (details ? "All stages" : "Signal Path"), status (details ? timestamp : snapshot.status),
+          title (details ? I18n::tr ("studio.allStages") : I18n::tr ("studio.signalPath")), status (details ? timestamp : snapshot.status),
           source (snapshot.title), device (snapshot.deviceName), check (guidance (snapshot.sound))
     {
         auto& look = anchor.getLookAndFeel();
@@ -176,10 +180,10 @@ public:
             spoken << "\n" << label (step.stage) << "  ";
             if (step.stage == Stage::device) spoken << device << "  ";
             spoken << step.value;
-            if (step.impact == Impact::mayAlterSamples) spoken << ", may change samples";
-            if (step.impact == Impact::unverified) spoken << ", unverified";
+            if (step.impact == Impact::mayAlterSamples) spoken << I18n::tr ("studio.mayChangeSamplesSuffix");
+            if (step.impact == Impact::unverified) spoken << I18n::tr ("studio.unverifiedSuffix");
         }
-        setTitle (spoken + "\nBit transparency unverified");
+        setTitle (spoken + I18n::tr ("studio.bitTransparencyBreak"));
 
         const auto em = font.getHeight();
         pad = juce::roundToInt (em * 0.85f);
@@ -262,9 +266,9 @@ public:
             area.removeFromTop (pad / 2);
             auto left = area.removeFromLeft (area.getWidth() / 2);
             marker (g, left.removeFromLeft (pad), Impact::mayAlterSamples);
-            text (g, left, "May change samples", caption, muted);
+            text (g, left, I18n::tr ("studio.mayChangeSamples"), caption, muted);
             marker (g, area.removeFromLeft (pad), Impact::unverified);
-            text (g, area, "Bit transparency unverified", caption, muted);
+            text (g, area, I18n::tr ("studio.bitTransparencyUnverified"), caption, muted);
         }
     }
 
@@ -332,14 +336,14 @@ juce::PopupMenu menu (juce::Component& anchor, Report report, juce::PopupMenu re
     juce::PopupMenu result, details;
     result.setLookAndFeel (&anchor.getLookAndFeel());
     details.setLookAndFeel (&anchor.getLookAndFeel());
-    const auto time = "Snapshot " + juce::Time::getCurrentTime().formatted ("%H:%M:%S");
-    result.addCustomItem (3, std::make_unique<Diagram> (anchor, report, View::overview, time), nullptr, "Signal Path");
-    details.addCustomItem (3, std::make_unique<Diagram> (anchor, report, View::details, time), nullptr, "All stages");
+    const auto time = I18n::tr ("studio.snapshot") + juce::Time::getCurrentTime().formatted ("%H:%M:%S");
+    result.addCustomItem (3, std::make_unique<Diagram> (anchor, report, View::overview, time), nullptr, I18n::tr ("studio.signalPath"));
+    details.addCustomItem (3, std::make_unique<Diagram> (anchor, report, View::details, time), nullptr, I18n::tr ("studio.allStages"));
     result.addSeparator();
-    result.addSubMenu ("All stages", std::move (details));
-    result.addSubMenu ("Reset stage", std::move (resets));
-    result.addItem (audioSettings, "Audio settings");
-    result.addItem (studio, "Open Studio B");
+    result.addSubMenu (I18n::tr ("studio.allStages"), std::move (details));
+    result.addSubMenu (I18n::tr ("studio.resetStage"), std::move (resets));
+    result.addItem (audioSettings, I18n::tr ("studio.audioSettings"));
+    result.addItem (studio, I18n::tr ("studio.openStudioB"));
     return result;
 }
 }

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "i18n/TranslationManager.h"
 #include "app/PlayerController.h"
 #include "audio/MonitorMode.h"
 #include "skin/SkinComponentBindings.h"
@@ -61,14 +62,14 @@ private:
     juce::Label headingLabel, playbackHeading, outputHeading;
     juce::Label inputLabel, inputStatusLabel;
     juce::ComboBox inputBox;
-    juce::TextButton inputToggleButton { "Start input" };
+    juce::TextButton inputToggleButton { I18n::tr ("studio.startInput") };
     juce::StringArray inputIds;
     juce::String lastSyncedInputId;
-    juce::ToggleButton systemPlaybackToggle { "Use system playback" };
+    juce::ToggleButton systemPlaybackToggle;
     juce::Label systemPlaybackDescription;
     juce::Label deviceLabel, sampleRateFieldLabel, bufferSizeLabel, channelLayoutLabel;
     juce::ComboBox deviceBox;
-    juce::TextButton deviceConfigurationButton { "Configure device..." };
+    juce::TextButton deviceConfigurationButton { I18n::tr ("studio.configureDeviceButton") };
     juce::ComboBox sampleRateBox;
     juce::ComboBox bufferSizeBox;
     juce::ComboBox channelLayoutBox;

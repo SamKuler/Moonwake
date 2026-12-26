@@ -1,5 +1,6 @@
 #pragma once
 
+#include "i18n/TranslationManager.h"
 #include "app/PlayerController.h"
 #include "OutputStageComponent.h"
 #include "SkinScrollViewport.h"
@@ -84,10 +85,10 @@ class ConsoleMixerComponent final : public juce::Component
     OutputLayout layout = OutputLayout::stereo;
     bool detailedRacks = false;
     double rate = 48000;
-    juce::TextButton sourceView { "Source" }, inputView { "Input" }, spatialView { "Spatial" }, outputView { "Mixer" };
+    juce::TextButton sourceView, inputView, spatialView, outputView;
     juce::Component* viewBar = nullptr;
     juce::Label outputCaption;
-    SkinScrollViewport viewport { "Console channels" };
+    SkinScrollViewport viewport { I18n::tr ("studio.consoleChannels") };
     juce::Component bank;
     std::unique_ptr<Route> route;
     std::unique_ptr<InputBank> inputs;
@@ -95,7 +96,7 @@ class ConsoleMixerComponent final : public juce::Component
     std::vector<std::unique_ptr<ConsoleStripComponent>> strips;
     std::unique_ptr<ConsoleStripComponent> master;
     OutputStageComponent masterVu;
-    juce::TextButton speakerMap { "Map" }, speakerGroups { "Bars" };
+    juce::TextButton speakerMap, speakerGroups;
     SpeakerRoomComponent* room = nullptr;
     bool grouped = false;
     friend class SpeakerRoomComponent;

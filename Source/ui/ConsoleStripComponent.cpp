@@ -1,4 +1,7 @@
 #include "ConsoleStripComponent.h"
+#include "i18n/TranslationManager.h"
+#include "OutputLayoutMenu.h"
+#include "ConsoleChannelName.h"
 #include "ui/SkinMenu.h"
 #include "ConsoleKnob.h"
 #include "ConsoleLayout.h"
@@ -52,13 +55,13 @@ class RoutePanControl final : public juce::PopupMenu::CustomComponent
 public:
     RoutePanControl (float current, std::function<void (float)> changed) : CustomComponent (false)
     {
-        title.setText ("Pan", juce::dontSendNotification);
+        title.setText (I18n::tr ("studio.pan"), juce::dontSendNotification);
         addAndMakeVisible (title);
         addAndMakeVisible (pan);
         pan.setRange (-1.0, 1.0, 0.01);
         pan.setTextBoxStyle (juce::Slider::TextBoxRight, false, 44, 20);
         pan.setDoubleClickReturnValue (true, 0.0);
-        pan.setTitle ("Send or route pan");
+        pan.setTitle (I18n::tr ("studio.sendOrRoutePan"));
         pan.setValue (current, juce::dontSendNotification);
         pan.onValueChange = [this, publish = std::move (changed)] { publish (static_cast<float> (pan.getValue())); };
     }
@@ -173,7 +176,7 @@ class ConsoleStripComponent::Fader final : public juce::Slider
 class ConsoleStripComponent::PeakReadout final : public juce::Button
 {
   public:
-    explicit PeakReadout(ConsoleStripComponent& s) : juce::Button("Clear peak"), strip(s)
+    explicit PeakReadout(ConsoleStripComponent& s) : juce::Button(I18n::tr ("studio.clearPeak")), strip(s)
     {
     }
     void paintButton(juce::Graphics& g, bool over, bool down) override
@@ -198,7 +201,7 @@ class ConsoleStripComponent::PeakReadout final : public juce::Button
 class ConsoleStripComponent::Thumbnail final : public juce::Button
 {
   public:
-    explicit Thumbnail(ConsoleStripComponent& s) : juce::Button("Parametric EQ"), strip(s)
+    explicit Thumbnail(ConsoleStripComponent& s) : juce::Button(I18n::tr ("studio.parametricEq")), strip(s)
     {
     }
     void update(const OutputEqualizer& eq, double sampleRate)
@@ -327,13 +330,13 @@ class ConsoleStripComponent::InsertRow final : public juce::Component
             const bool bypass = !strip.state()->inserts.getSlot(i)->bypassed;
             strip.owner.changed(strip.owner.controller.setPluginBypassedInChannel(strip.id, i, bypass)
                                     ? juce::Result::ok()
-                                    : juce::Result::fail("Could not change insert bypass."));
+                                    : juce::Result::fail(I18n::tr ("studio.couldNotChangeInsertBypass")));
         };
         more.onClick = [this]
         {
             juce::PopupMenu menu;
-            menu.addItem(1, "Replace");
-            menu.addItem(2, "Remove");
+            menu.addItem(1, I18n::tr ("studio.replace"));
+            menu.addItem(2, I18n::tr ("studio.removeLabel"));
             SkinMenu::show (std::move (menu), popupAt(more),
                                [safe = juce::Component::SafePointer<InsertRow>(this)](int item)
                                {
@@ -355,16 +358,16 @@ class ConsoleStripComponent::InsertRow final : public juce::Component
     void update(const EffectSlotState& slot)
     {
         open.setButtonText(slot.pluginName);
-        const auto status = slot.pluginName + (slot.bypassed ? " (bypassed)" : "");
+        const auto status = slot.pluginName + (slot.bypassed ? I18n::tr ("studio.bypassedSuffix") : "");
         open.setTitle(status);
         open.setEnabled(slot.available);
         open.setAlpha(slot.bypassed && slot.available ? 0.6f : 1.0f);
-        open.setTooltip(slot.errorMessage.isNotEmpty() ? status + ": " + slot.errorMessage : "Open " + status);
+        open.setTooltip(slot.errorMessage.isNotEmpty() ? status + ": " + I18n::effectError (slot.errorMessage) : I18n::tr ("studio.open") + status);
         EqControls::setPower(power, !slot.bypassed);
-        power.setTitle((slot.bypassed ? "Enable " : "Bypass ") + slot.pluginName);
+        power.setTitle((slot.bypassed ? I18n::tr ("studio.enable") : I18n::tr ("studio.bypass")) + slot.pluginName);
         power.setTooltip(power.getTitle());
-        more.setTitle("Insert options for " + slot.pluginName);
-        more.setTooltip("Replace or remove " + slot.pluginName);
+        more.setTitle(I18n::tr ("studio.insertOptionsFor") + slot.pluginName);
+        more.setTooltip(I18n::tr ("studio.replaceOrRemove") + slot.pluginName);
         if (auto* skin = dynamic_cast<JuceSkinAdapter*>(&getLookAndFeel()))
             for (auto* child : std::array<juce::Component*, 3>{&power, &open, &more})
                 skin->applySlotStyle(*child, strip.owner, target, "strip.insertSlot");
@@ -461,21 +464,21 @@ class ConsoleStripComponent::SendRow final : public juce::Component
     void update(const ConsoleSendState& v)
     {
         const auto* destination = strip.owner.controller.getConsoleState().findChannel(v.targetChannelId);
-        dest.setButtonText(destination ? destination->name : v.targetChannelId);
+        dest.setButtonText(destination ? consoleChannelDisplayName (*destination) : v.targetChannelId);
         dest.setAlpha(v.enabled ? 1.0f : 0.65f);
         const bool preFader = v.tap == ConsoleSendTap::preFader;
-        tap.setButtonText(preFader ? "Pre" : "Post");
-        tap.setTitle("Send to " + dest.getButtonText() + (preFader ? " before fader" : " after fader"));
-        tap.setTooltip(preFader ? "Switch to post-fader" : "Switch to pre-fader");
+        tap.setButtonText(preFader ? I18n::tr ("studio.preFader") : I18n::tr ("studio.postFader"));
+        tap.setTitle(I18n::tr ("studio.sendTo") + dest.getButtonText() + (preFader ? I18n::tr ("studio.beforeFader") : I18n::tr ("studio.afterFader")));
+        tap.setTooltip(preFader ? I18n::tr ("studio.switchToPostFader") : I18n::tr ("studio.switchToPreFader"));
         gain.setValue(v.gainDb, juce::dontSendNotification);
         gain.setEnabled(v.enabled);
-        gain.setTitle("Send level to " + dest.getButtonText());
-        level.setText(v.enabled ? dbText(v.gainDb) : "Off", juce::dontSendNotification);
-        const auto tip = "Send to " + dest.getButtonText() + "  " + dbText(v.gainDb) + " dB"
-                         + (v.enabled ? "" : " (disabled)");
+        gain.setTitle(I18n::tr ("studio.sendLevelTo") + dest.getButtonText());
+        level.setText(v.enabled ? dbText(v.gainDb) : I18n::tr ("studio.off"), juce::dontSendNotification);
+        const auto tip = I18n::tr ("studio.sendTo") + dest.getButtonText() + "  " + dbText(v.gainDb) + " dB"
+                         + (v.enabled ? "" : I18n::tr ("studio.disabledSuffix"));
         dest.setTitle(tip);
-        dest.setTooltip(tip + ". Change destination, enable or remove send.");
-        gain.setTooltip(tip + ". Double-click for 0 dB.");
+        dest.setTooltip(tip + I18n::tr ("studio.changeDestinationEnableOrRemoveSend"));
+        gain.setTooltip(tip + I18n::tr ("studio.doubleClickFor0Db"));
         if (auto* skin = dynamic_cast<JuceSkinAdapter*>(&getLookAndFeel()))
         {
             skin->applySlotStyle(dest, strip.owner, target, "strip.sendSlot");
@@ -532,7 +535,6 @@ ConsoleStripComponent::ConsoleStripComponent(ConsoleMixerComponent& m, ConsoleCh
                                                         &addEffect, &addSend, &route, &rackActions, fader.get(),
                                                         peak.get(), &gain, &mute, solo.get(), &dim, &mono})
         addAndMakeVisible(*child);
-    reference.setTooltip("VU reference level");
     reference.onClick = [this]
     {
         juce::PopupMenu choices;
@@ -558,28 +560,18 @@ ConsoleStripComponent::ConsoleStripComponent(ConsoleMixerComponent& m, ConsoleCh
             owner.changed(owner.controller.renameVirtualChannel(id, name->getText()));
     };
     miniEq->onClick = [this] { select(true); };
-    miniEq->setTitle("Parametric EQ");
-    miniEq->setTooltip("Edit channel EQ");
     pre.onClick = [this] { select(true); };
-    pre.setTitle("Input trim and polarity");
     route.onClick = [this] { routeMenu({}, false); };
-    addEffect.setTitle("Add insert");
-    addEffect.setTooltip("Add an insert");
     addEffect.onClick = [this] { addInsert(); };
-    addSend.setTitle("Add send");
-    addSend.setTooltip("Add a send");
     addSend.onClick = [this] { routeMenu({}, true); };
-    rackActions.setTitle("Channel rack actions");
     rackActions.onClick = [this] { showRackActions(); };
     fader->onValueChange = [this]
     {
         if (auto* c = state())
             mix(static_cast<float>(fader->getValue()), c->muted, c->solo, c->soloSafe);
     };
-    fader->setTooltip("Channel fader. Shift-drag for 0.1 dB steps. Double-click for unity.");
     gain.setEditable(true, true, false);
     gain.setJustificationType(juce::Justification::centred);
-    gain.setTitle("Fader gain in dB");
     gain.onTextChange = [this]
     {
         if (auto* c = state())
@@ -590,8 +582,6 @@ ConsoleStripComponent::ConsoleStripComponent(ConsoleMixerComponent& m, ConsoleCh
                 gain.setText(gainText(c->faderDb), juce::dontSendNotification);
         }
     };
-    peak->setTooltip("Clear peak and overload indicator");
-    peak->setTitle("Clear peak");
     peak->onClick = [this] { owner.controller.clearConsoleMeter(id); };
     mute.onClick = [this]
     {
@@ -609,8 +599,28 @@ ConsoleStripComponent::ConsoleStripComponent(ConsoleMixerComponent& m, ConsoleCh
         owner.controller.setMasterMonoCheck(!owner.controller.isMasterMonoCheck());
         refresh();
     };
-    dim.setTooltip("Dim monitor by 20 dB");
-    mono.setTooltip("Mono monitor check");
+    I18n::bind (*this, [this]
+    {
+        dim.setButtonText (I18n::tr ("studio.dim"));
+        mono.setButtonText (I18n::tr ("studio.mono"));
+        rack.setName (I18n::tr ("studio.insertsAndSends"));
+        reference.setTooltip(I18n::tr ("studio.vuReferenceLevel"));
+        miniEq->setTitle(I18n::tr ("studio.parametricEq"));
+        miniEq->setTooltip(I18n::tr ("studio.editChannelEq"));
+        pre.setTitle(I18n::tr ("studio.inputTrimAndPolarity"));
+        addEffect.setTitle(I18n::tr ("studio.addInsert"));
+        addEffect.setTooltip(I18n::tr ("studio.addAnInsert"));
+        addSend.setTitle(I18n::tr ("studio.addSend"));
+        addSend.setTooltip(I18n::tr ("studio.addASend"));
+        rackActions.setTitle(I18n::tr ("studio.channelRackActions"));
+        fader->setTooltip(I18n::tr ("studio.channelFaderShiftDragFor01"));
+        gain.setTitle(I18n::tr ("studio.faderGainInDb"));
+        peak->setTooltip(I18n::tr ("studio.clearPeakAndOverloadIndicator"));
+        peak->setTitle(I18n::tr ("studio.clearPeak"));
+        dim.setTooltip(I18n::tr ("studio.dimMonitorBy20Db"));
+        mono.setTooltip(I18n::tr ("studio.monoMonitorCheck"));
+        if (! getLocalBounds().isEmpty()) refresh();
+    });
     setFocusContainerType(FocusContainerType::focusContainer);
     int order = 1;
     for (auto* control : getChildren())
@@ -646,17 +656,17 @@ void ConsoleStripComponent::showRackActions()
     const auto& config = owner.controller.getConsoleState();
     juce::PopupMenu menu;
     if (config.showInsertsRack)
-        menu.addItem(1, "Add insert");
+        menu.addItem(1, I18n::tr ("studio.addInsert"));
     if (config.showSendsRack && id != "master")
-        menu.addItem(2, "Add send");
+        menu.addItem(2, I18n::tr ("studio.addSend"));
     if (config.showPreRack && !pre.isVisible())
         menu.addItem(3, pre.getTooltip());
     if (config.showEqMiniRack && !miniEq->isVisible())
-        menu.addItem(4, "Edit parametric EQ");
+        menu.addItem(4, I18n::tr ("studio.editParametricEq"));
     if (id != "master" && config.showRoutingRack && !route.isVisible())
         menu.addItem(5, route.getTitle());
     menu.addSeparator();
-    menu.addSubMenu("Reset channel", owner.channelResetMenu(id));
+    menu.addSubMenu(I18n::tr ("studio.resetChannel"), owner.channelResetMenu(id));
     SkinMenu::show (std::move (menu), popupAt(rackActions), [safe = juce::Component::SafePointer<ConsoleStripComponent>(this)](int item)
     {
         if (!safe || item <= 0)
@@ -710,25 +720,26 @@ void ConsoleStripComponent::refresh()
     const auto* c = state();
     if (!c)
         return;
+    const auto channelName = consoleChannelDisplayName (*c);
     if (!name->isBeingEdited())
-        name->setText(c->name, juce::dontSendNotification);
+        name->setText(channelName, juce::dontSendNotification);
     name->setEditable(false, c->kind == ConsoleChannelKind::virtualBus);
-    const auto role = c->role == ConsoleBusRole::aux ? " (Aux)" : " (Group)";
+    const auto role = c->role == ConsoleBusRole::aux ? I18n::tr ("studio.auxSuffix") : I18n::tr ("studio.groupSuffix");
     name->setTooltip(c->kind == ConsoleChannelKind::virtualBus
-                         ? c->name + role + ". Double-click to rename, right-click for channel options."
-                         : c->name + ". Right-click for reset options.");
-    rackActions.setTooltip(c->name + " · Channel controls and reset");
-    fader->setTitle(c->name + " fader");
+                         ? channelName + role + I18n::tr ("studio.doubleClickToRenameRightClickFor")
+                         : channelName + I18n::tr ("studio.rightClickForResetOptions"));
+    rackActions.setTooltip(channelName + I18n::tr ("studio.channelControlsAndReset"));
+    fader->setTitle(channelName + I18n::tr ("studio.faderSuffix"));
     fader->setValue(juce::jlimit(-60.0, 6.0, static_cast<double>(c->faderDb)), juce::dontSendNotification);
     if (!gain.isBeingEdited())
         gain.setText(gainText(c->faderDb), juce::dontSendNotification);
     mute.setToggleState(c->muted, juce::dontSendNotification);
-    mute.setTitle("Mute " + c->name);
+    mute.setTitle(I18n::tr ("studio.mute") + channelName);
     solo->setToggleState(c->solo, juce::dontSendNotification);
     solo->setButtonText(c->soloSafe ? "S*" : "S");
-    solo->setTitle("Solo " + c->name);
-    solo->setTooltip(c->soloSafe ? "Solo-safe. Command-click to disable."
-                                 : "Solo. Command-click a bus for solo-safe.");
+    solo->setTitle(I18n::tr ("studio.solo") + channelName);
+    solo->setTooltip(c->soloSafe ? I18n::tr ("studio.soloSafeCommandClickToDisable")
+                                 : I18n::tr ("studio.soloCommandClickABusForSolo"));
     dim.setToggleState(owner.controller.isMasterDim(), juce::dontSendNotification);
     mono.setToggleState(owner.controller.isMasterMonoCheck(), juce::dontSendNotification);
     if (displayedEq != c->equalizer || !juce::exactlyEqual(displayedRate, owner.rate))
@@ -737,10 +748,10 @@ void ConsoleStripComponent::refresh()
         displayedRate = owner.rate;
         miniEq->update(displayedEq, displayedRate);
     }
-    pre.setTooltip("Edit trim (" + juce::String(c->trimDb, 1) + " dB) and polarity"
-                   + (c->polarityInverted ? " (inverted)" : ""));
+    pre.setTooltip(I18n::tr ("studio.editTrim") + juce::String(c->trimDb, 1) + I18n::tr ("studio.dbAndPolarity")
+                   + (c->polarityInverted ? I18n::tr ("studio.inverted") : ""));
     const auto* dest = owner.controller.getConsoleState().findChannel(c->outputRoute.targetChannelId);
-    route.setTitle("Output routing to " + (dest ? dest->name : juce::String("None")));
+    route.setTitle(I18n::tr ("studio.outputRoutingTo") + (dest ? consoleChannelDisplayName (*dest) : I18n::tr ("studio.none")));
     route.setTooltip(route.getTitle());
     const auto n = static_cast<size_t>(c->inserts.size());
     for (size_t i = 0; i < n; ++i)
@@ -784,13 +795,13 @@ void ConsoleStripComponent::refreshMeter()
     peak->setButtonText((heldDb > 0.0f ? "+" : "") + dbText(heldDb) + suffix);
     if (wasClipped != meter.clipped)
     {
-        peak->setDescription(meter.clipped ? "Overload above 0 dBFS" : "");
+        peak->setDescription(meter.clipped ? I18n::tr ("studio.overloadAbove0Dbfs") : "");
         peak->repaint();
     }
     fader->setAlpha(mute.getToggleState() || meter.soloSuppressed ? 0.45f : 1.0f);
     if (wasSuppressed != meter.soloSuppressed)
     {
-        setDescription(meter.soloSuppressed ? "Silenced by solo on another channel" : "");
+        setDescription(meter.soloSuppressed ? I18n::tr ("studio.silencedBySoloOnAnotherChannel") : "");
         fader->setDescription(getDescription());
         repaint();
     }
@@ -929,7 +940,7 @@ void ConsoleStripComponent::resized()
         auto output = upper.removeFromBottom(tall && detailed ? 29 : 20);
         const auto* dest = config.findChannel(channel->outputRoute.targetChannelId);
         const auto arrow = output.getWidth() >= 60 ? juce::String::fromUTF8("→ ") : juce::String();
-        route.setButtonText(arrow + (dest ? dest->name : "None"));
+        route.setButtonText(arrow + (dest ? consoleChannelDisplayName (*dest) : I18n::tr ("studio.none")));
         route.setBounds(output.reduced(0, tall ? 2 : 0));
     }
     if (addEffect.isVisible() || addSend.isVisible())
@@ -937,7 +948,7 @@ void ConsoleStripComponent::resized()
         auto actions = master ? upper.removeFromRight(62) : upper.removeFromBottom(30);
         const bool paired = addEffect.isVisible() && addSend.isVisible();
         const auto placeAction = [](juce::TextButton& button, juce::Rectangle<int> bounds,
-                                    const char* label, const char* abbreviation)
+                                    const juce::String& label, const juce::String& abbreviation)
         {
             button.setBounds(bounds.reduced(1, 2));
             auto text = button.getTitle();
@@ -953,9 +964,9 @@ void ConsoleStripComponent::resized()
             button.setButtonText(text);
         };
         if (addEffect.isVisible())
-            placeAction(addEffect, actions.removeFromLeft(actions.getWidth() / (paired ? 2 : 1)), "Insert", "Ins");
+            placeAction(addEffect, actions.removeFromLeft(actions.getWidth() / (paired ? 2 : 1)), I18n::tr ("studio.insert"), I18n::tr ("studio.ins"));
         if (addSend.isVisible())
-            placeAction(addSend, actions, "Send", "Snd");
+            placeAction(addSend, actions, I18n::tr ("studio.send"), I18n::tr ("studio.snd"));
     }
 
     if (showPre || showEq)
@@ -978,7 +989,7 @@ void ConsoleStripComponent::resized()
             {
                 const auto value = juce::String(channel->trimDb, 1);
                 const auto polarity = channel->polarityInverted ? juce::String::fromUTF8(" Ø") : juce::String();
-                const auto caption = input.getWidth() >= 54 ? "Trim " + value : value;
+                const auto caption = input.getWidth() >= 54 ? I18n::tr ("studio.trimPrefix") + value : value;
                 pre.setButtonText(caption + (input.getWidth() >= 78 ? " dB" : "") + polarity);
             }
         }
@@ -1086,8 +1097,8 @@ void ConsoleStripComponent::paint(juce::Graphics& g)
     {
         g.setFont(font.withHeight(narrow ? 9.0f : 10.0f));
         g.setColour(ink.withAlpha(0.7f));
-        g.drawText("Peak", peak->getX(), peak->getY() - 10, peak->getWidth(), 12, juce::Justification::centred);
-        g.drawText("Gain", gain.getX(), gain.getY() - 10, gain.getWidth(), 12, juce::Justification::centred);
+        g.drawText(I18n::tr ("studio.peak"), peak->getX(), peak->getY() - 10, peak->getWidth(), 12, juce::Justification::centred);
+        g.drawText(I18n::tr ("studio.gain"), gain.getX(), gain.getY() - 10, gain.getWidth(), 12, juce::Justification::centred);
     }
     if (meterBounds.isEmpty()) return;
     const auto ledWell = owner.ink(dark ? "colors.console.ledWell" : "colors.listening.strip.well", ink.withAlpha(0.1f));
@@ -1101,7 +1112,7 @@ void ConsoleStripComponent::paint(juce::Graphics& g)
         const auto badge = scaleBounds.withY(fader->getY()).withHeight(13);
         g.setFont(font.withHeight(narrow ? 9.5f : 10.0f).boldened());
         g.setColour(dark ? warn : ink);
-        g.drawFittedText(narrow ? "CUT" : "SOLO CUT", badge, juce::Justification::centred, 1);
+        g.drawFittedText(narrow ? I18n::tr ("studio.cut") : I18n::tr ("studio.soloCut"), badge, juce::Justification::centred, 1);
     }
 
     g.setColour(ledWell);
@@ -1205,25 +1216,25 @@ void ConsoleStripComponent::channelMenu()
         return;
     }
     juce::PopupMenu menu, formats, colours;
-    menu.addItem(1, "Rename");
-    menu.addItem(2, "Duplicate");
-    menu.addItem(3, "Move left");
-    menu.addItem(4, "Move right");
+    menu.addItem(1, I18n::tr ("studio.rename"));
+    menu.addItem(2, I18n::tr ("studio.duplicate"));
+    menu.addItem(3, I18n::tr ("studio.moveLeft"));
+    menu.addItem(4, I18n::tr ("studio.moveRight"));
     for (int n = 0; n < 3; ++n)
         formats.addItem(10 + n,
-                        std::array<const char*, 3>{"Mono", "Stereo", "Follow mix layout"}[static_cast<size_t>(n)], true,
+                        std::array<juce::String, 3>{I18n::tr ("studio.mono"), I18n::tr ("studio.stereo"), I18n::tr ("studio.followMixLayout")}[static_cast<size_t>(n)], true,
                         static_cast<int>(c->busFormat) == n);
-    menu.addSubMenu("Bus width", formats);
-    const std::array<const char*, 5> names{"Copper", "Amber", "Emerald", "Blue", "Violet"};
+    menu.addSubMenu(I18n::tr ("studio.busWidth"), formats);
+    const std::array<juce::String, 5> names{I18n::tr ("studio.copper"), I18n::tr ("studio.amber"), I18n::tr ("studio.emerald"), I18n::tr ("studio.blue"), I18n::tr ("studio.violet")};
     const std::array<const char*, 5> keys{"colors.console.eqLowShelf", "colors.console.eqPeak1",
                                           "colors.console.eqPeak2", "colors.console.eqPeak3",
                                           "colors.console.eqHighShelf"};
     for (int i = 0; i < 5; ++i)
         colours.addItem(20 + i, names[static_cast<size_t>(i)]);
-    menu.addSubMenu("Channel colour", colours);
+    menu.addSubMenu(I18n::tr ("studio.channelColour"), colours);
     menu.addSeparator();
-    menu.addSubMenu("Reset channel", owner.channelResetMenu(id));
-    menu.addItem(5, "Delete channel");
+    menu.addSubMenu(I18n::tr ("studio.resetChannel"), owner.channelResetMenu(id));
+    menu.addItem(5, I18n::tr ("studio.deleteChannel"));
     SkinMenu::show (std::move (menu),
         popupAt(*name),
         [safe = juce::Component::SafePointer<ConsoleStripComponent>(this), keys](int item)
@@ -1352,7 +1363,7 @@ void ConsoleStripComponent::routeMenu(const juce::String& sendId, bool newSend)
         sub.addItem(std::move(item));
     };
     if (!isSend)
-        addChoice(menu, "none", "None (sends only)");
+        addChoice(menu, "none", I18n::tr ("studio.noneSendsOnly"));
     for (const auto& dest : owner.controller.getConsoleState().channels)
     {
         if (dest.kind != ConsoleChannelKind::virtualBus && (isSend || dest.kind != ConsoleChannelKind::master))
@@ -1361,15 +1372,15 @@ void ConsoleStripComponent::routeMenu(const juce::String& sendId, bool newSend)
         if (to > 1 && from <= 2 && from <= to && dest.id != id)
         {
             juce::PopupMenu routes;
-            addChoice(routes, dest.id, "Automatic");
+            addChoice(routes, dest.id, I18n::tr ("studio.automatic"));
             const auto speakers = to == 2 ? juce::AudioChannelSet::stereo() : toAudioChannelSet(owner.layout);
             if (from == 1)
             {
                 for (int i = 0; i < to; ++i)
                     addChoice(routes, dest.id,
-                              juce::AudioChannelSet::getChannelTypeName(speakers.getTypeOfChannel(i)), i);
+                              localisedSpeakerName(speakers.getTypeOfChannel(i)), i);
                 if (to == 2)
-                    addChoice(routes, dest.id, "Centre (L + R)", 2);
+                    addChoice(routes, dest.id, I18n::tr ("studio.centreLR"), 2);
             }
             if (from == 2 || to > 2)
             {
@@ -1379,16 +1390,16 @@ void ConsoleStripComponent::routeMenu(const juce::String& sendId, bool newSend)
                     for (int b = 0; b < to; ++b)
                         if (a != b)
                             addChoice(pairs, dest.id,
-                                      juce::AudioChannelSet::getChannelTypeName(speakers.getTypeOfChannel(b)), a, b);
-                    routes.addSubMenu("Left to " + juce::AudioChannelSet::getAbbreviatedChannelTypeName(
+                                      localisedSpeakerName(speakers.getTypeOfChannel(b)), a, b);
+                    routes.addSubMenu(I18n::tr ("studio.leftTo") + juce::AudioChannelSet::getAbbreviatedChannelTypeName(
                                                        speakers.getTypeOfChannel(a)),
                                       pairs);
                 }
             }
-            menu.addSubMenu(dest.name, routes, routes.containsAnyActiveItems());
+            menu.addSubMenu(consoleChannelDisplayName (dest), routes, routes.containsAnyActiveItems());
         }
         else
-            addChoice(menu, dest.id, dest.name);
+            addChoice(menu, dest.id, consoleChannelDisplayName (dest));
     }
     if (!newSend && consoleChannelWidth (*c,owner.layout) == 1)
     {
@@ -1422,7 +1433,7 @@ void ConsoleStripComponent::routeMenu(const juce::String& sendId, bool newSend)
                     }
             });
             pan->setLookAndFeel (&getLookAndFeel());
-            menu.addCustomItem (1,std::move(pan),nullptr,"Pan");
+            menu.addCustomItem (1,std::move(pan),nullptr,I18n::tr ("studio.pan"));
         }
     }
     if (!newSend && isSend)
@@ -1430,7 +1441,7 @@ void ConsoleStripComponent::routeMenu(const juce::String& sendId, bool newSend)
         menu.addSeparator();
         for (const auto& send : c->sends)
             if (send.id == sendId)
-                menu.addItem("Send enabled", true, send.enabled,
+                menu.addItem(I18n::tr ("studio.sendEnabled"), true, send.enabled,
                              [safe, sendId]
                              {
                                  if (safe && safe->state())
@@ -1443,7 +1454,7 @@ void ConsoleStripComponent::routeMenu(const juce::String& sendId, bool newSend)
                                              return;
                                          }
                              });
-        menu.addItem("Remove send",
+        menu.addItem(I18n::tr ("studio.removeSend"),
                      [safe, sendId]
                      {
                          if (safe)

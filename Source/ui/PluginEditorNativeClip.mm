@@ -1,4 +1,5 @@
 #include "PluginEditorNativeClip.h"
+#include "i18n/TranslationManager.h"
 
 #import <AppKit/AppKit.h>
 #import <QuartzCore/QuartzCore.h>
@@ -90,7 +91,10 @@ public:
         [clip setWantsLayer:YES];
         if (@available (macOS 14.0, *)) [clip setClipsToBounds:YES];
         setWantsKeyboardFocus (true);
-        setName ("Plug-in editor");
+        I18n::bind (*this, [this]
+        {
+            setName (I18n::tr ("studio.plugInEditor"));
+        });
         juce::AccessibilityHandler::setNativeChildForComponent (*this, clip);
         editor.setVisible (false);
         editor.addComponentListener (this);

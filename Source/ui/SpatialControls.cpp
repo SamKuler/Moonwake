@@ -1,4 +1,5 @@
 #include "SpatialControls.h"
+#include "i18n/TranslationManager.h"
 #include "ConsoleActions.h"
 #include "OutputLayoutMenu.h"
 #include "EqControls.h"
@@ -29,14 +30,14 @@ namespace
 {
 juce::String motionSummary (const Spatial::Trajectory& track)
 {
-    const char* name = "";
+    juce::String name;
     switch (track.motion)
     {
-        case Motion::still: return "Still";
-        case Motion::orbit: name = "Orbit"; break;
-        case Motion::flyBy: name = "Fly-by"; break;
-        case Motion::pendulum: name = "Pendulum"; break;
-        case Motion::custom: name = "Path"; break;
+        case Motion::still: return I18n::tr ("studio.still");
+        case Motion::orbit: name = I18n::tr ("studio.orbit"); break;
+        case Motion::flyBy: name = I18n::tr ("studio.flyBy"); break;
+        case Motion::pendulum: name = I18n::tr ("studio.pendulum"); break;
+        case Motion::custom: name = I18n::tr ("studio.path"); break;
     }
     return juce::String (name) + juce::String::fromUTF8 (" · ") + juce::String (track.period, 1) + " s";
 }
@@ -66,7 +67,6 @@ SpatialControls::SpatialControls (ConsoleMixerComponent& owner, const SpatialRoo
     : mixer (owner), style (roomStyle)
 {
     setComponentID ("spatial.controls");
-    setTitle ("Spatial audio");
     int order = 1;
     const auto add = [&] (juce::Component& child, const char* id)
     {
@@ -74,16 +74,16 @@ SpatialControls::SpatialControls (ConsoleMixerComponent& owner, const SpatialRoo
         child.setExplicitFocusOrder (order++);
         addAndMakeVisible (child);
     };
-    const auto button = [&] (juce::TextButton& key, const char* id, const char* tip)
+    const auto button = [&] (juce::TextButton& key, const char* id, const char* tipId)
     {
         add (key, id);
         key.setTitle (key.getButtonText());
-        key.setTooltip (tip);
+        I18n::bind (key, [&key, tipId] { key.setTooltip (I18n::tr (tipId)); });
     };
-    const auto choice = [&] (juce::TextButton& key, const char* id, const char* tip, int group,
+    const auto choice = [&] (juce::TextButton& key, const char* id, const char* tipId, int group,
                              auto& parameter, auto value)
     {
-        button (key, id, tip);
+        button (key, id, tipId);
         key.setRadioGroupId (group);
         key.onClick = [this, &parameter, value]
         {
@@ -101,13 +101,13 @@ SpatialControls::SpatialControls (ConsoleMixerComponent& owner, const SpatialRoo
         };
     };
 
-    button (direct, "spatial.direct", "Route the original channels to their matching speakers");
-    button (upmix, "spatial.upmix", "Derive ambience for extra speakers. Stereo can also feed the center from shared L/R audio.");
-    button (fixed, "spatial.fixed", "Keep source channels in place and stop spatial motion");
+    button (direct, "spatial.direct", "studio.routeTheOriginalChannelsToTheirMatching");
+    button (upmix, "spatial.upmix", "studio.deriveAmbienceForExtraSpeakersStereoCan");
+    button (fixed, "spatial.fixed", "studio.keepSourceChannelsInPlaceAndStop");
     fixed.onClick = [this] { settings.mode = Mode::direct; publish(); };
-    button (spatial, "spatial.source", "Move a point or a stereo pair");
+    button (spatial, "spatial.source", "studio.moveAPointOrAStereoPair");
     for (auto* key : { &direct, &upmix }) key->setRadioGroupId (1);
-    button (fieldButton, "spatial.field", "Rotate, tilt or move the whole soundfield. LFE stays independent.");
+    button (fieldButton, "spatial.field", "studio.rotateTiltOrMoveTheWholeSoundfield");
     for (auto* key : { &fixed, &spatial, &fieldButton }) key->setRadioGroupId (9);
     fieldButton.onClick = [this]
     {
@@ -117,7 +117,7 @@ SpatialControls::SpatialControls (ConsoleMixerComponent& owner, const SpatialRoo
         selectedSource = -1;
         publish();
     };
-    button (fieldTarget, "spatial.field.target", "Choose which source to move, animate or reset");
+    button (fieldTarget, "spatial.field.target", "studio.chooseWhichSourceToMoveAnimateOr");
     JuceSkinAdapter::setButtonMark (fieldTarget, JuceSkinAdapter::ButtonMark::menu);
     fieldTarget.onClick = [this] { showFieldTargets(); };
     const auto routeChannels = [this] (bool expand)
@@ -134,38 +134,32 @@ SpatialControls::SpatialControls (ConsoleMixerComponent& owner, const SpatialRoo
         settings.mode = input == Input::mono ? Mode::point : lastMovable;
         publish();
     };
-    const auto monitorChoice = [&] (juce::TextButton& key, const char* id, const char* tip, int group, MonitorMode mode)
+    const auto monitorChoice = [&] (juce::TextButton& key, const char* id, const char* tipId, int group, MonitorMode mode)
     {
-        button (key, id, tip);
+        button (key, id, tipId);
         key.setRadioGroupId (group);
         key.onClick = [this, mode] { chooseMonitor (mode); };
     };
-    directOut.setButtonText (monitoringChoiceName (MonitorMode::speakers));
-    before.setButtonText (monitoringChoiceName (MonitorMode::before));
-    monitorChoice (directOut, "spatial.monitor.direct", "Send the mix to the device outputs", 5, MonitorMode::speakers);
-    directOut.setTitle ("Speakers: direct output");
-    directOut.setTooltip (monitoringDescription (MonitorMode::speakers));
-    monitorChoice (before, "spatial.monitor.before", "Render the source for headphones before the stereo mix", 5, MonitorMode::before);
-    before.setTitle ("Headphones: render before stereo mixing");
-    button (after, "spatial.monitor.after", "Render the finished mix for headphones after Master");
+    monitorChoice (directOut, "spatial.monitor.direct", "studio.sendTheMixToTheDeviceOutputs", 5, MonitorMode::speakers);
+    monitorChoice (before, "spatial.monitor.before", "studio.renderTheSourceForHeadphonesBeforeThe", 5, MonitorMode::before);
+    button (after, "spatial.monitor.after", "studio.renderTheFinishedMixForHeadphonesAfter");
     after.setRadioGroupId (5);
     after.onClick = [this] { chooseMonitor (afterEngine); };
-    monitorChoice (moonwake, "spatial.monitor.moonwake", "Moonwake HRTF with adjustable virtual speakers", 6, MonitorMode::binaural);
+    monitorChoice (moonwake, "spatial.monitor.moonwake", "studio.moonwakeHrtfWithAdjustableVirtualSpeakers", 6, MonitorMode::binaural);
     const auto available = AppleSpatialMixer::available();
-    monitorChoice (apple, "spatial.monitor.apple", available ? "Apple Spatial Mixer with fixed speaker positions"
-                                                            : "Apple Spatial Mixer is unavailable on this system", 6, MonitorMode::apple);
+    monitorChoice (apple, "spatial.monitor.apple", available ? "studio.appleSpatialMixerWithFixedSpeakerPositions"
+                                                            : "studio.appleSpatialMixerIsUnavailableOnThis", 6, MonitorMode::apple);
     apple.setEnabled (available);
-    button (monitorBypass, "spatial.monitor.bypass", "Bypass headphone rendering and keep spatial processing");
+    button (monitorBypass, "spatial.monitor.bypass", "studio.bypassHeadphoneRenderingAndKeepSpatialProcessing");
     monitorBypass.setToggleable (true);
     monitorBypass.onClick = [this] { settings.monitorBypassed = ! settings.monitorBypassed; publish(); };
-    button (calibration, "spatial.monitor.calibration", "Open calibration for the current output");
+    button (calibration, "spatial.monitor.calibration", "studio.openCalibrationForTheCurrentOutput");
     calibration.onClick = [this] { if (mixer.onOpenCalibration) mixer.onOpenCalibration(); };
-    button (editPorts, "spatial.monitor.ports", "Assign each mix channel to a hardware output");
+    button (editPorts, "spatial.monitor.ports", "studio.assignEachMixChannelToAHardware");
     editPorts.onClick = [this] { if (onOutputPorts) onOutputPorts(); };
-    button (editPositions, "spatial.monitor.placement", "Edit individual virtual speaker positions and channel assignments");
+    button (editPositions, "spatial.monitor.placement", "studio.editIndividualVirtualSpeakerPositionsAndChannel");
     editPositions.onClick = [this] { if (onPlacement) onPlacement (std::nullopt); };
     add (angle, "spatial.speakerAngle");
-    angle.setHelp ("Angle from the front for each speaker. Adjusting restores a symmetric pair.");
     angle.onChange = [this] (double degrees)
     {
         settings.speakerAngle = static_cast<float> (degrees);
@@ -178,11 +172,11 @@ SpatialControls::SpatialControls (ConsoleMixerComponent& owner, const SpatialRoo
     {
         auto& side = pairPositions[static_cast<size_t> (i)];
         button (side, i == 0 ? "spatial.position.left" : "spatial.position.right",
-                i == 0 ? "Edit the left virtual speaker" : "Edit the right virtual speaker");
+                i == 0 ? "studio.editTheLeftVirtualSpeaker" : "studio.editTheRightVirtualSpeaker");
         side.onClick = [this, i] { if (onPlacement) onPlacement (i); };
     }
 
-    button (reset, "spatial.reset", "Reset source placement and stop motion. Saved paths are kept.");
+    button (reset, "spatial.reset", "studio.resetSourcePlacementAndStopMotionSaved");
     reset.onClick = [this]
     {
         if (fieldChannel())
@@ -206,24 +200,24 @@ SpatialControls::SpatialControls (ConsoleMixerComponent& owner, const SpatialRoo
         pathName.setVisible (false);
         publish();
     };
-    choice (point, "spatial.point", "Sum L and R to mono and move them as one source", 4, settings.mode, Mode::point);
-    choice (pair, "spatial.pair", "Pan left and right together with adjustable width", 4, settings.mode, Mode::pair);
-    choice (automatic, "spatial.renderer.auto", "Use native objects when available", 2, settings.renderer, Renderer::automatic);
-    choice (speakers, "spatial.renderer.speakers", "Render the mix through virtual speakers", 2, settings.renderer, Renderer::speakers);
-    choice (native, "spatial.renderer.native", "Use the positions encoded in the object track", 2, settings.renderer, Renderer::native);
-    choice (source, "spatial.layout.source", "Follow the source speaker layout", 3, settings.layout, Layout::source);
-    choice (fiveOne, "spatial.layout.fiveOne", "Virtual 5.1 surround", 3, settings.layout, Layout::fiveOne);
-    choice (sevenOneFour, "spatial.layout.sevenOneFour", "Virtual 7.1.4 with four height channels", 3, settings.layout, Layout::sevenOneFour);
-    choice (nineOneSix, "spatial.layout.nineOneSix", "Virtual 9.1.6 with six height channels", 3, settings.layout, Layout::nineOneSix);
-    button (moreLayouts, "spatial.layout.more", "Choose any virtual speaker layout");
+    choice (point, "spatial.point", "studio.sumLAndRToMonoAnd", 4, settings.mode, Mode::point);
+    choice (pair, "spatial.pair", "studio.panLeftAndRightTogetherWithAdjustable", 4, settings.mode, Mode::pair);
+    choice (automatic, "spatial.renderer.auto", "studio.useNativeObjectsWhenAvailable", 2, settings.renderer, Renderer::automatic);
+    choice (speakers, "spatial.renderer.speakers", "studio.renderTheMixThroughVirtualSpeakers", 2, settings.renderer, Renderer::speakers);
+    choice (native, "spatial.renderer.native", "studio.useThePositionsEncodedInTheObject", 2, settings.renderer, Renderer::native);
+    choice (source, "spatial.layout.source", "studio.followTheSourceSpeakerLayout", 3, settings.layout, Layout::source);
+    choice (fiveOne, "spatial.layout.fiveOne", "studio.virtual51Surround", 3, settings.layout, Layout::fiveOne);
+    choice (sevenOneFour, "spatial.layout.sevenOneFour", "studio.virtual714WithFourHeight", 3, settings.layout, Layout::sevenOneFour);
+    choice (nineOneSix, "spatial.layout.nineOneSix", "studio.virtual916WithSixHeight", 3, settings.layout, Layout::nineOneSix);
+    button (moreLayouts, "spatial.layout.more", "studio.chooseAnyVirtualSpeakerLayout");
     moreLayouts.setRadioGroupId (3);
     moreLayouts.onClick = [this]
     {
         juce::PopupMenu menu;
-        menu.addItem (1, "Source", true, settings.layout == Layout::source);
+        menu.addItem (1, I18n::tr ("studio.source"), true, settings.layout == Layout::source);
         menu.addSeparator();
         for (const auto& item : Spatial::virtualLayouts())
-            menu.addItem (1 + static_cast<int> (item.choice), outputLayoutDisplayName (item.target), true,
+            menu.addItem (1 + static_cast<int> (item.choice), localisedOutputLayoutName (item.target), true,
                           settings.layout == item.choice);
         SkinMenu::show (std::move (menu), juce::PopupMenu::Options().withTargetComponent (&moreLayouts),
                             [safe = juce::Component::SafePointer<SpatialControls> (this)] (int id)
@@ -234,17 +228,17 @@ SpatialControls::SpatialControls (ConsoleMixerComponent& owner, const SpatialRoo
         });
     };
 
-    const auto percentage = [&] (ConsoleKnob& control, const char* id, float& parameter, const char* description)
+    const auto percentage = [&] (ConsoleKnob& control, const char* id, float& parameter, const char* descriptionId)
     {
         knob (control, id, parameter, 100.f);
-        control.setHelp (description);
+        I18n::bind (control, [&control, descriptionId] { control.setHelp (I18n::tr (descriptionId)); });
     };
-    percentage (upmixAmount, "spatial.upmix.amount", settings.upmixAmount, "Overall strength of the source upmix.");
-    percentage (upmixAmbience, "spatial.upmix.ambience", settings.upmixAmbience, "Diffusion of the added surround and height channels.");
-    percentage (upmixCenter, "spatial.upmix.center", settings.upmixCenter, "Center level derived from sound shared by left and right.");
-    percentage (upmixSurround, "spatial.upmix.surround", settings.upmixSurround, "Level of the added ear-level speakers.");
-    percentage (upmixHeight, "spatial.upmix.height", settings.upmixHeight, "Level of the added overhead speakers.");
-    button (masterMix, "spatial.masterMix", "Show or hide Master sample peaks in dBFS");
+    percentage (upmixAmount, "spatial.upmix.amount", settings.upmixAmount, "studio.overallStrengthOfTheSourceUpmix");
+    percentage (upmixAmbience, "spatial.upmix.ambience", settings.upmixAmbience, "studio.diffusionOfTheAddedSurroundAndHeight");
+    percentage (upmixCenter, "spatial.upmix.center", settings.upmixCenter, "studio.centerLevelDerivedFromSoundSharedBy");
+    percentage (upmixSurround, "spatial.upmix.surround", settings.upmixSurround, "studio.levelOfTheAddedEarLevelSpeakers");
+    percentage (upmixHeight, "spatial.upmix.height", settings.upmixHeight, "studio.levelOfTheAddedOverheadSpeakers");
+    button (masterMix, "spatial.masterMix", "studio.showOrHideMasterSamplePeaksIn");
     masterMix.setClickingTogglesState (true);
     masterMix.setToggleState (true, juce::dontSendNotification);
     masterMix.onClick = [this]
@@ -260,43 +254,40 @@ SpatialControls::SpatialControls (ConsoleMixerComponent& owner, const SpatialRoo
         publishTrajectory();
     };
     add (motion, "spatial.motion");
-    motion.setTitle ("Motion");
-    const auto preset = [&] (juce::TextButton& key, Motion value, const char* id, const char* tip)
+    const auto preset = [&] (juce::TextButton& key, Motion value, const char* id, const char* tipId)
     {
         key.setComponentID (id);
         key.setTitle (key.getButtonText());
-        key.setTooltip (tip);
+        I18n::bind (key, [&key, tipId] { key.setTooltip (I18n::tr (tipId)); });
         key.setExplicitFocusOrder (motion.getNumChildComponents() + 1);
         motion.addAndMakeVisible (key);
         key.setRadioGroupId (1);
         key.onClick = [this, value] { selectMotion (value); };
     };
-    preset (still, Motion::still, "spatial.motion.still", "Hold the source in place");
-    preset (orbit, Motion::orbit, "spatial.motion.orbit", "Circle the listener");
-    preset (flyBy, Motion::flyBy, "spatial.motion.flyBy", "Pass the listener from left to right");
-    preset (pendulum, Motion::pendulum, "spatial.motion.pendulum", "Swing around the centre azimuth");
-    button (custom, "spatial.motion.custom", "Loop the saved path");
-    custom.setTitle ("Follow custom path");
+    preset (still, Motion::still, "spatial.motion.still", "studio.holdTheSourceInPlace");
+    preset (orbit, Motion::orbit, "spatial.motion.orbit", "studio.circleTheListener");
+    preset (flyBy, Motion::flyBy, "spatial.motion.flyBy", "studio.passTheListenerFromLeftToRight");
+    preset (pendulum, Motion::pendulum, "spatial.motion.pendulum", "studio.swingAroundTheCentreAzimuth");
+    button (custom, "spatial.motion.custom", "studio.loopTheSavedPath");
     custom.setToggleable (true);
     custom.onClick = [this] { selectMotion (Motion::custom); };
-    button (paths, "spatial.paths", "Load and manage saved paths");
+    button (paths, "spatial.paths", "studio.loadAndManageSavedPaths");
     JuceSkinAdapter::setButtonMark (paths, JuceSkinAdapter::ButtonMark::menu);
     paths.onClick = [this] { showPaths(); };
     add (pathName, "spatial.path.name");
-    pathName.setTitle ("Path name");
     pathName.setInputRestrictions (256);
     pathName.setEscapeAndReturnKeysConsumed (true);
     pathName.setSelectAllWhenFocused (true);
     pathName.setVisible (false);
     pathName.onReturnKey = [this] { finishPathName (true); };
     pathName.onEscapeKey = [this] { finishPathName (false); };
-    button (savePath, "spatial.path.save", "Save the current path and period");
+    button (savePath, "spatial.path.save", "studio.saveTheCurrentPathAndPeriod");
     savePath.onClick = [this]
     {
         if (pathName.isVisible()) finishPathName (true);
         else editPathName ({}, {});
     };
-    button (cancelName, "spatial.path.cancel", "Cancel editing the path name");
+    button (cancelName, "spatial.path.cancel", "studio.cancelEditingThePathName");
     cancelName.onClick = [this] { finishPathName (false); };
     add (draw, "spatial.draw");
     draw.setToggleable (true);
@@ -305,8 +296,7 @@ SpatialControls::SpatialControls (ConsoleMixerComponent& owner, const SpatialRoo
         drawingPath = ! drawingPath;
         updateControls();
     };
-    button (clear, "spatial.clear", "Clear the current drawing and keep saved paths");
-    clear.setTitle ("Clear custom path");
+    button (clear, "spatial.clear", "studio.clearTheCurrentDrawingAndKeepSaved");
     clear.onClick = [this]
     {
         if (trajectory.motion == Motion::custom)
@@ -332,34 +322,85 @@ SpatialControls::SpatialControls (ConsoleMixerComponent& owner, const SpatialRoo
 
    #if JUCE_MAC
     add (track, "spatial.trackHead");
-    track.setTitle ("Head tracking");
+    track.setTitle (I18n::tr ("studio.headTracking"));
     track.setToggleable (true);
     track.onClick = [this] { if (onTrack) onTrack (pose.state == TrackingState::off); };
    #endif
-    button (recenter, "spatial.recenter", "Face forward and level the listener's head");
-    recenter.setTitle ("Recenter listener");
+    button (recenter, "spatial.recenter", "studio.faceForwardAndLevelTheListenerS");
     recenter.onClick = [this]
     {
         if (pose.live() && onRecenter) onRecenter();
         else { settings.yaw = settings.pitch = 0; publish(); }
     };
-    button (hrtf, "spatial.hrtf", "Choose the headphone response or import a SOFA file");
+    button (hrtf, "spatial.hrtf", "studio.chooseTheHeadphoneResponseOrImportA");
     hrtf.onClick = [this] { showHrtfs(); };
     knob (yaw, "spatial.yaw", settings.yaw);
     knob (pitch, "spatial.pitch", settings.pitch);
-    updateControls();
+    I18n::bind (*this, [this]
+    {
+        const auto caption = [] (juce::TextButton& control, const juce::String& text)
+        {
+            control.setButtonText (text);
+            control.setTitle (text);
+        };
+        caption (direct, I18n::tr ("studio.original"));
+        caption (upmix, I18n::tr ("studio.upmix"));
+        caption (spatial, I18n::tr ("studio.panner"));
+        caption (fixed, I18n::tr ("studio.fixed"));
+        caption (fieldButton, I18n::tr ("studio.soundfield"));
+        caption (fieldTarget, I18n::tr ("studio.entireField"));
+        caption (editPorts, I18n::tr ("studio.editPorts"));
+        caption (editPositions, I18n::tr ("studio.editPositions"));
+        caption (monitorBypass, I18n::tr ("studio.bypassMonitor"));
+        caption (calibration, I18n::tr ("studio.calibration"));
+        caption (point, I18n::tr ("studio.point"));
+        caption (pair, I18n::tr ("studio.pair"));
+        caption (reset, I18n::tr ("studio.resetSource"));
+        caption (automatic, I18n::tr ("studio.auto"));
+        caption (speakers, I18n::tr ("studio.speakers"));
+        caption (native, I18n::tr ("studio.nativeObjects"));
+        caption (source, I18n::tr ("studio.source"));
+        caption (moreLayouts, I18n::tr ("studio.moreLayouts"));
+        caption (masterMix, I18n::tr ("studio.masterMix"));
+        caption (still, I18n::tr ("studio.still"));
+        caption (orbit, I18n::tr ("studio.orbit"));
+        caption (flyBy, I18n::tr ("studio.flyBy"));
+        caption (pendulum, I18n::tr ("studio.pendulum"));
+        caption (custom, I18n::tr ("studio.path"));
+        caption (draw, I18n::tr ("studio.drawPath"));
+        caption (clear, I18n::tr ("studio.clear"));
+        caption (paths, I18n::tr ("studio.savedPaths"));
+        caption (savePath, I18n::tr ("studio.save"));
+        caption (cancelName, I18n::tr ("studio.cancel"));
+        caption (track, I18n::tr ("studio.headTracking"));
+        caption (recenter, I18n::tr ("studio.recenter"));
+        setTitle (I18n::tr ("studio.spatialAudio"));
+        directOut.setButtonText (monitoringChoiceName (MonitorMode::speakers));
+        before.setButtonText (monitoringChoiceName (MonitorMode::before));
+        directOut.setTitle (I18n::tr ("studio.speakersDirectOutput"));
+        directOut.setTooltip (monitoringDescription (MonitorMode::speakers));
+        before.setTitle (I18n::tr ("studio.headphonesRenderBeforeStereoMixing"));
+        angle.setHelp (I18n::tr ("studio.angleFromTheFrontForEachSpeaker"));
+        motion.setTitle (I18n::tr ("studio.motion"));
+        custom.setTitle (I18n::tr ("studio.followCustomPath"));
+        pathName.setTitle (I18n::tr ("studio.pathName"));
+        clear.setTitle (I18n::tr ("studio.clearCustomPath"));
+        recenter.setTitle (I18n::tr ("studio.recenterListener"));
+        updateControls();
+        repaint();
+    });
 }
 
 void SpatialControls::showHrtfs()
 {
     const auto ids = Spatial::HrtfProfile::installed (ProductPaths::applicationDataRoot());
     juce::PopupMenu menu;
-    menu.addSectionHeader ("Headphone response");
+    menu.addSectionHeader (I18n::tr ("studio.headphoneResponse"));
     menu.addItem (1, "MIT KEMAR", true, settings.hrtfId.isEmpty());
     for (int i = 0; i < ids.size(); ++i)
         menu.addItem (i + 3, Spatial::HrtfProfile::name (ids[i]), true, settings.hrtfId == ids[i]);
     menu.addSeparator();
-    menu.addItem (2, juce::String::fromUTF8 ("Import SOFA…"));
+    menu.addItem (2, I18n::tr ("studio.importSofa"));
     SkinMenu::show (std::move (menu), juce::PopupMenu::Options().withTargetComponent (&hrtf),
                         [safe = juce::Component::SafePointer<SpatialControls> (this), ids] (int selected)
     {
@@ -379,7 +420,7 @@ void SpatialControls::showHrtfs()
         }
 
         safe->hrtfChooser = std::make_unique<juce::FileChooser> (
-            "Import a SimpleFreeFieldHRIR profile", juce::File {}, "*.sofa");
+            I18n::tr ("studio.importASimplefreefieldhrirProfile"), juce::File {}, "*.sofa");
         safe->hrtfChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                                         [safe] (const juce::FileChooser& chooser)
         {
@@ -537,13 +578,13 @@ void SpatialControls::showFieldTargets()
             name += juce::String::fromUTF8 ("   ·   ") + motionSummary (*item);
         return name;
     };
-    menu.addItem (1, description ("Entire field", &settings), true, selectedSource < 0);
+    menu.addItem (1, description (I18n::tr ("studio.entireField"), &settings), true, selectedSource < 0);
     menu.addSeparator();
     for (int i = 0; i < channels.size(); ++i)
     {
         const auto type = channels.getTypeOfChannel (i);
         if (type != juce::AudioChannelSet::LFE)
-            menu.addItem (i + 2, description (juce::AudioChannelSet::getChannelTypeName (type),
+            menu.addItem (i + 2, description (localisedSpeakerName (type),
                           settings.field (fieldLayout).find (static_cast<size_t> (i))), true, selectedSource == i);
     }
     SkinMenu::show (std::move (menu), juce::PopupMenu::Options().withTargetComponent (&fieldTarget),
@@ -584,13 +625,13 @@ void SpatialControls::showPaths()
     }
     menu.addSeparator();
     if (canSave)
-        menu.addItem (juce::String::fromUTF8 ("Save path as…"), [safe, selected]
+        menu.addItem (I18n::tr ("studio.savePathAs"), [safe, selected]
         {
             if (safe && safe->paths.isShowing() && safe->motionTarget() == selected) safe->editPathName ({}, {});
         });
-    if (replace.getNumItems() > 0) menu.addSubMenu ("Replace saved path", std::move (replace));
-    menu.addSubMenu ("Rename path", std::move (rename));
-    menu.addSubMenu ("Delete saved path", std::move (remove));
+    if (replace.getNumItems() > 0) menu.addSubMenu (I18n::tr ("studio.replaceSavedPath"), std::move (replace));
+    menu.addSubMenu (I18n::tr ("studio.renamePath"), std::move (rename));
+    menu.addSubMenu (I18n::tr ("studio.deleteSavedPath"), std::move (remove));
     SkinMenu::show (std::move (menu), juce::PopupMenu::Options().withTargetComponent (&paths));
 }
 
@@ -636,7 +677,7 @@ void SpatialControls::updateLivePosition()
     const auto seconds = mixer.playbackSeconds();
     auto position = Spatial::at (trajectory, seconds);
     if (fieldChannel()) position = Spatial::FieldTransform (settings, seconds).project (position);
-    const auto next = (settings.bypassed ? "Preview  " : "Now  ") + formatAzimuth (position.azimuth) + " / " + formatAzimuth (position.elevation);
+    const auto next = (settings.bypassed ? I18n::tr ("studio.previewPrefix") : I18n::tr ("studio.nowPrefix")) + formatAzimuth (position.azimuth) + " / " + formatAzimuth (position.elevation);
     if (next == livePosition) return;
     livePosition = next;
     repaint (positionHeader);
@@ -674,50 +715,50 @@ void SpatialControls::updateControls()
     select (fixed, ! monitoring, ! panning());
     select (spatial, ! monitoring && stereoSource, panning() && ! fieldMode());
     select (fieldButton, ! monitoring && input != Input::mono, fieldMode());
-    fieldButton.setButtonText (stereoSource ? "Field" : "Soundfield");
+    fieldButton.setButtonText (stereoSource ? I18n::tr ("studio.field") : I18n::tr ("studio.soundfield"));
     fieldButton.setEnabled (canField());
     fieldTarget.setVisible (fieldMode() && input != Input::objects);
-    reset.setTooltip (fieldChannel() ? "Reset this channel's position and motion"
-                      : fieldMode() && input != Input::objects ? "Reset the field and all channel positions and motion in this layout"
-                      : fieldMode() ? "Reset field motion and transform"
-                                    : "Reset source placement and stop motion");
+    reset.setTooltip (fieldChannel() ? I18n::tr ("studio.resetThisChannelSPositionAndMotion")
+                      : fieldMode() && input != Input::objects ? I18n::tr ("studio.resetTheFieldAndAllChannelPositions")
+                      : fieldMode() ? I18n::tr ("studio.resetFieldMotionAndTransform")
+                                    : I18n::tr ("studio.resetSourcePlacementAndStopMotion"));
     reset.setTitle (reset.getTooltip());
     if (fieldTarget.isVisible())
     {
-        auto name = juce::String ("Entire field");
+        auto name = I18n::tr ("studio.entireField");
         if (fieldChannel())
         {
             const auto role = toAudioChannelSet (fieldLayout).getTypeOfChannel (selectedSource);
-            name = juce::AudioChannelSet::getChannelTypeName (role);
+            name = localisedSpeakerName (role);
         }
         fieldTarget.setButtonText (name);
-        fieldTarget.setTitle ("Motion and position for " + name);
+        fieldTarget.setTitle (I18n::tr ("studio.motionAndPositionFor") + name);
     }
     upmix.setEnabled (upmixAvailable);
-    upmix.setTooltip (upmixAvailable ? "Derive additional speaker channels from the source"
-                                     : "Choose a larger mix with extra center, surround or height channels");
-    spatial.setButtonText (input == Input::mono ? "Point" : "Panner");
+    upmix.setTooltip (upmixAvailable ? I18n::tr ("studio.deriveAdditionalSpeakerChannelsFromTheSource")
+                                     : I18n::tr ("studio.chooseALargerMixWithExtraCenter"));
+    spatial.setButtonText (input == Input::mono ? I18n::tr ("studio.point") : I18n::tr ("studio.panner"));
     spatial.setTitle (spatial.getButtonText());
-    spatial.setTooltip (input == Input::mono ? "Move a mono source" : lastMovable == Mode::pair
-                        ? "Move left and right together as a stereo pair" : "Sum left and right to a single mono point");
+    spatial.setTooltip (input == Input::mono ? I18n::tr ("studio.moveAMonoSource") : lastMovable == Mode::pair
+                        ? I18n::tr ("studio.moveLeftAndRightTogetherAsA") : I18n::tr ("studio.sumLeftAndRightToASingle"));
     select (directOut, monitoring, monitor == MonitorMode::speakers);
     select (before, monitoring, monitor == MonitorMode::before);
     const auto hardware = mixer.isLiveInputSelected() && input == Input::none;
     before.setEnabled (! hardware);
-    before.setTooltip (hardware ? "Hardware inputs must be mixed first." : monitoringDescription (MonitorMode::before));
+    before.setTooltip (hardware ? I18n::tr ("studio.hardwareInputsMustBeMixedFirstLabel") : monitoringDescription (MonitorMode::before));
     select (after, monitoring, isPostMonitor (monitor));
     after.setButtonText (monitoringChoiceName (afterEngine));
-    after.setTitle ("Headphones: mix first, then render with " + monitorModeDisplayName (afterEngine));
+    after.setTitle (I18n::tr ("studio.headphonesMixFirstThenRenderWith") + monitorModeDisplayName (afterEngine));
     after.setTooltip (monitoringDescription (afterEngine));
     select (moonwake, monitoring && isPostMonitor (monitor), monitor == MonitorMode::binaural);
     select (apple, monitoring && isPostMonitor (monitor), monitor == MonitorMode::apple);
     const bool listening = monitoring && monitor != MonitorMode::speakers;
     monitorBypass.setVisible (listening);
     EqControls::setPower (monitorBypass, ! settings.monitorBypassed);
-    monitorBypass.setTitle (settings.monitorBypassed ? "Resume monitor" : "Bypass monitor");
-    monitorBypass.setTooltip (monitorBypass.getTitle() + ". This switches headphone rendering only. Scene settings stay in place.");
+    monitorBypass.setTitle (settings.monitorBypassed ? I18n::tr ("studio.resumeMonitor") : I18n::tr ("studio.bypassMonitor"));
+    monitorBypass.setTooltip (monitorBypass.getTitle() + I18n::tr ("studio.thisSwitchesHeadphoneRenderingOnlySceneSettings"));
     calibration.setVisible (monitoring);
-    calibration.setButtonText (listening ? "Headphone EQ" : "Speaker calibration");
+    calibration.setButtonText (listening ? I18n::tr ("studio.headphoneEq") : I18n::tr ("studio.speakerCalibration"));
     calibration.setTitle (calibration.getButtonText());
     const bool shape = panning() && ! fieldMode() && input != Input::mono;
     select (point, shape, settings.mode == Mode::point);
@@ -732,8 +773,8 @@ void SpatialControls::updateControls()
     select (nineOneSix, layout, settings.layout == Layout::nineOneSix);
     const bool other = settings.layout > Layout::nineOneSix;
     select (moreLayouts, layout, other);
-    moreLayouts.setButtonText (other ? outputLayoutDisplayName (Spatial::virtualLayout (OutputLayout::stereo, settings.layout))
-                                    : juce::String::fromUTF8 ("More…"));
+    moreLayouts.setButtonText (other ? localisedOutputLayoutName (Spatial::virtualLayout (OutputLayout::stereo, settings.layout))
+                                    : I18n::tr ("studio.more"));
 
     const auto show = [] (ConsoleKnob& knob, float value, bool visible)
     {
@@ -749,7 +790,7 @@ void SpatialControls::updateControls()
     masterMix.setVisible (showsLevels());
     JuceSkinAdapter::setButtonMark (masterMix, masterMix.getToggleState() ? JuceSkinAdapter::ButtonMark::hideSection
                                                                         : JuceSkinAdapter::ButtonMark::showSection);
-    masterMix.setDescription (masterMix.getToggleState() ? "Hide Master sample peaks in dBFS" : "Show Master sample peaks in dBFS");
+    masterMix.setDescription (masterMix.getToggleState() ? I18n::tr ("studio.hideMasterSamplePeaksInDbfs") : I18n::tr ("studio.showMasterSamplePeaksInDbfs"));
     editPorts.setVisible (showingPorts() && ! panning() && ! upmixing);
     show (angle, settings.speakerAngle, monitoring && virtualPair());
     editPositions.setVisible (listening && speakerPlacement && ! angle.isVisible());
@@ -762,7 +803,7 @@ void SpatialControls::updateControls()
         const auto position = slot.position ({ i == 0 ? -settings.speakerAngle : settings.speakerAngle, 0 });
         const auto az = formatAzimuth (position.azimuth);
         side.setButtonText (juce::String (i == 0 ? "L   " : "R   ") + az);
-        side.setTitle (side.getTooltip() + ", azimuth " + az + ", elevation " + formatAzimuth (position.elevation));
+        side.setTitle (side.getTooltip() + I18n::tr ("studio.azimuthSuffix") + az + I18n::tr ("studio.elevationSuffix") + formatAzimuth (position.elevation));
     }
     const bool centre = panning() && ! (path && saved);
     const bool paired = panning() && settings.mode == Mode::pair;
@@ -787,7 +828,7 @@ void SpatialControls::updateControls()
     pendulum.setToggleState (trajectory.motion == Motion::pendulum, juce::dontSendNotification);
     select (custom, panning(), path && saved);
     custom.setEnabled (saved && ! drawing());
-    custom.setTooltip (saved ? "Loop the saved path" : "Draw a path to enable custom motion");
+    custom.setTooltip (saved ? I18n::tr ("studio.loopTheSavedPath") : I18n::tr ("studio.drawAPathToEnableCustomMotion"));
     const bool naming = pathName.isVisible();
     const bool editing = panning() && ! naming && ! drawing();
     select (draw, panning() && ! naming, drawing());
@@ -800,39 +841,39 @@ void SpatialControls::updateControls()
         if (presetId.isNotEmpty())
             for (const auto& entry : mixer.player().getSpatialPathPresets())
                 if (entry.id == presetId) { name = entry.name; break; }
-        if (name.isEmpty() && saved) name = "Paths";
-        paths.setButtonText (name.isEmpty() ? "Saved paths" : name);
-        paths.setTooltip (name.isNotEmpty() ? name : "Load and manage saved paths");
+        if (name.isEmpty() && saved) name = I18n::tr ("studio.paths");
+        paths.setButtonText (name.isEmpty() ? I18n::tr ("studio.savedPaths") : name);
+        paths.setTooltip (name.isNotEmpty() ? name : I18n::tr ("studio.loadAndManageSavedPaths"));
     }
     savePath.setVisible (naming || (editing && trajectory.pathSize >= 2 && presetId.isEmpty()));
-    savePath.setButtonText (naming && renameId.isNotEmpty() ? "Rename" : "Save");
-    savePath.setTitle (savePath.getButtonText() + " path");
+    savePath.setButtonText (naming && renameId.isNotEmpty() ? I18n::tr ("studio.rename") : I18n::tr ("studio.save"));
+    savePath.setTitle (savePath.getButtonText() + I18n::tr ("studio.pathSuffix"));
     savePath.setTooltip (savePath.getTitle());
     setActionGlyph (savePath, naming && renameId.isNotEmpty() ? "edit" : "save");
     cancelName.setVisible (naming);
-    draw.setButtonText (drawing() ? "Cancel drawing" : saved ? "Redraw" : "Draw path");
-    draw.setTitle (drawing() ? "Cancel path drawing" : saved ? "Redraw custom path" : "Draw custom path");
-    draw.setTooltip (drawing() ? "Cancel drawing" : "Drag in the room to draw a new path");
+    draw.setButtonText (drawing() ? I18n::tr ("studio.cancelDrawing") : saved ? I18n::tr ("studio.redraw") : I18n::tr ("studio.drawPath"));
+    draw.setTitle (drawing() ? I18n::tr ("studio.cancelPathDrawing") : saved ? I18n::tr ("studio.redrawCustomPath") : I18n::tr ("studio.drawCustomPath"));
+    draw.setTooltip (drawing() ? I18n::tr ("studio.cancelDrawing") : I18n::tr ("studio.dragInTheRoomToDrawA"));
     setActionGlyph (draw, drawing() ? "close" : "drawPath");
     hrtf.setVisible (listening && monitor != MonitorMode::apple);
     const auto profile = Spatial::HrtfProfile::name (settings.hrtfId);
-    hrtf.setButtonText (! hrtf.isEnabled() ? juce::String::fromUTF8 ("Loading…") : profile);
+    hrtf.setButtonText (! hrtf.isEnabled() ? I18n::tr ("studio.loading") : profile);
     JuceSkinAdapter::setButtonMark (hrtf, hrtf.isEnabled() ? JuceSkinAdapter::ButtonMark::menu
                                                           : JuceSkinAdapter::ButtonMark::none);
     const auto response = "HRTF " + profile;
     hrtf.setTitle (response);
-    hrtf.setTooltip (response + ". Choose a profile or import a SOFA file.");
+    hrtf.setTooltip (response + I18n::tr ("studio.chooseAProfileOrImportASofa"));
     recenter.setVisible (listening);
    #if JUCE_MAC
     track.setVisible (listening);
     track.setToggleState (pose.state != TrackingState::off, juce::dontSendNotification);
-    track.setButtonText (pose.state == TrackingState::off ? "Track head" : "Stop tracking");
+    track.setButtonText (pose.state == TrackingState::off ? I18n::tr ("studio.trackHead") : I18n::tr ("studio.stopTracking"));
     const auto trackingTip = trackingHint();
-    track.setTitle (pose.state == TrackingState::off ? "Start head tracking" : "Stop head tracking");
+    track.setTitle (pose.state == TrackingState::off ? I18n::tr ("studio.startHeadTracking") : I18n::tr ("studio.stopHeadTracking"));
     track.setDescription (trackingTip);
     track.setTooltip (track.getTitle() + ". " + trackingTip);
    #endif
-    recenter.setTooltip (pose.live() ? "Set the current head pose as forward" : "Face forward and level the listener's head");
+    recenter.setTooltip (pose.live() ? I18n::tr ("studio.setTheCurrentHeadPoseAsForward") : I18n::tr ("studio.faceForwardAndLevelTheListenerS"));
     yaw.setEnabled (! pose.live());
     pitch.setEnabled (! pose.live());
     show (yaw, pose.live() ? pose.yawDegrees() : settings.yaw, listening);
@@ -848,67 +889,67 @@ juce::String SpatialControls::trackingHint() const
 {
     switch (pose.state)
     {
-        case TrackingState::noSensor: return "No motion sensor. Reconnect the headphones.";
-        case TrackingState::permission: return "Allow Motion & Fitness access for Moonwake.";
-        case TrackingState::denied: return "Motion access denied. Check Privacy & Security.";
-        case TrackingState::hidDenied: return "Check Input Monitoring in Privacy & Security.";
-        case TrackingState::waiting: return "Waiting for headphone motion data.";
-        case TrackingState::unavailable: return "Head tracking requires macOS 14 or later.";
-        case TrackingState::failed: return "Motion stopped. Check headphones and retry.";
-        case TrackingState::tracking: return "Tracking";
-        case TrackingState::off: return "Select headphones with motion tracking as your output, then face forward.";
+        case TrackingState::noSensor: return I18n::tr ("studio.noMotionSensorReconnectTheHeadphones");
+        case TrackingState::permission: return I18n::tr ("studio.allowMotionFitnessAccessForMoonwake");
+        case TrackingState::denied: return I18n::tr ("studio.motionAccessDeniedCheckPrivacySecurity");
+        case TrackingState::hidDenied: return I18n::tr ("studio.checkInputMonitoringInPrivacySecurity");
+        case TrackingState::waiting: return I18n::tr ("studio.waitingForHeadphoneMotionData");
+        case TrackingState::unavailable: return I18n::tr ("studio.headTrackingRequiresMacos14OrLater");
+        case TrackingState::failed: return I18n::tr ("studio.motionStoppedCheckHeadphonesAndRetry");
+        case TrackingState::tracking: return I18n::tr ("studio.tracking");
+        case TrackingState::off: return I18n::tr ("studio.selectHeadphonesWithMotionTrackingAsYour");
     }
     return {};
 }
 
 juce::String SpatialControls::hint() const
 {
-    if (drawing()) return "Drag in the room to draw a loop.";
+    if (drawing()) return I18n::tr ("studio.dragInTheRoomToDrawALabel");
     if (monitoring)
     {
         if (hrtf.isVisible() && hrtfError.isNotEmpty()) return hrtfError;
-        if (monitor == MonitorMode::speakers) return "Use Placement to edit speaker angles or output ports.";
-        if (settings.monitorBypassed) return "Resume monitoring to hear the headphone render.";
-        if (pose.live()) return "Face forward and use Recenter to calibrate.";
+        if (monitor == MonitorMode::speakers) return I18n::tr ("studio.usePlacementToEditSpeakerAnglesOr");
+        if (settings.monitorBypassed) return I18n::tr ("studio.resumeMonitoringToHearTheHeadphoneRender");
+        if (pose.live()) return I18n::tr ("studio.faceForwardAndUseRecenterToCalibrate");
         if (pose.state != TrackingState::off) return trackingHint();
-        if (monitor == MonitorMode::apple) return "Choose Moonwake for adjustable virtual speakers.";
+        if (monitor == MonitorMode::apple) return I18n::tr ("studio.chooseMoonwakeForAdjustableVirtualSpeakers");
         if (virtualPair())
         {
             const auto& edits = settings.map (OutputLayout::stereo, true).slots;
-            return edits[0].moved || edits[1].moved ? "Turn the dial to restore symmetry."
-                                                   : "Select L or R to edit one speaker.";
+            return edits[0].moved || edits[1].moved ? I18n::tr ("studio.turnTheDialToRestoreSymmetry")
+                                                   : I18n::tr ("studio.selectLOrRToEditOne");
         }
-        if (source.isVisible() || isPostMonitor (monitor)) return "Select Placement to position virtual speakers.";
-        return "Drag the listener to turn. Shift-drag to tilt.";
+        if (source.isVisible() || isPostMonitor (monitor)) return I18n::tr ("studio.selectPlacementToPositionVirtualSpeakers");
+        return I18n::tr ("studio.dragTheListenerToTurnShiftDrag");
     }
-    if (settings.bypassed) return "Edit the preview. Resume the scene to hear the changes.";
+    if (settings.bypassed) return I18n::tr ("studio.editThePreviewResumeTheSceneTo");
     if (fieldMode())
     {
-        if (input == Input::objects) return "Objects move with the field. Select an object to edit its position.";
-        if (fieldChannel()) return "This source moves within the field. Shift-drag for height.";
-        return "Drag a source to move it. Shift-drag for height. LFE stays fixed.";
+        if (input == Input::objects) return I18n::tr ("studio.objectsMoveWithTheFieldSelectAn");
+        if (fieldChannel()) return I18n::tr ("studio.thisSourceMovesWithinTheFieldShift");
+        return I18n::tr ("studio.dragASourceToMoveItShift");
     }
     if (upmix.getToggleState())
-        return settings.upmixAmount > 0 ? "Double-click a dial to reset it." : "At 0% the original channels pass through.";
-    if (showingPorts() && ! panning()) return "Use Placement to edit speaker angles or output ports.";
+        return settings.upmixAmount > 0 ? I18n::tr ("studio.doubleClickADialToResetIt") : I18n::tr ("studio.at0TheOriginalChannelsPassThrough");
+    if (showingPorts() && ! panning()) return I18n::tr ("studio.usePlacementToEditSpeakerAnglesOr");
     if (panning())
     {
         if (trajectory.motion == Motion::custom && trajectory.pathSize > 0)
-            return juce::String::fromUTF8 ("Drag path points  ·  Shift-drag for height");
-        if (trajectory.motion != Motion::still) return "Drag the source to stop motion and move it.";
-        if (settings.mode == Mode::pair) return juce::String::fromUTF8 ("Drag L/R for width  ·  Shift-drag for height");
-        return juce::String::fromUTF8 ("Drag to move  ·  Shift-drag for height");
+            return I18n::tr ("studio.dragPathPointsShiftDragForHeight");
+        if (trajectory.motion != Motion::still) return I18n::tr ("studio.dragTheSourceToStopMotionAnd");
+        if (settings.mode == Mode::pair) return I18n::tr ("studio.dragLRForWidthShiftDrag");
+        return I18n::tr ("studio.dragToMoveShiftDragForHeight");
     }
     if (input == Input::none)
     {
-        if (mixer.isLiveInputSelected()) return "Levels follow the Master mix.";
-        if (! readings.available) return "Play a track to hear your settings.";
+        if (mixer.isLiveInputSelected()) return I18n::tr ("studio.levelsFollowTheMasterMix");
+        if (! readings.available) return I18n::tr ("studio.playATrackToHearYourSettings");
         return {};
     }
-    if (monitor == MonitorMode::before) return "Headphones render the source before the mix.";
-    if (input == Input::mono) return "Choose Point to position the mono source.";
-    if (stereoSource) return "Original stereo feeds the front L/R channels.";
-    if (upmixAvailable) return "Original channels feed matching speakers.";
+    if (monitor == MonitorMode::before) return I18n::tr ("studio.headphonesRenderTheSourceBeforeTheMix");
+    if (input == Input::mono) return I18n::tr ("studio.choosePointToPositionTheMonoSource");
+    if (stereoSource) return I18n::tr ("studio.originalStereoFeedsTheFrontLR");
+    if (upmixAvailable) return I18n::tr ("studio.originalChannelsFeedMatchingSpeakers");
     return {};
 }
 
@@ -935,7 +976,7 @@ void SpatialControls::applySkin (JuceSkinAdapter& skin)
     actions.apply (cancelName, "close");
 
     constexpr auto surface = SkinRenderTarget::surface;
-    pathName.setTextToShowWhenEmpty ("Path name", style.muted);
+    pathName.setTextToShowWhenEmpty (I18n::tr ("studio.pathName"), style.muted);
     skin.configureTextEditor (pathName);
     for (auto* knob : { &angle, &azimuth, &elevation, &distance, &offsetX, &offsetY, &offsetZ, &width, &rotation, &room, &period, &yaw, &pitch,
                         &upmixAmount, &upmixAmbience, &upmixCenter, &upmixSurround, &upmixHeight })
@@ -1235,12 +1276,12 @@ void SpatialControls::drawSpeakerLevels (juce::Graphics& g, juce::Rectangle<int>
     {
         g.setFont (style.heading);
         g.setColour (style.ink);
-        g.drawText (outputLayoutDisplayName (layout) + (input == Input::objects ? " base" : " input"),
+        g.drawText (localisedOutputLayoutName (layout) + (input == Input::objects ? I18n::tr ("studio.base") : I18n::tr ("studio.inputSuffix")),
                     title, juce::Justification::centredLeft);
     }
     g.setFont (style.font);
     g.setColour (style.muted);
-    g.drawText ("Sample peak  /  dBFS", title, juce::Justification::centredRight);
+    g.drawText (I18n::tr ("studio.samplePeakDbfs"), title, juce::Justification::centredRight);
     if (! fromSource && ! masterMix.getToggleState()) return;
 
     g.setFont (style.peak);
@@ -1297,32 +1338,32 @@ void SpatialControls::paint (juce::Graphics& g)
     if (monitoring)
     {
         const bool directMode = monitor == MonitorMode::speakers;
-        label ("Speakers", speakerGroup, style.heading, directMode ? style.bed : style.muted);
-        label ("Headphones", headphoneGroup, style.heading, directMode ? style.muted : style.bed);
+        label (I18n::tr ("studio.speakers"), speakerGroup, style.heading, directMode ? style.bed : style.muted);
+        label (I18n::tr ("studio.headphones"), headphoneGroup, style.heading, directMode ? style.muted : style.bed);
         if (isPostMonitor (monitor))
-            label ("Engine", engineHeader, style.heading, style.ink);
+            label (I18n::tr ("studio.engine"), engineHeader, style.heading, style.ink);
         g.setColour (monitorBypass.getToggleState() && monitorBypass.isVisible() ? style.hold : style.bed);
         g.setFont (style.font);
         g.drawFittedText (status, header, juce::Justification::centredLeft, 2, .95f);
-        if (angle.isVisible()) label ("Virtual speakers", sourceHeader, style.heading, style.ink);
+        if (angle.isVisible()) label (I18n::tr ("studio.virtualSpeakers"), sourceHeader, style.heading, style.ink);
         else if (editPositions.isVisible())
-            label ("Virtual speakers", placementRow, style.heading, style.ink);
+            label (I18n::tr ("studio.virtualSpeakers"), placementRow, style.heading, style.ink);
         else if (! directMode)
         {
-            label ("Positions", placementRow, style.heading, style.ink);
-            const auto placement = monitor == MonitorMode::apple ? juce::String ("Fixed by Apple")
-                                 : stereoSource && monitor == MonitorMode::before ? juce::String ("Scene panner")
-                                 : juce::String ("From source");
+            label (I18n::tr ("studio.positions"), placementRow, style.heading, style.ink);
+            const auto placement = monitor == MonitorMode::apple ? I18n::tr ("studio.fixedByApple")
+                                 : stereoSource && monitor == MonitorMode::before ? I18n::tr ("studio.scenePanner")
+                                 : I18n::tr ("studio.fromSource");
             label (placement, placementRow.withTrimmedLeft (placementRow.getWidth() / 3), style.font, style.muted,
                    juce::Justification::centredRight);
         }
-        if (automatic.isVisible()) label ("Object renderer", sourceHeader, style.heading, style.ink);
-        if (source.isVisible()) label ("Virtual layout", layoutHeader, style.heading, style.ink);
+        if (automatic.isVisible()) label (I18n::tr ("studio.objectRenderer"), sourceHeader, style.heading, style.ink);
+        if (source.isVisible()) label (I18n::tr ("studio.virtualLayout"), layoutHeader, style.heading, style.ink);
     }
     else
     {
-        label ("Source", header, style.heading, style.ink);
-        label ("Position", positionMode, style.heading, style.ink);
+        label (I18n::tr ("studio.source"), header, style.heading, style.ink);
+        label (I18n::tr ("studio.position"), positionMode, style.heading, style.ink);
         if (! panning())
         {
             label (status, footer, style.font, style.muted, juce::Justification::centred);
@@ -1332,31 +1373,31 @@ void SpatialControls::paint (juce::Graphics& g)
     }
     if (panning())
     {
-        label (fieldMode() ? (input == Input::objects ? "Object scene" : "Target")
-                           : input == Input::mono ? "Mono source" : "Shape", shapeRow, style.heading, style.ink);
+        label (fieldMode() ? (input == Input::objects ? I18n::tr ("studio.objectScene") : I18n::tr ("studio.target"))
+                           : input == Input::mono ? I18n::tr ("studio.monoSource") : I18n::tr ("studio.shape"), shapeRow, style.heading, style.ink);
         if (! paths.isVisible() && ! pathName.isVisible())
-            label (drawing() ? juce::String::fromUTF8 ("Drawing…") : "Custom path", draw.getBounds().withLeft (header.getX()).withWidth (120),
+            label (drawing() ? I18n::tr ("studio.drawing") : I18n::tr ("studio.customPath"), draw.getBounds().withLeft (header.getX()).withWidth (120),
                    style.font, drawing() ? style.bed : style.muted);
         rule (motionHeader);
-        label ("Motion", motionHeader.withRight (period.getX()), style.heading, style.ink);
+        label (I18n::tr ("studio.motion"), motionHeader.withRight (period.getX()), style.heading, style.ink);
         rule (positionHeader);
 
-        juce::String heading = "Position";
+        juce::String heading = I18n::tr ("studio.position");
         switch (trajectory.motion)
         {
             case Motion::still: break;
-            case Motion::orbit: heading = "Orbit origin"; break;
-            case Motion::flyBy: heading = "Fly-by centre"; break;
-            case Motion::pendulum: heading = "Swing centre"; break;
-            case Motion::custom: heading = juce::String (trajectory.pathSize) + " path points"; break;
+            case Motion::orbit: heading = I18n::tr ("studio.orbitOrigin"); break;
+            case Motion::flyBy: heading = I18n::tr ("studio.flyByCentre"); break;
+            case Motion::pendulum: heading = I18n::tr ("studio.swingCentre"); break;
+            case Motion::custom: heading = juce::String (trajectory.pathSize) + I18n::tr ("studio.pathPoints"); break;
         }
-        if (fieldChannel() && trajectory.motion == Motion::still) heading = "Local position";
-        if (fieldMode() && ! fieldChannel()) heading = "Field transform";
+        if (fieldChannel() && trajectory.motion == Motion::still) heading = I18n::tr ("studio.localPosition");
+        if (fieldMode() && ! fieldChannel()) heading = I18n::tr ("studio.fieldTransform");
         label (heading, positionHeader, style.heading, style.ink);
         if (fieldChannel() && settings.motion != Motion::still)
         {
             rule (fieldContext);
-            label ("Entire field", fieldContext, style.font, style.muted);
+            label (I18n::tr ("studio.entireField"), fieldContext, style.font, style.muted);
             label (motionSummary (settings), fieldContext, style.font, style.muted, juce::Justification::centredRight);
         }
         if (trajectory.motion != Motion::still || fieldChannel())
@@ -1376,14 +1417,14 @@ void SpatialControls::paint (juce::Graphics& g)
     {
         const auto& edits = settings.map (OutputLayout::stereo, true).slots;
         const bool moved = edits[0].moved || edits[1].moved;
-        label (moved ? juce::String ("Custom angles") : juce::String (settings.speakerAngle * 2, 1) + juce::String::fromUTF8 ("° apart"),
+        label (moved ? I18n::tr ("studio.customAngles") : juce::String (settings.speakerAngle * 2, 1) + I18n::tr ("studio.angleApart"),
                placementRow, style.heading, style.bed);
         for (size_t i = 0; i < pairPositions.size(); ++i)
         {
             const auto channel = edits[i].input (static_cast<int> (i));
             auto row = pairPositions[i].getBounds().withRight (guide.getRight());
-            const auto feed = monitor == MonitorMode::before ? " input" : " mix";
-            label (channel < 0 ? juce::String ("Muted") : juce::String (channel == 0 ? "L" : "R") + feed,
+            const auto feed = monitor == MonitorMode::before ? I18n::tr ("studio.inputSuffix") : I18n::tr ("studio.mixSuffix");
+            label (channel < 0 ? I18n::tr ("studio.muted") : juce::String (channel == 0 ? "L" : "R") + feed,
                    row.withLeft (pairPositions[i].getRight() + 4), style.font, channel < 0 ? style.bass : style.muted,
                    juce::Justification::centredRight);
         }
@@ -1391,19 +1432,19 @@ void SpatialControls::paint (juce::Graphics& g)
     else if (showingPorts())
     {
         rule (sourceHeader);
-        label ("Output ports", sourceHeader, style.heading, style.ink);
+        label (I18n::tr ("studio.outputPorts"), sourceHeader, style.heading, style.ink);
         auto rows = guide;
         const auto channels = toAudioChannelSet (mixLayout).getChannelTypes();
         const int height = std::min (34, rows.getHeight() / channels.size());
         for (int i = 0; i < channels.size(); ++i)
         {
             auto row = rows.removeFromTop (height);
-            const auto name = juce::AudioChannelSet::getChannelTypeName (channels[i]);
+            const auto name = localisedSpeakerName (channels[i]);
             const auto abbreviation = juce::AudioChannelSet::getAbbreviatedChannelTypeName (channels[i]);
             label (abbreviation, row.removeFromLeft (40), style.heading, style.bed);
             if (name != abbreviation && juce::GlyphArrangement::getStringWidthInt (style.font, name) < 88)
                 label (name, row.removeFromLeft (92), style.font, style.ink);
-            label (outputPorts[i].isEmpty() ? juce::String ("Unavailable") : outputPorts[i],
+            label (outputPorts[i].isEmpty() ? I18n::tr ("studio.unavailableLabel") : outputPorts[i],
                    row, style.font, style.muted, juce::Justification::centredRight);
         }
     }
@@ -1411,17 +1452,17 @@ void SpatialControls::paint (juce::Graphics& g)
     if (recenter.isVisible())
     {
         rule (listenerHeader);
-        label ("Listener", listenerHeader, style.heading, style.ink);
+        label (I18n::tr ("studio.listener"), listenerHeader, style.heading, style.ink);
         if (track.isVisible() && isIconOnlyAction (track) && pose.state != TrackingState::off)
         {
-            const auto* state = pose.live() ? "Tracking" : pose.state == TrackingState::noSensor ? "Searching"
-                               : pose.state == TrackingState::permission || pose.state == TrackingState::waiting ? "Waiting" : "Unavailable";
+            const auto state = pose.live() ? I18n::tr ("studio.tracking") : pose.state == TrackingState::noSensor ? I18n::tr ("studio.searching")
+                               : pose.state == TrackingState::permission || pose.state == TrackingState::waiting ? I18n::tr ("studio.waiting") : I18n::tr ("studio.unavailableLabel");
             label (state, listenerHeader.withTrimmedLeft (78).withRight (track.getX() - 6),
                    style.font, pose.live() ? style.bed : style.muted, juce::Justification::centredRight);
         }
-        label ("HRTF profile", profileRow, style.font, style.muted);
+        label (I18n::tr ("studio.hrtfProfile"), profileRow, style.font, style.muted);
         if (monitor == MonitorMode::apple)
-            label ("Apple default", profileRow, style.font, style.muted, juce::Justification::centredRight);
+            label (I18n::tr ("studio.appleDefault"), profileRow, style.font, style.muted, juce::Justification::centredRight);
     }
     const bool report = (hrtf.isVisible() && hrtfError.isNotEmpty())
                      || (track.isVisible() && ! settings.monitorBypassed && pose.state != TrackingState::off && ! pose.live());
@@ -1434,9 +1475,9 @@ void SpatialControls::paint (juce::Graphics& g)
     else if (monitorBypass.isVisible())
     {
         const auto hintText = settings.monitorBypassed
-            ? (getChannelCount (mixLayout) > 2 ? "Master is downmixed to stereo." : "Headphone rendering is off.")
-            : monitor == MonitorMode::before ? "Headphone rendering precedes the mixer."
-                                             : "Headphone rendering follows Master.";
+            ? (getChannelCount (mixLayout) > 2 ? I18n::tr ("studio.masterIsDownmixedToStereo") : I18n::tr ("studio.headphoneRenderingIsOffLabel"))
+            : monitor == MonitorMode::before ? I18n::tr ("studio.headphoneRenderingPrecedesTheMixer")
+                                             : I18n::tr ("studio.headphoneRenderingFollowsMaster");
         label (hintText, footer, style.font, style.muted, juce::Justification::centred);
     }
 }

@@ -1,4 +1,6 @@
 #include "SignalPath.h"
+#include "i18n/TranslationManager.h"
+#include "OutputLayoutMenu.h"
 
 #include "NowPlayingFormatDisplay.h"
 #include "OutputStageComponent.h"
@@ -15,12 +17,12 @@ const auto arrow = juce::String::fromUTF8 (" → ");
 juce::String rate (double hz)
 {
     return hz > 0 ? juce::String (hz / 1000.0, 3).trimCharactersAtEnd ("0").trimCharactersAtEnd (".") + " kHz"
-                  : juce::String ("Unknown rate");
+                  : I18n::tr ("studio.unknownRate");
 }
 
 juce::String gainText (double gain)
 {
-    return gain > 0.0 ? juce::String (juce::Decibels::gainToDecibels (gain), 2) + " dB" : juce::String ("Muted");
+    return gain > 0.0 ? juce::String (juce::Decibels::gainToDecibels (gain), 2) + " dB" : I18n::tr ("studio.muted");
 }
 
 Impact processing (bool active)
@@ -142,28 +144,28 @@ void addSource (Report& path, const Inputs& input)
         if (! live.active || live.waitingForInput)
         {
             path.steps.push_back ({ Stage::source, live.error.isNotEmpty() ? live.error
-                : live.waitingForInput ? "Waiting for input" : "Monitoring stopped", Impact::unverified });
+                : live.waitingForInput ? I18n::tr ("studio.waitingForInput") : I18n::tr ("studio.monitoringStopped"), Impact::unverified });
             return;
         }
-        path.steps.push_back ({ Stage::source, "Live input" + separator + rate (live.sampleRate)
-            + separator + juce::String (live.channels) + " ch", Impact::unverified });
+        path.steps.push_back ({ Stage::source, I18n::tr ("studio.liveInput") + separator + rate (live.sampleRate)
+            + separator + juce::String (live.channels) + I18n::tr ("studio.channelAbbr"), Impact::unverified });
     }
     else if (input.track)
     {
         const auto& track = *input.track;
-        path.status = input.dop.carrierRate > 0 ? (input.dop.playing ? "Playing" : "Paused")
-                    : state.loading ? "Loading" : state.isPlaying ? "Playing"
-                    : state.transportIntent == TransportIntent::paused ? "Paused" : "Selected";
-        path.title = track.title.isNotEmpty() ? track.title : "Untitled track";
+        path.status = input.dop.carrierRate > 0 ? (input.dop.playing ? I18n::tr ("studio.playing") : I18n::tr ("studio.paused"))
+                    : state.loading ? I18n::tr ("studio.loadingStatus") : state.isPlaying ? I18n::tr ("studio.playing")
+                    : state.transportIntent == TransportIntent::paused ? I18n::tr ("studio.paused") : I18n::tr ("studio.selected");
+        path.title = track.title.isNotEmpty() ? track.title : I18n::tr ("studio.untitledTrack");
         const auto type = track.source.kind == TrackSource::Kind::webdav ? "WebDAV"
-                        : track.source.kind == TrackSource::Kind::catalog ? "Online" : "Local";
+                        : track.source.kind == TrackSource::Kind::catalog ? I18n::tr ("studio.online") : I18n::tr ("studio.local");
         const auto format = buildTrackTechnicalPresentation (track, &state).text;
-        path.steps.push_back ({ Stage::source, type + separator + (format.isEmpty() ? "Format unknown" : format),
+        path.steps.push_back ({ Stage::source, type + separator + (format.isEmpty() ? I18n::tr ("studio.formatUnknown") : format),
             track.sampleRate <= 0 || track.channelCount <= 0 ? Impact::unverified : Impact::neutral });
     }
     else
     {
-        path.title = "No track loaded";
+        path.title = I18n::tr ("studio.noTrackLoaded");
         path.steps.push_back ({ Stage::source, {}, Impact::unverified });
     }
 }
@@ -177,7 +179,7 @@ void addPlayback (Report& path, const Inputs& input)
     if (! live && ! state.loading && (hasPlaybackFormat (input) ? state.selectedTrackFormat : track->formatName) == "E-AC-3 JOC")
     {
         const auto scene = input.monitor.input == Spatial::Input::objects;
-        path.steps.push_back ({ Stage::decoding, scene ? "JOC scene" : "Compatible channels", Impact::neutral });
+        path.steps.push_back ({ Stage::decoding, scene ? I18n::tr ("studio.jocScene") : I18n::tr ("studio.compatibleChannels"), Impact::neutral });
     }
     if (! live && track->bitDepth == 1)
     {
@@ -188,25 +190,25 @@ void addPlayback (Report& path, const Inputs& input)
     }
     const auto deviceRate = state.availableOutputChannels > 0 ? state.audioSampleRate : 0.0;
     if (hz <= 0 || deviceRate <= 0)
-        path.steps.push_back ({ Stage::conversion, "Rate conversion unverified", Impact::unverified });
+        path.steps.push_back ({ Stage::conversion, I18n::tr ("studio.rateConversionUnverified"), Impact::unverified });
     else
     {
         const auto convert = ! juce::approximatelyEqual (hz, deviceRate);
         auto value = rate (hz) + arrow + rate (deviceRate) + separator;
-        value += live ? "Clock correction" : ! convert ? "Matched" : state.highQualityResampling ? "High quality" : "Standard";
+        value += live ? I18n::tr ("studio.clockCorrection") : ! convert ? I18n::tr ("studio.matched") : state.highQualityResampling ? I18n::tr ("studio.highQuality") : I18n::tr ("studio.standard");
         path.steps.push_back ({ Stage::conversion, value, processing (live || convert) });
     }
 
     if (live) return;
     const auto& normalization = input.normalization;
     if (normalization.mode == LoudnessMode::off)
-        path.steps.push_back ({ Stage::normalization, "Off" });
+        path.steps.push_back ({ Stage::normalization, I18n::tr ("studio.off") });
     else
     {
-        const auto target = (normalization.mode == LoudnessMode::album ? "Album" : "Track")
+        const auto target = (normalization.mode == LoudnessMode::album ? I18n::tr ("studio.album") : I18n::tr ("studio.track"))
             + separator + juce::String (normalization.targetLufs, 1) + " LUFS" + separator;
         const auto gain = input.normalizationGain;
-        path.steps.push_back ({ Stage::normalization, target + (gain ? gainText (*gain) : "Gain unverified"),
+        path.steps.push_back ({ Stage::normalization, target + (gain ? gainText (*gain) : I18n::tr ("studio.gainUnverified")),
             gain ? processing (! juce::exactlyEqual (*gain, 1.0f)) : Impact::unverified });
     }
 
@@ -215,29 +217,29 @@ void addPlayback (Report& path, const Inputs& input)
 void addTransform (Report& path, const Inputs& input, const juce::String& transform)
 {
     if (input.state.liveInputSelected && input.monitor.input == Spatial::Input::none)
-        path.steps.push_back ({ Stage::spatial, "Bypassed" + separator + "Hardware input" });
+        path.steps.push_back ({ Stage::spatial, I18n::tr ("studio.bypassed") + separator + I18n::tr ("studio.hardwareInput") });
     else if (input.spatial.bypassed)
-        path.steps.push_back ({ Stage::spatial, "Bypassed" });
+        path.steps.push_back ({ Stage::spatial, I18n::tr ("studio.bypassed") });
     else if (! input.state.isPlaying || input.state.loading)
-        path.steps.push_back ({ Stage::spatial, "Rendering unverified", Impact::unverified });
+        path.steps.push_back ({ Stage::spatial, I18n::tr ("studio.renderingUnverified"), Impact::unverified });
     else if (transform.isNotEmpty())
         path.steps.push_back ({ Stage::spatial, transform, Impact::mayAlterSamples });
     else if (input.monitor.input == Spatial::Input::objects)
     {
         const bool native = input.state.monitorMode == MonitorMode::before && ! input.spatial.monitorBypassed
                          && input.monitor.binaural && input.monitor.native;
-        path.steps.push_back ({ Stage::spatial, native ? "Object positions" : "Speaker render",
+        path.steps.push_back ({ Stage::spatial, native ? I18n::tr ("studio.objectPositions") : I18n::tr ("studio.speakerRender"),
                                 native ? Impact::neutral : Impact::mayAlterSamples });
     }
     else
-        path.steps.push_back ({ Stage::spatial, "Original" });
+        path.steps.push_back ({ Stage::spatial, I18n::tr ("studio.original") });
 }
 
 void addSpeed (Report& path, const Inputs& input)
 {
     const auto& fx = input.sourceEffects;
     auto speed = playbackSpeedText (input.state.playbackRate);
-    if (fx.enabled) speed = (fx.selected == SourceDeck::vinyl ? "Vinyl" : "Tape") + separator + speed;
+    if (fx.enabled) speed = (fx.selected == SourceDeck::vinyl ? I18n::tr ("studio.vinyl") : I18n::tr ("studio.tape")) + separator + speed;
     path.steps.push_back ({ Stage::speed, speed, processing (! juce::approximatelyEqual (input.state.playbackRate, 1.0)) });
     if (input.transition.isNotEmpty())
         path.steps.push_back ({ Stage::transition, input.transition, Impact::mayAlterSamples });
@@ -262,7 +264,7 @@ InsertCount countInserts (const Inputs& input, const juce::AudioChannelSet& layo
             {
                 ++count.enabled;
                 if (names)
-                    names->add ((strip.kind == ConsoleChannelKind::master ? "Master" : strip.name)
+                    names->add ((strip.kind == ConsoleChannelKind::master ? I18n::tr ("studio.master") : strip.name)
                                 + juce::String (" / ") + slot.pluginName);
             }
         }
@@ -275,11 +277,11 @@ void addConsole (Report& path, const Inputs& input, const juce::AudioChannelSet&
     const auto mix = input.state.outputLayout;
     const auto channels = input.state.liveInputSelected ? input.live.channels
         : hasPlaybackFormat (input) ? input.state.selectedTrackChannelCount : input.track ? input.track->channelCount : 0;
-    auto mapping = outputLayoutDisplayName (mix) + " (" + juce::String (layout.size()) + " ch)";
+    auto mapping = localisedOutputLayoutName (mix) + " (" + juce::String (layout.size()) + I18n::tr ("studio.chSuffix");
     if (! renderedToStereo)
     {
-        if (input.monitor.input == Spatial::Input::objects) mapping = "Objects" + arrow + mapping;
-        else if (channels > 0) mapping = juce::String (channels) + " ch" + arrow + mapping;
+        if (input.monitor.input == Spatial::Input::objects) mapping = I18n::tr ("studio.objects") + arrow + mapping;
+        else if (channels > 0) mapping = juce::String (channels) + I18n::tr ("studio.channelAbbr") + arrow + mapping;
     }
     path.steps.push_back ({ Stage::channels, mapping, renderedToStereo ? Impact::neutral : channels <= 0 ? Impact::unverified
         : processing (input.monitor.input == Spatial::Input::objects || channels != layout.size() || mix == OutputLayout::dualMono) });
@@ -291,30 +293,30 @@ void addConsole (Report& path, const Inputs& input, const juce::AudioChannelSet&
         if (strip.kind == ConsoleChannelKind::speaker && layout.getChannelIndexForType (strip.speaker) < 0) continue;
         const auto bus = strip.kind == ConsoleChannelKind::master;
         auto& details = bus ? master : strips;
-        if (strip.muted) details.addIfNotAlreadyThere ("Mute");
-        if (strip.solo) details.addIfNotAlreadyThere ("Solo");
-        if (strip.polarityInverted) details.addIfNotAlreadyThere ("Polarity");
-        if (! juce::exactlyEqual (strip.trimDb, 0.0f)) details.addIfNotAlreadyThere ("Trim");
+        if (strip.muted) details.addIfNotAlreadyThere (I18n::tr ("studio.muteLabel"));
+        if (strip.solo) details.addIfNotAlreadyThere (I18n::tr ("studio.soloLabel"));
+        if (strip.polarityInverted) details.addIfNotAlreadyThere (I18n::tr ("studio.polarity"));
+        if (! juce::exactlyEqual (strip.trimDb, 0.0f)) details.addIfNotAlreadyThere (I18n::tr ("studio.trim"));
         if (! juce::exactlyEqual (strip.faderDb, 0.0f))
-            details.addIfNotAlreadyThere (bus ? juce::String (strip.faderDb, 1) + " dB" : "Fader");
+            details.addIfNotAlreadyThere (bus ? juce::String (strip.faderDb, 1) + " dB" : I18n::tr ("studio.fader"));
         if (eqActive (strip.equalizer)) details.addIfNotAlreadyThere ("EQ");
         if (! bus && (strip.outputRoute.targetChannelId != "master" || ! juce::exactlyEqual (strip.outputRoute.pan, 0.f)
                      || strip.outputRoute.targetSlot != -1
                      || strip.outputRoute.targetRightSlot != -1))
-            details.addIfNotAlreadyThere ("Routing");
+            details.addIfNotAlreadyThere (I18n::tr ("studio.routing"));
         for (const auto& send : strip.sends)
-            if (send.enabled && send.gainDb > -60.0f) details.addIfNotAlreadyThere ("Sends");
+            if (send.enabled && send.gainDb > -60.0f) details.addIfNotAlreadyThere (I18n::tr ("studio.sends"));
     }
-    path.steps.push_back ({ Stage::strips, strips.isEmpty() ? "Unity" : strips.joinIntoString (separator),
+    path.steps.push_back ({ Stage::strips, strips.isEmpty() ? I18n::tr ("studio.unity") : strips.joinIntoString (separator),
                             processing (! strips.isEmpty()) });
     juce::StringArray summary;
-    if (! effects.isEmpty()) summary.add (juce::String (effects.size()) + " enabled");
-    if (inserts.bypassed) summary.add (juce::String (inserts.bypassed) + " bypassed");
-    if (inserts.unavailable) summary.add (juce::String (inserts.unavailable) + " unavailable");
+    if (! effects.isEmpty()) summary.add (juce::String (effects.size()) + I18n::tr ("studio.enabledCount"));
+    if (inserts.bypassed) summary.add (juce::String (inserts.bypassed) + I18n::tr ("studio.bypassedCount"));
+    if (inserts.unavailable) summary.add (juce::String (inserts.unavailable) + I18n::tr ("studio.unavailableCount"));
     if (! effects.isEmpty()) summary.add (effects.joinIntoString (", "));
-    path.steps.push_back ({ Stage::inserts, summary.isEmpty() ? "None" : summary.joinIntoString (separator),
+    path.steps.push_back ({ Stage::inserts, summary.isEmpty() ? I18n::tr ("studio.none") : summary.joinIntoString (separator),
                             processing (! effects.isEmpty()) });
-    path.steps.push_back ({ Stage::master, master.isEmpty() ? "Unity" : master.joinIntoString (separator),
+    path.steps.push_back ({ Stage::master, master.isEmpty() ? I18n::tr ("studio.unity") : master.joinIntoString (separator),
                             processing (! master.isEmpty()) });
 
     const auto& match = input.comparison;
@@ -322,7 +324,7 @@ void addConsole (Report& path, const Inputs& input, const juce::AudioChannelSet&
     {
         const auto db = input.state.allEffectsBypassed ? match.dryGainDb : match.wetGainDb;
         path.steps.push_back ({ Stage::comparison, match.matched ? juce::String (db, 2) + " dB"
-            : match.interrupted ? "Interrupted" : "Measuring", processing (match.matched && ! juce::exactlyEqual (db, 0.0)) });
+            : match.interrupted ? I18n::tr ("studio.interruptedLabel") : I18n::tr ("studio.measuringLabel"), processing (match.matched && ! juce::exactlyEqual (db, 0.0)) });
     }
 }
 
@@ -331,8 +333,8 @@ void addVolume (Report& path, const Inputs& input)
     auto volume = gainText (input.state.volume);
     const auto engine = ! input.state.systemPlaybackActive;
     const auto mono = engine && input.mono && getChannelCount (input.state.deviceOutputLayout) > 1;
-    if (engine && input.dim) volume += separator + "Dim -20 dB";
-    if (mono) volume += separator + "Mono";
+    if (engine && input.dim) volume += separator + I18n::tr ("studio.dim20Db");
+    if (mono) volume += separator + I18n::tr ("studio.mono");
     path.steps.push_back ({ Stage::volume, volume,
         processing (! juce::exactlyEqual (input.state.volume, 1.0) || (engine && input.dim) || mono) });
 }
@@ -343,19 +345,19 @@ Step correction (const Inputs& input, const juce::AudioChannelSet& layout)
     {
         const auto& eq = input.headphoneEq;
         const auto active = std::ranges::count_if (eq.bands, &OutputEqBand::isActive);
-        return { Stage::headphoneEq, eq.bypassed ? "Bypassed" : active == 0 ? "Flat"
-            : juce::String (active) + (active == 1 ? " active band" : " active bands"), processing (! eq.bypassed && active > 0) };
+        return { Stage::headphoneEq, eq.bypassed ? I18n::tr ("studio.bypassed") : active == 0 ? I18n::tr ("studio.flat")
+            : juce::String (active) + (active == 1 ? I18n::tr ("studio.activeBand") : I18n::tr ("studio.activeBandsCount")), processing (! eq.bypassed && active > 0) };
     }
     juce::StringArray calibration;
     for (const auto& c : input.calibration)
     {
         if (layout.getChannelIndexForType (c.channel) < 0) continue;
-        if (! juce::exactlyEqual (c.trimDb, 0.0f)) calibration.addIfNotAlreadyThere ("Trim");
-        if (c.delayMs > 0.0) calibration.addIfNotAlreadyThere ("Delay");
-        if (c.inverted) calibration.addIfNotAlreadyThere ("Polarity");
+        if (! juce::exactlyEqual (c.trimDb, 0.0f)) calibration.addIfNotAlreadyThere (I18n::tr ("studio.trim"));
+        if (c.delayMs > 0.0) calibration.addIfNotAlreadyThere (I18n::tr ("studio.delay"));
+        if (c.inverted) calibration.addIfNotAlreadyThere (I18n::tr ("studio.polarity"));
         if (eqActive (c.equalizer)) calibration.addIfNotAlreadyThere ("EQ");
     }
-    return { Stage::calibration, calibration.isEmpty() ? "Flat" : calibration.joinIntoString (separator),
+    return { Stage::calibration, calibration.isEmpty() ? I18n::tr ("studio.flat") : calibration.joinIntoString (separator),
              processing (! calibration.isEmpty()) };
 }
 }
@@ -368,22 +370,22 @@ Overview overview (const Inputs& input, const SourceMonitorReadings& levels, int
     const bool loaded = live || state.selectedTrackId.isNotEmpty();
     const bool scene = monitor.input == Spatial::Input::objects;
     const auto layout = toAudioChannelSet (state.outputLayout);
-    const auto mix = outputLayoutDisplayName (state.outputLayout);
-    const auto out = outputLayoutDisplayName (state.deviceOutputLayout);
+    const auto mix = localisedOutputLayoutName (state.outputLayout);
+    const auto out = localisedOutputLayoutName (state.deviceOutputLayout);
     Overview path;
     path.listeningFormat = OutputStageComponent::deviceFormat (state);
     const auto hz = live ? input.live.sampleRate : state.selectedTrackSampleRate;
     if (loaded)
     {
         path.source.name = live ? state.selectedTrackTitle : scene ? "E-AC-3 JOC" : state.selectedTrackFormat;
-        if (path.source.name.isEmpty()) path.source.name = live ? "Live input" : "Source";
+        if (path.source.name.isEmpty()) path.source.name = live ? I18n::tr ("studio.liveInput") : I18n::tr ("studio.source");
         if (scene && ! live) path.source.compact = "JOC";
-        path.source.detail = state.loading ? "Loading" : live && ! input.live.active ? "Stopped"
-                           : live && input.live.waitingForInput ? "Waiting" : hz > 0 ? rate (hz) : "Source";
+        path.source.detail = state.loading ? I18n::tr ("studio.loadingStatus") : live && ! input.live.active ? I18n::tr ("studio.stopped")
+                           : live && input.live.waitingForInput ? I18n::tr ("studio.waiting") : hz > 0 ? rate (hz) : I18n::tr ("studio.source");
     }
     path.device.name = state.availableOutputChannels > 0 && state.audioDeviceName.isNotEmpty()
-        ? state.audioDeviceName : juce::String ("No device");
-    path.device.detail = state.availableOutputChannels > 0 ? rate (state.audioSampleRate) : "Offline";
+        ? state.audioDeviceName : I18n::tr ("studio.noDevice");
+    path.device.detail = state.availableOutputChannels > 0 ? rate (state.audioSampleRate) : I18n::tr ("studio.offline");
     if (state.availableOutputChannels > 0 && state.monitorMode != MonitorMode::speakers)
         path.device.detail = out + separator + path.device.detail;
     if (input.dop.carrierRate > 0)
@@ -394,19 +396,19 @@ Overview overview (const Inputs& input, const SourceMonitorReadings& levels, int
     }
     if (state.systemPlaybackActive)
     {
-        path.monitor = { "System playback", "App bypassed" };
-        path.device = { "System output", "Unverified" };
+        path.monitor = { I18n::tr ("studio.systemPlayback"), I18n::tr ("studio.appBypassed") };
+        path.device = { I18n::tr ("studio.systemOutput"), I18n::tr ("studio.unverified") };
         return path;
     }
 
     const auto eq = correction (input, layout);
     if (eq.impact == Impact::mayAlterSamples)
-        path.correction = eq.stage == Stage::headphoneEq ? Caption { "Headphone EQ", "Active", "EQ" }
-                                                        : Caption { "Calibration", "Active", "Cal." };
+        path.correction = eq.stage == Stage::headphoneEq ? Caption { I18n::tr ("studio.headphoneEq"), I18n::tr ("studio.active"), "EQ" }
+                                                        : Caption { I18n::tr ("studio.calibration"), I18n::tr ("studio.active"), I18n::tr ("studio.cal") };
     if (input.testSignal.kind != CalibrationTestSignal::Kind::off)
     {
-        path.source = { "Calibration test", juce::AudioChannelSet::getAbbreviatedChannelTypeName (input.testSignal.channel)
-            + separator + (input.testSignal.kind == CalibrationTestSignal::Kind::sine ? "Sine" : "Pink noise") };
+        path.source = { I18n::tr ("studio.calibrationTest"), juce::AudioChannelSet::getAbbreviatedChannelTypeName (input.testSignal.channel)
+            + separator + (input.testSignal.kind == CalibrationTestSignal::Kind::sine ? I18n::tr ("studio.sine") : I18n::tr ("studio.pinkNoise")) };
         return path;
     }
 
@@ -416,60 +418,60 @@ Overview overview (const Inputs& input, const SourceMonitorReadings& levels, int
     {
         const auto count = levels.available ? (levels.discreteChannels > 0 ? levels.discreteChannels : getChannelCount (levels.layout))
                                             : live ? input.live.channels : state.selectedTrackChannelCount;
-        path.input.name = levels.available && ! levels.discreteChannels ? outputLayoutDisplayName (levels.layout)
-                        : count > 0 ? juce::String (count) + " ch" : "Input";
+        path.input.name = levels.available && ! levels.discreteChannels ? localisedOutputLayoutName (levels.layout)
+                        : count > 0 ? juce::String (count) + I18n::tr ("studio.channelAbbr") : I18n::tr ("studio.input");
         if (scene)
         {
-            path.input.name += " base";
-            path.input.detail = activeObjects < 0 ? "Object scene"
-                              : juce::String (activeObjects) + (activeObjects == 1 ? " object" : " objects");
+            path.input.name += I18n::tr ("studio.base");
+            path.input.detail = activeObjects < 0 ? I18n::tr ("studio.objectScene")
+                              : juce::String (activeObjects) + (activeObjects == 1 ? I18n::tr ("studio.objectUnit") : I18n::tr ("studio.objectsUnit"));
         }
         else
-            path.input.detail = state.selectedTrackFormat == "E-AC-3 JOC" ? "Compatible" : "Input";
+            path.input.detail = state.selectedTrackFormat == "E-AC-3 JOC" ? I18n::tr ("studio.compatible") : I18n::tr ("studio.input");
         const bool hardware = live && monitor.input == Spatial::Input::none;
         if (input.spatial.bypassed && ! hardware)
         {
-            path.scene = { sceneBypassText, "Source positioning and upmix are off", std::nullopt, true };
+            path.scene = { sceneBypassText(), I18n::tr ("studio.sourcePositioningAndUpmixAreOff"), std::nullopt, true };
             transform = path.scene.name;
         }
         else if (transform.isNotEmpty())
-            path.scene = { transform, "Scene" };
+            path.scene = { transform, I18n::tr ("studio.scene") };
         else if (! scene && ! hardware && state.isPlaying && !(state.monitorMode == MonitorMode::before && rendering.binaural))
         {
             if (count > layout.size())
             {
-                path.scene = { "Downmix", "Scene" };
+                path.scene = { I18n::tr ("studio.downmix"), I18n::tr ("studio.scene") };
                 transform = path.input.name;
             }
             else if (count > 0 && count < layout.size())
-                path.scene = { "Original", "Scene", "" };
+                path.scene = { I18n::tr ("studio.original"), I18n::tr ("studio.scene"), "" };
         }
     }
 
     const auto fx = countInserts (input, layout);
     const auto total = fx.enabled + fx.bypassed + fx.unavailable;
-    path.mix = { mix + " mix", {}, mix };
+    path.mix = { mix + I18n::tr ("studio.mixSuffix"), {}, mix };
     if (fx.enabled && fx.enabled < total)
-        path.mix.detail = juce::String (fx.enabled) + "/" + juce::String (total) + " inserts";
+        path.mix.detail = juce::String (fx.enabled) + "/" + juce::String (total) + I18n::tr ("studio.insertsUnit");
     else if (fx.enabled)
-        path.mix.detail = juce::String (fx.enabled) + (fx.enabled == 1 ? " insert" : " inserts");
+        path.mix.detail = juce::String (fx.enabled) + (fx.enabled == 1 ? I18n::tr ("studio.insertUnit") : I18n::tr ("studio.insertsUnit"));
     else
-        path.mix.detail = fx.unavailable ? "FX unavailable" : fx.bypassed ? "FX bypassed" : "No inserts";
+        path.mix.detail = fx.unavailable ? I18n::tr ("studio.fxUnavailable") : fx.bypassed ? I18n::tr ("studio.fxBypassed") : I18n::tr ("studio.noInserts");
     path.beforeMix = state.monitorMode == MonitorMode::before;
     if (state.monitorMode == MonitorMode::speakers)
-        path.monitor = { "Direct", out + " out" };
+        path.monitor = { I18n::tr ("studio.direct"), out + I18n::tr ("studio.outUnit") };
     else
     {
         path.monitor.bypassed = input.spatial.monitorBypassed;
         if (path.monitor.bypassed)
         {
-            path.monitor.name = monitorBypassText;
-            path.monitor.detail = layout.size() > 2 ? "Stereo downmix from Master" : "Headphone rendering is off";
+            path.monitor.name = monitorBypassText();
+            path.monitor.detail = layout.size() > 2 ? I18n::tr ("studio.stereoDownmixFromMaster") : I18n::tr ("studio.headphoneRenderingIsOff");
         }
         else
         {
             path.monitor.name = rendering.monitor;
-            path.monitor.detail = path.beforeMix ? "Feeds stereo mixer" : "From Master";
+            path.monitor.detail = path.beforeMix ? I18n::tr ("studio.feedsStereoMixer") : I18n::tr ("studio.fromMaster");
             if (! path.beforeMix)
                 path.monitor.compact = state.monitorMode == MonitorMode::apple ? "Apple" : "HRTF";
         }
@@ -505,9 +507,9 @@ Report describe (const Inputs& input)
     path.sound = checkSound (input, mix, ports);
     if (testing)
     {
-        path.title = "Calibration test";
+        path.title = I18n::tr ("studio.calibrationTest");
         path.steps.push_back ({ Stage::source, juce::AudioChannelSet::getAbbreviatedChannelTypeName (input.testSignal.channel)
-            + separator + (input.testSignal.kind == CalibrationTestSignal::Kind::sine ? "Sine" : "Pink noise")
+            + separator + (input.testSignal.kind == CalibrationTestSignal::Kind::sine ? I18n::tr ("studio.sine") : I18n::tr ("studio.pinkNoise"))
             + separator + juce::String (input.testSignal.levelDbFS, 1) + " dBFS", Impact::mayAlterSamples });
     }
     else
@@ -515,19 +517,19 @@ Report describe (const Inputs& input)
         addSource (path, input);
         if (input.dop.carrierRate > 0)
         {
-            path.steps.push_back ({ Stage::dop, rate (input.dop.carrierRate) + separator + "24-bit stereo carrier" });
-            path.steps.push_back ({ Stage::master, "All Moonwake DSP bypassed" });
-            path.steps.push_back ({ Stage::volume, "Hardware volume only", Impact::unverified });
+            path.steps.push_back ({ Stage::dop, rate (input.dop.carrierRate) + separator + I18n::tr ("studio.24BitStereoCarrier") });
+            path.steps.push_back ({ Stage::master, I18n::tr ("studio.allMoonwakeDspBypassed") });
+            path.steps.push_back ({ Stage::volume, I18n::tr ("studio.hardwareVolumeOnly"), Impact::unverified });
             path.deviceName = input.dopDevice.isNotEmpty() ? input.dopDevice : "USB DAC";
-            path.steps.push_back ({ Stage::device, input.dop.playing ? "Exclusive USB" : "Paused", Impact::unverified });
+            path.steps.push_back ({ Stage::device, input.dop.playing ? I18n::tr ("studio.exclusiveUsb") : I18n::tr ("studio.paused"), Impact::unverified });
             return path;
         }
         if (state.systemPlaybackActive)
         {
-            path.steps.push_back ({ Stage::systemPlayback, "Moonwake processing bypassed", Impact::unverified });
+            path.steps.push_back ({ Stage::systemPlayback, I18n::tr ("studio.moonwakeProcessingBypassed"), Impact::unverified });
             addVolume (path, input);
-            path.deviceName = state.audioDeviceName.isEmpty() ? "System output" : state.audioDeviceName;
-            path.steps.push_back ({ Stage::device, "Format unverified", Impact::unverified });
+            path.deviceName = state.audioDeviceName.isEmpty() ? I18n::tr ("studio.systemOutput") : state.audioDeviceName;
+            path.steps.push_back ({ Stage::device, I18n::tr ("studio.formatUnverified"), Impact::unverified });
             return path;
         }
         const auto rendering = OutputStageComponent::rendering (state, input.monitor, input.spatial);
@@ -541,7 +543,7 @@ Report describe (const Inputs& input)
         if (before)
         {
             const bool pending = ! input.spatial.monitorBypassed && (! source || ! state.isPlaying || state.loading);
-            path.steps.push_back ({ Stage::monitoring, (pending ? juce::String ("Unverified") : rendering.monitor) + separator + "Into stereo mixer",
+            path.steps.push_back ({ Stage::monitoring, (pending ? I18n::tr ("studio.unverified") : rendering.monitor) + separator + I18n::tr ("studio.intoStereoMixer"),
                                     pending ? Impact::unverified : processing (rendering.binaural) });
         }
         if (source && ! state.liveInputSelected) addSpeed (path, input);
@@ -549,34 +551,34 @@ Report describe (const Inputs& input)
         if (! before)
         {
             const auto after = isPostMonitor (state.monitorMode);
-            path.steps.push_back ({ Stage::monitoring, after ? "From Master" + separator + rendering.monitor : rendering.monitor,
+            path.steps.push_back ({ Stage::monitoring, after ? I18n::tr ("studio.fromMaster") + separator + rendering.monitor : rendering.monitor,
                                     processing (rendering.binaural || (after && mix.size() != 2)) });
         }
         addVolume (path, input);
     }
 
-    if (input.state.monitorMode != MonitorMode::speakers) path.steps.push_back ({ Stage::calibration, "Bypassed" });
+    if (input.state.monitorMode != MonitorMode::speakers) path.steps.push_back ({ Stage::calibration, I18n::tr ("studio.bypassed") });
     path.steps.push_back (correction (input, mix));
     if (ports)
     {
         const auto count = getChannelCount (state.deviceOutputLayout);
-        auto routes = juce::String (ports->connected) + " of " + juce::String (count) + " connected";
-        if (ports->remapped) routes += separator + "Remapped";
+        auto routes = juce::String (ports->connected) + I18n::tr ("studio.of") + juce::String (count) + I18n::tr ("studio.connectedSuffix");
+        if (ports->remapped) routes += separator + I18n::tr ("studio.remapped");
         path.steps.push_back ({ Stage::routing, routes, processing (ports->remapped || ports->connected < count) });
     }
     if (state.sampleRatePolicyStatus.isNotEmpty())
         path.steps.push_back ({ Stage::ratePolicy, state.sampleRatePolicyStatus });
     if (state.availableOutputChannels <= 0 || state.audioDeviceName.isEmpty())
     {
-        path.deviceName = "No output device";
+        path.deviceName = I18n::tr ("studio.noOutputDevice");
         path.steps.push_back ({ Stage::device, {}, Impact::unverified });
     }
     else
     {
         path.deviceName = state.audioDeviceName;
-        auto device = rate (state.audioSampleRate) + separator + outputLayoutDisplayName (state.deviceOutputLayout)
-            + separator + (input.device && input.device->exclusiveOutputActive ? "Exclusive" : "Shared");
-        if (state.audioBufferSize > 0) device += separator + juce::String (state.audioBufferSize) + " frames";
+        auto device = rate (state.audioSampleRate) + separator + localisedOutputLayoutName (state.deviceOutputLayout)
+            + separator + (input.device && input.device->exclusiveOutputActive ? I18n::tr ("studio.exclusive") : I18n::tr ("studio.shared"));
+        if (state.audioBufferSize > 0) device += separator + juce::String (state.audioBufferSize) + I18n::tr ("studio.framesSuffix");
         path.steps.push_back ({ Stage::device, device, Impact::unverified });
     }
     return path;

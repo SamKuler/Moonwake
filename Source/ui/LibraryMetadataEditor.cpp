@@ -1,4 +1,5 @@
 #include "LibraryMetadataEditor.h"
+#include "i18n/TranslationManager.h"
 
 #include <algorithm>
 #include <utility>
@@ -9,24 +10,33 @@ constexpr auto editorTarget = SkinRenderTarget::smartPlaylistEditor;
 using Key = LibraryMetadataField;
 }
 
-LibraryMetadataEditor::Field::Field (Key id, juce::String name) : key (id)
+LibraryMetadataEditor::Field::Field (Key id, const char* captionKey) : key (id)
 {
-    value.setName (name);
-    label.setText (name, juce::dontSendNotification);
+    I18n::bind (label, [this, captionKey]
+    {
+        const auto caption = I18n::tr (captionKey);
+        value.setName (caption);
+        label.setText (caption, juce::dontSendNotification);
+    });
 }
 
 LibraryMetadataEditor::LibraryMetadataEditor (JuceSkinAdapter& skin)
     : adapter (skin), fields {{
-        { Key::title, "Title" }, { Key::artist, "Artists (semicolon-separated)" },
-        { Key::album, "Album" }, { Key::albumArtist, "Album artist" },
-        { Key::genre, "Genre" }, { Key::year, "Year" },
-        { Key::trackNumber, "Track number" }, { Key::discNumber, "Disc number" }
+        { Key::title, "library.title" }, { Key::artist, "library.artistsSemicolonSeparated" },
+        { Key::album, "library.album" }, { Key::albumArtist, "library.albumArtist" },
+        { Key::genre, "library.genre" }, { Key::year, "library.year" },
+        { Key::trackNumber, "library.trackNumber" }, { Key::discNumber, "library.discNumber" }
     }}
 {
-    setName ("Library song details");
     setLookAndFeel (&adapter);
     setFocusContainerType (FocusContainerType::keyboardFocusContainer);
-    hint.setText ("Only edited fields change. Audio files keep their original tags.", juce::dontSendNotification);
+    I18n::bind (*this, [this]
+    {
+        setName (I18n::tr ("library.librarySongDetails"));
+        hint.setText (I18n::tr ("library.editMetadataHint"), juce::dontSendNotification);
+        save.setButtonText (I18n::tr ("library.saveChanges"));
+        cancel.setButtonText (I18n::tr ("library.cancel"));
+    });
     for (auto* label : { &heading, &hint, &status }) addAndMakeVisible (label);
     int focusOrder = 1;
     for (auto& field : fields)
@@ -38,7 +48,7 @@ LibraryMetadataEditor::LibraryMetadataEditor (JuceSkinAdapter& skin)
         {
             field.edited = field.mixed || field.value.getText() != field.original;
             if (field.mixed && field.value.getText().isEmpty())
-                field.value.setTextToShowWhenEmpty ("Clear for all songs", field.value.findColour (juce::TextEditor::textColourId));
+                field.value.setTextToShowWhenEmpty (I18n::tr ("library.clearForAllSongs"), field.value.findColour (juce::TextEditor::textColourId));
             status.setText ({}, juce::dontSendNotification);
             save.setEnabled (std::any_of (fields.begin(), fields.end(), [] (const auto& item) { return item.edited; }));
         };
@@ -65,7 +75,7 @@ void LibraryMetadataEditor::show (juce::Component& host, const MusicLibrary& lib
 {
     commit = std::move (persist);
     const auto count = static_cast<int> (ids.size());
-    heading.setText (count == 1 ? juce::String ("Edit song details") : "Edit " + juce::String (count) + " songs",
+    heading.setText (count == 1 ? I18n::tr ("library.editSongDetails") : I18n::format ("library.editSongCount", {{ "count", juce::String (count) }}),
                      juce::dontSendNotification);
     status.setText ({}, juce::dontSendNotification);
     for (auto& field : fields)
@@ -161,7 +171,7 @@ void LibraryMetadataEditor::resized()
         adapter.applySlotStyle (field.label, *this, editorTarget, "editor.nameLabel");
         adapter.applySlotStyle (field.value, *this, editorTarget, "editor.name");
         adapter.configureTextEditor (field.value);
-        field.value.setTextToShowWhenEmpty (field.mixed ? (field.edited ? "Clear for all songs" : "Multiple values") : "",
+        field.value.setTextToShowWhenEmpty (field.mixed ? (field.edited ? I18n::tr ("library.clearForAllSongs") : I18n::tr ("library.multipleValues")) : "",
             field.value.findColour (juce::TextEditor::textColourId).withAlpha (0.65f));
     }
 }

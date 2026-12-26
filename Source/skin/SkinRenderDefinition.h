@@ -187,6 +187,7 @@ struct SkinRenderProgram
     std::optional<SkinRowLayoutDefinition> rowLayout;
     std::optional<SkinControlStyleDefinition> controlStyle;
     juce::String contentClip;
+    bool localiseCaptions = false;
 };
 
 struct SkinRenderStyleEntry

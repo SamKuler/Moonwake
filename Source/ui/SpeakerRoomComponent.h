@@ -48,6 +48,9 @@ private:
     Projection updateProjection (const Spatial::Settings&);
     enum class Panel { hidden, rendering, monitoring, sources, setup };
     void setPanel (Panel);
+    void refreshPanelText();
+    void refreshExpandText();
+    void refreshSpeakerText();
     void goBack();
     void resetCamera();
     void syncEditor();
@@ -62,9 +65,9 @@ private:
     std::unique_ptr<Editor> editor;
     ConsoleMixerComponent& mixer;
     juce::Component::SafePointer<juce::Component> opener;
-    juce::TextButton speakers { "Speakers" }, objects { "Objects" }, combined { "Combined" };
-    juce::TextButton spatialTab { "Scene" }, monitorTab { "Monitor" }, panner { "Show" }, objectList { "Object list" };
-    juce::TextButton reset { "Reset view" }, bypass { "Bypass spatial" }, expand { "Expand" };
+    juce::TextButton speakers, objects, combined;
+    juce::TextButton spatialTab, monitorTab, panner, objectList;
+    juce::TextButton reset, bypass, expand;
     Panel activePanel = Panel::hidden, primaryPanel = Panel::rendering, previousPanel = Panel::rendering;
     juce::Rectangle<int> scene, summary;
     PlotCamera camera, dragStart;

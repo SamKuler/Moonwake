@@ -1,4 +1,5 @@
 #include "AudioVisualiserComponent.h"
+#include "i18n/TranslationManager.h"
 #include "VisualiserAxisTicks.h"
 #include "PlotCameraControls.h"
 
@@ -319,7 +320,7 @@ void AudioVisualiserComponent::drawPolar (juce::Graphics& g, juce::Rectangle<flo
         const auto edge = origin.getPointOnCircumference (radius, angle);
         g.setColour (grid);
         g.drawLine ({ origin, edge }, i == 1 || i == 3 ? 0.8f : 0.55f);
-        const auto label = i == 0 || i == 4 ? juce::String ("Anti") : i == 1 ? shared.signalLabel (0)
+        const auto label = i == 0 || i == 4 ? I18n::tr ("studio.anti") : i == 1 ? shared.signalLabel (0)
             : i == 3 ? shared.signalLabel (1) : juce::String ("M");
         const auto width = axisTextWidth (label);
         const auto x = i == 0 ? edge.x - width * 0.5f - 2 : i == 4 ? edge.x + width * 0.5f + 2 : edge.x;

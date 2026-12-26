@@ -1,3 +1,4 @@
+#include "i18n/TranslationManager.h"
 #include "MainComponent.h"
 #include "ui/SkinMenu.h"
 #include "ConsoleKnob.h"
@@ -24,9 +25,9 @@ SourceDeck playbackDeck (const PlayerController& player)
 
 struct AccentPreset { const char* name; juce::uint32 argb; };
 constexpr std::array accentPresets {
-    AccentPreset { "Neutral", 0xff60646a }, AccentPreset { "Blue", 0xff3878bd },
-    AccentPreset { "Teal", 0xff247f78 }, AccentPreset { "Violet", 0xff8064b4 },
-    AccentPreset { "Rose", 0xffb75b7a }, AccentPreset { "Amber", 0xffa56c2d }
+    AccentPreset { "player.neutral", 0xff60646a }, AccentPreset { "player.blue", 0xff3878bd },
+    AccentPreset { "player.teal", 0xff247f78 }, AccentPreset { "player.violet", 0xff8064b4 },
+    AccentPreset { "player.rose", 0xffb75b7a }, AccentPreset { "player.amber", 0xffa56c2d }
 };
 
 class ThemeColourPicker final : public juce::Component, private juce::ChangeListener
@@ -37,14 +38,14 @@ public:
         : selector (juce::ColourSelector::showColourAtTop | juce::ColourSelector::showColourspace),
           changed (std::move (onChange)), invalidHex (std::move (invalid)), backdrop (background)
     {
-        selector.setName ("Theme color picker");
+        selector.setName (I18n::tr ("player.themeColorPicker"));
         selector.setColour (juce::ColourSelector::backgroundColourId, background);
         selector.setColour (juce::ColourSelector::labelTextColourId, background.contrasting());
         selector.setCurrentColour (initial, juce::dontSendNotification);
         selector.addChangeListener (this);
         addAndMakeVisible (selector);
-        hex.setName ("Theme color hex");
-        hex.setTooltip ("Hex color, for example #60646A");
+        hex.setName (I18n::tr ("player.themeColorHex"));
+        hex.setTooltip (I18n::tr ("player.hexColorForExample60646A"));
         hex.setInputRestrictions (7, "#0123456789abcdefABCDEF");
         hex.setLookAndFeel (&adapter);
         addAndMakeVisible (hex);
@@ -100,7 +101,7 @@ class ThemeColourWindow final : public juce::DocumentWindow
 {
 public:
     ThemeColourWindow (std::unique_ptr<juce::Component> content, juce::Colour background)
-        : DocumentWindow ("Theme color", background, closeButton)
+        : DocumentWindow (I18n::tr ("player.themeColor"), background, closeButton)
     {
         setUsingNativeTitleBar (true);
         setContentOwned (content.release(), true);
@@ -129,42 +130,89 @@ void MainComponent::showThemeColourPicker()
     const juce::Component::SafePointer<MainComponent> safe (this);
     auto picker = std::make_unique<ThemeColourPicker> (controller.getThemeAccentColour(), windowBackgroundColour(), skinAdapter,
         [safe] (juce::Colour colour) { if (safe != nullptr) safe->setThemeAccentColour (colour); },
-        [safe] { if (safe != nullptr) safe->showStatus ("Enter a six-digit color such as #60646A.", true); });
+        [safe] { if (safe != nullptr) safe->showStatus (I18n::tr ("player.enterASixDigitColorSuchAs"), true); });
     themeColourWindow = std::make_unique<ThemeColourWindow> (std::move (picker), windowBackgroundColour());
+}
+
+void MainComponent::setInterfaceLanguage (I18n::Language language)
+{
+    auto prefs = desktopIntegration->preferences();
+    prefs.language = language;
+    languageBox.setSelectedId (static_cast<int> (language), juce::dontSendNotification);
+    I18n::setLanguage (language);
+    desktopIntegration->change (prefs);
+    setStatusError (StatusFeedback::ErrorSource::desktopPreferences, desktopIntegration->error());
+    lastMonitorCapacity = -1;
+    applyWorkspaceVisuals();
+    refreshLyricsTrack();
+    refreshPlugins();
+    refreshEffects();
+    refreshPresetControls();
+    updateEmptyQueueState();
+    updateTransportState();
+    resized();
+    repaint();
 }
 
 void MainComponent::initialiseListeningControls()
 {
     juce::Desktop::getInstance().addDarkModeSettingListener (this);
     controller.setSystemDarkAppearance (juce::Desktop::getInstance().isDarkModeActive());
-    outputTitleLabel.setText ("Output", juce::dontSendNotification);
-    appearanceHeading.setText ("Appearance", juce::dontSendNotification);
-    themeHeading.setText ("Theme", juce::dontSendNotification);
-    appearanceModeLabel.setText ("Color scheme", juce::dontSendNotification);
-    appearanceModeBox.setTitle ("Panel appearance");
-    appearanceModeBox.addItem ("Silver", 1);
-    appearanceModeBox.addItem ("Graphite", 2);
-    appearanceModeBox.addItem ("Follow System", 3);
+    appearanceModeBox.addItem (I18n::tr ("player.silver"), 1);
+    appearanceModeBox.addItem (I18n::tr ("player.graphite"), 2);
+    appearanceModeBox.addItem (I18n::tr ("player.followSystem"), 3);
     appearanceModeBox.onChange = [this]
     {
         controller.setAppearanceMode (static_cast<AppearanceMode> (appearanceModeBox.getSelectedId() - 1));
         updateTransportState();
         resized();
     };
-    collectionLayoutLabel.setText ("Library layout", juce::dontSendNotification);
-    collectionLayoutBox.setTitle ("Library layout");
-    collectionLayoutBox.setTooltip ("Header layout for playlists, albums and other collections in Library");
-    collectionLayoutBox.addItemList ({ "Large cover", "Compact" }, 1);
+    languageBox.addItem (I18n::tr ("player.followSystem"), static_cast<int> (I18n::Language::system));
+    languageBox.addItem ("English", static_cast<int> (I18n::Language::english));
+    languageBox.addItem (juce::String::fromUTF8 ("简体中文"), static_cast<int> (I18n::Language::simplifiedChinese));
+    I18n::bind (*this, [this]
+    {
+        const auto selected = languageBox.getSelectedId();
+        languageLabel.setText (I18n::tr ("player.language"), juce::dontSendNotification);
+        languageBox.setTitle (I18n::tr ("player.language"));
+        languageBox.changeItemText (static_cast<int> (I18n::Language::system), I18n::tr ("player.followSystem"));
+        languageBox.setSelectedId (selected, juce::dontSendNotification);
+        const juce::StringArray views { I18n::tr ("player.deck"), I18n::tr ("player.artwork"), I18n::tr ("player.lyrics"), I18n::tr ("player.visualizer") };
+        for (size_t n = 0; n < listeningViewButtons.size(); ++n)
+        {
+            auto& button = listeningViewButtons[n];
+            button.setButtonText (views[static_cast<int> (n)]);
+            button.setTooltip (I18n::tr ("player.listeningView") + button.getButtonText());
+        }
+        const juce::StringArray sections {
+            I18n::tr ("player.audioSection"), I18n::tr ("player.roomCalibration"), I18n::tr ("player.loudness"), I18n::tr ("player.musicFolders"), I18n::tr ("player.plugIns"), I18n::tr ("player.appearance"),
+            I18n::tr ("player.musicSources"), I18n::tr ("player.playback"), I18n::tr ("player.lyrics"), I18n::tr ("player.menuBar"), I18n::tr ("player.shortcuts"), I18n::tr ("player.aboutUpdates")
+        };
+        for (size_t n = 0; n < settingsSectionButtons.size(); ++n)
+        {
+            auto& button = settingsSectionButtons[n];
+            button.setButtonText (sections[static_cast<int> (n)]);
+            const auto section = static_cast<SettingsSection> (n);
+            const auto group = settingsSectionGroup (section);
+            button.setTooltip (group == SettingsSection::appearance && section != group ? I18n::tr ("player.appearanceLabel") + button.getButtonText()
+                : group == SettingsSection::audio && section != group ? I18n::tr ("player.audioLabel") + button.getButtonText()
+                : button.getButtonText());
+        }
+    });
+    languageBox.onChange = [this]
+    {
+        if (languageBox.getSelectedId() > 0)
+            setInterfaceLanguage (static_cast<I18n::Language> (languageBox.getSelectedId()));
+    };
+    collectionLayoutBox.addItemList ({ I18n::tr ("player.largeCover"), I18n::tr ("player.compact") }, 1);
     collectionLayoutBox.onChange = [this]
     {
         controller.setCompactCollection (collectionLayoutBox.getSelectedId() == 2);
         resized();
     };
-    themeAccentLabel.setText ("Accent color", juce::dontSendNotification);
-    themeAccentBox.setTitle ("Theme color");
     for (size_t index = 0; index < accentPresets.size(); ++index)
-        themeAccentBox.addItem (accentPresets[index].name, static_cast<int> (index) + 1);
-    themeAccentBox.addItem ("Custom", static_cast<int> (accentPresets.size()) + 1);
+        themeAccentBox.addItem (I18n::tr (accentPresets[index].name), static_cast<int> (index) + 1);
+    themeAccentBox.addItem (I18n::tr ("player.customLabel"), static_cast<int> (accentPresets.size()) + 1);
     themeAccentBox.onChange = [this]
     {
         const auto index = themeAccentBox.getSelectedId() - 1;
@@ -173,7 +221,56 @@ void MainComponent::initialiseListeningControls()
         else if (index == static_cast<int> (accentPresets.size()))
             showThemeColourPicker();
     };
-    themeAccentCustomButton.setTooltip ("Choose a custom theme color");
+    I18n::bind (*this, [this]
+    {
+        outputTitleLabel.setText (I18n::tr ("player.outputLabel"), juce::dontSendNotification);
+        appearanceHeading.setText (I18n::tr ("player.appearance"), juce::dontSendNotification);
+        themeHeading.setText (I18n::tr ("player.theme"), juce::dontSendNotification);
+        appearanceModeLabel.setText (I18n::tr ("player.colorScheme"), juce::dontSendNotification);
+        appearanceModeBox.setTitle (I18n::tr ("player.panelAppearance"));
+        collectionLayoutLabel.setText (I18n::tr ("player.libraryLayout"), juce::dontSendNotification);
+        collectionLayoutBox.setTitle (I18n::tr ("player.libraryLayout"));
+        collectionLayoutBox.setTooltip (I18n::tr ("player.headerLayoutForPlaylistsAlbumsAndOther"));
+        themeAccentLabel.setText (I18n::tr ("player.accentColor"), juce::dontSendNotification);
+        themeAccentBox.setTitle (I18n::tr ("player.themeColor"));
+        themeAccentCustomButton.setTooltip (I18n::tr ("player.chooseACustomThemeColor"));
+        lyricsToggleButton.setButtonText (I18n::tr ("player.lyrics"));
+        lyricsToggleButton.setTooltip (I18n::tr ("player.showOrHideLyrics"));
+        lyricsActionsButton.setButtonText (I18n::tr ("player.lyricsOptions"));
+        lyricsActionsButton.setTooltip (I18n::tr ("player.translationPronunciationSourcesAndLyricTiming"));
+        lyricsFollowButton.setButtonText (I18n::tr ("player.followPlayback"));
+        lyricsFollowButton.setTooltip (I18n::tr ("player.returnToTheCurrentLyric"));
+        appearanceButton.setButtonText (I18n::tr ("player.darkAppearance"));
+        fullscreenButton.setButtonText (I18n::tr ("player.fullScreen"));
+        fullscreenButton.setTooltip (I18n::tr ("player.openFullScreenPlayer"));
+        miniButton.setButtonText (I18n::tr ("player.miniPlayer"));
+        miniButton.setTooltip (I18n::tr ("player.openMiniPlayer"));
+        restorePlayerButton.setButtonText (I18n::tr ("player.restorePlayer"));
+        restorePlayerButton.setTooltip (I18n::tr ("player.returnToTheMainPlayerEscape"));
+        pinPlayerButton.setButtonText (I18n::tr ("player.keepOnTop"));
+        pinPlayerButton.setTooltip (I18n::tr ("player.keepMiniPlayerAboveOtherWindows"));
+        artworkActionsButton.setTooltip (I18n::tr ("player.chooseArtworkPresentation"));
+        effectsBrowserOpenButton.setTooltip (I18n::tr ("player.chooseAnEffectToAddToThe"));
+        effectsBrowserCloseButton.setTooltip (I18n::tr ("player.closeEffectChooser"));
+        miniExpandButton.setTooltip (I18n::tr ("player.expandOrCollapseMiniPlayerArtwork"));
+        miniOptionsButton.setTooltip (I18n::tr ("player.artworkLyricsAppearanceAndWindowOptions"));
+        miniExpandButton.setButtonText (miniExpanded ? I18n::tr ("player.compactPlayer") : I18n::tr ("player.expandArtwork"));
+        setMiniPinned (pinPlayerButton.getToggleState());
+        const auto mode = appearanceModeBox.getSelectedId();
+        appearanceModeBox.changeItemText (1, I18n::tr ("player.silver"));
+        appearanceModeBox.changeItemText (2, I18n::tr ("player.graphite"));
+        appearanceModeBox.changeItemText (3, I18n::tr ("player.followSystem"));
+        appearanceModeBox.setSelectedId (mode, juce::dontSendNotification);
+        const auto layout = collectionLayoutBox.getSelectedId();
+        collectionLayoutBox.changeItemText (1, I18n::tr ("player.largeCover"));
+        collectionLayoutBox.changeItemText (2, I18n::tr ("player.compact"));
+        collectionLayoutBox.setSelectedId (layout, juce::dontSendNotification);
+        const auto accent = themeAccentBox.getSelectedId();
+        for (size_t i = 0; i < accentPresets.size(); ++i)
+            themeAccentBox.changeItemText (static_cast<int> (i) + 1, I18n::tr (accentPresets[i].name));
+        themeAccentBox.changeItemText (static_cast<int> (accentPresets.size()) + 1, I18n::tr ("player.customLabel"));
+        themeAccentBox.setSelectedId (accent, juce::dontSendNotification);
+    });
     themeAccentCustomButton.onClick = [this] { showThemeColourPicker(); };
     lyricsView.onOpenDocument = [this]
     {
@@ -213,7 +310,7 @@ void MainComponent::initialiseListeningControls()
     };
     for (auto* component : std::initializer_list<juce::Component*> {
              &outputTitleLabel, &appearanceHeading, &themeHeading, &appearanceModeLabel, &appearanceModeBox, &themeAccentLabel, &themeAccentBox, &themeAccentCustomButton,
-             &collectionLayoutLabel, &collectionLayoutBox, &visualizerView, &visualizerTools, &lyricsView, &lyricsToggleButton, &lyricsActionsButton, &lyricsFollowButton, &artworkActionsButton,
+             &collectionLayoutLabel, &collectionLayoutBox, &languageLabel, &languageBox, &visualizerView, &visualizerTools, &lyricsView, &lyricsToggleButton, &lyricsActionsButton, &lyricsFollowButton, &artworkActionsButton,
              &fullscreenButton, &miniButton, &restorePlayerButton, &pinPlayerButton, &appearanceButton, &nowPlayingArtistLabel, &nowPlayingAlbumLabel, &nowPlayingFormatLabel,
              &nowPlayingPositionLabel, &nowPlayingFavourite, &miniExpandButton, &miniOptionsButton,
              &effectsBrowserOpenButton, &effectsBrowserCloseButton, &transportArtwork, &transportTitleLabel, &transportArtistLabel })
@@ -225,13 +322,6 @@ void MainComponent::initialiseListeningControls()
         setWorkspaceMode (WorkspaceMode::listening);
         musicLibraryPanel.showPlayer();
     });
-    lyricsToggleButton.setButtonText ("Lyrics");
-    lyricsToggleButton.setTooltip ("Show or hide lyrics");
-    lyricsActionsButton.setButtonText ("Lyrics options");
-    lyricsActionsButton.setTooltip ("Translation, pronunciation, sources and lyric timing");
-    lyricsFollowButton.setButtonText ("Follow playback");
-    lyricsFollowButton.setTooltip ("Return to the current lyric");
-    appearanceButton.setButtonText ("Dark appearance");
     appearanceButton.setClickingTogglesState (true);
     appearanceButton.onClick = [this]
     {
@@ -239,18 +329,9 @@ void MainComponent::initialiseListeningControls()
         updateTransportState();
         resized();
     };
-    fullscreenButton.setButtonText ("Full screen");
-    fullscreenButton.setTooltip ("Open full-screen player");
-    miniButton.setButtonText ("Mini player");
-    miniButton.setTooltip ("Open mini player");
-    restorePlayerButton.setButtonText ("Restore player");
-    restorePlayerButton.setTooltip ("Return to the main player (Escape)");
-    pinPlayerButton.setButtonText ("Keep on top");
-    pinPlayerButton.setTooltip ("Keep mini player above other windows");
     nowPlayingArtistLabel.setInterceptsMouseClicks (false, false);
     lyricsToggleButton.onClick = [this] { setLyricsOpen (! lyricsOpen); };
     lyricsActionsButton.onClick = [this] { showLyricsActions(); };
-    artworkActionsButton.setTooltip ("Choose artwork presentation");
     artworkActionsButton.onClick = [this] { showArtworkActions(); };
     albumArtwork.onSourceEffectsChange = consoleMixer.onSourceEffectsChange =
         [this] (SourceEffects fx) { applySourceEffects (fx); };
@@ -276,34 +357,22 @@ void MainComponent::initialiseListeningControls()
     {
         auto& button = listeningViewButtons[n];
         addAndMakeVisible (button);
-        button.setButtonText (juce::StringArray { "Deck", "Artwork", "Lyrics", "Visualizer" }[static_cast<int> (n)]);
-        button.setTooltip ("Listening view: " + button.getButtonText());
         button.onClick = [this, n] { setListeningView (static_cast<ListeningView> (n)); };
     }
     for (size_t n = 0; n < settingsSectionButtons.size(); ++n)
     {
         auto& button = settingsSectionButtons[n];
         addAndMakeVisible (button);
-        button.setButtonText (juce::StringArray { "Audio", "Room Calibration", "Loudness", "Music Folders", "Plug-ins", "Appearance", "Music Sources", "Playback", "Lyrics", "Menu Bar", "Shortcuts", "About & Updates" }[static_cast<int> (n)]);
-        const auto section = static_cast<SettingsSection> (n);
-        const auto group = settingsSectionGroup (section);
-        button.setTooltip (group == SettingsSection::appearance && section != group ? "Appearance: " + button.getButtonText()
-            : group == SettingsSection::audio && section != group ? "Audio: " + button.getButtonText()
-            : button.getButtonText());
         button.onClick = [this, n] { setSettingsSection (static_cast<SettingsSection> (n)); };
     }
     miniExpandButton.onClick = [this]
     {
         miniExpanded = ! miniExpanded;
         miniExpandButton.setToggleState (miniExpanded, juce::dontSendNotification);
-        miniExpandButton.setButtonText (miniExpanded ? "Compact player" : "Expand artwork");
+        miniExpandButton.setButtonText (miniExpanded ? I18n::tr ("player.compactPlayer") : I18n::tr ("player.expandArtwork"));
         if (onMiniSizeChanged) onMiniSizeChanged();
         resized();
     };
-    effectsBrowserOpenButton.setTooltip ("Choose an effect to add to the rack");
-    effectsBrowserCloseButton.setTooltip ("Close effect chooser");
-    miniExpandButton.setTooltip ("Expand or collapse mini player artwork");
-    miniOptionsButton.setTooltip ("Artwork, lyrics, appearance and window options");
     miniOptionsButton.onClick = [this] { showMiniOptions(); };
     effectsBrowserOpenButton.onClick = [this] { openConsoleBrowser (controller.getConsoleState().selectedChannelId, 0); };
     effectsBrowserCloseButton.onClick = [this] { setEffectsBrowserOpen (false); };
@@ -349,7 +418,7 @@ void MainComponent::initialiseListeningControls()
         updateTransportState();
         return true;
     };
-    lyricsView.setStatus ("Lyrics", "Choose a song to get started.");
+    lyricsView.setTranslatedStatus ("player.lyrics", [] { return I18n::tr ("player.chooseASongToGetStarted"); });
     updateLyricsControls();
 }
 
@@ -431,9 +500,9 @@ void MainComponent::setPlayerPresentation (PlayerPresentation mode, juce::Rectan
         const auto fullScreen = mode == PlayerPresentation::immersive;
         restorePlayerButton.getProperties().set (SkinComponentBindings::iconGlyphProperty,
                                                  fullScreen ? "exitFullscreen" : "restore");
-        restorePlayerButton.setButtonText (fullScreen ? "Exit full screen" : "Return to player");
-        restorePlayerButton.setTooltip (fullScreen ? "Return to window (Escape)"
-                                                   : "Return to the previous player view (Escape)");
+        restorePlayerButton.setButtonText (fullScreen ? I18n::tr ("player.exitFullScreen") : I18n::tr ("player.returnToPlayer"));
+        restorePlayerButton.setTooltip (fullScreen ? I18n::tr ("player.returnToWindowEscape")
+                                                   : I18n::tr ("player.returnToThePreviousPlayerViewEscape"));
         setBounds (contentBounds);
         controller.stopCalibrationTestSignal();
         controlsVisible = true;
@@ -640,7 +709,7 @@ void MainComponent::mouseDown (const juce::MouseEvent& event)
 void MainComponent::setMiniPinned (bool pinned)
 {
     pinPlayerButton.setToggleState (pinned, juce::dontSendNotification);
-    pinPlayerButton.setTooltip (pinned ? "Stop keeping mini player on top" : "Keep mini player above other windows");
+    pinPlayerButton.setTooltip (pinned ? I18n::tr ("player.stopKeepingMiniPlayerOnTop") : I18n::tr ("player.keepMiniPlayerAboveOtherWindows"));
 }
 
 void MainComponent::setLyricsOpen (bool open)
@@ -663,16 +732,16 @@ void MainComponent::updateLyricsControls()
                                   focusedArtwork ? controller.getArtworkPresentation() : ArtworkPresentation {});
     artworkActionsButton.setEnabled (ready && focusedArtwork);
     lyricsView.setDescription (playerPresentation == PlayerPresentation::mini
-        ? "Open the full lyrics view."
-        : "Use arrow keys to browse lyrics, Enter to seek, and Home to follow playback.");
-    listeningViewButtons[0].setButtonText (activeLayoutState.listeningView == ListeningView::deck ? "Deck" : "Player");
-    listeningViewButtons[0].setTooltip (activeLayoutState.listeningView == ListeningView::deck ? "Listening view: Deck" : "Return to player");
+        ? I18n::tr ("player.openTheFullLyricsView")
+        : I18n::tr ("player.useArrowKeysToBrowseLyricsEnter"));
+    listeningViewButtons[0].setButtonText (activeLayoutState.listeningView == ListeningView::deck ? I18n::tr ("player.deck") : I18n::tr ("player.player"));
+    listeningViewButtons[0].setTooltip (activeLayoutState.listeningView == ListeningView::deck ? I18n::tr ("player.listeningViewDeck") : I18n::tr ("player.returnToPlayer"));
     for (size_t n = 0; n < listeningViewButtons.size(); ++n)
         listeningViewButtons[n].setToggleState (activeLayoutState.listeningView == static_cast<ListeningView> (n), juce::dontSendNotification);
     for (size_t n = 0; n < settingsSectionButtons.size(); ++n)
         settingsSectionButtons[n].setToggleState (activeLayoutState.settingsSection == static_cast<SettingsSection> (n), juce::dontSendNotification);
     lyricsToggleButton.setToggleState (lyricsOpen, juce::dontSendNotification);
-    lyricsToggleButton.setTooltip (lyricsOpen ? "Hide lyrics" : "Show lyrics");
+    lyricsToggleButton.setTooltip (lyricsOpen ? I18n::tr ("player.hideLyrics") : I18n::tr ("player.showLyrics"));
     lyricsToggleButton.setEnabled (ready);
     lyricsActionsButton.setEnabled (ready && lyricsTrack.has_value());
     lyricsFollowButton.setToggleState (lyricsView.isFollowing(), juce::dontSendNotification);
@@ -681,6 +750,7 @@ void MainComponent::updateLyricsControls()
     appearanceModeBox.setEnabled (ready);
     collectionLayoutBox.setSelectedId (controller.isCompactCollection() ? 2 : 1, juce::dontSendNotification);
     collectionLayoutBox.setEnabled (ready);
+    languageBox.setEnabled (ready);
     const auto accent = controller.getThemeAccentColour();
     auto presetId = static_cast<int> (accentPresets.size()) + 1;
     for (size_t index = 0; index < accentPresets.size(); ++index)
@@ -693,7 +763,7 @@ void MainComponent::updateLyricsControls()
     if (onAppearanceChanged) onAppearanceChanged (controller.isDarkAppearance());
     appearanceButton.setEnabled (ready);
     appearanceButton.setToggleState (controller.isDarkAppearance(), juce::dontSendNotification);
-    appearanceButton.setTooltip (controller.isDarkAppearance() ? "Switch to light appearance" : "Switch to dark appearance");
+    appearanceButton.setTooltip (controller.isDarkAppearance() ? I18n::tr ("player.switchToLightAppearance") : I18n::tr ("player.switchToDarkAppearance"));
     fullscreenButton.setEnabled (ready && supportsPresentation (PlayerPresentation::immersive));
     miniButton.setEnabled (ready && supportsPresentation (PlayerPresentation::mini));
     pinPlayerButton.setEnabled (playerPresentation == PlayerPresentation::mini);
@@ -734,7 +804,7 @@ bool MainComponent::seekSystemPlayback (double seconds, const juce::String& expe
         || media->identity != expectedIdentity) return false;
     if (! systemNowPlayingService.seekTo (seconds, expectedIdentity))
     {
-        showStatus ("System player seeking is unavailable.", true);
+        showStatus (I18n::tr ("player.systemPlayerSeekingIsUnavailable"), true);
         return false;
     }
     pendingSystemSeekIdentity = media->identity;
@@ -791,9 +861,9 @@ void MainComponent::refreshLyricsTrack()
     const auto hasSystemMedia = systemAudio && ! pending && systemMedia->hasMedia();
     if (! pending)
     {
-        nowPlayingArtistLabel.setText (hasSystemMedia ? systemMedia->artist : track ? (track->artistNames().isEmpty() ? juce::String ("Unknown artist") : track->artistNames().joinIntoString (", ")) : controller.isLiveInputSelected() ? juce::String ("Live input") : juce::String {},
+        nowPlayingArtistLabel.setText (hasSystemMedia ? systemMedia->artist : track ? (track->artistNames().isEmpty() ? I18n::tr ("player.unknownArtist") : track->artistNames().joinIntoString (", ")) : controller.isLiveInputSelected() ? I18n::tr ("player.liveInput") : juce::String {},
                                        juce::dontSendNotification);
-        nowPlayingAlbumLabel.setText (hasSystemMedia ? systemMedia->album : track ? (track->album.isEmpty() ? juce::String ("Unknown album") : track->album)
+        nowPlayingAlbumLabel.setText (hasSystemMedia ? systemMedia->album : track ? (track->album.isEmpty() ? I18n::tr ("player.unknownAlbum") : track->album)
             + (track->year > 0 ? juce::String::fromUTF8 (" · ") + juce::String (track->year) : juce::String {})
             : juce::String {}, juce::dontSendNotification);
         const auto album = hasSystemMedia ? systemMedia->album : track ? track->album : juce::String {};
@@ -818,13 +888,17 @@ void MainComponent::refreshLyricsTrack()
     favouriteSessionIdentity = matched ? systemMedia->identity : juce::String {};
     nowPlayingFavourite.setEnabled (favouriteLibraryId.isNotEmpty());
     nowPlayingFavourite.setToggleState (library.isFavourite (favouriteLibraryId), juce::dontSendNotification);
-    nowPlayingFavourite.setTooltip (hasSystemMedia && ! matched ? "No matching recording in your library"
-        : nowPlayingFavourite.getToggleState() ? "Remove from Moonwake favourites" : "Add to Moonwake favourites");
+    nowPlayingFavourite.setTooltip (hasSystemMedia && ! matched ? I18n::tr ("player.noMatchingRecordingInYourLibrary")
+        : nowPlayingFavourite.getToggleState() ? I18n::tr ("player.removeFromMoonwakeFavourites") : I18n::tr ("player.addToMoonwakeFavourites"));
     if (sourceTrack == nullptr)
-        lyricsView.setStatus (pending ? "Finding source player" : "Lyrics",
-            pending ? "Waiting for the current song." : systemAudio ? "Play a song or choose a player in Playback > System player."
-            : controller.isLiveInputSelected() ? "This input does not provide song information."
-            : "Choose a song to get started.");
+        lyricsView.setTranslatedStatus (pending ? "player.findingSourcePlayer" : "player.lyrics",
+            [pending, systemAudio, live = controller.isLiveInputSelected()]
+            {
+                if (pending) return I18n::tr ("player.waitingForTheCurrentSong");
+                if (systemAudio) return I18n::tr ("player.playASongOrChooseAPlayer");
+                if (live) return I18n::tr ("player.thisInputDoesNotProvideSongInformation");
+                return I18n::tr ("player.chooseASongToGetStarted");
+            });
     const auto signature = sourceTrack ? LyricsService::trackKey (*sourceTrack) + "|" + sourceTrack->file.getFullPathName()
         + "|" + sourceTrack->title + "|" + sourceTrack->artist + "|" + sourceTrack->album
         + "|" + (hasSystemMedia ? controller.musicSources().externalLyricsKey() : lyricsDependency)
@@ -884,7 +958,7 @@ void MainComponent::selectSystemLyricsSource (LyricsService::SystemSource source
     }
 
     lyricsLoading = true;
-    lyricsView.setStatus ("System player", "Checking access to the current song.");
+    lyricsView.setTranslatedStatus ("player.systemPlayer", [] { return I18n::tr ("player.checkingAccessToTheCurrentSong"); });
     SystemTrackLyrics::requestPermission (media->source,
         [safe = juce::Component::SafePointer<MainComponent> (this), id = lyricsTrack->id] (SystemTrackLyrics::Status access)
         {
@@ -895,7 +969,8 @@ void MainComponent::selectSystemLyricsSource (LyricsService::SystemSource source
             else
             {
                 safe->lyricsLoading = false;
-                safe->lyricsView.setStatus ("System player", SystemTrackLyrics::Result { access }.description());
+                safe->lyricsView.setTranslatedStatus ("player.systemPlayer",
+                    [access] { return SystemTrackLyrics::Result { access }.description(); });
                 safe->updateLyricsControls();
             }
         });
@@ -905,7 +980,7 @@ void MainComponent::reloadLyrics (bool refreshOnline)
 {
     if (! lyricsTrack || lyricsPlaybackPosition().trackId != lyricsTrack->id) return;
     lyricsLoading = true;
-    lyricsView.setStatus ("Finding lyrics", {});
+    lyricsView.setTranslatedStatus ("player.findingLyrics");
     const auto key = LyricsService::trackKey (*lyricsTrack);
     auto completion = [safe = juce::Component::SafePointer<MainComponent> (this), key, revision = lyricsOffsetRevision]
         (LyricsLoadResult result) { if (safe) safe->applyLyricsResult (key, std::move (result), revision); };
@@ -927,16 +1002,18 @@ void MainComponent::applyLyricsResult (const juce::String& key, LyricsLoadResult
     {
         if (result.error.isNotEmpty()) showStatus (result.error, true);
         lyricsDocument = std::make_shared<const LyricsDocument> (std::move (result.document));
-        lyricsView.setStatus (lyricsDocument->instrumental ? "Instrumental" : "Lyrics",
-            lyricsDocument->instrumental ? "This recording has no vocals." : juce::String {});
+        if (lyricsDocument->instrumental)
+            lyricsView.setTranslatedStatus ("player.instrumental", [] { return I18n::tr ("player.thisRecordingHasNoVocals"); });
+        else
+            lyricsView.setTranslatedStatus ("player.lyrics");
         lyricsView.setDocument (lyricsDocument, playback.trackId, playback.displaySeconds (lyricsOffsetSeconds),
                                playback.endSeconds > 0 ? playback.endSeconds + lyricsOffsetSeconds : 0.0);
     }
     else
     {
         lyricsView.setDocument ({});
-        lyricsView.setStatus (result.state == LyricsLoadResult::State::notFound ? "No lyrics found" : "Lyrics unavailable",
-            result.error.isNotEmpty() ? result.error : "Use Lyrics options to search online or import an LRC file.");
+        lyricsView.setTranslatedStatus (result.state == LyricsLoadResult::State::notFound ? "player.noLyricsFound" : "player.lyricsUnavailable",
+            [error = result.error] { return error.isNotEmpty() ? error : I18n::tr ("player.useLyricsOptionsToSearchOnlineOr"); });
     }
     updateLyricsControls();
 }
@@ -953,7 +1030,7 @@ LyricsService::LoadCallback MainComponent::lyricsActionCallback (const TrackItem
         if (result.error.isNotEmpty() && (result.state != LyricsLoadResult::State::ready || safe->lyricsDocument || ! current))
         {
             if (current && ! safe->lyricsDocument)
-                safe->lyricsView.setStatus ("Lyrics unavailable", result.error);
+                safe->lyricsView.setTranslatedStatus ("player.lyricsUnavailable", [error = result.error] { return error; });
             if (! current || safe->lyricsDocument || ! safe->lyricsView.isShowing())
                 safe->showStatus (result.error, true);
             if (current) safe->updateLyricsControls();
@@ -970,7 +1047,7 @@ LyricsService::LoadCallback MainComponent::lyricsActionCallback (const TrackItem
 
 void MainComponent::chooseLyricsFile (TrackItem track)
 {
-    lyricsFileChooser = std::make_unique<juce::FileChooser> ("Import lyrics", track.file.getParentDirectory(), "*.lrc;*.txt");
+    lyricsFileChooser = std::make_unique<juce::FileChooser> (I18n::tr ("player.importLyrics"), track.file.getParentDirectory(), "*.lrc;*.txt");
     lyricsFileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
         [safe = juce::Component::SafePointer<MainComponent> (this), track] (const auto& chooser)
         {
@@ -985,7 +1062,7 @@ void MainComponent::searchLyrics (TrackItem track)
     if (! lyricsTrack || key != LyricsService::trackKey (*lyricsTrack)
         || lyricsPlaybackPosition().trackId != lyricsTrack->id) return;
     lyricsLoading = false;
-    if (! lyricsDocument) lyricsView.setStatus ("Searching online", {});
+    if (! lyricsDocument) lyricsView.setTranslatedStatus ("player.searchingOnline");
     lyricsService->search (track, {},
         [safe = juce::Component::SafePointer<MainComponent> (this), track, key] (LyricsSearchResponse response)
         {
@@ -993,22 +1070,25 @@ void MainComponent::searchLyrics (TrackItem track)
                 || safe->lyricsPlaybackPosition().trackId != safe->lyricsTrack->id) return;
             if (response.error.isNotEmpty())
             {
-                if (! safe->lyricsDocument) safe->lyricsView.setStatus ("Search unavailable", response.error);
+                if (! safe->lyricsDocument)
+                    safe->lyricsView.setTranslatedStatus ("player.searchUnavailable", [error = response.error] { return error; });
                 if (safe->lyricsDocument || ! safe->lyricsView.isShowing()) safe->showStatus (response.error, true);
                 return;
             }
             if (response.results.empty())
             {
-                if (! safe->lyricsDocument) safe->lyricsView.setStatus ("No lyrics found", "Import an LRC file from Lyrics options.");
+                if (! safe->lyricsDocument)
+                    safe->lyricsView.setTranslatedStatus ("player.noLyricsFound", [] { return I18n::tr ("player.importAnLRCFileFromLyricsOptions"); });
                 else if (safe->lyricsView.isShowing())
                 {
                     juce::PopupMenu menu;
-                    menu.addItem (1, "No matching recordings", false);
+                    menu.addItem (1, I18n::tr ("player.noMatchingRecordings"), false);
                     SkinMenu::show (std::move (menu), juce::PopupMenu::Options().withTargetComponent (&safe->lyricsActionsButton));
                 }
                 return;
             }
-            if (! safe->lyricsDocument) safe->lyricsView.setStatus ("Choose a recording", "Select a matching result, or import an LRC file.");
+            if (! safe->lyricsDocument)
+                safe->lyricsView.setTranslatedStatus ("player.chooseARecording", [] { return I18n::tr ("player.selectAMatchingResultOrImportAn"); });
             juce::PopupMenu menu;
             for (size_t index = 0; index < response.results.size(); ++index)
             {
@@ -1016,8 +1096,8 @@ void MainComponent::searchLyrics (TrackItem track)
                 const auto seconds = juce::roundToInt (candidate.durationSeconds);
                 auto caption = candidate.title + juce::String::fromUTF8 (" — ") + candidate.artist + "  (" + juce::String (seconds / 60)
                     + ":" + juce::String (seconds % 60).paddedLeft ('0', 2) + ")";
-                if (candidate.document.instrumental) caption += juce::String::fromUTF8 (" · Instrumental");
-                else if (! candidate.document.isSynced()) caption += juce::String::fromUTF8 (" · Plain text");
+                if (candidate.document.instrumental) caption += I18n::tr ("player.instrumentalSuffix");
+                else if (! candidate.document.isSynced()) caption += I18n::tr ("player.plainText");
                 menu.addItem (static_cast<int> (index + 1), caption);
             }
             SkinMenu::show (std::move (menu), juce::PopupMenu::Options().withTargetComponent (&safe->lyricsActionsButton),
@@ -1058,7 +1138,7 @@ enum SpeedAction { linkSpeed = 30, resetSpeed, slowRpm, fastRpm, lockSpeed, trim
 
 juce::String deckName (SourceDeck deck)
 {
-    return deck == SourceDeck::vinyl ? "Vinyl" : "Tape";
+    return deck == SourceDeck::vinyl ? I18n::tr ("player.vinyl") : I18n::tr ("player.tape");
 }
 
 class PlaybackModeChoice final : public juce::PopupMenu::CustomComponent
@@ -1113,7 +1193,7 @@ class SpeedTrimItem final : public juce::PopupMenu::CustomComponent
 {
 public:
     SpeedTrimItem (juce::Component& anchor, SourceDeck deck, float percent, std::function<void (float)> publish)
-        : CustomComponent (false), title (deck == SourceDeck::vinyl ? "Pitch trim" : "Tape speed")
+        : CustomComponent (false), title (deck == SourceDeck::vinyl ? I18n::tr ("player.pitchTrim") : I18n::tr ("player.tapeSpeed"))
     {
         setTitle (title);
         anchor.getLookAndFeel().getIdealPopupMenuItemSize (title + "   -8.00%", false, 0, labelWidth, rowHeight);
@@ -1145,7 +1225,7 @@ private:
     static constexpr int dialWidth = 54;
     int labelWidth = 0, rowHeight = 0;
     juce::String title;
-    ConsoleKnob knob { "Speed trim", -8, 8, 0, ConsoleKnob::Scale::bipolar, "%", 2, false };
+    ConsoleKnob knob { I18n::tr ("player.speedTrim"), -8, 8, 0, ConsoleKnob::Scale::bipolar, "%", 2, false };
 };
 
 void addSpeedOptions (juce::PopupMenu& menu, const SourceEffects& fx, SourceDeck deck,
@@ -1158,15 +1238,15 @@ void addSpeedOptions (juce::PopupMenu& menu, const SourceEffects& fx, SourceDeck
     };
     if (deck == SourceDeck::vinyl)
     {
-        menu.addSectionHeader ("Base speed");
+        menu.addSectionHeader (I18n::tr ("player.baseSpeed"));
         add (slowRpm, juce::String::fromUTF8 ("33⅓ RPM   ·   1×"), ! fx.vinyl.fast);
         add (fastRpm, juce::String::fromUTF8 ("45 RPM   ·   1.35×"), fx.vinyl.fast);
         menu.addSeparator();
-        add (lockSpeed, "Bypass pitch trim", fx.vinyl.locked);
+        add (lockSpeed, I18n::tr ("player.bypassPitchTrim"), fx.vinyl.locked);
     }
     if (! edit && (deck != SourceDeck::vinyl || ! fx.vinyl.locked))
     {
-        menu.addSectionHeader (deck == SourceDeck::vinyl ? "Pitch trim" : "Tape speed");
+        menu.addSectionHeader (deck == SourceDeck::vinyl ? I18n::tr ("player.pitchTrim") : I18n::tr ("player.tapeSpeed"));
         const auto trim = fx.trim (deck);
         for (int i = 0; i < 5; ++i)
         {
@@ -1176,7 +1256,7 @@ void addSpeedOptions (juce::PopupMenu& menu, const SourceEffects& fx, SourceDeck
         }
     }
     menu.addSeparator();
-    add (resetSpeed, "Reset " + deckName (deck) + juce::String::fromUTF8 (" to 1×"));
+    add (resetSpeed, I18n::tr ("player.resetLabel") + deckName (deck) + I18n::tr ("player.to1"));
 }
 
 SourceEffects changeSpeed (SourceEffects fx, SourceDeck deck, int action)
@@ -1227,8 +1307,8 @@ void MainComponent::updateSourceEffects()
     auto& status = sourceStatus.isVisible() ? sourceStatus : artworkSourceStatus;
     if (power.isVisible())
     {
-        const auto action = fx.enabled ? juce::String::fromUTF8 ("Switch to Original (1×)")
-                                       : "Use " + name + " at " + playbackSpeedText (fx.ratio (deck));
+        const auto action = fx.enabled ? I18n::tr ("player.switchToOriginal1")
+                                       : I18n::tr ("player.use") + name + I18n::tr ("player.at") + playbackSpeedText (fx.ratio (deck));
         if (power.getTitle() != action)
         {
             EqControls::setPower (power, fx.enabled);
@@ -1238,13 +1318,13 @@ void MainComponent::updateSourceEffects()
     }
     if (! status.isVisible()) return;
     const auto rate = playbackSpeedText (fx.playbackRate(), 3);
-    const auto label = (fx.enabled ? name : juce::String ("Original")) + " " + rate;
-    const auto description = "Playback mode, " + label;
+    const auto label = (fx.enabled ? name : I18n::tr ("player.original")) + " " + rate;
+    const auto description = I18n::tr ("player.playbackMode") + label;
     if (status.getTitle() != description)
     {
         status.setButtonText (label);
         status.setTitle (description);
-        status.setTooltip ("Choose playback mode (Original, Vinyl or Tape)");
+        status.setTooltip (I18n::tr ("player.choosePlaybackModeOriginalVinylOrTape"));
     }
 }
 
@@ -1258,11 +1338,11 @@ juce::PopupMenu MainComponent::sourceEffectsMenu (juce::Component& anchor)
     };
     juce::PopupMenu menu;
     menu.setLookAndFeel (&anchor.getLookAndFeel());
-    menu.addSectionHeader ("Playback mode");
+    menu.addSectionHeader (I18n::tr ("player.playbackModeLabel"));
     const auto choice = [&] (std::optional<SourceDeck> deck)
     {
         const auto checked = deck ? fx.active (*deck) : ! fx.enabled;
-        auto* row = new PlaybackModeChoice (anchor, deck ? deckName (*deck) : juce::String ("Original"),
+        auto* row = new PlaybackModeChoice (anchor, deck ? deckName (*deck) : I18n::tr ("player.original"),
                                      deck ? fx.ratio (*deck) : 1., checked);
         juce::PopupMenu::Item item (row->getTitle());
         item.setCustomComponent (row).setTicked (checked).setAction ([safe, available, deck]
@@ -1297,7 +1377,7 @@ juce::PopupMenu MainComponent::sourceEffectsMenu (juce::Component& anchor)
                     if (row) row->setRate (current.ratio (deck));
                 });
             auto& target = fx.active (deck) ? menu : options;
-            target.addCustomItem (3, std::move (item), nullptr, deckName (deck) + " speed trim");
+            target.addCustomItem (3, std::move (item), nullptr, deckName (deck) + I18n::tr ("player.speedTrimSuffix"));
         }
         auto& settings = deck == SourceDeck::tape && fx.active (deck) ? menu : options;
         addSpeedOptions (settings, fx, deck, [safe, available, deck] (int action)
@@ -1305,8 +1385,8 @@ juce::PopupMenu MainComponent::sourceEffectsMenu (juce::Component& anchor)
             if (available()) safe->applySourceEffects (changeSpeed (safe->controller.getSourceEffects(), deck, action));
         });
     }
-    menu.addSubMenu ("Vinyl settings", std::move (vinylOptions));
-    if (! fx.active (SourceDeck::tape)) menu.addSubMenu ("Tape settings", std::move (tapeOptions));
+    menu.addSubMenu (I18n::tr ("player.vinylSettings"), std::move (vinylOptions));
+    if (! fx.active (SourceDeck::tape)) menu.addSubMenu (I18n::tr ("player.tapeSettings"), std::move (tapeOptions));
     return menu;
 }
 
@@ -1333,26 +1413,26 @@ void MainComponent::showArtworkActions()
         && (! activeLayoutState.liveInput || systemSource);
     enum { queueAction = 20, shuffleAction, repeatAction, processingAction };
     const auto deck = artworkDeck (style);
-    menu.addItem (1, "Cover", true, style == ArtworkStyle::cover);
-    menu.addItem (2, "Vinyl", true, style == ArtworkStyle::vinyl);
-    menu.addItem (3, "Tape Machine", true, style == ArtworkStyle::tapeMachine);
+    menu.addItem (1, I18n::tr ("player.cover"), true, style == ArtworkStyle::cover);
+    menu.addItem (2, I18n::tr ("player.vinyl"), true, style == ArtworkStyle::vinyl);
+    menu.addItem (3, I18n::tr ("player.tapeMachine"), true, style == ArtworkStyle::tapeMachine);
     menu.addSeparator();
     menu.addItem (5, "2D", true, ! presentation.threeDimensional);
     menu.addItem (6, "3D", true, presentation.threeDimensional);
     if (style != ArtworkStyle::cover)
     {
         menu.addSeparator();
-        menu.addItem (7, "Show Cover", true, presentation.showCover);
+        menu.addItem (7, I18n::tr ("player.showCover"), true, presentation.showCover);
         const auto fx = controller.getSourceEffects();
         const auto available = controller.supportsSourceEffects();
         const bool active = available && fx.active (deck);
         menu.addSeparator();
-        const auto action = fx.enabled && ! active ? "Use " + deckName (deck) + " instead of " + deckName (fx.selected)
-                                                   : juce::String ("Apply speed to playback");
-        menu.addItem (linkSpeed, available ? action : "Speed is visual only for this source", available, active);
+        const auto action = fx.enabled && ! active ? I18n::tr ("player.use") + deckName (deck) + I18n::tr ("player.insteadOf") + deckName (fx.selected)
+                                                   : I18n::tr ("player.applySpeedToPlayback");
+        menu.addItem (linkSpeed, available ? action : I18n::tr ("player.speedIsVisualOnlyForThisSource"), available, active);
         juce::PopupMenu speed;
         addSpeedOptions (speed, fx, deck);
-        menu.addSubMenu (deckName (deck) + " speed" + (active ? "" : " (visual only)"), speed);
+        menu.addSubMenu (deckName (deck) + I18n::tr ("player.speed") + (active ? "" : I18n::tr ("player.visualOnly")), speed);
     }
     if (style == ArtworkStyle::tapeMachine)
     {
@@ -1360,10 +1440,10 @@ void MainComponent::showArtworkActions()
         {
             menu.addSeparator();
             if (! systemSource)
-                menu.addItem (queueAction, queueOpen ? "Hide play queue" : "Show play queue", queueToggleButton.isEnabled());
+                menu.addItem (queueAction, queueOpen ? I18n::tr ("player.hidePlayQueue") : I18n::tr ("player.showPlayQueue"), queueToggleButton.isEnabled());
             auto& shuffle = systemSource ? systemShuffleButton : shuffleButton;
             auto& repeat = systemSource ? systemRepeatButton : repeatButton;
-            menu.addItem (shuffleAction, "Shuffle", shuffle.isEnabled(), shuffle.getToggleState());
+            menu.addItem (shuffleAction, I18n::tr ("player.shuffle"), shuffle.isEnabled(), shuffle.getToggleState());
             menu.addItem (repeatAction, repeat.getButtonText(), repeat.isEnabled(), repeat.getToggleState());
             if (systemSource)
                 menu.addItem (processingAction, playPauseButton.getTooltip(), playPauseButton.isEnabled());
@@ -1378,8 +1458,8 @@ void MainComponent::showArtworkActions()
         menu.addSubMenu ("0 VU", reference);
     }
     menu.addSeparator();
-    menu.addItem (8, juce::String::fromUTF8 ("Signal Path…"));
-    menu.addItem (4, juce::String::fromUTF8 ("Video for Current Song…"));
+    menu.addItem (8, I18n::tr ("player.signalPath"));
+    menu.addItem (4, I18n::tr ("player.videoForCurrentSong"));
     SkinMenu::show (std::move (menu), juce::PopupMenu::Options().withTargetComponent (&artworkActionsButton),
         [safe = juce::Component::SafePointer<MainComponent> (this), style, presentation, systemSource, deck] (int action) mutable
         {
@@ -1429,16 +1509,16 @@ void MainComponent::showArtworkActions()
 void MainComponent::showMiniOptions()
 {
     juce::PopupMenu menu;
-    menu.addItem (1, miniExpanded ? "Compact player" : "Expand artwork");
-    menu.addItem (2, "Keep on top", true, pinPlayerButton.getToggleState());
-    menu.addItem (3, "Dark appearance", true, controller.isDarkAppearance());
+    menu.addItem (1, miniExpanded ? I18n::tr ("player.compactPlayer") : I18n::tr ("player.expandArtwork"));
+    menu.addItem (2, I18n::tr ("player.keepOnTop"), true, pinPlayerButton.getToggleState());
+    menu.addItem (3, I18n::tr ("player.darkAppearance"), true, controller.isDarkAppearance());
     menu.addSeparator();
-    menu.addItem (4, "Open lyrics");
-    menu.addItem (12, "Desktop Lyrics", true, desktopLyrics && desktopLyrics->preferences().open);
-    menu.addItem (13, juce::String::fromUTF8 ("Desktop Lyrics Settings…"));
-    menu.addItem (14, juce::String::fromUTF8 ("Song Transitions…"));
-    menu.addItem (15, juce::String::fromUTF8 ("Associated Video…"));
-    menu.addItem (16, juce::String::fromUTF8 ("Signal Path…"));
+    menu.addItem (4, I18n::tr ("player.openLyrics"));
+    menu.addItem (12, I18n::tr ("player.desktopLyrics"), true, desktopLyrics && desktopLyrics->preferences().open);
+    menu.addItem (13, I18n::tr ("player.desktopLyricsSettings"));
+    menu.addItem (14, I18n::tr ("player.songTransitionsAction"));
+    menu.addItem (15, I18n::tr ("player.associatedVideo"));
+    menu.addItem (16, I18n::tr ("player.signalPath"));
     SkinMenu::show (std::move (menu), juce::PopupMenu::Options().withTargetComponent (&miniOptionsButton),
         [safe = juce::Component::SafePointer<MainComponent> (this)] (int action)
         {
@@ -1469,7 +1549,15 @@ void MainComponent::showLyricsActions()
     juce::PopupMenu menu;
     if (lyricsDocument && lyricsDocument->sourceLabel.isNotEmpty())
     {
-        menu.addItem (99, lyricsDocument->sourceLabel, false);
+        // The source label is stored in the lyrics cache in its original form.
+        auto label = lyricsDocument->sourceLabel;
+        if (label == "Local LRC") label = I18n::tr ("player.localLrc");
+        else if (label == "Embedded lyrics") label = I18n::tr ("player.embeddedLyrics");
+        else if (label == "System player") label = I18n::tr ("player.systemPlayer");
+        else if (label == "Music source") label = I18n::tr ("player.sourceLyrics");
+        else if (label == "Imported lyrics") label = I18n::tr ("player.importedLyrics");
+        else if (label == "LRCLIB (selected)") label = I18n::tr ("player.selectedLyrics");
+        menu.addItem (99, label, false);
         menu.addSeparator();
     }
     using Source = LyricsService::SystemSource;
@@ -1479,53 +1567,53 @@ void MainComponent::showLyricsActions()
     if (systemAudio)
     {
         juce::PopupMenu sources;
-        const auto addSource = [&] (Source source, const char* title)
+        const auto addSource = [&] (Source source, const juce::String& title)
         {
             sources.addItem (firstSource + static_cast<int> (source), title, true, preferred == source);
         };
-        addSource (Source::automatic, "Automatic");
+        addSource (Source::automatic, I18n::tr ("player.automatic"));
         sources.addSeparator();
-        addSource (Source::system, "System player");
+        addSource (Source::system, I18n::tr ("player.systemPlayer"));
         addSource (Source::lrclib, "LRCLIB");
-        if (MusicSourceRuntime::available) addSource (Source::external, "Music source extensions");
-        menu.addSubMenu ("Lyrics source", sources);
+        if (MusicSourceRuntime::available) addSource (Source::external, I18n::tr ("player.musicSourceExtensions"));
+        menu.addSubMenu (I18n::tr ("player.lyricsSource"), sources);
         menu.addSeparator();
     }
-    menu.addItem (9, "Show translation", true, lyricsService->isTranslationVisible());
-    menu.addItem (10, "Show pronunciation", true, lyricsService->isRomanizationVisible());
+    menu.addItem (9, I18n::tr ("player.showTranslation"), true, lyricsService->isTranslationVisible());
+    menu.addItem (10, I18n::tr ("player.showPronunciation"), true, lyricsService->isRomanizationVisible());
     juce::PopupMenu blurMenu;
     const auto blur = lyricsService->getAppearance().blur;
     constexpr int firstBlur = 15;
-    for (const auto& [level, name] : { std::pair { LyricsAppearance::Blur::off, "Off" },
-                                       { LyricsAppearance::Blur::subtle, "Subtle" },
-                                       { LyricsAppearance::Blur::standard, "Standard" },
-                                       { LyricsAppearance::Blur::deep, "Deep" } })
+    for (const auto& [level, name] : { std::pair { LyricsAppearance::Blur::off, I18n::tr ("player.off") },
+                                       { LyricsAppearance::Blur::subtle, I18n::tr ("player.subtle") },
+                                       { LyricsAppearance::Blur::standard, I18n::tr ("player.standard") },
+                                       { LyricsAppearance::Blur::deep, I18n::tr ("player.deep") } })
         blurMenu.addItem (firstBlur + static_cast<int> (level), name, true, level == blur);
-    menu.addSubMenu ("Background lyrics blur", blurMenu);
-    menu.addItem (11, juce::String::fromUTF8 ("Lyrics Appearance…"));
+    menu.addSubMenu (I18n::tr ("player.backgroundLyricsBlur"), blurMenu);
+    menu.addItem (11, I18n::tr ("player.lyricsAppearance"));
     menu.addSeparator();
     const bool synced = lyricsDocument && lyricsDocument->isSynced();
     juce::PopupMenu timing;
-    timing.addItem (5, "Show lyrics earlier (+0.25 s)", synced);
-    timing.addItem (6, "Show lyrics later (-0.25 s)", synced);
-    timing.addItem (7, "Reset timing", ! juce::exactlyEqual (offset, 0.0));
-    menu.addSubMenu ("Timing  " + juce::String (offset, 2) + " s", timing, synced || ! juce::exactlyEqual (offset, 0.0));
+    timing.addItem (5, I18n::tr ("player.showLyricsEarlier025S"), synced);
+    timing.addItem (6, I18n::tr ("player.showLyricsLater025S"), synced);
+    timing.addItem (7, I18n::tr ("player.resetTiming"), ! juce::exactlyEqual (offset, 0.0));
+    menu.addSubMenu (I18n::tr ("player.timing") + juce::String (offset, 2) + I18n::tr ("player.s"), timing, synced || ! juce::exactlyEqual (offset, 0.0));
     if (preferred == Source::automatic || preferred == Source::lrclib)
-        menu.addItem (1, juce::String::fromUTF8 ("Search LRCLIB…"));
+        menu.addItem (1, I18n::tr ("player.searchLRCLIB"));
     if (preferred == Source::automatic)
-        menu.addItem (2, juce::String::fromUTF8 ("Import LRC or text…"));
-    menu.addItem (3, "Reload lyrics", ! lyricsLoading);
+        menu.addItem (2, I18n::tr ("player.importLRCOrText"));
+    menu.addItem (3, I18n::tr ("player.reloadLyrics"), ! lyricsLoading);
     if (preferred == Source::automatic || preferred == Source::lrclib)
-        menu.addItem (4, systemAudio ? "Clear saved lyrics for this song" : "Use automatic lyrics");
+        menu.addItem (4, systemAudio ? I18n::tr ("player.clearSavedLyricsForThisSong") : I18n::tr ("player.useAutomaticLyrics"));
     if (preferred != Source::system)
-        menu.addItem (8, "Find online automatically", true, lyricsService->isOnlineLookupEnabled());
+        menu.addItem (8, I18n::tr ("player.findOnlineAutomatically"), true, lyricsService->isOnlineLookupEnabled());
     menu.addSeparator();
     juce::PopupMenu desktopMenu;
-    desktopMenu.addItem (12, "Show desktop lyrics", true, desktopLyrics && desktopLyrics->preferences().open);
+    desktopMenu.addItem (12, I18n::tr ("player.showDesktopLyrics"), true, desktopLyrics && desktopLyrics->preferences().open);
     if (desktopLyrics && (desktopLyrics->preferences().locked || desktopLyrics->preferences().clickThrough))
-        desktopMenu.addItem (14, "Unlock desktop lyrics");
-    desktopMenu.addItem (13, juce::String::fromUTF8 ("Desktop Lyrics Settings…"));
-    menu.addSubMenu ("Desktop Lyrics", desktopMenu, desktopLyrics != nullptr);
+        desktopMenu.addItem (14, I18n::tr ("player.unlockDesktopLyricsLabel"));
+    desktopMenu.addItem (13, I18n::tr ("player.desktopLyricsSettings"));
+    menu.addSubMenu (I18n::tr ("player.desktopLyrics"), desktopMenu, desktopLyrics != nullptr);
     SkinMenu::show (std::move (menu), juce::PopupMenu::Options().withTargetComponent (&lyricsActionsButton),
         [safe = juce::Component::SafePointer<MainComponent> (this), track, offset, lookup] (int action)
         {
@@ -1624,7 +1712,7 @@ void MainComponent::enableVisualizerWindows()
     {
         if (controller.isSystemPlaybackActive())
         {
-            showStatus ("Analysis is unavailable during system playback.");
+            showStatus (I18n::tr ("player.analysisIsUnavailableDuringSystemPlayback"));
             return;
         }
         if (! options)
@@ -1641,9 +1729,9 @@ void MainComponent::showVisualizerWindowsMenu()
     auto safe = juce::Component::SafePointer<MainComponent> (this);
     juce::PopupMenu menu, create;
     for (auto plot : visualiserPlots)
-        create.addItem (visualiserPlotTitles[static_cast<size_t> (plot)], [safe, plot]
+        create.addItem (visualiserPlotTitle (plot), [safe, plot]
             { if (safe) safe->visualizerWindows.requestOpen (plot); });
-    menu.addSubMenu ("New window", create);
+    menu.addSubMenu (I18n::tr ("player.newWindow"), create);
     const auto records = visualizerWindows.records();
     if (! records.empty()) menu.addSeparator();
     std::array<int, visualiserPlots.size()> totals {}, ordinals {};
@@ -1651,16 +1739,16 @@ void MainComponent::showVisualizerWindowsMenu()
     for (const auto& record : records)
     {
         const auto plot = static_cast<size_t> (record.panel.plot);
-        auto title = juce::String (visualiserPlotTitles[plot]);
+        auto title = visualiserPlotTitle (record.panel.plot);
         if (totals[plot] > 1) title += " " + juce::String (++ordinals[plot]);
         juce::PopupMenu item;
-        item.addItem ("Open", true, visualizerWindows.isOpen (record.panel.id), [safe, record]
+        item.addItem (I18n::tr ("player.open"), true, visualizerWindows.isOpen (record.panel.id), [safe, record]
         {
             if (! safe || safe->controller.isSystemPlaybackActive()) return;
             const auto session = safe->skinManager.sessionForListeningView (SkinLayoutEntry::listening, ListeningView::visualizer);
             if (session) safe->visualizerWindows.open (record, session, safe->layoutState());
         });
-        item.addItem ("Remove saved window", [safe, id = record.panel.id]
+        item.addItem (I18n::tr ("player.removeSavedWindow"), [safe, id = record.panel.id]
             { if (safe) safe->visualizerWindows.forget (id); });
         menu.addSubMenu (title, item);
     }

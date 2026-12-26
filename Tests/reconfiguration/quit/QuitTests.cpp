@@ -33,7 +33,7 @@ struct QuitProbe
 };
 QuitProbe* probe = nullptr;
 
-class HeadlessPlayerWindow final
+class HeadlessPlayerWindow final : public juce::Component
 {
 public:
     explicit HeadlessPlayerWindow (const juce::String&)
@@ -44,7 +44,7 @@ public:
         probe->controller = &controller;
     }
 
-    ~HeadlessPlayerWindow()
+    ~HeadlessPlayerWindow() override
     {
         // Stop before member destruction if the owner was released on a live call stack.
         require (! probe->callerActive, "window destroyed before the control caller returned");
@@ -59,8 +59,10 @@ public:
     }
 
     void importCommandLine (const juce::String&) {}
-    void setVisible (bool) {}
+    void setVisible (bool) override {}
     void toFront (bool) {}
+    I18n::Language interfaceLanguage() const { return I18n::Language::english; }
+    void setInterfaceLanguage (I18n::Language) {}
     void showVisualizerWindow (VisualiserPlot) {}
     void showVisualizer() {}
     void showOnlineCatalogue() {}

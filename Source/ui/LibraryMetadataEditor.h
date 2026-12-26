@@ -20,7 +20,7 @@ public:
 private:
     struct Field
     {
-        Field (LibraryMetadataField key, juce::String name);
+        Field (LibraryMetadataField key, const char* captionKey);
         LibraryMetadataField key;
         juce::Label label;
         juce::TextEditor value;
@@ -32,7 +32,7 @@ private:
     JuceSkinAdapter& adapter;
     std::array<Field, 8> fields;
     juce::Label heading, hint, status;
-    juce::TextButton save { "Save changes" }, cancel { "Cancel" };
+    juce::TextButton save, cancel;
     juce::Component::SafePointer<juce::Component> returnFocus;
     Save commit;
 };

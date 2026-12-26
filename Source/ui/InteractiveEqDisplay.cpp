@@ -1,4 +1,5 @@
 #include "InteractiveEqDisplay.h"
+#include "i18n/TranslationManager.h"
 #include "JuceSkinAdapter.h"
 #include "EqControls.h"
 
@@ -16,8 +17,11 @@ constexpr std::array<const char*, 5> lightBandTokens {
 
 InteractiveEqDisplay::InteractiveEqDisplay()
 {
-    setTitle ("Equalizer response");
-    setDescription ("Drag to change frequency and gain, or resonance for a pass filter. Option-drag or scroll to adjust Q. Shift for fine adjustment.");
+    I18n::bind (*this, [this]
+    {
+        setTitle (I18n::tr ("studio.equalizerResponse"));
+        setDescription (I18n::tr ("studio.dragToChangeFrequencyAndGainOr"));
+    });
     setWantsKeyboardFocus (true);
     setEqualizer ({}, 48000.0);
 }
@@ -235,7 +239,7 @@ void InteractiveEqDisplay::paint (juce::Graphics& g)
     if (eq.bypassed || band.bypassed)
     {
         g.setColour (ink.withMultipliedAlpha (0.65f));
-        g.drawFittedText (eq.bypassed ? "EQ OFF" : "BAND OFF", header.removeFromRight (48), juce::Justification::centredRight, 1);
+        g.drawFittedText (eq.bypassed ? I18n::tr ("studio.eqOff") : I18n::tr ("studio.bandOff"), header.removeFromRight (48), juce::Justification::centredRight, 1);
     }
     g.setColour (palette[static_cast<size_t> (selected)]);
     g.fillEllipse (static_cast<float> (header.getX()), static_cast<float> (header.getCentreY()) - 3.0f, 6.0f, 6.0f);

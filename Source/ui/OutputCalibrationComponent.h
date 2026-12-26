@@ -29,6 +29,7 @@ public:
 private:
     bool selectChannel();
     void updateCalibrationMode();
+    void refreshCalibrationTitles();
     void refreshChannel();
     bool commitCalibration();
     void selectEqBand();
@@ -78,11 +79,11 @@ private:
     juce::Viewport viewport;
     juce::Component content;
     InteractiveEqDisplay eqResponse;
-    ConsoleKnob trimDial { "Acoustic trim", -24, 12, 0, ConsoleKnob::Scale::bipolar, "dB", 1, false };
-    ConsoleKnob delayDial { "Acoustic delay", 0, 200, 0, ConsoleKnob::Scale::linear, "ms", 2, false };
-    ConsoleKnob freqDial { "Band frequency", 20, 20000, 1000, ConsoleKnob::Scale::logarithmic, "Hz", 1, false };
-    ConsoleKnob gainDial { "Band gain", -18, 18, 0, ConsoleKnob::Scale::bipolar, "dB", 2, false };
-    ConsoleKnob qDial { "Band Q", 0.1, 10, 0.707, ConsoleKnob::Scale::logarithmic, {}, 3, false };
+    ConsoleKnob trimDial { "studio.acousticTrim", -24, 12, 0, ConsoleKnob::Scale::bipolar, "dB", 1, false };
+    ConsoleKnob delayDial { "studio.acousticDelay", 0, 200, 0, ConsoleKnob::Scale::linear, "ms", 2, false };
+    ConsoleKnob freqDial { "studio.bandFrequency", 20, 20000, 1000, ConsoleKnob::Scale::logarithmic, "Hz", 1, false };
+    ConsoleKnob gainDial { "studio.bandGain", -18, 18, 0, ConsoleKnob::Scale::bipolar, "dB", 2, false };
+    ConsoleKnob qDial { "studio.bandQ", 0.1, 10, 0.707, ConsoleKnob::Scale::logarithmic, {}, 3, false };
     Selector channel { *this }, eqBand { *this }, signalKind { *this };
     Editor trim { *this }, delay { *this }, level { *this }, frequency { *this };
     Editor eqFrequency { *this }, eqGain { *this }, eqQ { *this };

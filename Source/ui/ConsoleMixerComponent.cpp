@@ -1,4 +1,7 @@
 #include "ConsoleMixerComponent.h"
+#include "i18n/TranslationManager.h"
+#include "OutputLayoutMenu.h"
+#include "ConsoleChannelName.h"
 #include "ConsoleActions.h"
 #include "ui/SkinMenu.h"
 #include "ConsoleLayout.h"
@@ -27,8 +30,8 @@ constexpr auto mixerTarget = SkinRenderTarget::channelMixer;
 
 juce::String audioTrackName (const ObjectAudio::AudioTrack& track, int number)
 {
-    juce::StringArray parts { "Track " + juce::String (number), track.title, track.language, track.codec };
-    if (track.channels > 0) parts.add (juce::String (track.channels) + " ch");
+    juce::StringArray parts { I18n::tr ("studio.trackNumber") + juce::String (number), track.title, track.language, track.codec };
+    if (track.channels > 0) parts.add (juce::String (track.channels) + I18n::tr ("studio.channelAbbr"));
     parts.removeEmptyStrings();
     return parts.joinIntoString (juce::String::fromUTF8 (" · "));
 }
@@ -46,13 +49,22 @@ public:
     explicit InputBank (ConsoleMixerComponent& mixer) : owner (mixer)
     {
         setComponentID ("console.inputs");
-        setTitle ("Read-only input levels");
+        I18n::bind (*this, [this]
+        {
+            tabCounts.fill (-1);
+            refreshLanguage = true;
+            setTitle (I18n::tr ("studio.readOnlyInputLevels"));
+            caption.setText (I18n::tr ("studio.waitingForInput"), juce::dontSendNotification);
+        });
         int order = 0;
-        const auto tab = [&] (juce::TextButton& button, View view, const char* id, const char* title)
+        const auto tab = [&] (juce::TextButton& button, View view, const char* id, const char* titleId)
         {
             button.setComponentID (id);
-            button.setTitle (title);
-            button.setTooltip (title);
+            I18n::bind (button, [&button, titleId]
+            {
+                button.setTitle (I18n::tr (titleId));
+                button.setTooltip (button.getTitle());
+            });
             button.setExplicitFocusOrder (++order);
             button.setRadioGroupId (1);
             button.onClick = [this, view]
@@ -63,9 +75,9 @@ public:
             };
             addChildComponent (button);
         };
-        tab (channelTab, View::channels, "input.channels", "Source channels before output mixing");
-        tab (bedTab, View::bed, "input.bed", "Fixed speaker signals before object rendering");
-        tab (objectTab, View::objects, "input.objects", "Source levels and positions before object rendering");
+        tab (channelTab, View::channels, "input.channels", "studio.sourceChannelsBeforeOutputMixing");
+        tab (bedTab, View::bed, "input.bed", "studio.fixedSpeakerSignalsBeforeObjectRendering");
+        tab (objectTab, View::objects, "input.objects", "studio.sourceLevelsAndPositionsBeforeObjectRendering");
         caption.setComponentID ("input.caption");
         caption.setJustificationType (juce::Justification::centred);
         addAndMakeVisible (caption);
@@ -103,15 +115,15 @@ public:
         if (tabsChanged || counts != tabCounts)
         {
             tabCounts = counts;
-            const auto tab = [objectPlayback] (juce::TextButton& button, const char* name, int count)
+            const auto tab = [objectPlayback] (juce::TextButton& button, const juce::String& name, int count)
             {
                 button.setButtonText (name + juce::String (count));
                 button.setEnabled (count > 0);
                 button.setVisible (objectPlayback);
             };
-            tab (channelTab, "Channels  ", counts[0]);
-            tab (bedTab, "Bed  ", counts[1]);
-            tab (objectTab, "Objects  ", counts[2]);
+            tab (channelTab, I18n::tr ("studio.channelCount"), counts[0]);
+            tab (bedTab, I18n::tr ("studio.bedCount"), counts[1]);
+            tab (objectTab, I18n::tr ("studio.objectCount"), counts[2]);
         }
         channelTab.setToggleState (selected == View::channels, juce::dontSendNotification);
         bedTab.setToggleState (selected == View::bed, juce::dontSendNotification);
@@ -128,7 +140,7 @@ public:
             return next.available == readings.available && next.layout == readings.layout
                 && next.discreteChannels == readings.discreteChannels;
         };
-        if (! sameRails())
+        if (std::exchange (refreshLanguage, false) || ! sameRails())
         {
             displayed = selected;
             speakers.clearQuick();
@@ -137,29 +149,29 @@ public:
             if (selected == View::objects)
             {
                 for (const auto& signal : objects) addObject (signal);
-                description = objects.empty() ? "Object levels unavailable" : "Source positions";
+                description = objects.empty() ? I18n::tr ("studio.objectLevelsUnavailable") : I18n::tr ("studio.sourcePositions");
             }
             else if (selected == View::bed)
             {
                 for (const auto& signal : bed) addSpeaker (signal.speaker, false);
-                description = bed.empty() ? "Bed levels unavailable" : "Fixed speakers";
+                description = bed.empty() ? I18n::tr ("studio.bedLevelsUnavailable") : I18n::tr ("studio.fixedSpeakers");
             }
             else if (next.available)
             {
                 const auto set = next.discreteChannels > 0 ? Set::discreteChannels (next.discreteChannels)
                                                            : toAudioChannelSet (next.layout);
                 for (const auto type : set.getChannelTypes()) addSpeaker (type, next.discreteChannels > 0);
-                description = next.discreteChannels > 0 ? juce::String (next.discreteChannels) + " ch"
-                    : next.layout == OutputLayout::mono ? juce::String ("Mono") : outputLayoutDisplayName (next.layout);
-                if (objectPlayback) description += " base";
+                description = next.discreteChannels > 0 ? juce::String (next.discreteChannels) + I18n::tr ("studio.channelAbbr")
+                    : next.layout == OutputLayout::mono ? I18n::tr ("studio.mono") : localisedOutputLayoutName (next.layout);
+                if (objectPlayback) description += I18n::tr ("studio.base");
                 else if (next.discreteChannels == 0)
-                    description += juce::String::fromUTF8 (" · ") + juce::String (counts[0]) + " ch";
+                    description += juce::String::fromUTF8 (" · ") + juce::String (counts[0]) + I18n::tr ("studio.channelAbbr");
             }
-            else description = "Waiting for input";
+            else description = I18n::tr ("studio.waitingForInput");
             // Keep the channels in buffer order. Only their screen positions follow speaker roles.
             std::ranges::stable_sort (speakers, {}, &Channel::role);
             if (! channels.empty())
-                description += juce::String::fromUTF8 (selected == View::objects ? " · Read only" : " · dBFS · Read only");
+                description += (selected == View::objects ? I18n::tr ("studio.readOnly") : I18n::tr ("studio.dbfsReadOnly"));
             caption.setText (description, juce::dontSendNotification);
             if (auto* skin = dynamic_cast<JuceSkinAdapter*> (&getLookAndFeel())) applySkin (*skin);
             owner.resized();
@@ -374,19 +386,19 @@ private:
         g.setColour (style.muted);
         if (ch.object)
         {
-            const auto label = [&] (const char* name, Rect column)
+            const auto label = [&] (const juce::String& name, Rect column)
             {
                 g.drawText (name, column.withY (ch.heading.getY()).withHeight (ch.heading.getHeight()),
                             juce::Justification::centred);
             };
-            label ("Object", ch.name.getBounds().withLeft (ch.object->dot.getX()));
-            label ("Peak", ch.meter);
+            label (I18n::tr ("studio.object"), ch.name.getBounds().withLeft (ch.object->dot.getX()));
+            label (I18n::tr ("studio.peak"), ch.meter);
             label ("dBFS", ch.peak.getBounds());
             for (size_t i = 0; i < axisNames.size(); ++i)
                 label (axisNames[i], ch.object->axes[i].getBounds());
             return;
         }
-        constexpr const char* titles[] { "Front", "Surround", "Height", "LFE" };
+        const juce::String titles[] { I18n::tr ("studio.front"), I18n::tr ("studio.surround"), I18n::tr ("studio.height"), "LFE" };
         g.drawFittedText (titles[static_cast<size_t> (ch.role)], ch.heading, juce::Justification::centred, 1);
     }
 
@@ -398,7 +410,7 @@ private:
         ch.name.setTitle (full);
         ch.name.setTooltip (full);
         ch.peak.setComponentID (key);
-        ch.peak.setTitle (full + " input peak in dBFS");
+        ch.peak.setTitle (full + I18n::tr ("studio.inputPeakInDbfs"));
         for (auto* label : { &ch.name, &ch.peak })
         {
             label->setJustificationType (juce::Justification::centred);
@@ -412,7 +424,7 @@ private:
         const auto name = type == Set::LFE ? juce::String ("LFE") : Set::getAbbreviatedChannelTypeName (type);
         const bool bed = selected == View::bed;
         auto& ch = addRail ((bed ? "bed." : "source.") + name, discrete ? "CH " + name : name,
-                            (bed ? "Bed " : "") + Set::getChannelTypeName (type));
+                            (bed ? I18n::tr ("studio.bedPrefix") : "") + localisedSpeakerName (type));
         ch.speaker = type;
         const auto direction = Spatial::speakerPosition (type);
         ch.role = type == Set::LFE ? Role::bass : direction.elevation > 0 ? Role::height
@@ -423,15 +435,16 @@ private:
     void addObject (const ObjectAudio::ObjectSignal& signal)
     {
         const auto number = juce::String (signal.ordinal + 1);
-        auto& ch = addRail ("object." + number, number, "Object " + number);
+        auto& ch = addRail ("object." + number, number, I18n::tr ("studio.objectPrefix") + number);
         ch.object = std::make_unique<Object>();
         ch.object->id = signal.id;
         ch.object->ordinal = signal.ordinal;
+        const std::array<juce::String, 3> axisHints { I18n::tr ("studio.left0ToRight1"), I18n::tr ("studio.front0ToBack1"), I18n::tr ("studio.heightRelativeToEarLevel0") };
         for (size_t i = 0; i < axisNames.size(); ++i)
         {
             auto& axis = ch.object->axes[i];
             axis.setComponentID (ch.key + "." + juce::String (axisNames[i]).toLowerCase());
-            axis.setTitle (ch.name.getTitle() + " source " + axisNames[i]);
+            axis.setTitle (ch.name.getTitle() + I18n::tr ("studio.sourceAxis") + axisNames[i]);
             axis.setTooltip (axisHints[i]);
             axis.setText (juce::String::fromUTF8 ("—"), juce::dontSendNotification);
             axis.setJustificationType (juce::Justification::centred);
@@ -440,14 +453,14 @@ private:
     }
 
     static constexpr std::array axisNames { "X", "Y", "Z" };
-    static constexpr std::array axisHints { "Left (0) to right (1)", "Front (0) to back (1)", "Height relative to ear level (0)" };
     static constexpr int headerHeight = 34, captionHeight = 24, captionWidth = 224;
     static constexpr int minRail = 60, maxRail = 112, minRowHeight = 152, maxRowHeight = 448;
     static constexpr int minObjectHeight = 22, minListWidth = 360, maxListWidth = 720;
     ConsoleMixerComponent& owner;
     SpatialRoom::Style style;
-    juce::TextButton channelTab { "Channels" }, bedTab { "Bed" }, objectTab { "Objects" };
-    juce::Label caption { {}, "Waiting for input" };
+    juce::TextButton channelTab { I18n::tr ("studio.channelsLabel") }, bedTab { I18n::tr ("studio.bed") }, objectTab { I18n::tr ("studio.objects") };
+    juce::Label caption { {}, I18n::tr ("studio.waitingForInput") };
+    bool refreshLanguage = false;
     std::array<int, 3> tabCounts {};
     std::vector<std::unique_ptr<Channel>> channels;
     juce::Array<Channel*> speakers;
@@ -551,25 +564,28 @@ public:
     explicit SourcePanel (ConsoleMixerComponent& mixer) : owner (mixer)
     {
         setComponentID ("console.source");
-        setTitle ("Playback source");
         int order = 0;
-        const auto add = [&] (juce::Component& item, const char* id, const char* description)
+        const auto add = [&] (juce::Component& item, const char* id, const char* descriptionId)
         {
             item.setComponentID (id);
-            item.setTitle (description);
+            I18n::bind (item, [&item, descriptionId]
+            {
+                const auto description = juce::String (descriptionId);
+                item.setTitle (description.startsWith ("studio.") ? I18n::tr (description) : description);
+            });
             item.setExplicitFocusOrder (++order);
             addAndMakeVisible (item);
         };
-        add (track, "source.track", "Select audio track");
+        add (track, "source.track", "studio.selectAudioTrack");
         JuceSkinAdapter::setButtonMark (track, JuceSkinAdapter::ButtonMark::menu);
         track.onClick = [this]
         {
             SkinMenu::show (owner.audioTrackMenu(), juce::PopupMenu::Options().withTargetComponent (&track));
         };
-        const auto addMode = [&] (juce::TextButton& button, Mode mode, const char* id, const char* title)
+        const auto addMode = [&] (juce::TextButton& button, Mode mode, const char* id, const char* titleId)
         {
-            add (button, id, title);
-            button.setTooltip (title);
+            add (button, id, titleId);
+            I18n::bind (button, [&button, titleId] { button.setTooltip (I18n::tr (titleId)); });
             button.setRadioGroupId (1);
             button.onClick = [this, mode]
             {
@@ -579,51 +595,74 @@ public:
                 owner.changed (owner.controller.setAudioPresentation (choice));
             };
         };
-        addMode (automatic, Mode::automatic, "source.auto", "Decode objects when available, otherwise use channels");
-        addMode (objects, Mode::objects, "source.objects", "Decode the JOC scene with its bed and dynamic objects");
-        addMode (channels, Mode::channels, "source.channels", "Play the channel mix, including the compatible mix on JOC tracks");
+        addMode (automatic, Mode::automatic, "source.auto", "studio.decodeObjectsWhenAvailableOtherwiseUseChannels");
+        addMode (objects, Mode::objects, "source.objects", "studio.decodeTheJocSceneWithItsBed");
+        addMode (channels, Mode::channels, "source.channels", "studio.playTheChannelMixIncludingTheCompatible");
         trackName.setComponentID ("source.trackName");
         decodeStatus.setComponentID ("source.decodeStatus");
         videoName.setComponentID ("source.videoName");
         offset.setComponentID ("source.videoOffset");
-        add (videoWindow, "source.videoWindow", "Show video");
+        add (videoWindow, "source.videoWindow", "studio.showVideo");
         videoWindow.onClick = [this] { videoAction (video.visible ? VideoAction::hide : VideoAction::show); };
-        add (fullScreen, "source.videoFullScreen", "Full screen");
+        add (fullScreen, "source.videoFullScreen", "studio.fullScreen");
         fullScreen.onClick = [this] { videoAction (VideoAction::fullScreen); };
-        add (timingButton, "source.videoTiming", "Adjust picture timing");
+        add (timingButton, "source.videoTiming", "studio.adjustPictureTiming");
         timingButton.setClickingTogglesState (true);
         timingButton.onClick = [this] { resized(); repaint(); };
-        add (earlier, "source.videoEarlier", "Move video 250 ms earlier");
+        add (earlier, "source.videoEarlier", "studio.moveVideo250MsEarlier");
         earlier.onClick = [this] { videoAction (VideoAction::earlier); };
-        add (later, "source.videoLater", "Move video 250 ms later");
+        add (later, "source.videoLater", "studio.moveVideo250MsLater");
         later.onClick = [this] { videoAction (VideoAction::later); };
-        add (resetSync, "source.videoReset", "Reset video timing");
+        add (resetSync, "source.videoReset", "studio.resetVideoTiming");
         resetSync.onClick = [this] { videoAction (VideoAction::reset); };
-        for (auto* button : { &earlier, &later, &resetSync }) button->setTooltip (button->getTitle());
         state.setComponentID ("source.effectsStatus");
-        add (power, "source.power", "Enable playback effects");
-        add (reset, "source.reset", "Restore normal speed");
-        add (disclosure, "source.effectsDisclosure", "Adjust playback mode");
+        add (power, "source.power", "studio.enablePlaybackEffects");
+        add (reset, "source.reset", "studio.restoreNormalSpeed");
+        add (disclosure, "source.effectsDisclosure", "studio.adjustPlaybackMode");
         disclosure.onClick = [this]
         {
             setExpanded (! expanded);
             resized();
             repaint();
         };
-        add (vinyl, "source.vinyl", "Select Vinyl");
-        add (tape, "source.tape", "Select Tape");
+        add (vinyl, "source.vinyl", "studio.selectVinyl");
+        add (tape, "source.tape", "studio.selectTape");
         add (normal, "source.normal", "33 1/3 RPM");
         add (fast, "source.rpm", "45 RPM");
-        add (lock, "source.lock", "Bypass pitch trim");
-        add (trim, "source.trim", "Adjust speed");
+        add (lock, "source.lock", "studio.bypassPitchTrim");
+        add (trim, "source.trim", "studio.adjustSpeed");
         for (auto* item : { &trackName, &decodeStatus, &videoName, &offset, &state, &speed, &caption })
         {
             item->setJustificationType (juce::Justification::centred);
             addAndMakeVisible (item);
         }
-        reset.setTooltip ("Reset this deck to normal playback speed");
-        disclosure.setTooltip ("Show or hide the controls while keeping playback settings unchanged");
-        lock.setTooltip ("Use the exact base RPM. Turn off to restore the saved pitch trim.");
+        I18n::bind (*this, [this]
+        {
+            automatic.setButtonText (I18n::tr ("studio.auto"));
+            objects.setButtonText (I18n::tr ("studio.objects"));
+            channels.setButtonText (I18n::tr ("studio.channelsLabel"));
+            earlier.setButtonText (I18n::tr ("studio.earlier"));
+            later.setButtonText (I18n::tr ("studio.later"));
+            resetSync.setButtonText (I18n::tr ("studio.reset"));
+            for (auto* button : { &earlier, &later, &resetSync })
+                button->setTooltip (button->getTitle());
+            vinyl.setButtonText (I18n::tr ("studio.vinyl"));
+            tape.setButtonText (I18n::tr ("studio.tape"));
+            lock.setButtonText (I18n::tr ("studio.bypassTrim"));
+            reset.setButtonText (I18n::tr ("studio.resetSpeed"));
+            setTitle (I18n::tr ("studio.playbackSource"));
+            reset.setTooltip (I18n::tr ("studio.resetThisDeckToNormalPlaybackSpeed"));
+            disclosure.setTooltip (I18n::tr ("studio.showOrHideTheControlsWhileKeeping"));
+            lock.setTooltip (I18n::tr ("studio.useTheExactBaseRpmTurnOff"));
+            if (last)
+            {
+                last.reset();
+                presentation.reset();
+                setExpanded (expanded);
+                refreshVideo (video, true);
+                refresh();
+            }
+        });
         power.onClick = [this] { change ([] (auto& fx) { fx.toggle (fx.selected); }); };
         vinyl.onClick = [this] { change ([] (auto& fx) { fx.selected = SourceDeck::vinyl; }); };
         tape.onClick = [this] { change ([] (auto& fx) { fx.selected = SourceDeck::tape; }); };
@@ -686,13 +725,13 @@ public:
             button->setEnabled (supported);
         const bool record = fx.selected == SourceDeck::vinyl;
         const bool locked = record && fx.vinyl.locked;
-        const juce::String deck = record ? "Vinyl" : "Tape";
+        const juce::String deck = record ? I18n::tr ("studio.vinyl") : I18n::tr ("studio.tape");
         EqControls::setPower (power, active);
-        power.setTitle ((active ? "Bypass " : "Enable ") + deck + " playback effects");
-        power.setTooltip (supported ? power.getTitle() : juce::String ("Available for decoded playback"));
+        power.setTitle ((active ? I18n::tr ("studio.bypass") : I18n::tr ("studio.enable")) + deck + I18n::tr ("studio.playbackEffects"));
+        power.setTooltip (supported ? power.getTitle() : I18n::tr ("studio.availableForDecodedPlayback"));
         const auto speedText = playbackSpeedText (supported ? fx.playbackRate() : 1., 3);
-        state.setText (! supported ? juce::String ("Unavailable")
-                      : active ? deck + juce::String::fromUTF8 (" · ") + speedText : juce::String::fromUTF8 ("Original · 1×"),
+        state.setText (! supported ? I18n::tr ("studio.unavailableLabel")
+                      : active ? deck + juce::String::fromUTF8 (" · ") + speedText : I18n::tr ("studio.original1"),
                        juce::dontSendNotification);
         vinyl.setToggleState (record, juce::dontSendNotification);
         tape.setToggleState (! record, juce::dontSendNotification);
@@ -702,12 +741,12 @@ public:
         trim.setEnabled (supported && ! locked);
         const auto percent = locked ? 0.f : fx.trim (fx.selected);
         trim.setValue (percent);
-        caption.setText (record ? "Pitch trim" : "Tape speed", juce::dontSendNotification);
+        caption.setText (record ? I18n::tr ("studio.pitchTrim") : I18n::tr ("studio.tapeSpeed"), juce::dontSendNotification);
         amount = juce::String (percent > 0 ? "+" : "") + juce::String (percent, 2) + "%";
         multiplier = speedText;
         caption.setTitle (caption.getText() + " " + amount);
-        speed.setTitle ("Playback speed " + multiplier);
-        speed.setText (supported ? "Playback speed" : "Available for decoded playback", juce::dontSendNotification);
+        speed.setTitle (I18n::tr ("studio.speedPrefix") + multiplier);
+        speed.setText (supported ? I18n::tr ("studio.playbackSpeed") : I18n::tr ("studio.availableForDecodedPlayback"), juce::dontSendNotification);
         resized();
         repaint();
     }
@@ -855,7 +894,7 @@ public:
         const auto ink = text ? text->colour : findColour (juce::Label::textColourId);
         const auto type = text ? text->font : state.getFont();
         g.setFont (type);
-        const auto section = [&] (juce::Rectangle<int> title, const char* name)
+        const auto section = [&] (juce::Rectangle<int> title, const juce::String& name)
         {
             if (title != trackTitle)
             {
@@ -867,7 +906,7 @@ public:
             g.drawText (name, title, juce::Justification::centredLeft);
         };
         if (track.isVisible())
-            section (trackTitle, "Audio track");
+            section (trackTitle, I18n::tr ("studio.audioTrack"));
         else
         {
             const auto square = artworkBounds.toFloat();
@@ -884,16 +923,16 @@ public:
             }
             g.setColour (ink);
             g.setFont (type.withHeight (juce::jmin (type.getHeight() * 1.6f, static_cast<float> (trackTitle.getHeight()))));
-            g.drawText (sourceName.isNotEmpty() ? sourceName : "Audio source", trackTitle, juce::Justification::centredLeft);
+            g.drawText (sourceName.isNotEmpty() ? sourceName : I18n::tr ("studio.audioSource"), trackTitle, juce::Justification::centredLeft);
             g.setFont (type);
         }
-        if (automatic.isVisible()) section (decodingTitle, "Decoding");
+        if (automatic.isVisible()) section (decodingTitle, I18n::tr ("studio.decoding"));
         if (video.key.isNotEmpty())
         {
-            section (videoTitle, video.embedded ? "Movie" : "Linked video");
-            if (timingButton.getToggleState()) section (syncTitle, "Video timing");
+            section (videoTitle, video.embedded ? I18n::tr ("studio.movie") : I18n::tr ("studio.linkedVideo"));
+            if (timingButton.getToggleState()) section (syncTitle, I18n::tr ("studio.videoTiming"));
         }
-        section (effectsTitle, "Playback mode");
+        section (effectsTitle, I18n::tr ("studio.playbackMode"));
         if (! expanded) return;
         drawSourceDeck (g, drawing, last->selected == SourceDeck::vinyl, ink.withMultipliedAlpha (.82f),
                         last->enabled && power.isEnabled() ? accent : ink.withMultipliedAlpha (.5f));
@@ -908,8 +947,8 @@ private:
     void setExpanded (bool show)
     {
         expanded = show;
-        disclosure.setButtonText (show ? "Done" : "Adjust");
-        disclosure.setTitle (show ? "Close playback mode controls" : "Adjust playback mode");
+        disclosure.setButtonText (show ? I18n::tr ("studio.done") : I18n::tr ("studio.adjust"));
+        disclosure.setTitle (show ? I18n::tr ("studio.closePlaybackModeControls") : I18n::tr ("studio.adjustPlaybackMode"));
         disclosure.setToggleState (show, juce::dontSendNotification);
         disclosure.setTooltip (disclosure.getTitle());
     }
@@ -919,18 +958,18 @@ private:
         if (owner.onVideoAction) owner.onVideoAction (video.key, action);
     }
 
-    void refreshVideo (SourceVideo next)
+    void refreshVideo (SourceVideo next, bool force = false)
     {
-        if (video == next) return;
+        if (! force && video == next) return;
         if (next.key != video.key) timingButton.setToggleState (false, juce::dontSendNotification);
         video = std::move (next);
         videoName.setText (video.name, juce::dontSendNotification);
         videoName.setTitle (video.name);
         videoName.setTooltip (video.name);
-        videoWindow.setButtonText (video.visible ? "Hide video" : "Show video");
+        videoWindow.setButtonText (video.visible ? I18n::tr ("studio.hideVideo") : I18n::tr ("studio.showVideo"));
         videoWindow.setToggleState (video.visible, juce::dontSendNotification);
         setActionGlyph (fullScreen, video.fullScreen ? "exitFullscreen" : "fullscreen");
-        fullScreen.setButtonText (video.fullScreen ? "Exit full screen" : "Full screen");
+        fullScreen.setButtonText (video.fullScreen ? I18n::tr ("studio.exitFullScreen") : I18n::tr ("studio.fullScreen"));
         for (auto* button : { &videoWindow, &fullScreen })
         {
             button->setTitle (button->getButtonText());
@@ -938,11 +977,11 @@ private:
         }
         const auto ms = juce::roundToInt (video.offsetSeconds * 1000.0);
         const auto text = juce::String (ms > 0 ? "+" : "") + juce::String (ms) + " ms";
-        timingButton.setButtonText (ms == 0 ? juce::String ("Sync") : "Sync  " + text);
-        timingButton.setTooltip (video.name + " / Video offset " + text);
+        timingButton.setButtonText (ms == 0 ? I18n::tr ("studio.sync") : I18n::tr ("studio.syncPrefix") + text);
+        timingButton.setTooltip (video.name + I18n::tr ("studio.videoOffset") + text);
         offset.setText (text, juce::dontSendNotification);
-        offset.setTitle ("Video offset " + text);
-        offset.setTooltip ("Positive offsets move the picture earlier. Audio playback stays in place.");
+        offset.setTitle (I18n::tr ("studio.videoOffsetLabel") + text);
+        offset.setTooltip (I18n::tr ("studio.positiveOffsetsMoveThePictureEarlierAudio"));
         resetSync.setEnabled (ms != 0);
         resized();
         repaint();
@@ -951,14 +990,14 @@ private:
     juce::String singleSourceName() const
     {
         auto& player = owner.controller;
-        if (player.isLiveInputSelected()) return "Live input";
-        if (player.isSystemPlaybackActive()) return "System Playback";
+        if (player.isLiveInputSelected()) return I18n::tr ("studio.liveInput");
+        if (player.isSystemPlaybackActive()) return I18n::tr ("studio.systemPlaybackTitle");
         const auto& playlist = player.getPlaylist();
         const auto loaded = player.getLoadedTrackId();
         const auto* current = playlist.getSelectedTrack();
         if (loaded.isNotEmpty() && (! current || current->id != loaded))
             current = playlist.getTrack (playlist.indexOfId (loaded));
-        if (! current) return "No track loaded";
+        if (! current) return I18n::tr ("studio.noTrackLoaded");
         const auto format = buildTrackTechnicalPresentation (*current).text;
         return format.isNotEmpty() ? format : current->title;
     }
@@ -969,7 +1008,7 @@ private:
         const bool available = next.hasObjects || ! next.tracks.empty();
         const bool busy = available && owner.controller.getViewState().loading;
         const bool active = available && owner.controller.hasObjectPresentation();
-        const auto fallback = available ? juce::String ("Current stream") : singleSourceName();
+        const auto fallback = available ? I18n::tr ("studio.currentStream") : singleSourceName();
         if (presentation == next && loading == busy && renderingObjects == active
             && (available || trackName.getText() == fallback)) return;
         presentation = std::move (next);
@@ -983,12 +1022,12 @@ private:
             : audioTrackName (*current, 1 + static_cast<int> (current - info.tracks.begin()));
         track.setVisible (info.tracks.size() > 1);
         track.setButtonText (name);
-        track.setTitle ("Select audio track, " + name);
+        track.setTitle (I18n::tr ("studio.audioTrackSelect") + name);
         track.setTooltip (name);
         track.setEnabled (! busy);
         trackName.setVisible (! track.isVisible());
         trackName.setText (name, juce::dontSendNotification);
-        trackName.setTitle ("Audio track, " + name);
+        trackName.setTitle (I18n::tr ("studio.audioTrackPrefix") + name);
         trackName.setTooltip (name);
         for (auto* button : { &automatic, &objects, &channels })
         {
@@ -999,9 +1038,9 @@ private:
         objects.setToggleState (mode == Mode::objects, juce::dontSendNotification);
         channels.setToggleState (mode == Mode::channels, juce::dontSendNotification);
         decodeStatus.setVisible (info.hasObjects);
-        decodeStatus.setText (busy ? juce::String::fromUTF8 ("Loading…") : active ? "JOC scene"
-            : "Compatible channels", juce::dontSendNotification);
-        decodeStatus.setTitle ("Current decoding, " + decodeStatus.getText());
+        decodeStatus.setText (busy ? I18n::tr ("studio.loading") : active ? I18n::tr ("studio.jocScene")
+            : I18n::tr ("studio.compatibleChannels"), juce::dontSendNotification);
+        decodeStatus.setTitle (I18n::tr ("studio.currentDecoding") + decodeStatus.getText());
         decodeStatus.setTooltip (decodeStatus.getTitle());
         resized();
         repaint();
@@ -1014,19 +1053,19 @@ private:
         if (owner.onSourceEffectsChange) owner.onSourceEffectsChange (fx);
     }
     ConsoleMixerComponent& owner;
-    juce::TextButton track, automatic { "Auto" }, objects { "Objects" }, channels { "Channels" };
+    juce::TextButton track, automatic, objects, channels;
     juce::Label trackName, decodeStatus, videoName, offset;
     SourceVideo video;
-    juce::TextButton videoWindow, fullScreen, timingButton, earlier { "Earlier" }, later { "Later" }, resetSync { "Reset" };
+    juce::TextButton videoWindow, fullScreen, timingButton, earlier, later, resetSync;
     std::optional<ObjectAudio::Presentation> presentation;
     bool loading = false, renderingObjects = false, expanded = false;
-    juce::TextButton power, vinyl { "Vinyl" }, tape { "Tape" }, normal { juce::String::fromUTF8 ("33⅓ RPM") },
-                     fast { "45 RPM" }, lock { "Bypass trim" }, reset { "Reset speed" }, disclosure { "Adjust" };
+    juce::TextButton power, vinyl, tape, normal { juce::String::fromUTF8 ("33⅓ RPM") },
+                     fast { "45 RPM" }, lock, reset, disclosure { I18n::tr ("studio.adjust") };
     juce::Label state, speed, caption;
     juce::String multiplier, amount, sourceName;
     juce::Image cover;
     juce::Rectangle<int> artworkBounds;
-    ConsoleKnob trim { "Speed trim", -8, 8, 0, ConsoleKnob::Scale::bipolar, "%", 2, false };
+    ConsoleKnob trim { "studio.speedTrim", -8, 8, 0, ConsoleKnob::Scale::bipolar, "%", 2, false };
     juce::Rectangle<int> trackTitle, decodingTitle, videoTitle, syncTitle, effectsTitle, amountBounds, ratio;
     juce::Rectangle<float> drawing;
     juce::Colour accent;
@@ -1066,7 +1105,6 @@ public:
     explicit Route (ConsoleMixerComponent& mixer) : owner (mixer)
     {
         setComponentID ("console.path");
-        setTitle ("Signal path");
         setInterceptsMouseClicks (false, true);
         setFocusContainerType (FocusContainerType::focusContainer);
         setExplicitFocusOrder (5);
@@ -1085,9 +1123,13 @@ public:
         add (correction, "correction", [this] { if (owner.onOpenCalibration) owner.onOpenCalibration(); });
         add (device, "device", [this] { if (owner.onDevice) owner.onDevice(); });
         add (details, "details", [this] { if (owner.onSignalPath) owner.onSignalPath (details); });
-        details.setButtonText ("Signal Path");
-        details.setTitle ("Open signal path details");
-        details.setTooltip (details.getTitle());
+        I18n::bind (*this, [this]
+        {
+            setTitle (I18n::tr ("studio.signalPathTitle"));
+            details.setButtonText (I18n::tr ("studio.signalPath"));
+            details.setTitle (I18n::tr ("studio.openSignalPathDetails"));
+            details.setTooltip (details.getTitle());
+        });
     }
 
     void applySkin (JuceSkinAdapter& skin)
@@ -1102,13 +1144,13 @@ public:
     {
         if (path == next) return;
         path = next;
-        source.setCaption (path.source, "Audio track and decoding");
-        input.setCaption (path.input, "Inspect input levels");
-        scene.setCaption (path.scene, "Open Scene");
-        mix.setCaption (path.mix, "Open the mixer and Master inserts");
-        monitor.setCaption (path.monitor, "Open Monitor");
-        correction.setCaption (path.correction, "Edit output correction");
-        device.setCaption (path.device, "Audio settings");
+        source.setCaption (path.source, I18n::tr ("studio.audioTrackAndDecoding"));
+        input.setCaption (path.input, I18n::tr ("studio.inspectInputLevels"));
+        scene.setCaption (path.scene, I18n::tr ("studio.openScene"));
+        mix.setCaption (path.mix, I18n::tr ("studio.openTheMixerAndMasterInserts"));
+        monitor.setCaption (path.monitor, I18n::tr ("studio.openMonitor"));
+        correction.setCaption (path.correction, I18n::tr ("studio.editOutputCorrection"));
+        device.setCaption (path.device, I18n::tr ("studio.audioSettings"));
         steps[3] = path.beforeMix ? &monitor : &mix;
         steps[4] = path.beforeMix ? &mix : &monitor;
         int order = 0;
@@ -1221,21 +1263,35 @@ ConsoleMixerComponent::ConsoleMixerComponent (PlayerController& player)
     : controller (player), route (std::make_unique<Route> (*this)), inputs (std::make_unique<InputBank> (*this)),
       sourcePanel (std::make_unique<SourcePanel> (*this))
 {
-    setTitle ("Mixing console");
-    const auto addViewButton = [this] (juce::TextButton& button, const char* id, int order, const char* title)
+    I18n::bind (*this, [this]
+    {
+        sourceView.setButtonText (I18n::tr ("studio.source"));
+        inputView.setButtonText (I18n::tr ("studio.input"));
+        spatialView.setButtonText (I18n::tr ("studio.spatial"));
+        outputView.setButtonText (I18n::tr ("studio.mixer"));
+        speakerMap.setButtonText (I18n::tr ("studio.map"));
+        speakerGroups.setButtonText (I18n::tr ("studio.bars"));
+        setTitle (I18n::tr ("studio.mixingConsole"));
+        viewport.setName (I18n::tr ("studio.consoleChannels"));
+        outputCaption.setText (I18n::tr ("studio.masterMixPrefix") + localisedOutputLayoutName (layout), juce::dontSendNotification);
+    });
+    const auto addViewButton = [this] (juce::TextButton& button, const char* id, int order, const char* titleId)
     {
         addAndMakeVisible (button);
         button.setComponentID (id);
         button.setExplicitFocusOrder (order);
-        button.setTitle (title);
-        button.setTooltip (title);
+        I18n::bind (button, [&button, titleId]
+        {
+            button.setTitle (I18n::tr (titleId));
+            button.setTooltip (button.getTitle());
+        });
         button.setRadioGroupId (1);
         button.setClickingTogglesState (true);
     };
-    addViewButton (sourceView, "console.sourceView", 1, "Audio track, decoding, video timing and playback speed");
-    addViewButton (inputView, "console.input", 2, "Show read-only source peaks before output mixing");
-    addViewButton (spatialView, "console.spatial", 3, "Position sources and inspect speakers and objects");
-    addViewButton (outputView, "console.output", 4, "Mix channels, groups and auxiliary buses");
+    addViewButton (sourceView, "console.sourceView", 1, "studio.audioTrackDecodingVideoTimingAndPlayback");
+    addViewButton (inputView, "console.input", 2, "studio.showReadOnlySourcePeaksBeforeOutput");
+    addViewButton (spatialView, "console.spatial", 3, "studio.positionSourcesAndInspectSpeakersAndObjects");
+    addViewButton (outputView, "console.output", 4, "studio.mixChannelsGroupsAndAuxiliaryBuses");
     sourceView.onClick = [this] { showBank (Bank::source); };
     inputView.onClick = [this] { showBank (Bank::input); };
     outputView.onClick = [this] { showBank (Bank::output); };
@@ -1257,19 +1313,22 @@ ConsoleMixerComponent::ConsoleMixerComponent (PlayerController& player)
     addAndMakeVisible (*master);
     master->addAndMakeVisible (masterVu);
     masterVu.setInterceptsMouseClicks (false, true);
-    const auto addView = [this] (juce::TextButton& button, bool groups, const juce::String& title)
+    const auto addView = [this] (juce::TextButton& button, bool groups, const char* titleId)
     {
         master->addChildComponent (button);
         button.setComponentID (groups ? "master.groups" : "master.map");
-        button.setTitle (title);
-        button.setTooltip (title + (groups ? ". Ear-level speakers first, then heights and LFE."
-                                         : ". Front at the top. Inner speakers are overhead. Bars show channel names."));
+        I18n::bind (button, [&button, titleId, groups]
+        {
+            button.setTitle (I18n::tr (titleId));
+            button.setTooltip (button.getTitle() + (groups ? I18n::tr ("studio.earLevelSpeakersFirstThenHeightsAnd")
+                                                          : I18n::tr ("studio.frontAtTheTopInnerSpeakersAre")));
+        });
         button.setRadioGroupId (1);
         button.setClickingTogglesState (true);
         button.onClick = [this, groups] { grouped = groups; refreshMasterView(); };
     };
-    addView (speakerMap, false, "Spatial speaker map");
-    addView (speakerGroups, true, "Grouped speaker levels");
+    addView (speakerMap, false, "studio.spatialSpeakerMap");
+    addView (speakerGroups, true, "studio.groupedSpeakerLevels");
 }
 
 ConsoleMixerComponent::~ConsoleMixerComponent ()
@@ -1299,7 +1358,7 @@ void ConsoleMixerComponent::refresh (OutputLayout next, double sampleRate)
 {
     layout = next;
     rate = sampleRate > 0 ? sampleRate : 48000;
-    outputCaption.setText (juce::String::fromUTF8 ("Master mix · ") + outputLayoutDisplayName (layout),
+    outputCaption.setText (I18n::tr ("studio.masterMixPrefix") + localisedOutputLayoutName (layout),
                            juce::dontSendNotification);
     if (auto* skin = dynamic_cast<JuceSkinAdapter*> (&getLookAndFeel()))
     {
@@ -1566,7 +1625,7 @@ juce::PopupMenu ConsoleMixerComponent::audioTrackMenu()
     for (const auto& stream : info.tracks)
     {
         auto name = audioTrackName (stream, ++number);
-        if (stream.isDefault) name += juce::String::fromUTF8 (" · Default");
+        if (stream.isDefault) name += I18n::tr ("studio.default");
         menu.addItem (name, true, stream.index == info.selectedStream,
             [safe = juce::Component::SafePointer<ConsoleMixerComponent> (this), loaded, index = stream.index]
             {
@@ -1586,10 +1645,10 @@ void ConsoleMixerComponent::showAddMenu (juce::Component& anchor)
 {
     juce::PopupMenu menu;
     int n = 1;
-    for (const auto* label : {"Group", "Aux"})
+    for (const auto& label : {I18n::tr ("studio.group"), I18n::tr ("studio.aux")})
     {
         juce::PopupMenu formats;
-        for (const auto* format : {"Mono", "Stereo", "Follow mix layout"})
+        for (const auto& format : {I18n::tr ("studio.mono"), I18n::tr ("studio.stereo"), I18n::tr ("studio.followMixLayout")})
             formats.addItem (n++, format);
         menu.addSubMenu (label, formats);
     }
@@ -1640,19 +1699,20 @@ juce::PopupMenu ConsoleMixerComponent::channelResetMenu (const ConsoleChannelId&
                 if (! safe) return;
                 if (part == Part::inserts && revision != safe->controller.getEffectChainRevision())
                 {
-                    safe->changed (juce::Result::fail ("The plug-in chain changed. Review the inserts before clearing."));
+                    safe->changed (juce::Result::fail (I18n::tr ("studio.thePlugInChainChangedReviewThe")));
                     return;
                 }
                 safe->changed (safe->controller.resetChannel (id, part));
             }, confirmation);
     };
-    add (Part::strip, "Reset strip & EQ");
-    add (Part::equalizer, "Reset EQ only");
+    add (Part::strip, I18n::tr ("studio.resetStripEq"));
+    add (Part::equalizer, I18n::tr ("studio.resetEqOnly"));
     if (channel->kind != ConsoleChannelKind::master)
-        add (Part::routing, "Reset routing", "Route " + channel->name + " to Master and remove its sends");
+        add (Part::routing, I18n::tr ("studio.resetRouting"), I18n::format ("studio.resetRoute", {{ "name", consoleChannelDisplayName (*channel) }}));
     const auto count = channel->inserts.size();
-    add (Part::inserts, "Clear inserts", "Remove " + juce::String (count)
-         + (count == 1 ? " plug-in from " : " plug-ins from ") + channel->name);
+    add (Part::inserts, I18n::tr ("studio.clearInserts"),
+         I18n::format (count == 1 ? "studio.removeOneInsert" : "studio.removeInserts",
+                       {{ "count", juce::String (count) }, { "name", consoleChannelDisplayName (*channel) }}));
     return menu;
 }
 
@@ -1660,12 +1720,12 @@ void ConsoleMixerComponent::showRacksMenu (juce::Component& anchor)
 {
     const auto& s = controller.getConsoleState ();
     juce::PopupMenu menu;
-    menu.addItem (6, "Show all controls", true, detailedRacks);
+    menu.addItem (6, I18n::tr ("studio.showAllControls"), true, detailedRacks);
     menu.addSeparator();
     const std::array<bool, 5> shown{s.showPreRack, s.showEqMiniRack, s.showInsertsRack, s.showSendsRack,
                                     s.showRoutingRack};
     int index = 0;
-    for (const auto* label : {"Preamp", "EQ thumbnail", "Inserts", "Sends", "Output routing"})
+    for (const auto& label : {I18n::tr ("studio.preamp"), I18n::tr ("studio.eqThumbnail"), I18n::tr ("studio.inserts"), I18n::tr ("studio.sends"), I18n::tr ("studio.outputRouting")})
     {
         menu.addItem (index + 1, label, true, shown[static_cast<size_t> (index)]);
         ++index;

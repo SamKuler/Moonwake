@@ -1,9 +1,11 @@
 #include "DesktopLyricsWindow.h"
+#include "i18n/TranslationManager.h"
 #include "ui/SkinMenu.h"
 
 DesktopLyricsWindow::DesktopLyricsWindow (JuceSkinAdapter& adapter)
-    : ResizableWindow ("Desktop Lyrics", juce::Colours::transparentBlack, false)
+    : ResizableWindow (I18n::tr ("help.lyrics.desktop"), juce::Colours::transparentBlack, false)
 {
+    I18n::bind (*this, [this] { setName (I18n::tr ("help.lyrics.desktop")); });
     setLookAndFeel (&adapter);
     setUsingNativeTitleBar (false);
     setOpaque (false);
@@ -168,19 +170,19 @@ void DesktopLyricsWindow::showOptions (juce::Component* anchor)
 {
     juce::PopupMenu menu;
     const auto safe = juce::Component::SafePointer<DesktopLyricsWindow> (this);
-    menu.addItem ("Always on top", true, prefs.pinned, [safe]
+    menu.addItem (I18n::tr ("help.lyrics.pinned"), true, prefs.pinned, [safe]
     {
         if (! safe) return;
         safe->prefs.pinned = ! safe->prefs.pinned;
         safe->applyAppearance();
         safe->changed();
     });
-    menu.addItem ("Lock position", true, prefs.locked,
+    menu.addItem (I18n::tr ("help.lyrics.lock"), true, prefs.locked,
                   [safe] { if (safe) safe->setLocked (! safe->prefs.locked); });
-    menu.addItem ("Pass mouse clicks through", true, prefs.clickThrough,
+    menu.addItem (I18n::tr ("help.lyrics.clickThrough"), true, prefs.clickThrough,
                   [safe] { if (safe) safe->setClickThrough (! safe->prefs.clickThrough); });
-    menu.addItem ("Appearance settings...", [safe] { if (safe && safe->onOpenSettings) safe->onOpenSettings(); });
-    menu.addItem ("Hide desktop lyrics", [safe] { if (safe) safe->setOpen (false); });
+    menu.addItem (I18n::tr ("help.lyrics.appearance"), [safe] { if (safe && safe->onOpenSettings) safe->onOpenSettings(); });
+    menu.addItem (I18n::tr ("help.lyrics.hide"), [safe] { if (safe) safe->setOpen (false); });
     auto options = juce::PopupMenu::Options().withTargetComponent (anchor ? anchor : this);
     if (! anchor) options = options.withTargetScreenArea (juce::Rectangle<int> (1, 1).withPosition (juce::Desktop::getMousePosition()));
     SkinMenu::show (std::move (menu), options);

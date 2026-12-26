@@ -66,8 +66,8 @@ private:
     juce::Label fontLabel;
     SkinValueSlider textSize, lineSpacing;
     bool dragging = false;
-    juce::ToggleButton translation { "Show translation" }, romanization { "Show pronunciation" };
-    juce::TextButton reset { "Follow Skin" };
+    juce::ToggleButton translation, romanization;
+    juce::TextButton reset;
     LyricsFontPicker fontPicker;
     LyricsComponent preview;
 };

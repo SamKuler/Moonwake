@@ -1,4 +1,5 @@
 #include "AudioVisualiserWindow.h"
+#include "i18n/TranslationManager.h"
 #include "SkinLayoutHost.h"
 #if JUCE_MAC
 #include "NativeWindowAppearance.h"
@@ -11,7 +12,7 @@ constexpr std::array<juce::Point<int>, 4> minimumSizes {{ {360, 216}, {320, 216}
 }
 
 AudioVisualiserWindow::AudioVisualiserWindow (VisualiserWindowState record, AudioVisualiserFeed& feed, SkinRenderer& renderer)
-    : DocumentWindow (visualiserPlotTitles[static_cast<size_t> (record.panel.plot)], juce::Colours::black, allButtons, false),
+    : DocumentWindow (visualiserPlotTitle (record.panel.plot), juce::Colours::black, allButtons, false),
       saved (std::move (record)), display (feed),
       adapter ([this] (const juce::Component&, SkinRenderTarget target, const juce::String& name)
       {
@@ -49,6 +50,7 @@ AudioVisualiserWindow::AudioVisualiserWindow (VisualiserWindowState record, Audi
         setBounds (juce::Rectangle<int> (size.x, size.y).withCentre (centre).constrainedWithin (area));
     }
     else centreWithSize (size.x, size.y);
+    I18n::bind (*this, [this] { setName (visualiserPlotTitle (saved.panel.plot)); updateResizeLimits(); });
 }
 
 AudioVisualiserWindow::~AudioVisualiserWindow()
@@ -195,7 +197,7 @@ void AudioVisualiserWindow::setPlot (VisualiserPlot plot)
     if (saved.panel.plot == plot) return;
     saved.panel.plot = plot;
     panel.setPlot (plot);
-    setName (visualiserPlotTitles[static_cast<size_t> (plot)]);
+    setName (visualiserPlotTitle (plot));
     updateResizeLimits();
     if (onStateChanged) onStateChanged (saved);
 }

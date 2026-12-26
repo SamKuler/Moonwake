@@ -2,6 +2,8 @@
 
 #if JUCE_MAC
 #include "fixtures/LibraryAudioBackend.h"
+#include "i18n/TranslationManager.h"
+#include "library/LibraryProjection.h"
 #include "fixtures/NativeTestWindow.h"
 #include "fixtures/SkinTestControl.h"
 #include "app/PlayerController.h"
@@ -1402,5 +1404,84 @@ public:
 };
 static MusicSourceCacheSettingsTests musicSourceCacheSettingsTests;
 static MusicSourcePageTests musicSourcePageTests;
+
+class BilingualMusicSourcesTests final : public juce::UnitTest
+{
+public:
+    BilingualMusicSourcesTests() : UnitTest ("Bilingual music sources and library", "ui") {}
+
+    void runTest() override
+    {
+        beginTest ("Existing controls change language in place and retain their selections and input");
+        const auto initial = I18n::isChinese() ? I18n::Language::simplifiedChinese : I18n::Language::english;
+        juce::ScopeGuard restoreLanguage { [initial] { I18n::setLanguage (initial); } };
+        I18n::setLanguage (I18n::Language::english);
+        const auto root = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile (juce::Uuid().toString());
+        juce::ScopeGuard cleanup { [root] { root.deleteRecursively(); } };
+        expect (root.createDirectory().wasOk());
+        auto backend = std::make_unique<LibraryAudioBackend>();
+        const auto* audio = backend.get();
+        PagePlayer player (std::move (backend), {}, root.getChildFile ("art"), root.getChildFile ("audio"),
+                           MusicSourceStore (root.getChildFile ("sources.xml")));
+        const auto saved = player.createSavedPlaylist ("Daily Mix");
+        expect (saved.isNotEmpty());
+        SkinManager manager;
+        SkinValidationReport report;
+        expect (manager.initialise (root.getChildFile ("skins"), report), report.toText());
+        const auto session = manager.activeSession();
+        if (! session) return;
+        session->animations().setReduceMotionEnabled (true);
+        SkinRenderer renderer;
+        JuceSkinAdapter adapter ([&] (const juce::Component&, SkinRenderTarget target, const juce::String& style)
+        {
+            return JuceSkinAdapter::RuntimeBinding { session->compiledSkin()->resolveStyle (target, style),
+                &session->animations(), session.get(), false, session.get() };
+        }, renderer);
+
+        // No desktop peer, network service, imported script or audio device is needed.
+        juce::Component host;
+        host.setLookAndFeel (&adapter);
+        MusicDirectoriesPanel folders (adapter);
+        MusicSourcesPanel panel (player.musicSources(), adapter, folders);
+        panel.getProperties().set (JuceSkinAdapter::styleProperty, "musicSources.listening");
+        host.addAndMakeVisible (panel);
+        panel.setSize (660, 440);
+        juce::ScopeGuard detach { [&] { host.setLookAndFeel (nullptr); } };
+        auto* areas = named<juce::ComboBox> (panel, "Music Sources");
+        auto* inspect = named<juce::TextButton> (panel, "Import extension");
+        auto* playback = named<juce::ComboBox> (panel, "Playback source");
+        auto* draft = named<juce::TextEditor> (panel, "Name");
+        expect (areas && inspect && playback && draft);
+        if (! areas || ! inspect || ! playback || ! draft) return;
+
+        areas->setSelectedId (1, juce::sendNotificationSync);
+        draft->setText ("Music Sources", false);
+        const auto setups = audio->setupChanges;
+        const auto attachments = audio->callbackAttachments;
+        I18n::setLanguage (I18n::Language::simplifiedChinese);
+        expectEquals (draft->getText(), juce::String ("Music Sources"));
+        expectEquals (areas->getSelectedId(), 1);
+        areas->setSelectedId (2, juce::sendNotificationSync);
+        expectEquals (areas->getText(), juce::String::fromUTF8 ("扩展管理"));
+        expectEquals (inspect->getButtonText(), juce::String::fromUTF8 ("导入扩展"));
+        expectEquals (playback->getTitle(), juce::String::fromUTF8 ("播放音源"));
+        expectEquals (playback->getTextWhenNothingSelected(), juce::String::fromUTF8 ("暂无播放扩展"));
+        expectEquals (libraryCollectionSummary (player.getLibrary(), player.getPlaylist(), "daily").name,
+                      juce::String::fromUTF8 ("每日歌单"));
+        expectEquals (libraryCollectionSummary (player.getLibrary(), player.getPlaylist(), "playlist:" + saved).name,
+                      juce::String ("Daily Mix"));
+
+        I18n::setLanguage (I18n::Language::english);
+        expectEquals (areas->getSelectedId(), 2);
+        expectEquals (areas->getText(), juce::String ("Extensions"));
+        expectEquals (inspect->getButtonText(), juce::String ("Import extension"));
+        expectEquals (playback->getTitle(), juce::String ("Playback source"));
+        expectEquals (playback->getTextWhenNothingSelected(), juce::String ("No playback extension"));
+        expectEquals (draft->getText(), juce::String ("Music Sources"));
+        expectEquals (audio->setupChanges, setups);
+        expectEquals (audio->callbackAttachments, attachments);
+    }
+};
+static BilingualMusicSourcesTests bilingualMusicSourcesTests;
 }
 #endif

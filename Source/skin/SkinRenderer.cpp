@@ -1008,8 +1008,15 @@ private:
     void drawText (const SkinRenderLayer& layer, juce::Rectangle<float> frame,
                    std::optional<RepeatItem> item, bool insideRepeat)
     {
-        const auto text = valueOr<juce::String> (
+        auto text = valueOr<juce::String> (
             property (layer, "text", frame, item, insideRepeat), {});
+        // Translate only literal captions from bundled skins. Expressions carry
+        // metadata, plugin names and already localised control text.
+        if (program.localiseCaptions)
+            if (const auto* binding = bindingFor (layer, "text"))
+                if (const auto* value = std::get_if<SkinCompiledRenderValue> (&binding->value))
+                    if (const auto* literal = std::get_if<juce::String> (value); literal && *literal == text)
+                        text = juce::translate (text);
         const auto fontValue = valueOr<SkinFontValue> (
             property (layer, "font", frame, item, insideRepeat), SkinFontValue());
         const auto fontSize = std::max (1.0f, numberValue (

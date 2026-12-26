@@ -20,9 +20,9 @@ private:
     PlayerController& controller;
     juce::Label heading, modeLabel, targetLabel, analysisStatus, comparisonStatus;
     juce::ComboBox mode, target;
-    juce::ToggleButton preventClipping { "Prevent gain clipping" };
-    juce::TextButton analyse { "Analyze library" }, cancel { "Cancel" };
-    juce::TextButton original { "Original" }, processed { "Effects" };
-    juce::TextButton match { "Match" }, remeasure { "Re-measure" };
+    juce::ToggleButton preventClipping;
+    juce::TextButton analyse, cancel;
+    juce::TextButton original, processed;
+    juce::TextButton match, remeasure;
     bool refreshing = false;
 };

@@ -93,6 +93,8 @@ public:
     void toggleDesktopLyrics();
     void unlockDesktopLyrics();
     void showLyricsSettings();
+    void setInterfaceLanguage (I18n::Language);
+    I18n::Language interfaceLanguage() const { return desktopIntegration->preferences().language; }
     void showSettings (SettingsSection section = SettingsSection::audio);
     bool isPlaybackActionEnabled (DesktopAction action) const;
     void performPlaybackAction (DesktopAction action) { performDesktopAction (action); }
@@ -126,6 +128,7 @@ private:
     uint64_t playerRequest = 0;
     friend class ConsoleMixerTests;
     friend class HelpPanelTests;
+    friend class TranslationTests;
     MainComponent (std::unique_ptr<IAudioDeviceBackend>, std::unique_ptr<NowPlayingBridge>);
     class EffectSlotRow;
     void refreshConsole();
@@ -134,6 +137,7 @@ private:
 
     void timerCallback (int timerID) override;
     void initialiseListeningControls();
+    void refreshInterfaceText();
     void initialiseDailyListening();
     void updateDailyListening();
     void performDesktopAction (DesktopAction);
@@ -359,55 +363,55 @@ private:
     juce::String selectedQueueAnchorKey;
     StatusFeedback statusFeedback;
 
-    juce::TextButton addFilesButton { "Add Files" };
+    juce::TextButton addFilesButton;
     SearchHistoryEditor librarySearchEditor;
     juce::TextButton librarySearchHistoryButton;
     juce::TextButton studioModeButton { workspaceDisplayName (WorkspaceMode::studio) };
     juce::TextButton listeningModeButton { workspaceDisplayName (WorkspaceMode::listening) };
-    juce::TextButton settingsButton { "Settings" };
-    juce::TextButton effectsButton { "Effects" };
-    juce::TextButton effectsCloseButton { "Close Effects" };
-    juce::TextButton settingsCloseButton { "Close" };
-    juce::TextButton removeTrackButton { "Remove" };
-    juce::TextButton clearPlaylistButton { "Clear" };
-    juce::TextButton moveTrackUpButton { "Move Up" };
-    juce::TextButton moveTrackDownButton { "Move Down" };
+    juce::TextButton settingsButton;
+    juce::TextButton effectsButton { I18n::tr ("player.effects") };
+    juce::TextButton effectsCloseButton { I18n::tr ("player.closeEffects") };
+    juce::TextButton settingsCloseButton;
+    juce::TextButton removeTrackButton;
+    juce::TextButton clearPlaylistButton;
+    juce::TextButton moveTrackUpButton;
+    juce::TextButton moveTrackDownButton;
     juce::Label pluginFilterLabel;
     PluginFilterControls pluginFilters;
     juce::StringArray catalogPluginIdentifiers;
     juce::ComboBox pluginCombo;
-    PluginCatalogList pluginChooser { &skinAdapter, "Choose an effect" };
+    PluginCatalogList pluginChooser { &skinAdapter, I18n::tr ("player.chooseAnEffect") };
     juce::Array<int> chooserPluginIds;
     juce::ComboBox effectScopeBox;
     juce::Label effectScopeLabel;
     std::vector<EffectScope> effectScopeChoices;
     juce::ComboBox meterModeBox;
     juce::Slider vuReferenceSlider;
-    juce::TextButton resetMeterButton { "Reset" };
-    juce::TextButton addEffectButton { "Add effect" };
-    juce::TextButton clearEffectTailsButton { "Clear tails" };
-    juce::TextButton bypassAllEffectsButton { "Bypass All" };
+    juce::TextButton resetMeterButton { I18n::tr ("player.reset") };
+    juce::TextButton addEffectButton { I18n::tr ("player.addEffect") };
+    juce::TextButton clearEffectTailsButton;
+    juce::TextButton bypassAllEffectsButton { I18n::tr ("player.bypassAll") };
     SkinEffectChainViewport effectRackViewport;
     juce::Component effectRackContent;
-    juce::TextButton previousButton { "Prev" };
-    juce::TextButton playPauseButton { "Play" };
-    juce::TextButton nextButton { "Next" };
-    juce::TextButton systemPreviousButton { "Previous in source player" };
-    juce::TextButton systemPlayPauseButton { "Play source player" };
-    juce::TextButton systemNextButton { "Next in source player" };
+    juce::TextButton previousButton;
+    juce::TextButton playPauseButton;
+    juce::TextButton nextButton;
+    juce::TextButton systemPreviousButton;
+    juce::TextButton systemPlayPauseButton { I18n::tr ("player.playSourcePlayer") };
+    juce::TextButton systemNextButton;
     juce::Slider systemSeekSlider;
     SignalPath::Link systemTimeLabel;
-    juce::ToggleButton systemShuffleButton { "Shuffle source player" };
-    juce::TextButton systemRepeatButton { "Repeat source player" };
-    juce::ToggleButton shuffleButton { "Shuffle" };
+    juce::ToggleButton systemShuffleButton;
+    juce::TextButton systemRepeatButton { I18n::tr ("player.repeatSourcePlayer") };
+    juce::ToggleButton shuffleButton;
     juce::ComboBox repeatModeBox;
-    juce::TextButton queueActionsButton { "Actions" };
-    juce::TextButton queueBrowseLibraryButton { "Browse library" };
-    juce::TextButton queueToggleButton { "Play Queue" };
-    juce::TextButton queueOpenButton { "Up Next" };
-    juce::TextButton repeatButton { "Repeat off" };
+    juce::TextButton queueActionsButton;
+    juce::TextButton queueBrowseLibraryButton;
+    juce::TextButton queueToggleButton;
+    juce::TextButton queueOpenButton;
+    juce::TextButton repeatButton { I18n::tr ("player.repeatOff") };
     juce::ComboBox outputLayoutBox, monitoringBox;
-    juce::Label mixLabel { {}, "Mix" }, monitorLabel { {}, "Speakers" };
+    juce::Label mixLabel { {}, I18n::tr ("player.mix") }, monitorLabel { {}, I18n::tr ("player.speakers") };
     juce::Component consoleViews;
     std::optional<MonitorMode> lastMonitorMode;
     int lastMonitorCapacity = -1;
@@ -430,7 +434,7 @@ private:
     juce::Label emptyRackLabel, effectsSystemPlaybackLabel, outputUnavailableLabel, visualizerUnavailableLabel;
     bool showingSystemPlayback = false;
     SignalPath::Link deviceStatusLabel;
-    juce::TextButton sourceStatus, sourceBypass { "Off" }, artworkSourceStatus, artworkSourceBypass { "Off" };
+    juce::TextButton sourceStatus, sourceBypass { I18n::tr ("player.off") }, artworkSourceStatus, artworkSourceBypass { I18n::tr ("player.off") };
     juce::Label volumeLabel;
     juce::Label volumeValueLabel;
     SignalPath::Link timeLabel;
@@ -445,8 +449,10 @@ private:
     juce::ComboBox appearanceModeBox, themeAccentBox;
     juce::Label collectionLayoutLabel;
     juce::ComboBox collectionLayoutBox;
+    juce::Label languageLabel;
+    juce::ComboBox languageBox;
     juce::Label themeAccentLabel;
-    juce::TextButton themeAccentCustomButton { "Custom..." };
+    juce::TextButton themeAccentCustomButton;
     std::unique_ptr<juce::DocumentWindow> themeColourWindow;
     void setThemeAccentColour (juce::Colour);
     void showThemeColourPicker();
@@ -454,7 +460,7 @@ private:
     std::function<void (const juce::String&)> copyStatusText = juce::SystemClipboard::copyTextToClipboard;
     struct StatusActionsButton final : juce::TextButton
     {
-        explicit StatusActionsButton (MainComponent& parent) : TextButton ("Close notification"), owner (parent) {}
+        explicit StatusActionsButton (MainComponent& parent) : TextButton (I18n::tr ("player.closeNotification")), owner (parent) {}
         void clicked (const juce::ModifierKeys&) override;
         MainComponent& owner;
     };
@@ -478,7 +484,7 @@ private:
     SpeakerRoomComponent speakerRoom { consoleMixer };
     void layoutSpatialView();
     ConsoleInspectorComponent consoleInspector { controller };
-    juce::TextButton addConsoleChannel { "Channel" }, consoleRacks { "Racks" };
+    juce::TextButton addConsoleChannel, consoleRacks;
     juce::ComboBox effectsChannel;
     OutputCalibrationComponent outputCalibration;
     LyricsComponent lyricsView;
@@ -497,18 +503,18 @@ private:
     AudioVisualiserDashboard visualizerView { visualizerFeed, skinAdapter, &visualizerTools };
     AudioVisualiserWindows visualizerWindows { visualizerFeed, skinRenderer };
     juce::TextButton lyricsToggleButton, lyricsActionsButton, lyricsFollowButton;
-    juce::TextButton artworkActionsButton { "Artwork options" };
+    juce::TextButton artworkActionsButton;
     juce::TextButton fullscreenButton, miniButton, restorePlayerButton, pinPlayerButton, appearanceButton;
     PlaybackMetadataLabel nowPlayingArtistLabel;
     juce::Label nowPlayingAlbumLabel, nowPlayingPositionLabel;
     SignalPath::Link nowPlayingFormatLabel;
     juce::String favouriteLibraryId, favouriteSessionIdentity;
-    juce::ToggleButton nowPlayingFavourite { "Favourite" };
+    juce::ToggleButton nowPlayingFavourite;
     std::array<juce::TextButton, listeningViewNames.size()> listeningViewButtons;
     std::array<juce::TextButton, settingsSectionNames.size()> settingsSectionButtons;
-    juce::TextButton miniExpandButton { "Expand artwork" };
-    juce::TextButton miniOptionsButton { "Mini player options" };
-    juce::TextButton effectsBrowserOpenButton { "Add effect" }, effectsBrowserCloseButton { "Done" };
+    juce::TextButton miniExpandButton { I18n::tr ("player.expandArtwork") };
+    juce::TextButton miniOptionsButton;
+    juce::TextButton effectsBrowserOpenButton, effectsBrowserCloseButton;
     ListeningView listeningView = ListeningView::deck;
     SettingsSection settingsSection = SettingsSection::audio;
     bool effectsBrowserOpen = false, miniExpanded = false, controlsVisible = true;
