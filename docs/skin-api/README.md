@@ -5,7 +5,13 @@ Skin API 1 用于定制 Moonwake 的布局、控件样式与状态动画。
 - [开发者指南](SKIN_DEVELOPER_GUIDE.md)：完整接口、组件目录、布局、renderer、token、打包和兼容性约定。
 - [错误码参考](ERROR_CODES.md)：验证、编译、资源、布局和安装阶段的稳定诊断码。
 - [JSON Schema](schema/)：由 `SkinSchemaRegistry` 生成，定义字段、类型与取值限制。
-- [CompleteThirdParty](examples/CompleteThirdParty/)：包含四个基础入口、曲库总览、集合详情、全屏歌词和迷你播放器，可直接验证的第三方皮肤示例。
+- [CompleteThirdParty](examples/CompleteThirdParty/)：包含四个基础入口、曲库总览、集合详情、全屏歌词、迷你播放器和在线目录，可直接验证的第三方皮肤示例。
+
+## 按界面查找样式
+
+- 混音与监听可查阅[通道条](STRIPS.md)、[检查器](INSPECTOR.md)、[校准与 EQ](EQ.md)、[声场](SPATIAL.md)和[分析仪](VISUALIZER.md)。
+- 曲库与播放可查阅[列表与弹层](TABLES.md)、[在线目录与音乐来源](CATALOGUE.md)、[唱片与磁带机](ARTWORK.md)和[歌词与阅读窗口](READING.md)。
+- 窗口与控件可查阅[原生窗口与菜单栏](NATIVE.md)、[动效](MOTION.md)以及[宿主控件与弹层](SKIN_DEVELOPER_GUIDE.md#74-宿主控件与弹层应用-0140)。
 
 ## 验证 SDK
 

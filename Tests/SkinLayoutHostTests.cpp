@@ -1,7 +1,11 @@
 #include "skin/SkinLayoutEngine.h"
 #include "skin/SkinManager.h"
+#include "skin/SkinRenderCompiler.h"
 #include "ui/JuceSkinAdapter.h"
+#include "ui/NotificationLabel.h"
+#include "ui/ScrollBarAutoFade.h"
 #include "ui/SkinLayoutHost.h"
+#include "ui/StatusFeedback.h"
 #include "ui/UiMotionImage.h"
 #include "ui/SkinTableListBox.h"
 #include "ui/ConsoleMixerComponent.h"
@@ -12,6 +16,7 @@
 #include "fixtures/NativeTestWindow.h"
 #include "fixtures/TestComponentPeer.h"
 
+#include <juce_animation/juce_animation.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <algorithm>
@@ -785,7 +790,17 @@ public:
             header.addColumn ("Title", 1, 240, 80, -1);
             header.addColumn ("Artist / album", 2, 360, 100, -1);
             header.addColumn ("Duration", 3, 90, 40, 120);
-            const auto originalColumns = header.toString();
+            const auto visibleColumns = [&]
+            {
+                std::vector<std::pair<int, int>> columns;
+                for (int index = 0; index < header.getNumColumns (true); ++index)
+                {
+                    const auto id = header.getColumnIdOfIndex (index, true);
+                    columns.emplace_back (id, header.getColumnWidth (id));
+                }
+                return columns;
+            };
+            const auto originalColumns = visibleColumns();
             root.addAndMakeVisible (queue);
             expect (bindings.bind ("queue.table", queue, report), report.toText());
             for (const auto& descriptor : PlayerComponentCatalog::descriptors())
@@ -812,10 +827,16 @@ public:
             header.setColumnWidth (2, queue.getVisibleContentWidth() - 220 - 88);
             header.moveColumn (3, 0);
             header.setSortColumnId (3, false);
-            const auto customised = header.toString();
+            const auto expectColumns = [&] (const auto& columns)
+            {
+                expect (visibleColumns() == columns);
+                expectEquals (header.getSortColumnId(), 3);
+                expect (! header.isSortedForwards());
+            };
+            const auto customised = visibleColumns();
             const auto titleRatio = 220.0 / (queue.getVisibleContentWidth() - 88);
             apply (WorkspaceMode::listening, 1240);
-            expectEquals (header.toString(), customised);
+            expectColumns (customised);
             apply (WorkspaceMode::studio, 1240);
             expectEquals (queue.getRowHeight(), 56);
             expectEquals (queue.getHeaderHeight(), 0);
@@ -823,7 +844,7 @@ public:
             apply (WorkspaceMode::listening, 1240);
             expectEquals (queue.getRowHeight(), 40);
             expectEquals (queue.getHeaderHeight(), 28);
-            expectEquals (header.toString(), customised);
+            expectColumns (customised);
             for (const auto width : { 1040, 1240 })
             {
                 apply (WorkspaceMode::listening, width);
@@ -832,16 +853,16 @@ public:
                 expectEquals (header.getSortColumnId(), 3);
                 expectWithinAbsoluteError (static_cast<double> (header.getColumnWidth (1)),
                     titleRatio * (queue.getVisibleContentWidth() - 88), 1.0);
-                const auto resizedColumns = header.toString();
+                const auto resizedColumns = visibleColumns();
                 apply (WorkspaceMode::studio, width);
                 apply (WorkspaceMode::listening, width);
-                expectEquals (header.toString(), resizedColumns);
+                expectColumns (resizedColumns);
             }
             host.clear();
             expect (queue.getBounds().isEmpty());
             expectEquals (queue.getRowHeight(), 32);
             expectEquals (queue.getHeaderHeight(), 24);
-            expectEquals (header.toString(), originalColumns);
+            expectColumns (originalColumns);
             expect (header.isStretchToFitActive());
             expect (! queue.getProperties().contains (JuceSkinAdapter::presentationProperty));
             root.setLookAndFeel (nullptr);
@@ -1140,6 +1161,465 @@ public:
 };
 
 SkinLayoutHostTests skinLayoutHostTests;
+
+class SkinEntryAnimations final : public juce::UnitTest
+{
+public:
+    SkinEntryAnimations() : UnitTest ("SkinEntryAnimations", "skin") {}
+
+    void runTest() override
+    {
+        beginTest ("Preview and workspace patches share a timeline across surfaces, controls and slots");
+        juce::TemporaryFile storage;
+        const auto source = writeScrollableHostSkin (storage.getFile());
+        expect (source.getChildFile ("components/index.json").replaceWithText (R"json({
+          "surface":{"animated":"components/surface.json","listRow":"components/surface.json"},
+          "textButton":{"default":"components/textButton.json"},
+          "label":{"default":"components/label.json"}
+        })json"));
+        auto probe = juce::JSON::parse (R"json({
+          "apiVersion":1,
+          "layers":[
+            {"id":"body","type":"rect","frame":{"anchor":"bounds"},"fill":"#2040D0FF"},
+            {"id":"edge","type":"rect","frame":{"x":0,"y":0,"width":{"$context":"bounds.width"},"height":1},"fill":"#00FF00FF"}
+          ],
+          "variants":{"focused":{"body.fill":"#FF0000FF"}},
+          "transitions":{
+            "workspaceEnter":{"durationMs":1000,"delayMs":5000,"easing":"linear",
+              "properties":["body.opacity","body.transform.translateX","edge.frame.width"],
+              "from":{"body.opacity":0.25,"body.transform.translateX":8,"edge.frame.width":0}},
+            "previewEnter":{"durationMs":1000,"delayMs":5000,"easing":"linear",
+              "properties":["body.opacity","body.transform.translateY"],
+              "from":{"body.opacity":0.5,"body.transform.translateY":8}}
+          }
+        })json");
+        for (const auto& target : juce::StringArray { "surface", "textButton", "label" })
+        {
+            probe.getDynamicObject()->setProperty ("target", target);
+            expect (source.getChildFile ("components/" + target + ".json")
+                        .replaceWithText (juce::JSON::toString (probe)));
+        }
+        SkinManager manager;
+        SkinValidationReport report;
+        const SkinSelection selection { "com.example.scroll-host", "1.0.0" };
+        if (! manager.initialise (storage.getFile().getChildFile ("installs"), report))
+            { expect (false, report.toText()); return; }
+        const auto imported = manager.importSkin (source);
+        if (imported.hasErrors()) { expect (false, imported.toText()); return; }
+        if (! manager.preview (selection, report)) { expect (false, report.toText()); return; }
+
+        double now = 0.0;
+        auto session = std::make_shared<SkinSession> (manager.activeSession()->compiledSkin(), true, [&] { return now; });
+        SkinRenderer renderer;
+        JuceSkinAdapter adapter ([&] (const juce::Component&, SkinRenderTarget target, const juce::String& style)
+        {
+            return JuceSkinAdapter::RuntimeBinding { session->compiledSkin()->resolveStyle (target, style),
+                &session->animations(), session.get(), true, session.get() };
+        }, renderer);
+        juce::Component root;
+        root.setLookAndFeel (&adapter);
+        root.setSize (1240, 800);
+        SkinComponentBindings bindings;
+        std::map<juce::String, std::unique_ptr<juce::Component>> controls;
+        for (const auto& descriptor : PlayerComponentCatalog::descriptors())
+        {
+            auto component = componentFor (descriptor.id);
+            root.addAndMakeVisible (*component);
+            expect (bindings.bind (descriptor.id, *component, report), report.toText());
+            controls.emplace (descriptor.id, std::move (component));
+        }
+        SkinLayoutHost host (manager, bindings);
+        auto& button = *controls.at ("workspace.studio");
+        auto& label = *controls.at ("transport.time");
+        const auto apply = [&] (SkinLayoutEntry entry = SkinLayoutEntry::listening)
+        {
+            expect (host.apply (entry, root.getLocalBounds(), 1.0f, report, {}, {}, session), report.toText());
+        };
+        const auto paint = [] (juce::Component& component)
+        {
+            juce::Image image (juce::Image::ARGB, component.getWidth(), component.getHeight(), true);
+            juce::Graphics graphics (image);
+            component.paintEntireComponent (graphics, true);
+            return image;
+        };
+        const auto slot = [&] (const juce::String& name, const juce::String& instance)
+        {
+            juce::Image image (juce::Image::ARGB, 40, 32, true);
+            juce::Graphics graphics (image);
+            SkinRenderContext context;
+            context.bounds = image.getBounds().toFloat();
+            expect (adapter.drawCustomSlot (graphics, *controls.at ("queue.table"), SkinRenderTarget::table,
+                name, SkinRenderTarget::surface, context, instance));
+            return image;
+        };
+        const auto alpha = [&] (const juce::Image& image, int expected, int x = 16, int y = 12)
+        {
+            expectWithinAbsoluteError (static_cast<int> (image.getPixelAt (x, y).getAlpha()), expected, 2);
+        };
+        apply();
+        root.setSize (1040, 700);
+        apply();
+        const auto first = paint (button);
+        alpha (first, 128);
+        alpha (first, 0, 2, 12);
+        alpha (first, 0, 16, 2);
+        alpha (paint (label), 128);
+        alpha (slot ("row.surface", "one"), 128);
+        alpha (paint (root), 102, 32, 500); // The layout applies 80% opacity to its background.
+        expect (host.isAnimationDriveActive() && adapter.isAnimationDriveActive());
+
+        beginTest ("Notification fades multiply the resolved opacity without accumulating previous frames");
+        auto& notice = *controls.at ("app.status");
+        const auto originalAlpha = notice.getAlpha();
+        expectWithinAbsoluteError (originalAlpha, 0.4f, 0.005f);
+        host.setTransientOpacity (notice, 0.25f);
+        expectWithinAbsoluteError (notice.getAlpha(), 0.1f, 0.005f);
+        host.setTransientOpacity (notice, 0.5f);
+        expectWithinAbsoluteError (notice.getAlpha(), 0.2f, 0.005f);
+        host.setTransientOpacity (notice, 1.0f);
+        expectWithinAbsoluteError (notice.getAlpha(), originalAlpha, 0.005f);
+
+        beginTest ("Resize preserves progress and distinct shared-style slots start independently");
+        now = 5500.0;
+        root.setSize (1240, 800);
+        apply();
+        alpha (paint (button), 191);
+        alpha (paint (label), 191);
+        const auto resized = paint (root);
+        alpha (resized, 153, 32, 500);
+        alpha (resized, 204, 600, 0);
+        alpha (resized, 0, 640, 0);
+        alpha (slot ("row.surface", "one"), 191);
+        alpha (slot ("row.surface", "two"), 128);
+        alpha (slot ("header.surface", "one"), 128);
+        now = 12000.0;
+        alpha (paint (button), 255);
+        alpha (slot ("header.surface", "one"), 255);
+
+        beginTest ("Returning to a route starts workspace entry without replaying the preview");
+        apply (SkinLayoutEntry::studio);
+        apply();
+        alpha (paint (button), 64);
+        alpha (paint (button), 64, 16, 2);
+        alpha (paint (label), 64);
+        alpha (slot ("row.surface", "one"), 64);
+        alpha (paint (root), 51, 32, 500);
+        juce::TextButton detached;
+        detached.setLookAndFeel (&adapter);
+        detached.setSize (40, 32);
+        alpha (paint (detached), 255);
+
+        beginTest ("Session replacement, confirmation, cancellation and developer reload use the installed session");
+        const auto install = [&]
+        {
+            session = manager.activeSession();
+            apply();
+        };
+        install();
+        alpha (paint (button), 128);
+        session->animations().setReduceMotionEnabled (true);
+        session->animations().setReduceMotionEnabled (false);
+        expect (manager.applyPreview (report), report.toText());
+        install();
+        alpha (paint (button), 255);
+        expect (manager.preview (selection, report), report.toText());
+        install();
+        alpha (paint (button), 128);
+        manager.cancelPreview();
+        install();
+        alpha (paint (button), 64);
+        expect (manager.setDeveloperDirectory (source, report), report.toText());
+        expect (manager.reloadDeveloperSkin (report), report.toText());
+        install();
+        alpha (paint (button), 128);
+
+        beginTest ("Reduced motion consumes both entries and leaves no pending animation");
+        expect (manager.reloadDeveloperSkin (report), report.toText());
+        install();
+        session->animations().setReduceMotionEnabled (true);
+        alpha (paint (button), 255);
+        alpha (slot ("row.surface", "one"), 255);
+        alpha (paint (root), 204, 32, 500);
+        session->animations().setReduceMotionEnabled (false);
+        alpha (paint (button), 255);
+        alpha (slot ("row.surface", "one"), 255);
+        alpha (paint (root), 204, 32, 500);
+        expect (! session->animations().isTimerNeeded());
+        expect (! session->runtimeReport().hasErrors(), session->runtimeReport().toText());
+    }
+};
+
+SkinEntryAnimations skinEntryAnimations;
+
+class SkinNotificationMotion final : public juce::UnitTest
+{
+public:
+    SkinNotificationMotion() : UnitTest ("SkinNotificationMotion", "skin") {}
+
+    void runTest() override
+    {
+        beginTest ("A fixed-height notice scrolls within the text frame and leaves the close button clear");
+        juce::TemporaryFile storage;
+        SkinManager manager;
+        SkinValidationReport report;
+        if (! manager.initialise (storage.getFile(), report)) { expect (false, report.toText()); return; }
+        auto skin = std::make_shared<CompiledSkin> (*manager.activeSession()->compiledSkin());
+        const auto settings = SkinSchemaValidator::validate (SkinSchemaDocument::tokens, juce::JSON::parse (R"json({
+          "fonts":{"probe":{"families":["sans-serif"],"weight":400}},
+          "metrics":{"notice.thumbWidth":24,"notice.thumbGap":3},
+          "durations":{"notice.fade":10000,"scrollBar.delay":1,"scrollBar.fade":10000},
+          "strings":{"motion.noticeEasing":"easeIn","motion.scrollBarEasing":"linear"}
+        })json"), "tokens.json", report);
+        const auto tokens = settings ? SkinTokenStore::compile (*settings, &skin->tokens, report) : std::nullopt;
+        if (! tokens) { expect (false, report.toText()); return; }
+        skin->tokens = *tokens;
+        const auto compile = [&] (const juce::String& style, const juce::var& document)
+        {
+            if (auto valid = SkinSchemaValidator::validate (SkinSchemaDocument::render, document, style + ".json", report))
+                if (const auto program = SkinRenderCompiler::compileProgram (*valid, skin->tokens, report))
+                    skin->renderers[style].renderer = *program;
+        };
+        auto label = juce::JSON::parse (R"json({
+          "apiVersion":1,"target":"label","layers":[
+            {"id":"label","type":"text","frame":{"anchor":"contentBounds","inset":{"left":6,"right":12,"top":8,"bottom":8}},
+             "text":{"$context":"text.primary"},"font":{"$ref":"fonts.probe"},"fontSize":12,
+             "color":"#00FF00FF","align":"right","maxLines":3,"overflow":"ellipsis"}],
+          "variants":{"hover":{"label.frame.inset.right":0}},
+          "transitions":{"hover":{"durationMs":1000,"easing":"linear","properties":["label.frame.inset.right"]}}
+        })json");
+        compile ("label.notice", label);
+        label["layers"][0]["frame"]["inset"].getDynamicObject()->setProperty ("right", 2);
+        compile ("label.tight", label);
+        compile ("surface.thumb", juce::JSON::parse (R"json({
+          "apiVersion":1,"target":"surface","layers":[
+            {"id":"body","type":"rect","frame":{"anchor":"bounds"},"fill":"#FF0000FF"}]
+        })json"));
+        if (report.hasErrors()) { expect (false, report.toText()); return; }
+        for (const auto* style : { "label.notice", "label.tight" })
+            skin->renderers.at (style).slotStyles["notice.thumb"] = "surface.thumb";
+        double frameMs = 0.0;
+        SkinSession session (skin, false, [&] { return frameMs; });
+        SkinRenderer renderer;
+        JuceSkinAdapter adapter ([&] (const juce::Component&, SkinRenderTarget target, const juce::String& style)
+        {
+            return JuceSkinAdapter::RuntimeBinding { skin->resolveStyle (target, style), &session.animations(),
+                                                    &session, true, &session };
+        }, renderer);
+        NotificationLabel notice;
+        SkinComponentBindings bindings;
+        expect (bindings.bind ("app.status", notice, report), report.toText());
+        notice.setLookAndFeel (&adapter);
+        notice.setBorderSize ({ 0, 0, 0, 28 });
+        notice.getProperties().set (JuceSkinAdapter::styleProperty, "label.notice");
+        notice.setText ("One\nTwo\nThree\nFour\nFive\nSix", juce::dontSendNotification);
+        const auto paintedBounds = [&]
+        {
+            const auto image = notice.createComponentSnapshot (notice.getLocalBounds());
+            juce::Rectangle<int> thumb, glyphs;
+            for (int y = 0; y < image.getHeight(); ++y)
+                for (int x = 0; x < image.getWidth(); ++x)
+                {
+                    const auto colour = image.getPixelAt (x, y);
+                    if (colour == juce::Colours::red) thumb = thumb.getUnion ({ x, y, 1, 1 });
+                    if (colour.getGreen() > 0) glyphs = glyphs.getUnion ({ x, y, 1, 1 });
+                }
+            return std::pair { thumb, glyphs };
+        };
+        const auto thumbPixels = [&] (int maxHeight)
+        {
+            const auto size = notice.fit (adapter, { 192, 32 }, { 192, maxHeight });
+            notice.setSize (size.x, size.y);
+            return paintedBounds().first;
+        };
+        expect (thumbPixels (32) == juce::Rectangle<int> (155, 8, 9, 8));
+        expectEquals (notice.displayText(), juce::String ("One"));
+        const auto time = juce::Time::getCurrentTime();
+        const juce::MouseEvent scroll (juce::Desktop::getInstance().getMainMouseSource(), {}, {}, 0, 0, 0, 0, 0,
+                                        &notice, &notice, time, {}, time, 1, false);
+        juce::MouseWheelDetails wheel {};
+        wheel.deltaY = -1.0f;
+        notice.mouseWheelMove (scroll, wheel);
+        expect (thumbPixels (32) == juce::Rectangle<int> (155, 16, 9, 8));
+        expectEquals (notice.displayText(), juce::String ("Six"));
+
+        beginTest ("Growing notices reserve the combined insets once and omit a thumb with no available gutter");
+        expect (thumbPixels (100) == juce::Rectangle<int> (155, 26, 9, 18));
+        expectEquals (notice.getHeight(), 52);
+        expectEquals (notice.displayText(), juce::String ("Four\nFive\nSix"));
+        notice.getProperties().set (JuceSkinAdapter::styleProperty, "label.tight");
+        expect (thumbPixels (32).isEmpty());
+        wheel.deltaY = 1.0f;
+        notice.mouseWheelMove (scroll, wheel);
+        expectEquals (notice.displayText(), juce::String ("One"));
+
+        beginTest ("Right-aligned notice text keeps its gutter through hover animation and scrolling");
+        {
+            TestUiRoot pointerHost;
+            const auto centre = notice.getLocalBounds().getCentre();
+            pointerHost.setBounds (notice.getLocalBounds().withPosition (juce::Desktop::getMousePosition() - centre));
+            pointerHost.setVisible (true);
+            pointerHost.addToDesktop (0);
+            pointerHost.addAndMakeVisible (notice);
+            notice.getProperties().set (JuceSkinAdapter::styleProperty, "label.notice");
+            notice.setText ("WWWW\nTwo\nThree\nFour\nFive\nWWWW", juce::dontSendNotification);
+            expect (thumbPixels (32) == juce::Rectangle<int> (155, 8, 9, 8));
+            const auto original = paintedBounds().second;
+            expect (! original.isEmpty() && original.getRight() <= 152);
+            auto& peer = dynamic_cast<TestComponentPeer&> (*pointerHost.getPeer());
+            bool dirty = false;
+            peer.onRepaint = [&] (juce::Rectangle<int>) { dirty = true; };
+            peer.handleMouseEvent (juce::MouseInputSource::InputSourceType::mouse,
+                centre.toFloat(), {}, 0, 0, juce::Time::currentTimeMillis());
+            peer.onRepaint = {};
+            expect (dirty && notice.isMouseOver (true));
+            expect (paintedBounds().second == original && session.animations().isTimerNeeded());
+            frameMs = 500;
+            expect (paintedBounds().second == original);
+            frameMs = 1000;
+            wheel.deltaY = -1.0f;
+            notice.mouseWheelMove (scroll, wheel);
+            const auto [moved, glyphs] = paintedBounds();
+            expect (moved == juce::Rectangle<int> (155, 16, 9, 8) && glyphs == original);
+            notice.setText ("WWWW", juce::dontSendNotification);
+            expect (thumbPixels (32).isEmpty());
+            expect (paintedBounds().second == original.translated (12, 0));
+        }
+        expect (! session.runtimeReport().hasErrors(), session.runtimeReport().toText());
+
+        beginTest ("Reduced motion completes a long notice entrance and an idle scroll fade on the next frame");
+        TestUiRoot root;
+        root.setBounds (-200, -200, 80, 100);
+        root.setVisible (true);
+        root.addToDesktop (0);
+        juce::ScrollBar bar (true);
+        bar.setBounds (0, 0, 12, 100);
+        bar.setRangeLimits (0, 1000);
+        bar.setCurrentRange (0, 100);
+        root.addAndMakeVisible (bar);
+        ScrollBarAutoFade scrollFade (bar, [&] { return adapter.reduceMotionFor (bar, SkinRenderTarget::scrollBar); },
+            [&] (juce::StringRef key, int fallback) { return adapter.durationFor (bar, SkinRenderTarget::scrollBar, key, fallback); },
+            [&] { return session.motionSetting ("scrollBarEasing"); });
+        double now = 0.0;
+        StatusFeedback feedback;
+        feedback.showSuccess ("Saved", now);
+        notice.setText (feedback.message(), juce::dontSendNotification);
+        UiValueAnimation entrance;
+        entrance.setEasing (session.motionSetting ("noticeEasing"));
+        entrance.start (0.0f, 1.0f, adapter.durationFor (notice, SkinRenderTarget::label, "durations.notice.fade", 0),
+            [&] (float alpha) { notice.setAlpha (alpha); }, [&] { feedback.startReading (now); },
+            [&] { return adapter.reduceMotionFor (notice, SkinRenderTarget::label); });
+        const auto waitUntil = [] (auto ready)
+        {
+            const auto deadline = juce::Time::getMillisecondCounterHiRes() + 1000;
+            while (! ready() && juce::Time::getMillisecondCounterHiRes() < deadline)
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
+            return ready();
+        };
+        expect (waitUntil ([&] { return bar.getAlpha() < 1.0f; }));
+        expect (scrollFade.isActive() && bar.getAlpha() > 0.0f && entrance.isRunning() && notice.getAlpha() < 1.0f);
+        now = 3.0;
+        expect (! feedback.expire (now, notice.lineCount(), entrance.isRunning()));
+        session.animations().setReduceMotionEnabled (true);
+        expect (waitUntil ([&] { return ! scrollFade.isActive() && ! entrance.isRunning(); }));
+        expectEquals (notice.getAlpha(), 1.0f);
+        expectEquals (bar.getAlpha(), 0.0f);
+        expect (! feedback.expire (5.99));
+        expect (feedback.expire (6.0));
+
+        beginTest ("An error replacing a success during entry receives its full reading interval");
+        feedback.showSuccess ("Saved", 0.0);
+        feedback.setError (StatusFeedback::ErrorSource::operation, "Could not load file", 1.0);
+        expect (! feedback.expire (9.99, 2, true));
+        feedback.startReading (10.0);
+        expect (! feedback.expire (16.99, 2));
+        expect (feedback.expire (17.0, 2));
+    }
+};
+
+SkinNotificationMotion skinNotificationMotion;
+
+class SkinHostMotionTokens final : public juce::UnitTest
+{
+public:
+    SkinHostMotionTokens() : UnitTest ("SkinHostMotionTokens", "skin") {}
+
+    void runTest() override
+    {
+        beginTest ("Drawer edges change the path while preserving the resolved layout");
+        juce::TemporaryFile storage;
+        SkinValidationReport report;
+        SkinManager manager;
+        if (! manager.initialise (storage.getFile(), report)) { expect (false, report.toText()); return; }
+        TestUiRoot root;
+        root.setSize (1040, 700);
+        root.setVisible (true);
+        root.addToDesktop (0);
+        SkinComponentBindings bindings;
+        std::vector<std::unique_ptr<juce::Component>> components;
+        for (const auto& descriptor : PlayerComponentCatalog::descriptors())
+        {
+            auto component = componentFor (descriptor.id);
+            root.addAndMakeVisible (*component);
+            expect (bindings.bind (descriptor.id, *component, report), report.toText());
+            components.push_back (std::move (component));
+        }
+        SkinLayoutHost host (manager, bindings);
+        for (const auto& edge : juce::StringArray { "top", "left", "bottom", "right", "unknown" })
+        {
+            auto declarations = juce::JSON::parse (R"json({
+              "strings":{"motion.panelEnterEasing":"easeIn","motion.panelExitEasing":"linear"},
+              "durations":{"panelEnter":1000,"panelExit":1000}
+            })json");
+            declarations["strings"].getDynamicObject()->setProperty ("motion.drawerEdge", edge);
+            const auto doc = SkinSchemaValidator::validate (SkinSchemaDocument::tokens, declarations, "tokens.json", report);
+            auto skin = std::make_shared<CompiledSkin> (*manager.activeSession()->compiledSkin());
+            const auto tokens = doc ? SkinTokenStore::compile (*doc, &skin->tokens, report) : std::nullopt;
+            if (! tokens) { expect (false, report.toText()); return; }
+            skin->tokens = *tokens;
+            const auto session = std::make_shared<SkinSession> (skin, false);
+            const auto apply = [&] (bool open)
+            {
+                SkinLayoutState state;
+                state.queueOpen = open;
+                expect (host.apply (SkinLayoutEntry::listening, root.getLocalBounds(), 1.0f,
+                                    report, WorkspaceMode::listening, state, session), report.toText());
+            };
+            apply (true);
+            if (! host.queueDrawer()) { expect (false, "Missing queue drawer"); return; }
+            const auto target = host.queueDrawer()->getBounds();
+            apply (false);
+            host.finishAnimations();
+            apply (true);
+            const auto start = host.queueDrawer()->getBounds();
+            if (edge == "top") expect (start.getBottom() == 0 && start.getX() == target.getX());
+            else if (edge == "bottom") expect (start.getY() == root.getHeight() && start.getX() == target.getX());
+            else if (edge == "left") expect (start.getRight() == 0 && start.getY() == target.getY());
+            else expect (start.getX() == root.getWidth() && start.getY() == target.getY());
+            if (edge == "top")
+            {
+                const auto started = juce::Time::getMillisecondCounterHiRes();
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (220);
+                const auto elapsed = (juce::Time::getMillisecondCounterHiRes() - started) / 1000.0;
+                const auto current = host.queueDrawer()->getBounds();
+                const auto progress = static_cast<float> (current.getY() - start.getY())
+                                    / static_cast<float> (target.getY() - start.getY());
+                expect (progress > 0.0f && progress < 1.0f);
+                expectWithinAbsoluteError (progress, juce::Easings::createEaseIn() (static_cast<float> (elapsed)), 0.06f);
+                apply (false);
+                apply (true);
+                expect (host.queueDrawer()->getBounds() == current, "A reversal continues from the displayed frame");
+                session->animations().setReduceMotionEnabled (true);
+                apply (false);
+                apply (true);
+                expect (! host.isAnimationDriveActive());
+            }
+            host.finishAnimations();
+            expect (host.queueDrawer()->getBounds() == target);
+        }
+    }
+};
+
+SkinHostMotionTokens skinHostMotionTokens;
 
 class SliderDefaultPresentationTests final : public juce::UnitTest
 {
@@ -1743,6 +2223,64 @@ public:
     }
 };
 SkinPresentationAccessibilityTests skinPresentationAccessibilityTests;
+
+class EffectPickerLayoutTests final : public juce::UnitTest
+{
+public:
+    EffectPickerLayoutTests() : UnitTest ("EffectPickerLayout", "skin") {}
+    void runTest() override
+    {
+        beginTest ("Only the opted-in Studio chooser follows the anchor in the same third-party skin");
+        juce::TemporaryFile storage;
+        SkinManager manager;
+        SkinValidationReport report;
+        if (! manager.initialise (storage.getFile(), report)) { expect (false, report.toText()); return; }
+        const auto source = juce::File (MOONWAKE_SOURCE_DIR).getChildFile ("docs/skin-api/examples/CompleteThirdParty");
+        const auto imported = manager.importSkin (source);
+        if (imported.hasErrors()) { expect (false, imported.toText()); return; }
+        if (! manager.activate ({ "com.example.complete-third-party", "1.1.0" }, false, report))
+            { expect (false, report.toText()); return; }
+        juce::Component root;
+        root.setSize (1040, 700);
+        root.setVisible (true);
+        SkinComponentBindings bindings;
+        std::vector<std::unique_ptr<juce::Component>> components;
+        for (const auto& descriptor : PlayerComponentCatalog::descriptors())
+        {
+            auto control = componentFor (descriptor.id);
+            root.addAndMakeVisible (*control);
+            expect (bindings.bind (descriptor.id, *control, report));
+            components.push_back (std::move (control));
+        }
+        SkinLayoutHost host (manager, bindings);
+        SkinLayoutState state;
+        state.effectsBrowserOpen = true;
+        const juce::Rectangle<int> anchor (990, 620, 32, 32);
+        for (auto entry : { SkinLayoutEntry::studio, SkinLayoutEntry::effects })
+        {
+            if (! host.apply (entry, root.getLocalBounds(), 1, report, WorkspaceMode::studio, state))
+                { expect (false, report.toText()); return; }
+            auto& list = *bindings.find ("effects.browser.list");
+            const auto original = rootBoundsFor (root, list);
+            host.positionEffectPopover (anchor);
+            host.finishAnimations();
+            if (entry == SkinLayoutEntry::effects)
+            {
+                expect (! host.effectPopover() && rootBoundsFor (root, list) == original);
+                continue;
+            }
+            auto* panel = host.effectPopover();
+            if (! panel) { expect (false, "Missing anchored panel"); return; }
+            auto bounds = rootBoundsFor (root, *panel);
+            expect (bounds.getRight() == anchor.getRight() && bounds.getBottom() == anchor.getY() - 6);
+            for (auto id : { "effects.filter", "effects.browser.list", "effects.browser.close", "effects.add" })
+                expect (bounds.contains (rootBoundsFor (root, *bindings.find (id))), id);
+            host.positionEffectPopover ({ 0, 64, 40, 32 });
+            bounds = rootBoundsFor (root, *panel);
+            expect (bounds.getX() == 12 && bounds.getY() == 102);
+        }
+    }
+} effectPickerLayoutTests;
 
 class SkinOverlayInputTests final : public juce::UnitTest
 {

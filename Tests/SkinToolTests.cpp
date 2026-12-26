@@ -3,9 +3,13 @@
 #include "skin/PlayerComponentCatalog.h"
 #include "skin/SkinLayoutCompiler.h"
 #include "skin/SkinToolCommands.h"
+#include "ui/JuceSkinAdapter.h"
+#include "ui/SkinLayoutHost.h"
 
 #include <juce_core/juce_core.h>
 #include <juce_graphics/juce_graphics.h>
+
+#include <algorithm>
 
 namespace
 {
@@ -37,6 +41,15 @@ SkinTool::ExecutionResult run (std::initializer_list<const char*> arguments)
     juce::StringArray values;
     for (const auto* argument : arguments) values.add (argument);
     return SkinTool::run (values);
+}
+
+juce::var componentDraw (const juce::var& explanation, const juce::String& component)
+{
+    if (const auto* draws = explanation["draws"].getArray())
+        for (const auto& draw : *draws)
+            if (draw["component"].toString() == component && ! draw.hasProperty ("slot"))
+                return draw;
+    return {};
 }
 
 bool setComponentHeight (juce::var node, const juce::String& componentId,
@@ -252,6 +265,11 @@ public:
             expectEquals (run ({ "snapshot", "skin", "--workspace", "listening",
                                  "--size", "1240x800", "--output", "out.png",
                                  "--state", "glowing" }).exitCode, 2);
+            expectEquals (run ({ "snapshot", "skin", "--workspace", "listening",
+                                 "--size", "1240x800", "--output", "out.png",
+                                 "--explain", "--explain" }).exitCode, 2);
+            expectEquals (run ({ "layout", "skin", "--workspace", "effects",
+                                 "--size", "1240x800", "--explain" }).exitCode, 2);
             expectEquals (run ({ "schema" }).exitCode, 2);
             expectEquals (run ({ "verify-docs", "--guide", "guide.md" }).exitCode, 2);
 
@@ -419,6 +437,106 @@ public:
             expect (missingStyle.standardError.contains ("LAYOUT013"), missingStyle.standardError);
         }
 
+        beginTest ("snapshot style resolution agrees with offscreen JUCE button placement and paint");
+        {
+            TemporaryDirectory temporary;
+            const auto skin = temporary.directory.getChildFile ("skin");
+            expect (fixture().copyDirectoryTo (skin));
+            const auto index = skin.getChildFile ("components/index.json");
+            auto styles = juce::JSON::parse (index);
+            styles["textButton"].getDynamicObject()->removeProperty ("neutral");
+            expect (index.replaceWithText (juce::JSON::toString (styles)));
+
+            const auto output = temporary.directory.getChildFile ("effects.png");
+            const auto snapshot = SkinTool::run ({ "snapshot", skin.getFullPathName(),
+                "--workspace", "effects", "--size", "1240x800", "--output", output.getFullPathName(),
+                "--state", "normal", "--explain" });
+            expectEquals (snapshot.exitCode, 0, snapshot.standardError);
+            const auto preview = juce::ImageFileFormat::loadFrom (output);
+            const auto trace = juce::JSON::parse (snapshot.standardOutput);
+            expect (trace["nativeControls"].isBool() && ! static_cast<bool> (trace["nativeControls"]));
+            const auto addDraw = componentDraw (trace, "effects.add");
+            const auto closeDraw = componentDraw (trace, "effects.close");
+            expectEquals (addDraw["rendererSkinId"].toString(), trace["skinId"].toString());
+            expectEquals (addDraw["resolution"].toString(), juce::String ("explicit"));
+            expectEquals (closeDraw["rendererSkinId"].toString(), juce::String ("builtin.foundation"));
+            expectEquals (closeDraw["resolution"].toString(), juce::String ("unavailable"));
+            expectEquals (closeDraw["renderer"].toString(), juce::String ("textButton.default"));
+            expectEquals (componentDraw (trace, "effects.title")["resolution"].toString(),
+                          juce::String ("targetDefault"));
+
+            SkinManager manager;
+            SkinValidationReport report;
+            const auto loaded = manager.initialise (temporary.directory.getChildFile ("installed"), report)
+                && manager.restoreDeveloperDirectory (skin, report) && manager.reloadDeveloperSkin (report);
+            expect (loaded, report.toText());
+            if (loaded && preview.isValid())
+            {
+                const auto session = manager.activeSession();
+                SkinRenderer renderer (session->compiledSkin()->assets);
+                JuceSkinAdapter adapter ([&] (const juce::Component&, SkinRenderTarget target, const juce::String& name)
+                {
+                    return JuceSkinAdapter::RuntimeBinding { session->compiledSkin()->resolveStyle (target, name),
+                                                             nullptr, session.get(), true, session.get() };
+                }, renderer);
+                juce::Component root, chain;
+                juce::TextButton add ("Add"), close ("Close");
+                juce::Label title;
+                juce::ComboBox catalog;
+                juce::TextEditor filter;
+                root.setLookAndFeel (&adapter);
+                root.setSize (1240, 800);
+                root.setVisible (true);
+                SkinComponentBindings bindings;
+                for (const auto& [id, control] : std::map<juce::String, juce::Component*> {
+                    { "effects.add", &add }, { "effects.close", &close }, { "effects.title", &title },
+                    { "effects.catalog", &catalog }, { "effects.filter", &filter }, { "effects.chain", &chain } })
+                {
+                    root.addAndMakeVisible (*control);
+                    expect (bindings.bind (id, *control, report), report.toText());
+                }
+                SkinLayoutHost host (manager, bindings);
+                expect (host.apply (SkinLayoutEntry::effects, root.getLocalBounds(), 1.0f, report), report.toText());
+                const auto native = root.createComponentSnapshot (root.getLocalBounds());
+                const auto buttonFill = [&] (juce::TextButton& button, const juce::var& draw)
+                {
+                    const auto bounds = root.getLocalArea (&button, button.getLocalBounds());
+                    const auto frame = draw["bounds"];
+                    expect (frame.size() == 4 && bounds == juce::Rectangle<int> (
+                        static_cast<int> (frame[0]), static_cast<int> (frame[1]),
+                        static_cast<int> (frame[2]), static_cast<int> (frame[3])));
+                    const auto point = bounds.getPosition().translated (12, 8);
+                    const auto colour = native.getPixelAt (point.x, point.y);
+                    expect (colour.isOpaque() && colour == preview.getPixelAt (point.x, point.y));
+                    return colour;
+                };
+                expect (buttonFill (add, addDraw) != buttonFill (close, closeDraw));
+            }
+        }
+
+        beginTest ("snapshot explains simultaneous output views and their synthetic focus");
+        {
+            TemporaryDirectory temporary;
+            const auto source = juce::File (MOONWAKE_SOURCE_DIR).getChildFile ("docs/skin-api/examples/CompleteThirdParty");
+            const auto output = temporary.directory.getChildFile ("output-views.png");
+            const auto result = SkinTool::run ({ "snapshot", source.getFullPathName(),
+                "--workspace", "effects", "--size", "1240x800", "--output", output.getFullPathName(),
+                "--state", "focused", "--explain" });
+            expectEquals (result.exitCode, 0, result.standardError);
+            const auto trace = juce::JSON::parse (result.standardOutput);
+            const auto pairs = trace["runtimeAlternatives"];
+            const auto* alternatives = pairs.getArray();
+            expect (alternatives && std::any_of (alternatives->begin(), alternatives->end(), [] (const auto& pair)
+            {
+                return pair[0].toString() == "output.stage" && pair[1].toString() == "output.mixer";
+            }));
+            for (const auto* id : { "output.stage", "output.mixer" })
+            {
+                const auto draw = componentDraw (trace, id);
+                expect (draw["states"].size() == 1 && draw["states"][0].toString() == "focused", id);
+            }
+        }
+
         beginTest ("snapshot renders a deterministic-size PNG without an audio backend");
         {
             TemporaryDirectory temporary;
@@ -490,9 +608,13 @@ public:
                 const auto hiddenSnapshot = run (
                     { "snapshot", hiddenSkin.getFullPathName().toRawUTF8(),
                       "--workspace", "listening", "--size", "1240x800",
-                      "--output", hiddenOutput.getFullPathName().toRawUTF8() });
+                      "--output", hiddenOutput.getFullPathName().toRawUTF8(), "--explain" });
                 expectEquals (hiddenSnapshot.exitCode, 0,
                               hiddenSnapshot.standardError);
+                const auto trace = juce::JSON::parse (hiddenSnapshot.standardOutput);
+                expect (componentDraw (trace, "effects.open").isVoid());
+                const auto active = componentDraw (trace, "workspace.studio");
+                expect (active["states"].size() == 1 && active["states"][0].toString() == "focused");
                 juce::MemoryBlock hiddenBytes;
                 expect (hiddenOutput.loadFileAsData (hiddenBytes));
                 if (hiddenFocusReference.isEmpty())
@@ -604,3 +726,58 @@ public:
 SkinToolTests skinToolTests;
 } // namespace
 #include "fixtures/FileAlias.h"
+
+namespace
+{
+class SkinToolLiveInputTests final : public juce::UnitTest
+{
+public:
+    SkinToolLiveInputTests() : UnitTest ("SkinTool live input", "skin") {}
+
+    void runTest() override
+    {
+        beginTest ("Live input keeps the stop shape and uses the best available transport material");
+        TemporaryDirectory temporary;
+        const auto skin = temporary.directory.getChildFile ("skin");
+        if (! fixture().copyDirectoryTo (skin)) { expect (false); return; }
+        const auto index = skin.getChildFile ("components/index.json");
+        auto styles = juce::JSON::parse (index);
+        auto button = juce::JSON::parse (R"({"renderer":"components/button-primary.json","slots":{}})");
+        styles["textButton"].getDynamicObject()->setProperty ("primary", button);
+        styles["surface"].getDynamicObject()->setProperty ("transport", "components/transport.json");
+        expect (skin.getChildFile ("components/transport.json").replaceWithText (R"json({
+            "apiVersion":1,"target":"surface","layers":[{
+                "id":"glyph","type":"path","visible":{"$expr":"icon.name == 'stop'"},
+                "data":{"$context":"icon.path"},"fill":"#FF00FFFF",
+                "transform":{"pivotX":0,"pivotY":0,"scaleX":{"$expr":"bounds.width / 24"},
+                    "scaleY":{"$expr":"bounds.height / 24"},"translateX":{"$context":"bounds.x"},
+                    "translateY":{"$context":"bounds.y"}}
+            }]})json"));
+        for (const auto* slot : { "icon.play", "icon.pause", "icon.stop" })
+        {
+            button["slots"].getDynamicObject()->setProperty (slot, "surface.transport");
+            expect (index.replaceWithText (juce::JSON::toString (styles)));
+            const auto output = temporary.directory.getChildFile (juce::String (slot) + ".png");
+            const auto result = SkinTool::run ({ "snapshot", skin.getFullPathName(), "--workspace", "listening",
+                "--size", "1240x800", "--state", "normal", "--live-input", "--explain", "--output", output.getFullPathName() });
+            expectEquals (result.exitCode, 0, result.standardError);
+            if (result.exitCode != 0) continue;
+            const auto trace = juce::JSON::parse (result.standardOutput);
+            juce::var icon;
+            if (const auto* draws = trace["draws"].getArray())
+                for (const auto& draw : *draws)
+                    if (draw["component"].toString() == "transport.playPause" && draw.hasProperty ("slot"))
+                        icon = draw;
+            expectEquals (icon["slot"].toString(), juce::String (slot));
+            const auto frame = icon["bounds"];
+            if (frame.size() != 4) { expect (false); continue; }
+            const auto image = juce::ImageFileFormat::loadFrom (output);
+            // The lower-right interior of the stop square lies outside the play triangle and pause bars.
+            const auto x = static_cast<int> (static_cast<double> (frame[0]) + 0.65 * static_cast<double> (frame[2]));
+            const auto y = static_cast<int> (static_cast<double> (frame[1]) + 0.65 * static_cast<double> (frame[3]));
+            expect (image.getPixelAt (x, y) == juce::Colours::magenta, slot);
+        }
+    }
+};
+SkinToolLiveInputTests skinToolLiveInputTests;
+}

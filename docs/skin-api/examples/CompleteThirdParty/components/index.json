@@ -21,7 +21,8 @@
         "inspector.field": "textEditor.default",
         "inspector.label": "label.data"
       }
-    }
+    },
+    "spindle": "components/spindle.json"
   },
   "linearSlider": {
     "seek": "components/seek-slider.json",
@@ -35,7 +36,8 @@
       "renderer": "components/artwork.json",
       "slots": {
         "frame.background": "surface.artworkOverlay",
-        "frame.overlay": "surface.artworkOverlay"
+        "frame.overlay": "surface.artworkOverlay",
+        "vinyl.spindle": "surface.spindle"
       }
     },
     "mini": {
@@ -86,7 +88,8 @@
         "row.meter": "progressBar.stripMeter",
         "row.editStrip": "textButton.default",
         "panel.closeStrip": "textButton.default",
-        "panel.strip": "outputCalibration.default"
+        "panel.strip": "outputCalibration.default",
+        "panel.heading": "label.section"
       }
     },
     "exampleConsole": {
@@ -95,7 +98,7 @@
         "strip.surface": "surface.card",
         "strip.name": "label.data",
         "strip.gain": "label.consoleReadout",
-        "strip.peak": "label.consoleReadout",
+        "strip.peak": "label.consolePeak",
         "strip.fader": "linearSlider.consoleFader",
         "strip.meter": "progressBar.consoleLed",
         "strip.mute": "toggleButton.consoleMute",
@@ -114,7 +117,13 @@
         "strip.action": "textButton.default",
         "strip.route": "textButton.neutral",
         "strip.insertSlot": "textButton.neutral",
-        "strip.sendSlot": "textButton.default"
+        "strip.sendSlot": "textButton.default",
+        "strip.sendGain": "linearSlider.default",
+        "spatial.inspector": "surface.exampleInspector",
+        "spatial.title": "label.data",
+        "view.title": "label.muted",
+        "view.value": "label.data",
+        "bank.label": "label.muted"
       }
     }
   },
@@ -207,7 +216,7 @@
         "calibration.delayLabel": "label.muted",
         "calibration.delay": "textEditor.default",
         "calibration.polarity": "textButton.default",
-        "calibration.eqResponse": "surface.default",
+        "calibration.eqResponse": "surface.eqPlot",
         "calibration.eqBandLabel": "label.muted",
         "calibration.eqBand": "comboBox.default",
         "calibration.eqBypass": "textButton.default",
@@ -224,7 +233,10 @@
         "calibration.frequencyLabel": "label.muted",
         "calibration.frequency": "textEditor.default",
         "calibration.startStop": "textButton.primary",
-        "calibration.status": "label.calibrationStatus"
+        "calibration.status": "label.calibrationStatus",
+        "calibration.eqType": "textButton.neutral",
+        "calibration.eqMasterBypass": "textButton.neutral",
+        "calibration.eqFrequencyDial": "rotarySlider.default"
       }
     }
   },
@@ -293,7 +305,9 @@
         "toolbar.actionIcon": "textButton.iconNeutral",
         "toolbar.freezeIcon": "textButton.iconNeutral",
         "toolbar.track": "label.title",
-        "panel.insertion": "surface.panelInsertion"
+        "panel.insertion": "surface.panelInsertion",
+        "toolbar.surface": "surface.studio",
+        "panel.emptyAction": "textButton.primary"
       }
     }
   },
@@ -326,7 +340,7 @@
         "action": "textButton.default",
         "enabled": "toggleButton.sourceEnabled",
         "items": "table.default",
-        "progress": "progressBar.default",
+        "progress": "progressBar.sourceActivity",
         "status": "label.default",
         "heading": "label.title",
         "section": "label.settingsGroup",
@@ -344,5 +358,22 @@
   },
   "toggleButton": {
     "sourceEnabled": "components/source-enabled-toggle.json"
+  },
+  "progressBar": {
+    "sourceActivity": "components/sourceActivity.json"
+  },
+  "pluginList": {
+    "default": {
+      "renderer": "components/plugin-list.json",
+      "slots": {
+        "row.surface": "surface.listRow",
+        "row.name": "label.default",
+        "row.manufacturer": "label.muted",
+        "row.format": "label.data",
+        "row.status": "label.muted",
+        "header.label": "label.default",
+        "empty.message": "label.muted"
+      }
+    }
   }
 }

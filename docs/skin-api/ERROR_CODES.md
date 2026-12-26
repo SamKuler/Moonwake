@@ -37,7 +37,7 @@
 | COMPAT002 | error | minAppVersion 高于当前应用 |
 | COMPAT003 | error | capability 未被当前应用识别 |
 | COMPAT004 | error | 没有可用的显式 API 迁移路径 |
-| COMPAT005 | error | 包声明的 minAppVersion 低于所用字段、组件、renderer 或布局能力要求的最低版本。例如 `settings.about.privacy`、`settings.about.licences`、`view.compactCollection`、`library.online.toolbar`、`settings.appearance.collectionLayout`、`output.formatText`、`vuDb`、`vuRatio`、`meter.view` 和扬声器空间图、分组表字段及 `master.expand`、`master.speakers`、`master.objects`、`master.combined` 等调音台槽位要求 0.14.0。具体版本要求见[开发者指南](SKIN_DEVELOPER_GUIDE.md)中对应字段或组件的说明 |
+| COMPAT005 | error | 包声明的 minAppVersion 低于所用字段、组件、renderer 或布局能力要求的最低版本。包含 `ownsRotaryIndicator`、控件度量中的 `rotary.*`、基础或断点行布局中的新槽位。例如 `effects.browser.list` 的 `popover` 呈现、`settings.about.privacy`、`settings.about.licences`、`view.compactCollection`、`library.online.toolbar`、`settings.appearance.collectionLayout`、`output.formatText`、`vuDb`、`vuRatio`、`meter.view` 和扬声器空间图、分组表字段及 `master.expand`、`master.speakers`、`master.objects`、`master.combined` 等调音台槽位要求 0.14.0。具体版本要求见[开发者指南](SKIN_DEVELOPER_GUIDE.md)中对应字段或组件的说明 |
 
 ## Schema
 
@@ -102,16 +102,16 @@
 | LAYOUT008 | error | stack anchors 过约束 |
 | LAYOUT009 | error | scroll child 或 direction 非法 |
 | LAYOUT010 | error | breakpoint 范围非法，或在匹配的全部工作区中被先前分支完整覆盖 |
-| LAYOUT011 | error | 音乐库模式下 queue.open 与其他队列入口须满足展开目标和收起入口约束；Live 模式允许省略本地队列； 必需组件或替代组没有可见、非零尺寸且透明度大于 0 的组件；队列入口缺少展开状态的 queue.table，或可折叠队列缺少可达的 queue.toggle |
+| LAYOUT011 | error | 音乐库模式下 queue.open 与其他队列入口须满足展开目标和收起入口约束；Live 模式允许省略本地队列； 必需组件或替代组没有可见、非零尺寸且透明度大于 0 的组件；队列入口缺少展开状态的 queue.table，或可折叠队列缺少可达的 queue.toggle。插件浮层的搜索、关闭和添加操作须在列表所属阻挡容器内可见 |
 | LAYOUT012 | error | focusOrder 缺失或重复 |
 | LAYOUT013 | error | Component、容器或 ancillaryStyles 引用不存在或 target 不匹配 |
-| LAYOUT014 | error | component presentation 非法 |
+| LAYOUT014 | error | 组件使用了不支持的 presentation，或插件浮层缺少 `pointerEvents: "block"` 容器、在选择器关闭时仍然可见 |
 | LAYOUT015 | error | 任一交互 Component Node 的点击区域小于 28 × 28 |
 | LAYOUT016 | error | min constraint 无法放入最低窗口 |
 | LAYOUT017 | runtime error | resolved bounds 非有限、负数或越界 |
 | LAYOUT018 | compile error | visibleWhen 或 when.state 在可达视图状态中无法求值或结果不是 boolean |
 | LAYOUT019 | compile error | preferredSize 或 expandedSize 与根节点尺寸约束冲突；expandedSize 仅用于 mini |
-| LAYOUT020 | compile error | listeningViews 或 settingsSections 的入口归属与必需值冲突，或在线目录、音乐来源表单出现在所属页面或分区之外，或设置状态条件用于不支持的布局或版本 |
+| LAYOUT020 | compile error | listeningViews 或 settingsSections 的入口归属与必需值冲突，或在线目录、音乐来源表单出现在所属页面或分区之外，或设置状态条件用于不支持的布局或版本，或将宿主动态创建的智能歌单弹层直接放入布局。弹层通过当前页的样式映射配置 |
 | LAYOUT021 | compile error | surface 状态或动画身份绑定无效：缺少 surface style、selectedBy 来源未出现在 root，或同时可见的 animationId 重复 |
 
 ## Rendering
@@ -121,8 +121,8 @@
 | RENDER001 | error | renderer target 未知 |
 | RENDER002 | error | layer type 未知 |
 | RENDER003 | error | layer id 重复 |
-| RENDER004 | error | layer property 类型或组合非法、image 同时声明 tile 与 nineSlice、visualizer 缺少图面度量或信号颜色、popupMenu.controlStyle.padding 超出 0–64、lyrics.controlStyle.edgeFadeHeight 超出 0–256、stroke.dashLength 超出 0–64 整数范围、交互控件或拥有键盘焦点的 slot（含 playlistGrid 的 card.surface）缺少可见焦点反馈、playlistGrid 缺少 controlStyle／rowLayout／卡片几何或度量越界，directoryList／smartPlaylistEditor／smartPlaylistRuleList／outputCalibration 缺少 rowLayout，或智能编辑器和校准表单缺少必需槽位，或 contentClip 未引用受支持列表 target 的根层 rect/roundedRect/ellipse |
-| RENDER005 | error | context path 或结果类型非法 |
+| RENDER004 | error | layer property 类型或组合非法、其他目标声明 `ownsRotaryIndicator`、帮助窗口按钮或输入框缺少焦点反馈、导入复核或元数据表单的交互区越界或过小、image 同时声明 tile 与 nineSlice、visualizer 缺少图面度量或信号颜色、popupMenu.controlStyle.padding 超出 0–64、lyrics.controlStyle.edgeFadeHeight 超出 0–256、stroke.dashLength 超出 0–64 整数范围、交互控件或拥有键盘焦点的 slot（含 playlistGrid 的 card.surface）缺少可见焦点反馈、playlistGrid 缺少 controlStyle／rowLayout／卡片几何或度量越界，directoryList／smartPlaylistEditor／smartPlaylistRuleList／outputCalibration 缺少 rowLayout，或智能编辑器和校准表单缺少必需槽位，或 contentClip 未引用受支持列表 target 的根层 rect/roundedRect/ellipse |
+| RENDER005 | error | 上下文字段或结果类型超出当前目标或槽位的支持范围。例如混音台的 `strip.surface` 可用 `channel.connected`，工具栏的 `view.divider` 只提供自身绘制状态 |
 | RENDER006 | error | token 类型与绘制属性不兼容 |
 | RENDER007 | error | asset path 非法 |
 | RENDER008 | error | repeat.template 内再次出现 repeat |

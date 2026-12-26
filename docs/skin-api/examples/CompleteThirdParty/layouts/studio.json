@@ -326,7 +326,7 @@
                         "type": "row",
                         "align": "center",
                         "gap": 4,
-                        "height": 28,
+                        "height": 38,
                         "shrink": 0,
                         "children": [
                           {
@@ -334,7 +334,7 @@
                             "type": "component",
                             "component": "console.views",
                             "style": "surface.consoleViews",
-                            "height": 28,
+                            "height": 38,
                             "grow": 1,
                             "focusOrder": 21
                           },
@@ -391,7 +391,7 @@
                     "type": "column",
                     "width": 360,
                     "shrink": 0,
-                    "visibleWhen": "view.queueOpen or view.effectsBrowserOpen",
+                    "visibleWhen": "view.queueOpen",
                     "children": []
                   }
                 ]
@@ -927,7 +927,9 @@
                 "shrink": 0
               }
             ],
-            "gap": 10
+            "gap": 10,
+            "height": 32,
+            "shrink": 0
           },
           {
             "id": "room-studio-7",
@@ -940,8 +942,7 @@
                 "style": "comboBox.default",
                 "grow": 1,
                 "focusOrder": 46,
-                "height": 32,
-                "shrink": 0
+                "height": 32
               },
               {
                 "id": "room-studio-5",
@@ -950,8 +951,7 @@
                 "style": "comboBox.default",
                 "grow": 1,
                 "focusOrder": 47,
-                "height": 32,
-                "shrink": 0
+                "height": 32
               },
               {
                 "id": "room-studio-6",
@@ -964,31 +964,32 @@
                 "shrink": 0
               }
             ],
-            "gap": 10
+            "gap": 10,
+            "height": 32,
+            "shrink": 0
+          },
+          {
+            "id": "room-studio-8",
+            "type": "component",
+            "component": "effects.browser.list",
+            "style": "pluginList.default",
+            "grow": 1,
+            "focusOrder": 49,
+            "presentation": "popover"
           },
           {
             "id": "room-studio-11",
             "type": "row",
             "children": [
               {
-                "id": "room-studio-8",
-                "type": "component",
-                "component": "effects.catalog",
-                "style": "comboBox.default",
-                "grow": 1,
-                "focusOrder": 49,
-                "height": 32,
-                "shrink": 0
-              },
-              {
                 "id": "room-studio-9",
                 "type": "component",
                 "component": "effects.scope",
                 "style": "comboBox.default",
                 "focusOrder": 50,
-                "width": 130,
                 "height": 32,
-                "shrink": 0
+                "shrink": 0,
+                "grow": 1
               },
               {
                 "id": "room-studio-10",
@@ -1001,22 +1002,24 @@
                 "shrink": 0
               }
             ],
-            "gap": 10
+            "gap": 10,
+            "height": 32,
+            "shrink": 0
           }
         ],
         "gap": 8,
         "visibleWhen": "view.effectsBrowserOpen",
-        "height": 144,
+        "height": 372,
         "shrink": 0,
         "style": "surface.studio",
         "padding": 16,
         "anchors": {
-          "left": 186,
-          "right": 294,
-          "top": 132
+          "right": 24,
+          "top": 112
         },
         "zIndex": 20,
-        "pointerEvents": "block"
+        "pointerEvents": "block",
+        "width": 384
       }
     ]
   },
@@ -1357,7 +1360,7 @@
                             "type": "row",
                             "align": "center",
                             "gap": 4,
-                            "height": 28,
+                            "height": 38,
                             "shrink": 0,
                             "children": [
                               {
@@ -1365,7 +1368,7 @@
                                 "type": "component",
                                 "component": "console.views",
                                 "style": "surface.consoleViews",
-                                "height": 28,
+                                "height": 38,
                                 "grow": 1,
                                 "focusOrder": 21
                               },
@@ -1422,7 +1425,7 @@
                         "type": "column",
                         "width": 360,
                         "shrink": 0,
-                        "visibleWhen": "view.queueOpen or view.effectsBrowserOpen",
+                        "visibleWhen": "view.queueOpen",
                         "children": []
                       }
                     ]
@@ -1804,7 +1807,9 @@
                     "shrink": 0
                   }
                 ],
-                "gap": 10
+                "gap": 10,
+                "height": 32,
+                "shrink": 0
               },
               {
                 "id": "live-branch-00--room-studio-7",
@@ -1817,8 +1822,7 @@
                     "style": "comboBox.default",
                     "grow": 1,
                     "focusOrder": 41,
-                    "height": 32,
-                    "shrink": 0
+                    "height": 32
                   },
                   {
                     "id": "live-branch-00--room-studio-5",
@@ -1827,8 +1831,7 @@
                     "style": "comboBox.default",
                     "grow": 1,
                     "focusOrder": 42,
-                    "height": 32,
-                    "shrink": 0
+                    "height": 32
                   },
                   {
                     "id": "live-branch-00--room-studio-6",
@@ -1841,31 +1844,32 @@
                     "shrink": 0
                   }
                 ],
-                "gap": 10
+                "gap": 10,
+                "height": 32,
+                "shrink": 0
+              },
+              {
+                "id": "live-branch-00--room-studio-8",
+                "type": "component",
+                "component": "effects.browser.list",
+                "style": "pluginList.default",
+                "grow": 1,
+                "focusOrder": 44,
+                "presentation": "popover"
               },
               {
                 "id": "live-branch-00--room-studio-11",
                 "type": "row",
                 "children": [
                   {
-                    "id": "live-branch-00--room-studio-8",
-                    "type": "component",
-                    "component": "effects.catalog",
-                    "style": "comboBox.default",
-                    "grow": 1,
-                    "focusOrder": 44,
-                    "height": 32,
-                    "shrink": 0
-                  },
-                  {
                     "id": "live-branch-00--room-studio-9",
                     "type": "component",
                     "component": "effects.scope",
                     "style": "comboBox.default",
                     "focusOrder": 45,
-                    "width": 130,
                     "height": 32,
-                    "shrink": 0
+                    "shrink": 0,
+                    "grow": 1
                   },
                   {
                     "id": "live-branch-00--room-studio-10",
@@ -1878,22 +1882,24 @@
                     "shrink": 0
                   }
                 ],
-                "gap": 10
+                "gap": 10,
+                "height": 32,
+                "shrink": 0
               }
             ],
             "gap": 8,
             "visibleWhen": "view.effectsBrowserOpen",
-            "height": 144,
+            "height": 372,
             "shrink": 0,
             "style": "surface.studio",
             "padding": 16,
             "anchors": {
-              "left": 186,
-              "right": 294,
-              "top": 132
+              "right": 24,
+              "top": 112
             },
             "zIndex": 20,
-            "pointerEvents": "block"
+            "pointerEvents": "block",
+            "width": 384
           }
         ]
       }

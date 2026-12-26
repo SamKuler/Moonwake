@@ -28,6 +28,22 @@ macOS 文件选择器、系统窗口管理按钮和第三方插件编辑器由�
 
 一个皮肤包需提供或继承 Studio、Listening、Effects 和 Settings 四个基础入口。切换工作区时使用同一皮肤，作者可在各入口绑定不同 style，例如 `textButton.primary` 和 `textButton.neutral`。
 
+### 1.1 按界面查找样式
+
+下表列出 Moonwake 0.14.0 的新增绘制入口。使用这些槽位、布局字段和表达式上下文的包将 `minAppVersion` 设为 `"0.14.0"` 或更高。内置皮肤与第三方包遵循同一份组件目录和资源限制。
+
+| 界面 | 配置参考 |
+|---|---|
+| Studio、混音台、效果器 | [通道条与插入效果](STRIPS.md) · [检查器](INSPECTOR.md) · [均衡器、校准和输出](EQ.md) |
+| 声场与图表 | [Spatial 场景与对象](SPATIAL.md) · [分析仪与浮窗](VISUALIZER.md) |
+| 曲库、播放队列、设置 | [表格、插件列表与弹层](TABLES.md) · [在线目录、音乐来源与账号](CATALOGUE.md) |
+| 播放与阅读 | [封面、唱片与磁带机](ARTWORK.md) · [歌词、帮助与选择器](READING.md) |
+| 窗口与过渡 | [网页、视频与系统菜单栏](NATIVE.md) · [页面、抽屉与 Mini 动效](MOTION.md) |
+
+从布局中找到控件的 `style`，再在 `components/index.json` 中查找它的 `renderer` 和 `slots`。主体图层与复合控件内部区域分别绘制。为某个区域单独指定样式时，按槽位目标类型引用已定义或继承的样式。宿主可替换的图形槽留空时保留原有绘制。常规控件槽沿用各组件的默认或继承规则。尺寸、颜色和动画参数在 `tokens.json` 中按类别声明，例如 `metrics.signalPath.rowHeight` 写作 `metrics` 下的键 `"signalPath.rowHeight"`。
+
+[组件索引 Schema](schema/component-index.schema.json) 的 `x-slotTargetsByComponent` 按组件 ID 列出槽位，`x-slotTargetsByRenderer` 按 renderer target 汇总可用映射，包含宿主动态创建的按钮和菜单。嵌套的通道条按钮同样通过自身的 `controlStyle.iconBounds` 放置 `icon.power`、`icon.add` 等图形。实际绘制取决于控件用途。例如标有下拉箭头的按钮会读取 `icon.menu`，普通文字按钮只绘制其文字和主体。
+
 ## 2. 快速开始
 
 创建目录：
@@ -637,8 +653,8 @@ Style 的完整名称为 target.variant，例如 textButton.primary。布局绑�
 | comboBox | 主体一次；弹出菜单使用当前布局解析出的 popupMenu 样式 | text.primary、text.align、state.*、combo.popupOpen、combo.hasSelection | 无 |
 | textEditor | 主体一次 | text.primary、text.align、state.focused | 无 |
 | linearSlider | 每帧一次 | value.*、state.dragging | 无 |
-| rotarySlider | 每帧一次 | value.*、state.dragging | 无 |
-| progressBar | 每帧一次 | value.normalized、value.display | 无 |
+| rotarySlider | 每帧一次 | value.*、state.dragging、rotary.*（见 [EQ](EQ.md)） | 无 |
+| progressBar | 每帧一次 | value.normalized、value.display、progress.* | 无 |
 | scrollBar | 每个原生滚动条一次 | scroll.orientation、scroll.thumbStart、scroll.thumbSize、scroll.part、state.* | 无 |
 | popupMenu | 背景、item、separator 或 sectionHeader 各一次 | menu.part、menu.itemIndex、text.primary、text.secondary、text.align、icon.name、state.enabled、state.selected、state.hover | 无 |
 | tooltip | 每个原生 tooltip 一次 | text.primary、text.align | 无 |
@@ -696,7 +712,41 @@ Tooltip 的尺寸由字体与内边距决定，作为所属窗口内容的子组
 
 `scrollBar.thickness` 是布局级的逻辑像素度量，接受数值、token 引用和只依赖 token 的表达式，不读取控件 bounds、状态或显示器缩放 context。不同页面和断点可通过 `ancillaryStyles` 选择不同宽度，保证页面预留空间与所有原生滚动条使用相同值。
 
+### 7.4 宿主控件与弹层（应用 0.14.0）
+
+| 所属样式 | 可选槽位及目标 | 生效位置 |
+|---|---|---|
+| `channelMixer` | `view.stage` → textButton，`view.title`、`view.value` → label，`view.divider` → surface | 信号路径栏的阶段底板、标题、读数和分隔。栏本身由 `console.views` 的 surface 绘制 |
+| `channelMixer` | `view.icon`、`bank.channel`、`bank.mode` → textButton，`bank.label` → label，`bank.meter` → progressBar | 工具栏图标按钮、通道导航、显示方式、行标题与电平 |
+| `channelMixer` | `source.section`、`source.title`、`source.value` → label，`source.vinyl`、`source.tape`、`source.placeholder` → surface | 播放源分组、曲名、读数、两类设备和无图占位 |
+| `channelMixer` | `input.heading` → label，`input.object` → surface，`input.meter` → progressBar | 输入页标题、对象底板和归一化电平 |
+| `effectChain` | `editor.background` → surface | 插件编辑器的嵌入区域。独立编辑器窗口底色取 `colors.effects.editorBackground` |
+| `comboBox` | `editor.input` → textEditor | 可编辑的曲库集合、听音方案与效果链预设。外层组合框负责焦点反馈，输入框提供文字、选区与光标 |
+| `label` | `notice.thumb` → surface | `app.status` 的长消息滚动滑块。布局不透明度与临时淡入淡出相乘 |
+| `popupMenu` | `signal.source`、`signal.output`、`signal.neutral`、`signal.change`、`signal.unverified` → surface | Signal Path 两端的图形和三种状态标记。报告中的实际状态、建议和操作由播放器生成 |
+
+`metrics.effects.editorPadding` 控制效果架内插件编辑器四周的留白，默认 0，范围 0–48。`metrics.effects.editorAlignment` 在编辑器窄于可用宽度时指定水平位置，0 靠左、0.5 居中、1 靠右。可缩放的编辑器在扣除留白后协商尺寸。固定宽度的编辑器保留插件原始尺寸，过宽时横向滚动。浮窗标题栏和插件图形由系统和插件管理。
+
+原生输入期间，JUCE 负责输入法、选区、光标和密码遮蔽。编辑控件读取皮肤的字体、文字色、对齐、内边距及选区和光标样式。自绘文字图层仅用于静态内容，输入法候选窗遵循操作系统设置。
+
+`textButton` 可单独绑定 `icon.menu`、`icon.showSection`、`icon.hideSection`、`icon.sectionExpanded`、`icon.sectionCollapsed`，以及 `icon.showLeftInspector`、`icon.hideLeftInspector` 及对应的 Right、Bottom 方向。目标为 `surface`。折叠箭头占用左侧区域，菜单标记位于右侧，纯图标使用整个可用区域。带文字按钮用 `metrics.button.markWidth` 调整图标区域宽度。
+
+`musicSources` 的 `progress` 绑定 `progressBar`。圆形与线形进度都执行样式图层。`value.normalized` 为 0–1，`progress.circular` 和 `progress.indeterminate` 分别指示圆形和等待态。等待时 `progress.phase` 在每个周期从 0 增至小于 1。进度已知、周期为 0 或启用减少动态时相位为 0。`progress.reducedMotion` 可选择静态图形。参见[等待指示器](examples/CompleteThirdParty/components/sourceActivity.json)。
+
+| 配置项 | 缺省行为与范围 |
+|---|---|
+| `metrics.inspector.dockRatio` | 侧停靠宽度比例 0.319，范围 0.2–0.5，受检查器和混音区最小宽度约束 |
+| `metrics.inspector.autoDockRatio`、`metrics.inspector.autoDockGap` | autoDock 横向布局比例 0.45，范围 0.25–0.65。间隙 10，范围 0–32 |
+| `metrics.notice.thumbWidth`、`metrics.notice.thumbGap`、`metrics.notice.maxWidthRatio` | 宽 2、间隔 3、最长扩展到原宽的 4/3，比例范围 1–4 |
+| `metrics.metadata.scrollSpeed`、`durations.metadata.pause` | 溢出的播放信息以每秒 30 逻辑像素横移，停留 1400 毫秒。速度 0 停止横移 |
+| `durations.progress.cycle`、`durations.tooltip.delay` | 等待周期 1000 毫秒，提示延迟 600 毫秒 |
+| `durations.scrollBar.delay`、`durations.scrollBar.fade` | 滚动结束后等待 900 毫秒，淡出 220 毫秒 |
+| `fonts.signalPath`、`metrics.signalPath.*` | 字体、textSize、padding、rowHeight、iconSize、markerSize、focusRadius、focusWidth。尺寸受菜单 600 逻辑像素高度限制 |
+| `colors.signalPath.*` | text、muted、accent、neutral、connector、focus。入口标签已有 focused 变体或使用 `state.focused` 时，焦点由标签样式绘制 |
+
 ## 8. Render Definition
+
+应用 0.14.0 起，`rotarySlider` 可以在渲染文件根部声明布尔值 `ownsRotaryIndicator`。设为 `true` 时，图层接管控制台旋钮的刻度和指针。使用旧底板的皮肤省略该项即可保留宿主指示。具体语义与角度映射见[旋钮图层](EQ.md#旋钮图层)。版本检查覆盖当前包的图层、`controlStyle` 表达式、索引槽映射、基础行布局和各断点的槽位置。仅继承父包的现成渲染器沿用原有版本要求。
 
 ### 8.1 按钮示例
 
@@ -1338,7 +1388,7 @@ Settings 布局可声明 `settingsSections` 数组，至少包含 audio、plugin
 内置皮肤将本地目录管理归入 Sources 的 Folders 标签，使用既有目录配置与扫描任务。`musicSources` 的可选 `folders` slot 指向 `directoryList` renderer；省略时使用默认目录 renderer。添加、扫描、取消和移除操作沿用 Sources 的 action 样式与控件尺寸。旧 `music` 分类及 `settings.music.*` 组件仍供第三方布局使用。
 
 
-绑定 `effects.browser.open` 后，选择器关闭时保留该入口；展开时须提供 `effects.browser.close`、`effects.filter`、`effects.catalog`、`effects.add`。效果链与插件实例独立于选择器显隐；已打开的原生插件编辑器继续由插件宿主管理。
+绑定 `effects.browser.open` 后，选择器关闭时保留该入口。展开时提供 `effects.browser.close`、`effects.filter`、`effects.add`，并从 `effects.catalog` 与 `effects.browser.list` 中选择一个插件目录。效果链与原生插件编辑器的生命周期独立于选择器显隐。
 
 新增公开组件均使用既有 kind 与 renderer，状态可通过 `state.selected`、`state.enabled`、`state.focused` 等标准上下文绘制：
 
@@ -1452,7 +1502,7 @@ workspace.studio 与 workspace.listening 由应用保持互斥 selected 状态�
 
 应用启动时队列默认收起；通过队列入口显式展开后，跨页面保留该选择。进入 Now Playing 或切换工作区沿用当前开关状态。Library、Collection 与 Now Playing 复用同一个队列表格和播放计划；皮肤决定浮层、侧栏或上下布局。Default 皮肤将队列放在根 stack 中，通过锚点和 zIndex 覆盖正文，展开与收起不改变其他组件的尺寸和位置；容器声明 pointerEvents: "block" 防止空白区域点穿。点击队列按钮打开后，键盘焦点进入队列；再次点击按钮或由队列处理 Escape 时收起，队列中取得的键盘焦点回到开关按钮。当前编辑控件、状态提示及上层界面优先处理 Escape。内嵌队列继续遵循所在 flex 或 grid 的空间分配。随机播放的后续顺序来自已成功发布给音频引擎的计划，手动 Next 与自然换曲均遵循它。循环队列只展示有限的剩余前缀与一轮循环；当前条目通过 `row.playing` 标记。移除操作以队列条目为单位，当前播放条目固定；移动仅在可保留实际待播顺序的相邻非当前条目间启用。
 
-`queue.table` 与 `library.tracks` 使用相同的 table renderer target、slots 和最小尺寸，可设置 `presentation: "table"` 或 `presentation: "list"`。table 展示标题、位置和时长列；list 使用无表头的较高行，展示标题和时长。省略 presentation 等同于 `table`，行高、表头高度和列几何继续使用解析出的 Skin rowLayout。布局切换和窗口缩放保留表格中的用户列调整；组件从皮肤布局卸载时恢复宿主原始列宽、顺序、可见性、行高和表头高度。`queue.table` 的 presentation 选项自应用 `0.3.0` 起提供；新增 `library.*` 组件要求 `minAppVersion` 为 `0.7.0` 或更高。
+`queue.table` 与 `library.tracks` 共用 table renderer target、核心行槽和最小尺寸。曲库缩略图和弹层的专用槽见[表格指南](TABLES.md)，可设置 `presentation: "table"` 或 `presentation: "list"`。table 展示标题、位置和时长列；list 使用无表头的较高行，展示标题和时长。省略 presentation 等同于 `table`，行高、表头高度和列几何继续使用解析出的 Skin rowLayout。布局切换和窗口缩放保留表格中的用户列调整；组件从皮肤布局卸载时恢复宿主原始列宽、顺序、可见性、行高和表头高度。`queue.table` 的 presentation 选项自应用 `0.3.0` 起提供；新增 `library.*` 组件要求 `minAppVersion` 为 `0.7.0` 或更高。
 
 新组件沿用所属 kind 的目录最小尺寸：comboBox 为 60 × 28，textButton 为 28 × 28，label 为 0 × 16，table 为 180 × 100。建议焦点顺序为集合选择 100、导入 110、搜索 115、新建歌单 116、集合操作 117、曲目表格 120；同一入口内的其他交互组件须使用不同的正数。
 
@@ -1521,7 +1571,7 @@ Online 的歌曲表格显示页内序号、歌名、歌手、专辑与时长。�
 | nowPlaying.metadata | label | 可选 | 当前曲目来源或状态 |
 | nowPlaying.artist | label | 可选；0.10.0 起 | 当前曲目艺术家 |
 
-artwork renderer 可装饰 frame、background 和 overlay，但实际封面内容由组件提供，皮肤不能替换当前曲目的业务数据。`presentation: "contain"` 保留完整图片，`presentation: "cover"` 填满目标矩形并允许裁切。绘制顺序固定为 frame.background、可选封面氛围、artwork renderer、实际图片、frame.overlay；overlay 只负责图片之上的描边或装饰，不会反向裁切已经绘制的图片。
+artwork renderer 可装饰 frame、background 和 overlay，但实际封面内容由组件提供，皮肤不能替换当前曲目的业务数据。`presentation: "contain"` 保留完整图片，`presentation: "cover"` 填满目标矩形并允许裁切。先绘制 frame.background 与可选氛围，最后绘制 frame.overlay。平面封面的主体依次绘制 artwork renderer 和实际图片。立体封套、黑胶与磁带机使用各自的[设备场景和材质槽](ARTWORK.md)。
 
 应用分别保存 Cover、Vinyl、Tape Machine 的 2D / 3D 选择，并为后两种设备分别保存 Show Cover 开关。Tape Machine 在面板中显示当前封面、曲名、艺术家和时间。单击封面可在机身缩略图和独立大封套之间切换。2D 使用正面图形，3D 使用带透视和材质的封套或设备。实体光影由离线素材提供。播放位置驱动唱臂、唱片与磁带卷盘，暂停、隐藏与系统减少动态效果时停止持续旋转。曲库缩略图和歌词配图始终使用原封面。菜单 `artwork.actions` 继承当前布局的 popupMenu 样式。
 
@@ -1603,9 +1653,9 @@ artwork renderer 还可声明一个顶层 `roundedRect` layer，ID 为 `image-am
 
 `line.text` 与已声明的辅助文字 slot 的字体测量使用其根层 ID 为 `label` 的 Text layer（缺失时报告 `RENDER004`）；该 layer 的 frame 定义文本宽度，字号不会因长文本而缩小。正文样式宜使用 `maxLines: 32`、`overflow: "clip"`，单行呈现宜使用 `maxLines: 1`、`overflow: "ellipsis"`。正文组件使用应用计算的行 bounds 绘制每个 slot，皮肤决定字体、颜色、对齐与状态；空态 slot 接收整个内容区域，可自行安排标题和说明的 frame。
 
-主体和 slots 均可访问 `lyrics.synced`、`lyrics.following`、`lyrics.hasText`（boolean），以及 `lyrics.presentation`（`document` / `line` / `desktop`）。桌面窗口使用 Foundation 提供的 `lyrics.desktop` 样式，按可用高度优先显示当前原文，长句随播放位置横移。`lyrics.showTranslation` 与 `lyrics.showRomanization` 表示两类辅助文字的显示偏好。行 slot 提供 `line.index`、`line.timeSeconds`（number），`line.active`、`line.past`、`line.synced`（boolean），以及 `line.role`（`original` / `romanization` / `translation`）。主体与空态中的 line.index 为 -1、timeSeconds 为 0、active/past/synced 为 false，role 为 original。
+主体和 slots 均可访问 `lyrics.synced`、`lyrics.following`、`lyrics.hasText`（boolean），以及 `lyrics.presentation`（`document` / `line` / `desktop`）。桌面窗口从当前皮肤的 `lyrics.desktop` 读取可选的 `desktop.content` 映射，省略时沿用 `lyrics.desktop`，按可用高度优先显示当前原文，长句随播放位置横移。`lyrics.showTranslation` 与 `lyrics.showRomanization` 表示两类辅助文字的显示偏好。行 slot 提供 `line.index`、`line.timeSeconds`（number），`line.active`、`line.past`、`line.synced`（boolean），以及 `line.role`（`original` / `romanization` / `translation`）。主体与空态中的 line.index 为 -1、timeSeconds 为 0、active/past/synced 为 false，role 为 original。
 
-同步歌词按原文、读音、译文排列在同一个时间组内。可选的 `line.romanization`、`line.translation` label slot 分别绘制读音与译文；省略时沿用 `line.text`。各 slot 的 `text.primary` 始终是当前段的完整文本，`line.index` 和 `line.timeSeconds` 仍指向同一组。组内间距取 `controlStyle.lineGap` 的四分之一，组间使用完整 lineGap；每一段独立换行，并预留普通与 selected 样式中的较大高度。原文为空的辅助时间组按实际内容显示。混合流中的无轴原文，以及没有时间轴的完整辅助文本，在同步正文之后分段呈现，line.synced 为 false、timeSeconds 为 0，支持阅读与显示开关。
+同步歌词按原文、读音、译文排列在同一个时间组内。可选的 `line.romanization`、`line.translation` label slot 分别绘制读音与译文；省略时沿用 `line.text`。各 slot 的 `text.primary` 始终是当前段的完整文本，`line.index` 和 `line.timeSeconds` 仍指向同一组。组内间距取 `controlStyle.lineGap` 乘 `metrics.lyrics.annotationGapRatio`（默认 0.25），组间使用完整 lineGap；每一段独立换行，并预留普通与 selected 样式中的较大高度。原文为空的辅助时间组按实际内容显示。混合流中的无轴原文，以及没有时间轴的完整辅助文本，在同步正文之后分段呈现，line.synced 为 false、timeSeconds 为 0，支持阅读与显示开关。
 
 行的 `state.selected` 表示当前播放组，hover 表示可跳转的鼠标指向组，focused 表示键盘浏览组；尚未浏览时对应当前播放组或首组。同组各段同时高亮，并使用同一跳转时间；键盘焦点只赋给首个可见段，避免多重焦点标记。正文焦点由行文字呈现，空态由 `empty.title` 呈现。主体不绘制焦点框或整块背景高亮，文字字形度量在获得焦点时保持稳定。
 
@@ -1680,7 +1730,8 @@ transport.seek 仅允许 linearHorizontal。皮肤不能改变值域或步进。
 | effects.formatFilter | comboBox | 可选 | 按 AU/VST3 格式筛选，0.6.0 起 |
 | effects.scope | comboBox | 可选 | 为新增效果器选择完整总线、单声道或声道对；0.4.0 起 |
 | effects.scopeLabel | label | 可选 | 效果器作用范围标题；0.4.0 起 |
-| effects.catalog | comboBox | Effects 必需 | 可插入插件目录 |
+| effects.catalog | comboBox | Effects 与 effects.browser.list 二选一 | 可插入插件目录 |
+| effects.browser.list | pluginList | Effects 与 effects.catalog 二选一 | 列表式插件目录，支持可选的 `popover` 呈现 |
 | effects.add | textButton | Effects 必需 | 插入所选插件 |
 | effects.clearTails | textButton | 可选 | 清除所有已加载插件的尾音与宿主延迟缓冲，保留参数、作用声道和单插件旁路状态；0.6.1 起 |
 | effects.bypassAll | textButton | 可选 | 切换所有活动通道的插入效果旁路，保留各通道 EQ、发送、推子、静音、独奏与房间校准；0.6.1 起 |
@@ -1723,7 +1774,7 @@ Studio 的全局工具栏在四个视图中保持可见。按顺序放置 `conso
 
 内置布局在标签行下方用一个 `row` 依次放置 `console.mixer` 和 `console.inspector`，间距为 8 px。调音台设置 `grow: 1`，检查器设置 `presentation: "rightDock"`、`shrink: 0` 并使用自动宽度。按工具栏、标签行、调音台、检查器的顺序分配 `focusOrder`。只读标题跳过键盘焦点。
 
-`rightDock` 将通道检查器固定在右侧，自动宽度取可用宽度的 31.9%，限制在 340–456 px。收起时仅保留 36 px 的展开入口。队列或插件选择器打开后，若剩余宽度小于 700 px，检查器暂时收起，抽屉关闭后恢复。声道数变化时，通道条在固定的 Master 左侧横向滚动。完整示例见 `layouts/studio.json` 与 `layouts/immersive.json`。
+`rightDock` 将通道检查器固定在右侧，自动宽度取可用宽度的 31.9%，限制在 340–456 px。收起时仅保留 36 px 的展开入口。布局为抽屉预留空间后，若剩余宽度小于 700 px，检查器暂时收起，抽屉关闭后恢复。浮层选择器覆盖内容区，调音台和检查器保留原有宽度。声道数变化时，通道条在固定的 Master 左侧横向滚动。完整示例见 `layouts/studio.json` 与 `layouts/immersive.json`。
 
 检查器的 Channel 页按信号顺序排列 Pre、Inserts 和 EQ，各模块独立折叠。点击插件名可调整前四个可自动化的控制参数。Rack 页允许同时展开多个插件，列表可单独滚动。插件参数、编辑器实例和焦点由应用管理。
 
@@ -1764,7 +1815,7 @@ Input 页在对象解码时按 Channels、Bed、Objects 的顺序显示三个带
 
 Studio B 的四个标签按 **Source / Input / Spatial / Mixer** 排列。标签按可用宽度分配空间。`text.primary` 为应用提供的名称，`state.selected` 标记当前视图。Source 选择音轨、解码方式和播放速度，Input 展示混音前的源电平，Spatial 展开声场和参数，Mixer 提供轨道与 Master。`console.inspector` 随 Mixer 一起显示。
 
-Spatial 沿用调音台配色。侧栏标题使用 `strip.name`，分组标题和旋钮说明使用 `inspector.label`。场景标签沿用 `master.speakers` 的字体，角度和峰值读数分别使用 `strip.gain` 和 `strip.peak`。侧栏的模式选择使用 `master.speakers`，操作按钮使用 `strip.action`。
+Spatial 的可选样式见[声场与检查器](SPATIAL.md)。省略时沿用调音台配色。侧栏标题使用 `strip.name`，分组标题和旋钮说明使用 `inspector.label`。场景标签沿用 `master.speakers` 的字体，角度和峰值读数分别使用 `strip.gain` 和 `strip.peak`。侧栏的模式选择使用 `master.speakers`，操作按钮使用 `strip.action`。
 
 播放对象音频时，Spatial 的三个观察模式显示在声场上方。Scene、Monitor、Placement 复用 `view.tab`，回退样式为 `master.speakers`。侧栏开关使用紧凑图标按钮，回退样式为 `strip.action`。
 
@@ -1776,11 +1827,12 @@ Spatial 沿用调音台配色。侧栏标题使用 `strip.name`，分组标题�
 | `strip.action` | 4 | 收起或恢复右侧参数栏，声场在工作区内自动缩放 |
 | `master.objects` | 5 | 查看对象列表和逐对象编辑 |
 | `view.tab` | 6 | Physical speakers 分配声卡端口与房间摆位，Virtual speakers 设置耳机模拟音箱和声道分配 |
+| `view.tab` | 7 | Monitor，打开监听设置 |
 | `master.resetView` | Home | 复位视角 |
 
 Upmixer 根据源与目标声道显示相应旋钮，复用 `inspector.knob`、`inspector.field` 和 `inspector.label`。Master mix 折叠时保留电平入口。
 
-在场景中拖动或按方向键旋转视角，滚轮缩放，双击复位。Esc 先恢复收起的参数栏，再退出对象或扬声器编辑，最后返回上一次选中的视图。位置、轨迹和播放时间由应用提供，皮肤负责按钮样式。视图切换与视角调整只影响显示。旧版样式槽 `master.expand` 和 `master.closeView` 保留解析兼容性。
+在场景中拖动或按方向键旋转视角，滚轮缩放，双击复位。Esc 先恢复收起的参数栏，再退出对象或扬声器编辑，最后返回上一次选中的视图。位置、轨迹和播放时间由应用提供，皮肤负责按钮样式。视图切换与视角调整只影响显示。旧版 `master.expand` 和 `master.closeView` 仅保留解析兼容性。
 
 effects.chain 内部动态槽使用固定 style slots：
 
@@ -1849,7 +1901,9 @@ outputStage 提供：
 
 `output.mixer` 使用 `channelMixer` target，要求应用 `0.5.0` 或更高；`channelMap` 用于设备声道映射，旧 channelMap 组件只读，routing 组件可编辑。Mixer 最小尺寸为 180 × 100，建议至少 300 × 240。它与 `output.stage` 可放在同一个 stack 内，应用根据 `output.mode` 切换可见性，布局尺寸保持不变。Mixer 按实际扬声器顺序显示可滚动行，按行依次遍历 gain、mute、solo；焦点顺序由宿主提供。各行的 slots：
 
-应用 `0.10.0` 起，`channelMixer.controlStyle` 可声明 `minItemWidth` 和 `itemGap`，使声道按实际扬声器顺序从左至右、从上至下排列为网格。列数由可用宽度、最小单元宽度和列间距决定；垂直间距继续使用 `rowLayout.rowGap`。未声明时沿用 `target.default` 的 controlStyle；默认 renderer 也未声明时保持单列，兼容已有皮肤。`rowLayout` 的宽度和断点作用于单个声道单元，绘制与原生 gain、mute、solo 使用相同矩形；皮肤应确保最窄单元仍满足交互控件的目录尺寸。超出高度时纵向滚动，键盘焦点自动带入可见区。此排列只改变视觉呈现，不改变音频总线、路由和焦点中的扬声器顺序。错误沿用 `SCHEMA004`（controlStyle 必需字段缺失）、`RENDER004`（范围或几何无效）、`RENDER005` / `RENDER006`（context / token 类型错误）。当 \`rowLayout.slots\` 为 \`row.editStrip\` 提供几何时，Mixer 呈现单排竖直通道条。每条按逻辑扬声器顺序排列，宽度与间隔由 \`minItemWidth\` 和 \`itemGap\` 控制。超出窗口宽度时横向滚动，焦点进入时带入可见区。未提供该槽位的 renderer 沿用原有排列方式。完整第三方示例同时提供通道条和兼容排列。
+应用 `0.10.0` 起，`channelMixer.controlStyle` 可声明 `minItemWidth` 和 `itemGap`，使声道按扬声器顺序从左至右、从上至下排列为网格。列数由可用宽度、最小单元宽度和列间距决定，垂直间距使用 `rowLayout.rowGap`。省略 `controlStyle` 时沿用 `target.default` 的设置，默认 renderer 也省略时保持单列。`rowLayout` 的宽度和断点作用于单个声道单元，绘制与原生 gain、mute、solo 使用相同矩形。最窄单元须满足交互控件的目录尺寸。内容超出高度时纵向滚动，键盘焦点自动带入可见区。音频总线、路由和焦点保留原有扬声器顺序。错误沿用 `SCHEMA004`（controlStyle 必需字段缺失）、`RENDER004`（范围或几何无效）、`RENDER005` / `RENDER006`（context / token 类型错误）。
+
+应用 `0.14.0` 起，`channelMixer` 支持 `row.meter`、`row.editStrip`、`panel.heading`、`panel.strip` 和 `panel.closeStrip`。组件索引、`rowLayout.slots` 或行布局断点中声明这些槽位时，`minAppVersion` 至少为 `0.14.0`。为 `row.editStrip` 提供位置和尺寸后，Mixer 呈现单排竖直通道条。每条按扬声器顺序排列，宽度与间隔由 `minItemWidth` 和 `itemGap` 控制。超出窗口宽度时横向滚动，焦点进入时带入可见区。完整第三方示例同时提供通道条和兼容排列。
 
 - `row.surface` → surface：行分割线与背景。
 - `row.source` → label：L、R、C、LFE 等扬声器简称。
@@ -1859,6 +1913,7 @@ outputStage 提供：
 - `row.mute` / `row.solo` → toggleButton，`state.selected` 表示是否启用。`text.primary` 分别为 M / S，应用提供完整可访问性名称和提示。
 - `row.meter` → progressBar，`value.normalized` 对应 −60 到 0 dBFS 的实际输出样本峰值，`value.display` 提供原始读数文本。该槽位无焦点。
 - `row.editStrip` → textButton，打开本声道的 Channel Strip。焦点按 gain、mute、solo、editStrip 移动。
+- `panel.heading` → label，绘制通道详情标题。
 - `panel.strip` → outputCalibration，`panel.closeStrip` → textButton。两者通过组件索引绑定样式，宿主负责详情区域的尺寸和位置。宽布局把详情放在声道条旁边，窄布局用同一区域放大详情。
 
 实时输入通过 `settings.audio.input` 选择，`settings.audio.inputToggle` 与播放键控制启停。切回曲库恢复原歌曲、进度和播放意图。来源选择仅存在于当前会话，启动应用保持曲库模式。实时输入期间本地上一首、下一首、定位和文件歌词操作停用；`transport.time` 显示 Live input，split 呈现的 `elapsed` 为 Live、`total` 为空。输入控件为可选扩展，既有皮肤保持兼容。输入选择器沿用 comboBox 的标准 context 与 60 × 28 最小尺寸；启停按钮沿用 textButton 的标准 context 与 28px 最小高度；标签最小高度 16px。焦点顺序为来源、启停、输出设备。
@@ -1980,15 +2035,20 @@ Studio 可将 `effects.chain` 和插件添加控件与 Mixer 放在同一个工�
 
 测试信号为 Pink noise 或 Sine tone，默认电平 -30 dBFS，可设置 -60 至 -12 dBFS；正弦频率范围为 20 至 20000 Hz。选择 LFE 时默认 60 Hz 正弦，其余扬声器默认粉红噪声。Start test / Stop test 显式控制开始和停止，状态文字始终标明测试或待测扬声器。测试信号经过 Channel Strip 后限制在 0 dBFS 样本峰值以内。切换扬声器或离开校准界面停止测试；测试信号不保存到预设。
 
+在组件索引、`rowLayout.slots` 或行布局断点中声明任一 `calibration.eq*` 槽位、`calibration.trimDial` 或 `calibration.delayDial`，须设置 `minAppVersion` 至少为 `0.14.0`。旧版皮肤可沿用原有的声道选择、增益、延时、极性和测试信号布局。
+
 | Slot | Target | 内容 |
 |---|---|---|
 | calibration.channelLabel / calibration.channel | label / comboBox | 扬声器标题与选择器 |
 | calibration.trimLabel / calibration.trim | label / textEditor | Trim (dB) 与增益数值 |
 | calibration.delayLabel / calibration.delay | label / textEditor | Delay (ms) 与延时数值 |
 | calibration.polarity | textButton | 正常/反相，state.selected 表示反相 |
-| calibration.eqResponse | surface | 所选扬声器的 EQ 响应曲线，无焦点 |
+| calibration.eqResponse | surface | 所选扬声器的 EQ 响应图底板，可聚焦 |
 | calibration.eqBandLabel / calibration.eqBand | label / comboBox | 参数均衡标题与五段选择器 |
-| calibration.eqBypass | textButton | 当前扬声器的 EQ 旁通，state.selected 表示旁通 |
+| calibration.eqBypass | textButton | 所选频段的旁通，state.selected 表示旁通 |
+| calibration.eqMasterBypass / calibration.eqType | textButton | 整组 EQ 旁通与滤波类型菜单 |
+| calibration.trimDial / calibration.delayDial | rotarySlider | 增益和延时旋钮 |
+| calibration.eqFrequencyDial / calibration.eqGainDial / calibration.eqQDial | rotarySlider | 频率、增益和 Q 旋钮 |
 | calibration.eqFrequencyLabel / calibration.eqFrequency | label / textEditor | Frequency (Hz) 与所选频段的频率 |
 | calibration.eqGainLabel / calibration.eqGain | label / textEditor | Gain (dB) 与所选频段的增益 |
 | calibration.eqQLabel / calibration.eqQ | label / textEditor | Q 与所选频段的 Q 值 |
@@ -1998,7 +2058,7 @@ Studio 可将 `effects.chain` 和插件添加控件与 Mixer 放在同一个工�
 | calibration.startStop | textButton | 开始或停止测试 |
 | calibration.status | label | 当前扬声器、运行状态或可恢复错误；建议支持两行文字 |
 
-原有槽位为必需槽位，均衡槽位可选。缺少必需槽位、交互框过小或越出内容边界时报告 `RENDER004`。包含均衡控件的皮肤应提供整组交互槽位。响应曲线可独立省略。旧皮肤缺少完整均衡槽位时，Channel Strip 设置页采用 Foundation 布局。默认焦点顺序为 channel、trim、delay、polarity、eqBand、eqBypass、eqFrequency、eqGain、eqQ、signal、level、frequency、startStop，每个焦点由对应槽位的 renderer 绘制一次。
+原有槽位为必需槽位，均衡槽位可选。缺少必需槽位、交互框过小或越出内容边界时报告 `RENDER004`。包含均衡控件的皮肤应提供整组交互槽位。响应曲线可独立省略。旧皮肤缺少完整均衡槽位时，Channel Strip 设置页采用 Foundation 布局。新增按钮、旋钮的位置、最小尺寸和缺省分配规则见[校准布局](EQ.md)。每个焦点由对应槽位的 renderer 绘制一次。
 
 ### 10.9 Label 语义对齐
 
@@ -2056,7 +2116,13 @@ Studio 可将 `effects.chain` 和插件添加控件与 Mixer 放在同一个工�
 `effects.chain` 支持可选的 `presentation: "rack"`（应用 0.12.0 起）。该呈现将“添加效果”放在最后一个插件之后，与机架内容一起滚动。展开插件时，`slot.surface` 的绘制范围延伸至编辑器底部，形成连续的机架外壳；标题与操作控件仍使用行布局尺寸。对应 effectChain renderer 的 `rowLayout.slots["chain.add"]` 指定按钮尺寸及其相对末行底部的间距，推荐 `x: 0, y: 14, width: bounds.width, height: 34`；`chain.add` slot 使用 textButton renderer，提供 `chain.slotCount` 及标准按钮 context。它的高度独立于插件行高，横向范围位于机架内容宽度内；`slot.*` context 只用于各插件行。按钮的可访问性名称和点击行为由应用拥有，键盘顺序位于各插件行之后，获得焦点时自动滚动到可见区域。开启此呈现后，布局需提供效果选择器与 `effects.browser.close`，可省略独立的 `effects.browser.open`。省略呈现的既有皮肤继续使用原有独立按钮。
 
 
-应用 0.12.0 起提供 `effects.browser.list`（pluginList）。它复用 `settings.plugins.knownList` 的行 slots 和 plugin.* context，增加 `state.selected` 及选中行的 `state.focused`。建议最小尺寸 180 × 100，焦点顺序为搜索、列表、声道选择、添加。上下方向键选择项目，Return 或双击添加；过滤后保留仍可见的选择，否则选择首项。加载插件时添加操作禁用。列表与 `effects.catalog` 互为选择器，Effects 页面可使用任意一个；已有 comboBox 绑定保持有效。完整示例在 Effects 页面演示列表，在 Studio 保留 comboBox。控件沿用 pluginList、COMPONENT004 和 LAYOUT011 等现有约束与错误码。
+应用 0.12.0 起提供 `effects.browser.list`（`pluginList`）。它复用 `settings.plugins.knownList` 的行槽位和 `plugin.*` 上下文，增加 `state.selected` 及选中行的 `state.focused`。建议最小尺寸 180 × 100，焦点顺序为搜索、列表、声道选择、添加。上下方向键选择项目，Return 添加，Shift+Return 连续添加。过滤后保留仍可见的选择，否则选择首项。加载期间禁用添加操作。
+
+**列表与浮层**　省略 `presentation` 时，列表留在布局指定的位置，单击选中、双击添加。使用 `presentation: "popover"` 时，清单的 `minAppVersion` 至少为 `"0.14.0"`。浮层单击添加，Shift+单击连续添加，替换操作完成后自动关闭。按 Esc、点击关闭按钮或点击浮层外部均可关闭。
+
+在 `stack` 中为选择器设置独立容器，使用 `visibleWhen: "view.effectsBrowserOpen"` 和 `pointerEvents: "block"`。列表最近的阻挡容器决定浮层边界，`effects.filter`、`effects.browser.close` 和 `effects.add` 要在同一容器中可见。使用厂商、类型、格式和声道筛选时，也应放在该容器内。将调音台为播放队列预留的列单独绑定到 `view.queueOpen`。
+
+皮肤定义浮层尺寸、内部排版和预览位置。运行时以触发按钮左下角为起点，右侧空间不足时对齐按钮右边缘，下方放不下且上方有足够空间时向上展开，最后限制在窗口内。`metrics.effectPopover.gap` 和 `metrics.effectPopover.windowInset` 分别设置按钮间距与窗口留边，缺省为 5 和 8 逻辑像素，取值限制为 0–48。窗口较小时优先保留面板尺寸。完整示例的 Studio 和 Immersive 使用浮层，Effects 保留固定列表。
 
 `output.title` 为可选 label，提供应用拥有的 Output 标题。它使用标准 label context 与 16px 最小高度，无键盘焦点。`settings.appearance.modeLabel` 同样为只读标签；`settings.appearance.mode` 使用标准 comboBox context，最小尺寸 60 × 28，位于皮肤包列表之前。`view.darkAppearance` 始终反映解析后的实际明暗状态，系统外观变化仅在选择“跟随系统”时生效。工具栏的 `player.appearance` 将当前外观切换为显式亮色或暗色。
 
@@ -2107,7 +2173,7 @@ app.status
 
 Settings 最终布局必须包含前一节标记为“是”的全部组件。
 
-Effects 最终布局必须包含：
+Effects 最终布局包含以下组件，`effects.catalog` 可由 `effects.browser.list` 替代。可折叠选择器的输入和操作控件在展开时可见。
 
 ~~~text
 effects.filter
@@ -2408,7 +2474,7 @@ Skin API 1 不允许在同一布局中重复同一个 Component ID。应将唯�
 
 hover、pressed、selected、focused、disabled 和 value 使用 computed transition：旧状态已计算属性是起点，新状态已计算属性是终点。动画尚未完成时再次变化，以当前屏幕上的插值结果为新起点。
 
-workspaceEnter 在某个布局入口成为当前 route 后触发一次；previewEnter 在新的 Preview Skin Session 安装后触发一次。两个入口触发器必须提供 from patch：
+切入页面时每个渲染实例首次绘制触发一次 workspaceEnter。预览会话首个页面还会触发 previewEnter。两者同时发生时独立属性并行动画，重合属性由 previewEnter 控制。缩放和重绘保留进度。详见[动效](MOTION.md)。两个触发器均需提供 from patch。
 
 ~~~json
 {
@@ -2507,6 +2573,8 @@ minAppVersion 高于当前播放器时拒绝导入。皮肤不应根据 app vers
 
 ## 18. 导入、预览和失败行为
 
+某页回退到 Foundation 时，Settings → Appearance → Skin actions → Page fallbacks 列出实际应用过的回退页面和原因。使用 Copy page details 可复制诊断。每个页面和子页保留最近一次回退原因，切换皮肤会话时清空。仅用于试算尺寸的布局请求保持现有记录。
+
 导入阶段：
 
 1. Capture immutable private snapshot
@@ -2574,6 +2642,10 @@ Suggestion: add one visible component node with component "library.add".
 ## 20. Skin Tool
 
 布局与截图预览支持 `--listening-view deck|artwork|lyrics|visualizer`、`--artwork-style cover|vinyl|tapeMachine`、`--settings-section audio|calibration|loudness|music|plugins|appearance|sources|playback|lyrics|menuBar|shortcuts|about`、`--effects-browser-open`、`--inspector-collapsed`、`--inspector-side`（预览少量通道的停靠布局）、`--mini-expanded`、`--fullscreen`、`--controls-hidden` 、`--dark-appearance` 和 `--live-input`。既有 `--queue-open` 与 `--lyrics-open` 保持独立。immersive 预览自动设置全屏状态。
+
+`snapshot --explain` 在生成 PNG 的同时向标准输出写入 JSON。预览使用合成数据和声明式图层，标记为 `preview = declarative`、`data = synthetic` 和 `nativeControls = false`。`draws` 按绘制顺序列出节点、组件或槽、请求的样式、实际 renderer、来源皮肤、边界与状态。`resolution` 的 `explicit` 表示命中指定样式，`targetDefault` 表示省略样式，`unavailable` 表示请求不可用。`runtimeAlternatives` 标出需在运行时切换的互斥控件。原生子控件、焦点和输入行为需在应用内验收。
+
+    ./build/MoonwakeSkinTool snapshot docs/skin-api/examples/CompleteThirdParty --workspace studio --size 1240x800 --output studio.png --explain
 
 `--artwork-style` 为 `layout` 与 `snapshot` 设置 `view.artworkStyle`，默认值为 `cover`。搭配 `--listening-view artwork` 可预览对应的 Artwork 页面，`tapeMachine` 选择 Tape Machine 的布局状态。
 
@@ -2676,7 +2748,7 @@ Suggestion: add one visible component node with component "library.add".
 
 ### 智能歌单编辑器
 
-`library.smartPlaylistEditor` 的 kind 和 renderer target 为 `smartPlaylistEditor`；`library.smartPlaylistRules` 为 `smartPlaylistRuleList`。两者由应用在智能歌单操作中创建，不要求在页面布局内常驻。当前页面通过 `ancillaryStyles.smartPlaylistEditor` 选择编辑器样式，例如 `smartPlaylistEditor.studio` 或 `smartPlaylistEditor.listening`；未声明时使用 `smartPlaylistEditor.default`。编辑器中 ComboBox 的菜单仍使用页面的 `popupMenu` 样式。Foundation 提供三个新增 target 的完整默认实现。
+`library.smartPlaylistEditor` 的 kind 和 renderer target 为 `smartPlaylistEditor`；`library.smartPlaylistRules` 为 `smartPlaylistRuleList`。两者仅由应用在智能歌单操作中创建。Layout Schema 的 `x-runtimeComponents` 列出此类 ID 和配置入口。将它们放进布局会触发 `LAYOUT020`。当前页面通过 `ancillaryStyles.smartPlaylistEditor` 选择编辑器样式，例如 `smartPlaylistEditor.studio` 或 `smartPlaylistEditor.listening`；未声明时使用 `smartPlaylistEditor.default`。编辑器中 ComboBox 的菜单仍使用页面的 `popupMenu` 样式。Foundation 提供三个新增 target 的完整默认实现。
 
 编辑器覆盖宿主窗口；renderer layers 绘制遮罩和面板。其 `rowLayout` 接收宿主窗口尺寸；将 `rowHeight` 设为 `container.height` 时，slots 的 `bounds` 与宿主窗口边界相同。面板尺寸、位置和各控件几何完全由该 renderer 定义。推荐编辑区为 840 × 530 并在视口缩小时收缩；组件目录最小尺寸为 560 × 360，推荐尺寸为 760 × 480。
 
@@ -2761,6 +2833,8 @@ Audio 的输出设备选择适用于全部来源和播放路径。设备配置�
 `musicSources` 的 Cache 页提供可选 renderer slot：`cache.mode`、`cache.preload`（comboBox，回退到 `selector`）和 `cache.status`（label，回退到 `status`）。内部组件 ID 分别为 `musicSources.cacheMode`、`musicSources.preloadCount`、`musicSources.preloadStatus`，由面板布局管理。下拉框最小交互高度 32，宽度沿用字段网格；焦点顺序为缓存策略、预加载数量、缓存容量、刷新、清理。可绑定状态与 comboBox/label 公共状态一致，业务选项和状态文本由应用提供。
 
 0.13 的 Sources 复合组件支持可选的 `heading`、`section`（label）、`navigation`、`action.primary`、`action.secondary`（textButton）及 `notice`（textEditor）。正常尺寸以 navigation 绘制 WebDAV、Extensions 与 Cache 三个互斥按钮，应用提供选中状态。紧凑尺寸或未提供 navigation 的皮肤使用 selector。heading、section 回退到 field.label，操作回退到 action，允许选取和复制更新说明的只读 notice 回退到 field.editor。
+
+应用 `0.13.0` 支持 `onlineCatalog` 的 `provider`、`query`、`action`、`action.icon`、`action.primary`、`action.secondary`、`heading`、`results` 和 `status`。在组件索引中声明 `query.integrated`、`toolbar.title`、`play.primary`、`entity.heading`、`view.tab`、`section.link` 或 `album.grid` 时，`minAppVersion` 至少为 `0.14.0`。这项要求同样适用于只提供 `library.online.panel` 的布局。
 
 `onlineCatalog` 的可选 `heading`（label）用于空目录页标题和目录返回的歌单名称，省略时回退到 `status`。歌单标题与加载、数量及错误信息分别排版。操作按钮统一使用 `action.icon`（textButton）。仅提供文字操作样式的皮肤可用 `action.primary` 与 `action.secondary` 表达层级，两者均可回退到 `action`。应用提供按钮名称和提示。综合搜索的艺人、专辑和歌曲标题使用 `section.link`（textButton），点击可打开对应分组。播放全部使用 `play.primary`（textButton）。
 
@@ -2883,7 +2957,7 @@ Default 的 Artwork 与 Lyrics 页面使用封面生成的氛围图铺满窗口�
 
 ### 桌面聆听入口
 
-macOS 的 View 菜单提供桌面歌词、解锁与分析视图；Playback 菜单提供播放操作与当前歌曲视频，Help 菜单提供更新检查。持久化配置集中在应用 Settings。桌面歌词使用独立 `lyrics.desktop` renderer 和共享歌词文档；窗口尺寸、显示行数、字体与透明度属于显示偏好。歌词选项与 mini 播放器选项提供对应入口。菜单栏和全局快捷键在应用 Settings 的 Appearance → Menu Bar、Shortcuts 分区配置，使用当前皮肤控件。
+macOS 的 View 菜单提供桌面歌词、解锁与分析视图；Playback 菜单提供播放操作与当前歌曲视频，Help 菜单提供更新检查。持久化配置集中在应用 Settings。桌面歌词使用独立 `lyrics.desktop` 样式、可选的 `desktop.content` 和共享歌词文档；窗口尺寸、显示行数、字体与透明度属于显示偏好。歌词选项与 mini 播放器选项提供对应入口。菜单栏和全局快捷键在应用 Settings 的 Appearance → Menu Bar、Shortcuts 分区配置，使用当前皮肤控件。
 
 ### 日常聆听设置分区
 
@@ -2981,6 +3055,6 @@ macOS 的 View 菜单提供桌面歌词、解锁与分析视图；Playback 菜�
 
 `library.overview.history` 与 `library.search.history` 使用现有本地历史；在线目录内部 `online.history` 使用在线历史，恢复来源、目录提供方、查询与搜索分组。历史菜单提供单项删除、清空及记录开关。`online.changeSearch` 仅在当前搜索成功且结果为空时出现，点击后聚焦并选择查询；加载及失败状态沿用状态栏和重试操作。两者复用 `onlineCatalog` 的 `action.icon`、`action.secondary` 与 `action` slots，内部焦点依次经过查询、历史、搜索和结果区。
 
-`settings.desktop.font` 与主歌词设置复用同一编辑器，偏好独立保存。字体、绝对 pt 字号、绝对 pt 行间距、Follow Skin、翻译与读音开关采用相同的排列、保存行为和预览。默认布局依次提供恢复按钮，字体、字号与行距一行，翻译与读音一行，以及整行预览。桌面窗口的显示、置顶、位置锁定、鼠标穿透、透明度和可见行数放在共用编辑器之后，作用于桌面窗口；重置外观保留这些配置与注释开关。可选 slots 为 `font.search: textEditor`、`font.list: table`；省略时使用所在皮肤的同类通用 renderer。`settings.desktop.preview` 与主歌词预览使用相同的文档 renderer，提供可选 label slots：`line.text`、`line.translation`、`line.romanization`、`empty.title`、`empty.detail`。预览响应字体、字号、间距与注释开关，支持滚轮和键盘浏览，定位播放始终关闭。该控件声明唯一正数 `focusOrder`，键盘浏览入口位于注释开关之后。桌面窗口使用 `lyrics.desktop` 与透明背景。
+`settings.desktop.font` 与主歌词设置复用同一编辑器，偏好独立保存。字体、绝对 pt 字号、绝对 pt 行间距、Follow Skin、翻译与读音开关采用相同的排列、保存行为和预览。默认布局依次提供恢复按钮，字体、字号与行距一行，翻译与读音一行，以及整行预览。桌面窗口的显示、置顶、位置锁定、鼠标穿透、透明度和可见行数放在共用编辑器之后，作用于桌面窗口；重置外观保留这些配置与注释开关。可选 slots 为 `font.search: textEditor`、`font.list: table`；省略时使用所在皮肤的同类通用 renderer。`settings.desktop.preview` 与主歌词预览使用相同的文档 renderer，提供可选 label slots：`line.text`、`line.translation`、`line.romanization`、`empty.title`、`empty.detail`。预览响应字体、字号、间距与注释开关，支持滚轮和键盘浏览，定位播放始终关闭。该控件声明唯一正数 `focusOrder`，键盘浏览入口位于注释开关之后。桌面窗口的正文与底板见[阅读样式](READING.md)。
 
 WebDAV 表单标明必填 Name 与 Server，测试、浏览和保存保持文字操作。未保存编辑按连接保留在内存，切换连接恢复对应草稿；保存后进入目录浏览，再选择导入。正在测试或浏览时修改连接参数会取消该请求并清除旧结果。凭据继续使用现有安全存储路径。

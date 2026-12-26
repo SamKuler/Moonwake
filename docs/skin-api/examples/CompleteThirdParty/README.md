@@ -4,6 +4,10 @@
 
 完整接口见 [开发者指南](../../SKIN_DEVELOPER_GUIDE.md)，机器可读约束见 [JSON Schema](../../schema/)。
 
+## 检查局部替换
+
+在 Studio 的 38 像素高信号路径栏中，通过 `channelMixer.exampleConsole` 比较 `view.title` 与 `view.value`，在 Spatial 查看 `spatial.inspector` 和对象行高。在 Listening 选择 Vinyl 检查 `vinyl.spindle`。在 Settings 的插件列表比较 1040 × 700 和 1240 × 800 两种窗口。列表可用宽度小于 680 时合并格式与停用标记，达到 680 后显示单独的状态列。校准页频率旋钮使用 `rotarySlider.default` 的自绘指针。音乐来源扫描时 `progressBar.sourceActivity` 绘制进度环。更多入口见[各界面的样式索引](../../SKIN_DEVELOPER_GUIDE.md#11-按界面查找样式)。
+
 ## 文件与模块
 
 | 文件 | 公开模块 | 作用 |
@@ -21,6 +25,9 @@
 | `components/surface-card.json` | Render Definition | 卡片 surface；对应 `render.schema.json` |
 | `components/seek-slider.json` | Render Definition | 进度轨道和拖动柄；对应 `render.schema.json` |
 | `components/volume-knob.json` | Render Definition | rotary volume 旋钮；对应 `render.schema.json` |
+| `components/plugin-list.json` | Render Definition | 自适应的插件格式和状态列 |
+| `components/sourceActivity.json` | Render Definition | 等待、确定进度及减少动态时的指示器 |
+| `components/spindle.json` | Render Definition | 黑胶轴心的渐变材质 |
 | `components/effect-chain.json` | Render Definition | 效果器行及处理声道选择的槽位布局 |
 | `components/output-stage.json` | Render Definition | 多声道电平与 LUFS / True Peak 仪表 |
 | `components/output-mixer.json` | Render Definition | 每声道增益、Mute、Solo 的槽位布局 |
@@ -39,6 +46,8 @@ Effects、Settings、Library 与 Collection 的基础 root 用于 Listening；`w
 Studio 与 Listening 使用 `library.collections` 切换全部歌曲、专辑、艺术家、收藏、命名歌单与播放队列，并用 `library.tracks` 展示当前集合。集合选择器支持歌单名称编辑；`library.newPlaylist` 和 `library.actions` 提供创建、批量编辑与 M3U/M3U8 交换入口。单击选择与当前播放标记相互独立。旧皮肤可继续使用 `queue.table`，每个工作区至少保留一个可见的曲库或队列表格。
 
 Studio 使用 `channelMixer.exampleConsole` 绑定扬声器、Group、Aux 和固定 Master。`surface.exampleInspector` 随选中通道显示前级、插入效果与 EQ。检查器采用 `rightDock` 固定在右侧，各模块独立折叠。收起检查器后，调音台获得更多横向空间。Effects 通过 `effects.channelSelect` 切换通道，`effects.chain` 停靠原生插件编辑器。
+
+Studio 和 Immersive 将 `effects.browser.list` 设为 `popover`。从通道条或检查器添加效果时，浮层与按钮相距 6 像素，窗口留边为 12 像素。单击结果即可添加。Effects 页面沿用固定列表，单击选择，双击或按 Return 添加。
 
 听音方案选择与操作位于 Studio 主区和 Settings Audio 区域；效果链预设位于 Studio 主区及 Effects 页面。选择器支持直接命名与保存失败重试，操作菜单提供保存、覆盖、恢复保存值、重命名、复制、删除和导入导出。Settings Audio 下方的 Speaker calibration 卡片按扬声器身份编辑 trim、delay、polarity，并提供具名声道的 Start test / Stop test；Reset 停止测试并恢复默认校准。
 
