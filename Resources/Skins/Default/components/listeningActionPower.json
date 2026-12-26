@@ -84,7 +84,7 @@
     "selected": {
       "body.fill": "#00000000",
       "glyph.stroke.color": {
-        "$ref": "colors.listening.muted"
+        "$ref": "colors.console.light.warn"
       },
       "focus.stroke.color": {
         "$ref": "colors.listening.text"

@@ -4233,7 +4233,7 @@ public:
                 const auto* channels = layout->component ("effects.outputLayout");
                 expect (chain && bypass && channels);
                 expect (status != nullptr);
-                for (const auto* id : { "effects.channelSelect", "effects.compare.original", "effects.compare.processed",
+                for (const auto* id : { "effects.channelSelect", "console.mixLabel", "console.monitorLabel", "console.monitoring",
                                        "effects.compare.match", "effects.compare.reset" })
                     if (const auto* control = layout->component (id))
                         expect (chain && control->bounds.getBottom() <= chain->bounds.getY(), id);

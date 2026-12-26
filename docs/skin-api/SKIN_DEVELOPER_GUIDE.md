@@ -1745,7 +1745,7 @@ transport.seek 仅允许 linearHorizontal。皮肤不能改变值域或步进。
 | effects.empty | label | 可选 | 空效果链提示 |
 | effects.outputLayout | comboBox | 可选 | 选择混音与效果总线的声道布局 |
 
-`effects.compare.match`、`effects.compare.reset`、`effects.compare.status` 保留用于既有皮肤兼容。内置皮肤与完整示例已移除这些入口，应用启动时等响度比较保持关闭。Default 皮肤使用单个 `effects.bypassAll` 开关；`effects.compare.original` 与 `effects.compare.processed` 继续供既有皮肤绑定，两者与全链旁路共享同一监听状态。
+Default 的 Effects 顶栏使用 `console.mixLabel`、`effects.outputLayout`、`console.monitorLabel` 和 `console.monitoring` 展示混音布局与监听路径。`effects.bypassAll` 切换所有通道的插入效果。机架上方的通道选择器显示通道名和声道格式，效果链预设作用于当前通道。`effects.compare.match` 和 `effects.compare.reset` 控制响度匹配与重新测量。`effects.compare.status` 在匹配关闭时显示当前通道的插入数量。皮肤也可用 `effects.compare.original` 与 `effects.compare.processed` 直接选择同一组旁路和处理状态。
 
 `effects.clearTails` 是一次性操作；没有已加载插件时禁用。播放中的音乐仍继续送入效果链，因此清除后可产生新的尾音。插件自身生成的持续声音不属于缓存尾音。
 

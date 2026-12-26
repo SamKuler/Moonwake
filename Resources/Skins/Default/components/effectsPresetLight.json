@@ -1,0 +1,14 @@
+{
+  "apiVersion": 1,
+  "target": "surface",
+  "layers": [
+    {
+      "id": "label", "type": "text",
+      "frame": { "anchor": "bounds" },
+      "text": "Preset",
+      "font": { "$ref": "fonts.workspaceMedium" }, "fontSize": { "$ref": "metrics.textCompact" },
+      "color": { "$ref": "colors.console.light.ink3" },
+      "align": "left", "maxLines": 1, "overflow": "ellipsis"
+    }
+  ]
+}

@@ -1113,10 +1113,13 @@ MainComponent::MainComponent (std::unique_ptr<IAudioDeviceBackend> device, std::
     settingsCloseButton.setTooltip ("Close settings");
     addEffectButton.setTooltip ("Add the selected effect");
     clearEffectTailsButton.setTitle ("Clear all effect tails");
-    clearEffectTailsButton.setTooltip ("Clear delay and reverb buffers without changing plug-in settings");
     clearEffectTailsButton.onClick = [this]
     {
-        if (! controller.clearEffectTails()) showStatus (controller.getLastStatusMessage(), true);
+        const auto cleared = controller.clearEffectTails();
+        clearEffectTailsButton.setToggleState (cleared, juce::dontSendNotification);
+        clearEffectTailsButton.setButtonText (cleared ? "Cleared" : "Clear tails");
+        if (cleared) startTimer (3, 1100);
+        else showStatus (controller.getLastStatusMessage(), true);
         updateTransportState();
     };
     bypassAllEffectsButton.setTitle ("Bypass all inserts");
@@ -1782,6 +1785,7 @@ MainComponent::~MainComponent()
     controller.stopCalibrationTestSignal();
     stopTimer (1);
     stopTimer (2);
+    stopTimer (3);
     stateRestoreService.cancel();
     remoteCommandLifetime->store (false, std::memory_order_release);
     nowPlayingCoordinator.setCommandHandler ({});
@@ -2042,7 +2046,6 @@ void MainComponent::bindSkinComponents()
         skinBindings.bind ("settings.section." + juce::String (settingsSectionNames[n].data()), settingsSectionButtons[n], report);
     listeningPresetControls.bind (skinBindings, "listeningPreset", report);
     effectPresetControls.bind (skinBindings, "effects.preset", report);
-    effectPresetControls.selector.setTextWhenNothingSelected ("Unsaved preset");
     pluginFilters.bind (skinBindings, "effects", report);
     audioSettingsPanel.bind (skinBindings, report);
     loudnessControls.bind (skinBindings, report);
@@ -2183,6 +2186,10 @@ void MainComponent::resized()
         activeSkinLayoutEntry = requestedEntry;
         activeLayoutState = effectiveState;
         if (!consoleInspector.isVisible()) consoleInspector.closeEqualizerWindow();
+        if (requestedEntry == SkinLayoutEntry::effects)
+            mixLabel.setText ("Mix layout", juce::dontSendNotification);
+        effectPresetControls.selector.setTextWhenNothingSelected (
+            requestedEntry == SkinLayoutEntry::effects ? "Unsaved" : "Unsaved preset");
         consoleInspector.setOpensOnLeft (skinLayoutHost.inspectorOpensOnLeft());
         visualizerWindows.applySkin (skinManager.sessionForListeningView (SkinLayoutEntry::listening, ListeningView::visualizer),
                                          layoutState());
@@ -2732,6 +2739,13 @@ void MainComponent::mouseUp (const juce::MouseEvent& event)
 
 void MainComponent::timerCallback (int timerID)
 {
+    if (timerID == 3)
+    {
+        stopTimer (3);
+        clearEffectTailsButton.setToggleState (false, juce::dontSendNotification);
+        clearEffectTailsButton.setButtonText ("Clear tails");
+        return;
+    }
     if (timerID == 2)
     {
         visualizerView.refreshVisibility();
@@ -3907,7 +3921,12 @@ void MainComponent::refreshConsole()
         const auto speakers = toAudioChannelSet (state.outputLayout);
         for (const auto& ch : console.channels)
             if (ch.kind != ConsoleChannelKind::speaker || speakers.getChannelIndexForType (ch.speaker) >= 0)
-            { ids.push_back (ch.id); labels.add (ch.name); }
+            {
+                ids.push_back (ch.id);
+                const auto width = consoleChannelWidth (ch, state.outputLayout);
+                const auto format = width == 1 ? "Mono" : width == 2 ? "Stereo" : outputLayoutDisplayName (state.outputLayout);
+                labels.add (ch.name + juce::String::fromUTF8 (" · ") + format);
+            }
         if (ids != selectableChannels || labels != selectableChannelLabels)
         {
             selectableChannels = std::move (ids);
@@ -4081,7 +4100,6 @@ void MainComponent::updateOutputView()
     vuReferenceSlider.setTooltip ("VU reference: 0 VU = " + juce::String (controller.getVuReferenceDb()) + " dBFS");
     outputStage.setVuReferenceDb (controller.getVuReferenceDb());
     consoleMixer.masterMeter().setVuReferenceDb (controller.getVuReferenceDb());
-    bypassAllEffectsButton.setButtonText (consoleMixer.isVisible() ? "Bypass Inserts" : "Bypass All");
     if ((! calibrating && ! outputMixer.channelStripEditor().isShowing()) || systemPlayback)
         controller.stopCalibrationTestSignal();
     if (meterModeBox.getSelectedId() >= 1 && meterModeBox.getSelectedId() <= 3)
@@ -4528,9 +4546,15 @@ void MainComponent::updateTransportState()
     clearEffectTailsButton.setEnabled (restoreStatus != RestoreStatus::loading && hasLoadedEffects);
     bypassAllEffectsButton.setEnabled (restoreStatus != RestoreStatus::loading && (hasLoadedEffects || state.allEffectsBypassed));
     bypassAllEffectsButton.setToggleState (state.allEffectsBypassed, juce::dontSendNotification);
+    bypassAllEffectsButton.setButtonText (consoleMixer.isVisible() ? "Bypass Inserts"
+        : state.allEffectsBypassed ? "All inserts bypassed" : "Bypass all inserts");
+    bypassAllEffectsButton.setTitle (state.allEffectsBypassed ? "Restore inserts on all channels" : "Bypass all inserts");
     bypassAllEffectsButton.setTooltip (state.allEffectsBypassed
-        ? "All inserts bypassed. Restore individual plug-in states."
-        : "Bypass inserts on all channels. Channel EQ, routing and output calibration stay active.");
+        ? "All inserts bypassed. Click to restore each plug-in's previous state."
+        : hasLoadedEffects ? "Bypass inserts on all channels. EQ, sends and faders stay active."
+                           : "No inserts loaded");
+    clearEffectTailsButton.setTooltip (clearEffectTailsButton.getToggleState() ? "Effect tails cleared"
+        : hasLoadedEffects ? "Clear delay and reverb tails on all channels" : "No inserts loaded");
     effectsButton.setButtonText ("Effects  " + juce::String (chain.size()));
 
     auto signal = signalInputs (state);

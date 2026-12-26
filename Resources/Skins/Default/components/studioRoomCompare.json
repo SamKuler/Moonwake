@@ -21,7 +21,7 @@
         },
         "width": 0.65
       },
-      "opacity": 0
+      "opacity": 0.62
     },
     {
       "id": "interaction",
@@ -92,13 +92,13 @@
   "variants": {
     "selected": {
       "body.fill": {
-        "$ref": "colors.studio.mixer.mute"
+        "$ref": "colors.console.dark.warn"
       },
       "body.stroke.color": {
-        "$ref": "colors.studio.mixer.mute"
+        "$ref": "colors.console.dark.warn"
       },
       "label.color": {
-        "$ref": "colors.studio.mixer.onMute"
+        "$ref": "colors.console.dark.onFlag"
       },
       "body.opacity": 1
     },

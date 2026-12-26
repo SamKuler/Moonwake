@@ -410,7 +410,7 @@ public:
             left.outputRoute.targetChannelId = group.id;
             left.solo = true;
             left.faderDb = -6.0206f;
-            left.equalizer.bands[2].gainDb = 6.0206;
+            left.equalizer.bands[4].gainDb = 6.0206;
             expect (engine.setConsoleState (console).wasOk());
             expect (engine.setOutputCalibration (juce::AudioChannelSet::left, -6.0206f, 0.0, false).isEmpty());
             juce::TemporaryFile file (".wav"); expect (writeTone (file.getFile(), channels, 0.1f, 480000));
@@ -662,7 +662,9 @@ public:
                             ? juce::StringArray { "settings.loudness.mode", "settings.loudness.target", "settings.loudness.analyze" }
                             : entry == SkinLayoutEntry::studio
                                 ? juce::StringArray { "effects.bypassAll" }
-                                : juce::StringArray { "effects.bypassAll", "effects.compare.original", "effects.compare.processed" };
+                                : kind == SkinBuiltInPackages::Package::defaultSkin
+                                    ? juce::StringArray { "effects.bypassAll", "effects.compare.match", "effects.compare.reset" }
+                                    : juce::StringArray { "effects.bypassAll", "effects.compare.original", "effects.compare.processed" };
                         for (const auto& id : ids)
                         {
                             const auto* node = layout->component (id); expect (node != nullptr, id);

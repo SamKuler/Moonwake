@@ -2664,7 +2664,11 @@ class ConsoleMixerTests final : public juce::UnitTest
                 expect (masterChannel()->equalizer == shaped && masterChannel()->inserts.size() == 3);
                 saveImage ("master-eq-compact.png");
                 player.setAllEffectsBypassed (true);
+                main.updateTransportState();
                 main.refreshConsole();
+                main.clearEffectTailsButton.onClick();
+                expect (main.clearEffectTailsButton.getToggleState() && player.areAllEffectsBypassed());
+                saveImage ("bypass-cleared.png");
                 const auto pluginName = masterChannel()->inserts.getSlot (0)->pluginName;
                 auto* firstRow = childOf (*rack->getViewedComponent(), "Insert 1");
                 auto* enable = firstRow ? dynamic_cast<juce::Button*> (childOf (*firstRow, "Enable " + pluginName)) : nullptr;
@@ -3647,19 +3651,27 @@ class ConsoleMixerTests final : public juce::UnitTest
                 saveImage ("other-pages/" + page + (appearance == AppearanceMode::dark ? "-dark.png" : "-light.png"));
             }
         };
-        beginTest ("Effects audition controls follow global bypass and remain clickable in both window sizes");
+        beginTest ("Effects uses one global bypass with separate layout, monitoring and rack controls at both sizes");
         const bool wasBypassed = player.areAllEffectsBypassed();
         for (const int width : { 1040, 1240 })
         {
             main.setSize (width, width == 1040 ? 700 : 800);
             const bool hearOriginal = width == 1040;
-            const auto* action = hearOriginal ? "effects.compare.original" : "effects.compare.processed";
-            auto* audition = dynamic_cast<juce::Button*> (main.skinBindings.find (action));
-            expect (audition && audition->isEnabled());
-            if (audition) audition->onClick();
+            auto& bypass = main.bypassAllEffectsButton;
+            expect (bypass.isEnabled() && hitCentre (bypass));
+            if (bypass.getToggleState() != hearOriginal)
+            {
+                bypass.setToggleState (hearOriginal, juce::dontSendNotification);
+                bypass.onClick();
+            }
+            for (const auto* id : { "effects.compare.original", "effects.compare.processed" })
+                expect (!placed (*main.skinBindings.find (id)));
+            expect (placed (main.mixLabel) && placed (main.monitorLabel));
+            expect (boundsInMain (main.mixLabel).getX() == boundsInMain (main.outputLayoutBox).getX());
+            expect (boundsInMain (main.monitorLabel).getX() == boundsInMain (main.monitoringBox).getX());
             capturePage (width == 1040 ? "effects-compact" : "effects");
             expect (player.areAllEffectsBypassed() == hearOriginal && main.bypassAllEffectsButton.getToggleState() == hearOriginal);
-            for (const auto* id : { "effects.channelSelect", "effects.compare.original", "effects.compare.processed",
+            for (const auto* id : { "effects.channelSelect", "console.monitoring", "effects.clearTails",
                                     "effects.compare.match", "effects.compare.reset", "effects.preset.select",
                                     "effects.preset.actions", "effects.outputLayout", "effects.bypassAll" })
             {
@@ -3667,6 +3679,11 @@ class ConsoleMixerTests final : public juce::UnitTest
                 expect (control && placed (*control) && hitCentre (*control), id);
             }
         }
+        main.clearEffectTailsButton.onClick();
+        expect (main.clearEffectTailsButton.getToggleState());
+        saveImage ("other-pages/tails-cleared.png");
+        expect (wait ([&] { return !main.clearEffectTailsButton.getToggleState(); }));
+        expect (player.areAllEffectsBypassed() == main.bypassAllEffectsButton.getToggleState());
         player.setAllEffectsBypassed (wasBypassed);
         main.setWorkspaceMode (WorkspaceMode::listening);
         expect (main.activeSkinLayoutEntry == SkinLayoutEntry::listening);

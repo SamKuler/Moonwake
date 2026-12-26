@@ -171,11 +171,14 @@ std::span<const Topic> guides()
               "\n\nIf an effect is missing, check the scan scope, clear the search and reset the list filters. "
               "The scan scope controls what Moonwake scans. Filters control what you see.\n\n"
               "In Effects, select the channel, choose Add effect and double-click a plug-in. "
-              "For a surround Master, choose a plug-in that supports the mix layout.\n\n"
+              "A chain preset applies to the selected channel. Mix layout sets the channel count for the mix and Master inserts. "
+              "Speakers or Headphones shows the monitoring path.\n\n"
+              "Bypass all inserts affects every channel. EQ, sends, faders and speaker calibration stay active. "
+              "Use a plug-in’s power button to bypass just that insert. Match levels compares both paths during playback.\n\n"
               "Hold Shift while opening Moonwake to skip saved plug-ins for one session. "
               "If loading a plug-in was interrupted, Moonwake skips it on later starts. "
               "Choose Retry in the insert menu to load it with its saved settings.\n\n"
-              "If the effect sounds unchanged, check the insert and rack bypass controls. "
+              "For a surround Master, choose a plug-in that supports the mix layout. "
               "For music, turn off Use system playback in Settings → Audio."),
           "troubleshooting plugins plugin plug ins effects scanner install missing incompatible format safe mode recovery retry crash" },
 

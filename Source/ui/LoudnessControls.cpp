@@ -21,6 +21,7 @@ LoudnessControls::LoudnessControls (PlayerController& player) : controller (play
     processed.setTooltip ("Listen through the current effect chain.");
     original.onClick = [this] { controller.setAllEffectsBypassed (true); refresh(); };
     processed.onClick = [this] { controller.setAllEffectsBypassed (false); refresh(); };
+    match.setButtonText ("Match levels");
     match.onClick = [this] { controller.setLoudnessComparisonEnabled (match.getToggleState()); refresh(); };
     match.setTooltip ("Measures original and effects together during playback, then holds compensation by attenuating the louder path. Plugin edits start a new measurement.");
     remeasure.onClick = [this] { controller.resetLoudnessComparison(); refresh(); };
@@ -94,13 +95,17 @@ void LoudnessControls::refresh (bool ready)
     processed.setToggleState (! bypassed, juce::dontSendNotification);
     original.setEnabled (processingReady && (effects || bypassed));
     processed.setEnabled (processingReady && (effects || bypassed));
-    if (! match.isShowing() && ! remeasure.isShowing() && ! comparisonStatus.isShowing()) return;
+    if (! match.isVisible() && ! remeasure.isVisible() && ! comparisonStatus.isVisible()) return;
     const auto comparison = controller.getLoudnessComparisonStatus();
     match.setEnabled (processingReady && (effects || comparison.enabled));
     match.setToggleState (comparison.enabled, juce::dontSendNotification);
     remeasure.setEnabled (processingReady && comparison.enabled);
     if (systemPlayback) text = "Loudness comparison is bypassed during system playback.";
-    else if (! comparison.enabled) text = "";
+    else if (! comparison.enabled)
+    {
+        const auto count = controller.getEffectChain().size();
+        text = count == 0 ? juce::String ("No inserts") : juce::String (count) + (count == 1 ? " insert" : " inserts");
+    }
     else if (comparison.interrupted) text = juce::String::fromUTF8 ("Measurement interrupted · Re-measure");
     else if (comparison.matched) text = juce::String::fromUTF8 ("Matched · ") + juce::String (comparison.dryGainDb < comparison.wetGainDb ? "Original " : "Effects ")
                                         + juce::String (juce::jmin (comparison.dryGainDb, comparison.wetGainDb), 1) + " dB";

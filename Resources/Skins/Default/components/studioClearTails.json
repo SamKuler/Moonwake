@@ -83,6 +83,41 @@
         "translateY": {
           "$expr": "(bounds.height - clamp(bounds.height - 12, token.metrics.iconCompact, 20)) * 0.5"
         }
+      },
+      "visible": {
+        "$expr": "not state.selected"
+      }
+    },
+    {
+      "id": "cleared",
+      "type": "path",
+      "data": "M4 12 L10 18 L21 6",
+      "fill": "#00000000",
+      "stroke": {
+        "color": {
+          "$ref": "colors.console.dark.accentInk"
+        },
+        "width": 2,
+        "cap": "round"
+      },
+      "transform": {
+        "pivotX": 0,
+        "pivotY": 0,
+        "scaleX": {
+          "$expr": "clamp(bounds.height - 12, token.metrics.iconCompact, 20) / 24"
+        },
+        "scaleY": {
+          "$expr": "clamp(bounds.height - 12, token.metrics.iconCompact, 20) / 24"
+        },
+        "translateX": {
+          "$expr": "(bounds.width - clamp(bounds.height - 12, token.metrics.iconCompact, 20)) * 0.5"
+        },
+        "translateY": {
+          "$expr": "(bounds.height - clamp(bounds.height - 12, token.metrics.iconCompact, 20)) * 0.5"
+        }
+      },
+      "visible": {
+        "$context": "state.selected"
       }
     }
   ],
