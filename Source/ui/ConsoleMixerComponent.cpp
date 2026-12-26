@@ -1066,13 +1066,13 @@ void ConsoleMixerComponent::StageButton::paintButton (juce::Graphics& g, bool ov
     const auto caption = [&] (juce::Rectangle<int> bounds, const juce::String& name)
     {
         g.setColour (selected ? p.accentInk : p.ink3);
-        g.drawFittedText (name, bounds, juce::Justification::bottomLeft, 1, .85f);
+        g.drawFittedText (name, bounds, juce::Justification::centredBottom, 1, .85f);
     };
     caption (box.removeFromTop (box.getHeight() / 2), stage);
     g.setColour (p.ink);
     const auto& value = shortened.isNotEmpty() && juce::GlyphArrangement::getStringWidthInt (font, getButtonText()) > box.getWidth()
                           ? shortened : getButtonText();
-    g.drawFittedText (value, box, juce::Justification::topLeft, 1, .79f);
+    g.drawFittedText (value, box, juce::Justification::centredTop, 1, .79f);
 }
 
 // The route shares the Studio view bar. Opening a stage navigates without
@@ -1085,9 +1085,11 @@ class ConsoleMixerComponent::Route final : public juce::Component
         void setCaption (const SignalPath::Caption& next, const juce::String& action)
         {
             caption = next;
-            const auto description = caption.name + (caption.detail.isEmpty() ? juce::String() : " / " + caption.detail);
-            setTitle (action + ", " + description);
-            setTooltip (description + "\n" + action);
+            juce::StringArray parts { caption.name, caption.detail };
+            parts.removeEmptyStrings();
+            const auto description = parts.joinIntoString (" / ");
+            setTitle (description.isEmpty() ? action : action + ", " + description);
+            setTooltip (description.isEmpty() ? action : description + "\n" + action);
             repaint();
         }
 

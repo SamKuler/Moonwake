@@ -887,6 +887,27 @@ class ConsoleMixerTests final : public juce::UnitTest
                 main.updateTransportState();
                 main.resized();
                 main.finishPresentationAnimations();
+                const auto* path = main.consoleMixer.visibleSignalPath();
+                expect (path != nullptr);
+                if (path)
+                {
+                    const auto saved = *path;
+                    auto idle = saved;
+                    idle.scene = {};
+                    main.consoleMixer.updateSignalPath (idle);
+                    const auto hint = spatialButton->getTooltip();
+                    main.skinAdapter.setTooltipTarget (spatialButton, &main);
+                    expect (hint.isNotEmpty() && hint == spatialButton->getTitle(),
+                            "A stage without a status should expose its action alone to pointer and accessibility users");
+                    const auto target = boundsInMain (*spatialButton);
+                    spatialButton->setState (juce::Button::buttonOver);
+                    main.tooltipWindow.displayTip (main.localPointToGlobal (target.getCentre()), hint);
+                    expect (main.tooltipWindow.isVisible() && ! main.tooltipWindow.getBounds().intersects (target));
+                    saveImage ("signal-path-hover-" + juce::String (width) + ".png");
+                    main.tooltipWindow.hideTip();
+                    spatialButton->setState (juce::Button::buttonNormal);
+                    main.consoleMixer.updateSignalPath (saved);
+                }
                 room.createComponentSnapshot (room.getLocalBounds());
                 if (! room.room) { expect (false, "No room projection"); break; }
                 const auto field = room.room->fieldBounds();
