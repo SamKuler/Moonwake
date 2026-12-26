@@ -1209,6 +1209,13 @@ add_executable(MoonwakeTests
         Tests/SkinCompatibilityTests.cpp
         Tests/SkinIntegrationTests.cpp
         Tests/SkinLayoutHostTests.cpp
+        Tests/SkinArtworkStyleTests.cpp
+        Tests/SkinDialStyleTests.cpp
+        Tests/SkinHostContractTests.cpp
+        Tests/SkinListStateTests.cpp
+        Tests/SkinReadingStyleTests.cpp
+        Tests/SkinSpatialStyleTests.cpp
+        Tests/SkinVisualizerStyleTests.cpp
         Tests/SkinManagerTests.cpp
         Tests/SkinDiagnosticTests.cpp
         Tests/SkinExpressionTests.cpp
@@ -1293,7 +1300,7 @@ target_compile_definitions(MoonwakeTests
 )
 
 if (NOT MOONWAKE_IS_APPSTORE_BUILD)
-    set(source_tests Tests/SourceActionHierarchyTests.cpp Tests/MusicSourceRuntimeTests.cpp Tests/OnlineMusicCatalogTests.cpp
+    set(source_tests Tests/SkinCatalogueStyleTests.cpp Tests/SourceActionHierarchyTests.cpp Tests/MusicSourceRuntimeTests.cpp Tests/OnlineMusicCatalogTests.cpp
         Tests/MusicSourcePageTests.cpp Tests/OnlineCollectionBrowsingTests.cpp Tests/ExternalLyricsLookupTests.cpp)
     if (APPLE)
         list(APPEND source_tests Tests/AccountPlaylistTests.cpp Tests/AccountFeedsTests.cpp Tests/MusicAccountClientTests.cpp Tests/MusicAccountQRTests.mm
@@ -1373,9 +1380,9 @@ if (WIN32)
 endif()
 
 if (APPLE)
-    target_sources(MoonwakeTests PRIVATE Tests/fixtures/VisualiserWindowMac.mm Tests/SystemMediaAssetTests.mm Tests/MenuBarCaptionTests.mm)
+    target_sources(MoonwakeTests PRIVATE Tests/fixtures/VisualiserWindowMac.mm Tests/SystemMediaAssetTests.mm Tests/MenuBarCaptionTests.mm Tests/SkinNativeStyleTests.mm)
     target_sources(MoonwakeTests PRIVATE Tests/HeadTrackingTests.mm)
-    set_source_files_properties(Tests/SystemMediaAssetTests.mm Tests/MenuBarCaptionTests.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+    set_source_files_properties(Tests/SystemMediaAssetTests.mm Tests/MenuBarCaptionTests.mm Tests/SkinNativeStyleTests.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
     # Native popup menus require an application bundle and an active GUI host.
     set_target_properties(MoonwakeTests PROPERTIES
         MACOSX_BUNDLE TRUE
