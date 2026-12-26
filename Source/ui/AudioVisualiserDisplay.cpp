@@ -36,6 +36,7 @@ void AudioVisualiserDisplay::sample()
 {
     const auto next = feed.snapshotPtr (*this);
     frame = next;
+    if (clearBoundary() != 0 && ! trimmedWaveform) captureWaveformBoundary();
     updateSpectrum (false);
     for (auto& channel : peaks) channel.fill (0);
     if (const auto peakToken = feed.peakToken (*this); peakToken != 0)
@@ -259,6 +260,7 @@ void AudioVisualiserDisplay::copyPresentationFrom (const AudioVisualiserDisplay&
     bandCount = source.bandCount;
     clearEpoch = source.clearEpoch;
     clearNextSample = source.clearNextSample;
+    trimmedWaveform = source.trimmedWaveform;
     polar = source.polar ? std::make_unique<VisualiserPolarHistory> (*source.polar) : nullptr;
     frozen = source.frozen;
     notify();
@@ -269,6 +271,7 @@ void AudioVisualiserDisplay::clear()
     frame = feed.snapshotPtr (*this);
     clearEpoch = frame->epoch;
     clearNextSample = frame->nextInputSample;
+    trimmedWaveform.reset();
     if (preferences.peakHold) peakRevision = feed.clearPeakHold (*this);
     for (auto& channel : levels) channel.fill (0);
     for (auto& channel : peaks) channel.fill (0);
@@ -291,10 +294,64 @@ std::span<const VisualiserHistoryRow> AudioVisualiserDisplay::history() const
     {
         const auto& row = rows[first];
         const auto end = frame->streamStartSample + static_cast<uint64_t> (std::llround (row.seconds * frame->sampleRate));
-        if (end >= boundary + std::max (row.sampleCount, row.spectrumSamples)) break;
+        if (end >= boundary + row.spectrumSamples) break;
         ++first;
     }
     return rows.subspan (first);
+}
+
+void AudioVisualiserDisplay::captureWaveformBoundary()
+{
+    // A Clear can split a waveform interval shared with other panels. Retain
+    // just the post-Clear extrema and RMS before that PCM leaves the raw ring.
+    const auto rows = std::span (frame->history);
+    const auto boundary = clearBoundary();
+    const auto endOf = [this] (const auto& row)
+    {
+        return frame->streamStartSample + static_cast<uint64_t> (std::llround (row.seconds * frame->sampleRate));
+    };
+    const auto first = std::ranges::upper_bound (rows, boundary, {}, endOf);
+    if (first == rows.end()) return;
+    auto& partial = trimmedWaveform.emplace();
+    const auto end = endOf (*first);
+    if (end - boundary >= first->sampleCount) return;
+    const auto samples = raw();
+    if (frame->rawEndPosition() - samples.size() != boundary || end - boundary > samples.size()) return;
+    partial.seconds = first->seconds;
+    partial.sampleCount = static_cast<uint32_t> (end - boundary);
+    for (size_t channel = 0; channel < 2; ++channel)
+    {
+        double squares = 0;
+        partial.minimum[channel] = partial.maximum[channel] = samples.front()[channel];
+        for (const auto& pair : samples.first (partial.sampleCount))
+        {
+            const auto value = pair[channel];
+            partial.minimum[channel] = std::min (partial.minimum[channel], value);
+            partial.maximum[channel] = std::max (partial.maximum[channel], value);
+            squares += static_cast<double> (value) * value;
+        }
+        partial.rms[channel] = static_cast<float> (std::sqrt (squares / partial.sampleCount));
+    }
+}
+
+VisualiserEnvelope AudioVisualiserDisplay::waveform() const
+{
+    auto result = VisualiserEnvelope::visible (*frame, preferences.overviewSeconds);
+    const auto boundary = clearBoundary();
+    if (boundary == 0) return result;
+    while (! result.rows.empty())
+    {
+        const auto& row = result.rows.front();
+        const auto end = frame->streamStartSample + static_cast<uint64_t> (std::llround (row.seconds * frame->sampleRate));
+        if (end >= boundary + row.sampleCount) break;
+        if (trimmedWaveform && trimmedWaveform->sampleCount > 0 && juce::exactlyEqual (trimmedWaveform->seconds, row.seconds))
+        {
+            result.trimmedFirst = &*trimmedWaveform;
+            break;
+        }
+        result.rows = result.rows.subspan (1);
+    }
+    return result;
 }
 
 std::span<const AudioVisualiserSnapshot::StereoSample> AudioVisualiserDisplay::raw() const
@@ -316,8 +373,15 @@ std::span<const AudioVisualiserSnapshot::TrailSample> AudioVisualiserDisplay::tr
 
 std::span<const AudioVisualiserSnapshot::StereoSample> AudioVisualiserDisplay::xy() const
 {
-    const auto samples = raw();
-    return samples.last (std::min<size_t> (samples.size(), AudioVisualiserSnapshot::fftSize));
+    return frame->observation (raw(), observationMs());
+}
+
+int AudioVisualiserDisplay::observationMs() const
+{
+    for (const int ms : { 200, 100, 80, 50 })
+        if (ms <= preferences.observationMs && frame->sampleRate * ms <= 1000 * AudioVisualiserSnapshot::rawCapacity)
+            return ms;
+    return std::max (1, static_cast<int> (1000 * AudioVisualiserSnapshot::rawCapacity / frame->sampleRate));
 }
 
 std::array<double, 64> AudioVisualiserDisplay::fanRadii() const
@@ -347,12 +411,5 @@ std::array<double, 64> AudioVisualiserDisplay::fanRadii() const
 
 float AudioVisualiserDisplay::correlation() const
 {
-    double cross = 0, left = 0, right = 0;
-    for (const auto& sample : xy())
-    {
-        cross += static_cast<double> (sample[0]) * sample[1];
-        left += static_cast<double> (sample[0]) * sample[0];
-        right += static_cast<double> (sample[1]) * sample[1];
-    }
-    return left * right > 0 ? static_cast<float> (cross / std::sqrt (left * right)) : 0.f;
+    return AudioVisualiserSnapshot::correlationOf (xy());
 }

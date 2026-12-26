@@ -792,7 +792,7 @@ public:
             }};
             for (int i = 0; i < pcm.getNumSamples(); ++i)
             {
-                const auto gain = gains[static_cast<size_t> (i / 1024) % gains.size()];
+                const auto gain = gains[static_cast<size_t> (i / 960) % gains.size()];
                 const auto sign = i % 2 == 0 ? 1.f : -1.f;
                 pcm.setSample (2, i, gain[0] * sign);
                 pcm.setSample (3, i, gain[1] * sign);

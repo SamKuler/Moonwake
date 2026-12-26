@@ -2,6 +2,7 @@
 
 #include "app/VisualiserOptions.h"
 #include "AudioVisualiserFeed.h"
+#include "VisualiserEnvelope.h"
 #include "VisualiserPolarHistory.h"
 #include <set>
 
@@ -45,9 +46,11 @@ public:
     // References and spans remain valid until this display accepts another frame.
     [[nodiscard]] const AudioVisualiserSnapshot& snapshot() const { return *frame; }
     [[nodiscard]] std::span<const VisualiserHistoryRow> history() const;
+    [[nodiscard]] VisualiserEnvelope waveform() const;
     [[nodiscard]] std::span<const AudioVisualiserSnapshot::StereoSample> raw() const;
     [[nodiscard]] std::span<const AudioVisualiserSnapshot::TrailSample> trail() const;
     [[nodiscard]] std::span<const AudioVisualiserSnapshot::StereoSample> xy() const;
+    [[nodiscard]] int observationMs() const;
     [[nodiscard]] float correlation() const;
     [[nodiscard]] std::array<double, 64> fanRadii() const;
     [[nodiscard]] std::span<const float> spectrum (size_t channel = 0) const { return { levels[channel].data(), bandCount }; }
@@ -59,6 +62,7 @@ public:
 private:
     void feedChanged() override;
     void sample();
+    void captureWaveformBoundary();
     void notify();
     void updateSpectrum (bool rebuild);
     void configurePeakHold();
@@ -76,6 +80,7 @@ private:
     std::array<std::array<float, AudioVisualiserSnapshot::curveBands>, 2> levels {}, peaks {};
     size_t bandCount = AudioVisualiserSnapshot::curveBands;
     uint64_t peakRevision = 0, clearEpoch = 0, clearNextSample = 0;
+    std::optional<VisualiserHistoryRow> trimmedWaveform;
     std::set<Consumer*> visible;
     juce::ListenerList<Consumer> observers;
     bool frozen = false, spatial = false;

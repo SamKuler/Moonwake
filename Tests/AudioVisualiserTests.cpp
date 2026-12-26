@@ -592,6 +592,33 @@ public:
                 expect (! envelope.rows.empty() && envelope.rows.front().seconds > envelope.beginning);
             }
         }
+        beginTest ("Hann overlap bounds the effect of shifting a one millisecond burst between observations");
+        for (const auto rate : { 48000, 96000, 192000 })
+        {
+            const auto burst = [rate] (int offset)
+            {
+                AudioVisualiser source;
+                source.prepare (rate, juce::AudioChannelSet::stereo());
+                source.setActive (true);
+                const auto hold = source.addPeakHold (VisualiserScale::linear, 0, 128);
+                const int hop = rate / Snapshot::framesPerSecond;
+                const int size = n + 4 * hop;
+                juce::AudioBuffer<float> pcm (2, size);
+                pcm.clear();
+                const int length = rate / 1000, centre = n / 2 + 2 * hop + offset;
+                for (int i = 0; i < length; ++i)
+                    pcm.setSample (0, centre - length / 2 + i, static_cast<float> (std::sin (
+                        juce::MathConstants<double>::twoPi * 4000.0 * i / rate)));
+                source.push (pcm, 0, size, source.beginBlock());
+                const auto frame = waitFor (source, static_cast<double> (size) / rate);
+                const auto peak = peakBands (frame, hold);
+                return peak.empty() ? 0.f : *std::ranges::max_element (peak);
+            };
+            const auto centred = burst (0);
+            for (int offset : { 800, 1600 })
+                expect (centred > 0.f && burst (offset) > 0.4f * centred);
+        }
+
         beginTest ("High-rate history and peak hold include a short tone between display frames");
         for (const auto rate : { 192000, 384000 })
         {

@@ -78,7 +78,14 @@ struct AudioVisualiserSnapshot
     static constexpr int curveBands = 1024;
     std::vector<VisualiserPeakSnapshot> peakHolds;
     static constexpr int rawCapacity = 32768, trailCapacity = 16384, trailSlice = 64;
+    static constexpr int defaultObservationMs = 80;
     using StereoSample = std::array<float, 2>;
+    std::span<const StereoSample> observation (std::span<const StereoSample> samples, int milliseconds) const
+    {
+        const auto count = static_cast<size_t> (std::llround (sampleRate * milliseconds / 1000.0));
+        return samples.last (std::min (samples.size(), count));
+    }
+    static float correlationOf (std::span<const StereoSample>);
     struct TrailSample { uint64_t position; StereoSample value; };
     std::vector<StereoSample> raw; // Contiguous since the last packet gap.
     std::vector<TrailSample> trail; // Chronological runs of consecutive samples.

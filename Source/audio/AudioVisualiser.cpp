@@ -12,6 +12,18 @@ float AudioVisualiserSnapshot::maximumSampleMagnitude() noexcept
     return std::sqrt (std::numeric_limits<float>::max()) / (4 * fftSize);
 }
 
+float AudioVisualiserSnapshot::correlationOf (std::span<const StereoSample> samples)
+{
+    double cross = 0, ll = 0, rr = 0;
+    for (const auto& [left, right] : samples)
+    {
+        cross += static_cast<double> (left) * right;
+        ll += static_cast<double> (left) * left;
+        rr += static_cast<double> (right) * right;
+    }
+    return ll * rr > 0 ? static_cast<float> (cross / std::sqrt (ll * rr)) : 0.f;
+}
+
 namespace
 {
 using Snapshot = AudioVisualiserSnapshot;
@@ -114,18 +126,16 @@ struct FrameAnalysis
     struct TrailPoint { uint64_t position; InputSample values; };
     std::array<TrailPoint, Snapshot::trailCapacity> trail {};
     uint64_t trailWritten = 0;
-    int trailPeriod = Snapshot::trailSlice;
+    size_t trailPeriod = 1;
+    std::array<uint64_t, 2 * Snapshot::maxChannels> extrema {};
 
     void clear (double rate)
     {
         cursor = warmup = 0;
         samples = windowNumber = nextWindow = trailWritten = 0;
-        // Keep the original observation span when one FFT covers a display interval.
-        // Longer intervals need multiple overlapping Hann windows to avoid blind spots.
+        // Publish at the display rate while keeping successive Hann windows at least half overlapped.
         const auto hop = rate / Snapshot::framesPerSecond;
-        windowsPerRow = hop <= n ? 1 : static_cast<uint64_t> (std::ceil (hop / (n / 2)));
-        constexpr int slices = Snapshot::trailCapacity / Snapshot::trailSlice;
-        trailPeriod = std::max (Snapshot::trailSlice, static_cast<int> (std::ceil (2.0 * rate / slices)));
+        windowsPerRow = std::max<uint64_t> (1, static_cast<uint64_t> (std::ceil (hop / (n / 2))));
     }
 
     template<class Ring> static void readRing (const Ring& source, uint64_t written, VisualiserInput input,
@@ -137,12 +147,47 @@ struct FrameAnalysis
             result[i] = projectSample (source[static_cast<size_t> ((written - count + i) % source.size())], input);
     }
 
+    void appendTrail (const InputSample& values, size_t channels, double rate, uint64_t position)
+    {
+        // Keep a short run around each channel's minimum and maximum, including the
+        // simultaneous values of the other channels. Budget for two seconds of runs.
+        if (samples == 0)
+        {
+            const auto buckets = trail.size() / (6 * channels);
+            trailPeriod = 2 * rate <= Snapshot::trailCapacity ? 1 : static_cast<size_t> (std::ceil (2 * rate / static_cast<double> (buckets)));
+        }
+        if (trailPeriod == 1)
+        {
+            trail[trailWritten++ % trail.size()] = { position, values };
+            return;
+        }
+        const auto offset = samples % trailPeriod;
+        for (size_t ch = 0; ch < channels; ++ch)
+        {
+            auto& lo = extrema[ch * 2];
+            auto& hi = extrema[ch * 2 + 1];
+            if (offset == 0 || values[ch] < raw[lo % raw.size()][ch]) lo = samples;
+            if (offset == 0 || values[ch] > raw[hi % raw.size()][ch]) hi = samples;
+        }
+        if (offset + 1 != trailPeriod) return;
+        auto indices = std::span (extrema).first (2 * channels);
+        std::sort (indices.begin(), indices.end());
+        auto next = samples - offset;
+        for (auto index : indices)
+        {
+            if (index > next) next = index - 1;
+            while (next <= index + 1 && next <= samples)
+            {
+                trail[trailWritten++ % trail.size()] = { position - (samples - next), raw[next % raw.size()] };
+                ++next;
+            }
+        }
+    }
+
     bool append (const InputSample& values, int channels, double rate, uint64_t position)
     {
         raw[samples % raw.size()] = values;
-        // Preserve local phase in each 3D slice. Uniform decimation can sample only zero crossings.
-        if (samples % static_cast<unsigned> (trailPeriod) < Snapshot::trailSlice)
-            trail[trailWritten++ % trail.size()] = { position, values };
+        appendTrail (values, static_cast<size_t> (channels), rate, position);
         for (int ch = 0; ch < channels; ++ch)
             ring[static_cast<size_t> (ch)][static_cast<size_t> (cursor)] = values[static_cast<size_t> (ch)];
         cursor = (cursor + 1) % n;
@@ -563,16 +608,7 @@ struct AudioVisualiser::Impl
         }
         if (received && dsp.samples > 0)
             result.rawEndSeconds = static_cast<double> (expectedPosition - firstPosition - 1) / sampleRate;
-        const auto count = std::min (result.raw.size(), static_cast<size_t> (n));
-        double cross = 0, ll = 0, rr = 0;
-        for (size_t i = result.raw.size() - count; i < result.raw.size(); ++i)
-        {
-            const auto [l, r] = result.raw[i];
-            cross += static_cast<double> (l) * r;
-            ll += static_cast<double> (l) * l;
-            rr += static_cast<double> (r) * r;
-        }
-        result.correlation = ll * rr > 0 ? static_cast<float> (cross / std::sqrt (ll * rr)) : 0.f;
+        result.correlation = Snapshot::correlationOf (result.observation (result.raw, Snapshot::defaultObservationMs));
         result.history.reserve (static_cast<size_t> (stream.valid));
         const auto start = (stream.written - stream.valid + historyCapacity) % historyCapacity;
         for (int i = 0; i < stream.valid; ++i)

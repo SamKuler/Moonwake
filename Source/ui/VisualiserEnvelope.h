@@ -7,6 +7,12 @@ struct VisualiserEnvelope
 {
     double beginning;
     std::span<const VisualiserHistoryRow> rows;
+    const VisualiserHistoryRow* trimmedFirst = nullptr;
+
+    const VisualiserHistoryRow& operator[] (size_t i) const
+    {
+        return i == 0 && trimmedFirst ? *trimmedFirst : rows[i];
+    }
 
     static VisualiserEnvelope visible (const AudioVisualiserSnapshot& data, int seconds)
     {
@@ -28,9 +34,12 @@ struct VisualiserEnvelope
     float peak (bool rms = false) const
     {
         float max = 0.0f;
-        for (const auto& row : rows)
+        for (size_t i = 0; i < rows.size(); ++i)
+        {
+            const auto& row = (*this)[i];
             for (size_t c = 0; c < row.maximum.size(); ++c)
                 max = rms ? std::max (max, row.rms[c]) : std::max ({ max, std::abs (row.minimum[c]), std::abs (row.maximum[c]) });
+        }
         return max;
     }
 };

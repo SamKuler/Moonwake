@@ -10,6 +10,8 @@ enum class SpectrogramMode { flat, waterfall };
 enum class SpectrumMode { curve, bars };
 enum class WaveformMode { overview, scope };
 enum class PolarDetection { peak, rms, envelope };
+enum class PolarScale { relative, linear };
+enum class TraceScale { automatic, absolute };
 enum class FanMeasure { energy, peak, rms };
 inline juce::String visualiserAmplitudeLabel (float limit)
 {
@@ -49,8 +51,12 @@ struct VisualiserOptions
     WaveformMode waveform = WaveformMode::overview;
     StereoMode stereo = StereoMode::midSide;
     PolarDetection polarDetection = PolarDetection::peak;
+    PolarScale polarScale = PolarScale::relative;
+    TraceScale polarSampleScale = TraceScale::automatic, midSideScale = TraceScale::automatic;
+    TraceScale xyScale = TraceScale::automatic;
+    int observationMs = AudioVisualiserSnapshot::defaultObservationMs;
     FanMeasure fanMeasure = FanMeasure::energy;
-    int persistenceMs = 450;
+    int persistenceMs = 450, midSidePersistenceMs = 900;
     bool waveformRms = false;
     FrequencyOptions historyFrequency, spectrumFrequency;
     std::array<SignalPalette, 4> palettes {};
@@ -59,12 +65,25 @@ struct VisualiserOptions
     float amplitude = 1.0f; // zero selects automatic scaling.
     bool peakHold = false, overlay = false;
     bool separateSpectrogramChannels = false, separateSpectrumChannels = false;
+
+    int tracePersistenceMs() const { return stereo == StereoMode::midSide ? midSidePersistenceMs : persistenceMs; }
+
+    bool autoTraceScale() const
+    {
+        return (stereo == StereoMode::midSide && midSideScale == TraceScale::automatic)
+            || (stereo == StereoMode::lissajous && xyScale == TraceScale::automatic)
+            || (stereo == StereoMode::polarSample && polarSampleScale == TraceScale::automatic);
+    }
+
     bool operator== (const VisualiserOptions& other) const
     {
         return tap == other.tap && input == other.input && spectrogram == other.spectrogram && spectrum == other.spectrum
             && waveform == other.waveform && stereo == other.stereo
-            && polarDetection == other.polarDetection && fanMeasure == other.fanMeasure
-            && persistenceMs == other.persistenceMs && waveformRms == other.waveformRms
+            && polarDetection == other.polarDetection && polarScale == other.polarScale && fanMeasure == other.fanMeasure
+            && polarSampleScale == other.polarSampleScale && midSideScale == other.midSideScale
+            && xyScale == other.xyScale && observationMs == other.observationMs
+            && persistenceMs == other.persistenceMs && midSidePersistenceMs == other.midSidePersistenceMs
+            && waveformRms == other.waveformRms
             && historyFrequency == other.historyFrequency && spectrumFrequency == other.spectrumFrequency
             && palettes == other.palettes && waterfallCamera == other.waterfallCamera && stereoCamera == other.stereoCamera
             && historySeconds == other.historySeconds && bands == other.bands && overviewSeconds == other.overviewSeconds

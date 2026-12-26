@@ -35,6 +35,112 @@ public:
     AudioVisualiserInstanceTests() : UnitTest ("AudioVisualiser instances", "audio") {}
     void runTest() override
     {
+        beginTest ("Waveform Clear keeps complete and partial intervals independently of FFT overlap");
+        for (int offset : { 0, 500 })
+        {
+            AudioVisualiser source;
+            source.prepare (sampleRate, juce::AudioChannelSet::stereo());
+            AudioVisualiserFeed feed (source);
+            AudioVisualiserDisplay display (feed);
+            PlotConsumer observer;
+            display.setVisible (observer, true);
+            constexpr int hop = 1600;
+            juce::AudioBuffer<float> pcm (2, fftSamples + hop);
+            pcm.clear();
+            pcm.setSample (0, fftSamples + offset - 1, 1.f);
+            pcm.setSample (0, fftSamples + offset, -0.75f);
+            pcm.setSample (0, fftSamples + offset + 1, 0.25f);
+            source.push (pcm, 0, fftSamples + offset, source.beginBlock());
+            waitForSamples (source, static_cast<uint64_t> (fftSamples + offset));
+            feed.poll();
+            display.clear();
+            source.push (pcm, fftSamples + offset, hop - offset, source.beginBlock());
+            waitForSamples (source, fftSamples + hop);
+            feed.poll();
+            expect (display.history().empty());
+            expectEquals (display.waveform().rows.size(), size_t { 1 });
+            pcm.clear();
+            for (int i = 1; i <= 8; ++i)
+            {
+                source.push (pcm, 0, 4800, source.beginBlock());
+                waitForSamples (source, static_cast<uint64_t> (fftSamples + hop + i * 4800));
+                feed.poll();
+            }
+            const auto wave = display.waveform();
+            expectEquals (wave.peak(), 0.75f);
+            expectWithinAbsoluteError (wave.peak (true), std::sqrt (0.625f / static_cast<float> (hop - offset)), 1.e-6f);
+            if (! wave.rows.empty())
+            {
+                expectEquals (static_cast<int> (wave[0].sampleCount), hop - offset);
+                expectEquals (wave[0].maximum[0], 0.25f);
+            }
+            display.setVisible (observer, false);
+        }
+
+        beginTest ("The XY, correlation and fan window follows audio time at high sample rates");
+        for (const auto rate : { 48000, 96000, 192000, 384000 })
+        {
+            AudioVisualiser source;
+            source.prepare (rate, juce::AudioChannelSet::stereo());
+            AudioVisualiserFeed feed (source);
+            AudioVisualiserDisplay display (feed);
+            PlotConsumer observer;
+            display.setVisible (observer, true);
+            const auto count = rate * 80 / 1000;
+            juce::AudioBuffer<float> pcm (2, count);
+            pcm.clear();
+            pcm.setSample (0, 0, 1.f);
+            pcm.setSample (1, 0, 1.f);
+            pcm.setSample (0, count - 1, 0.5f);
+            pcm.setSample (1, count - 1, -0.5f);
+            source.push (pcm, 0, count, source.beginBlock());
+            waitForSamples (source, static_cast<uint64_t> (count));
+            feed.poll();
+            display.setFrozen (true);
+            expectEquals (static_cast<int> (display.xy().size()), count);
+            expectWithinAbsoluteError (display.correlation(), 0.6f, 1.e-6f);
+            expectWithinAbsoluteError (display.snapshot().correlation, 0.6f, 1.e-6f);
+            expectWithinAbsoluteError (display.fanRadii().front(), 0.5, 1.e-6);
+            auto options = display.options();
+            options.observationMs = 50;
+            display.setOptions (options);
+            expectEquals (static_cast<int> (display.xy().size()), rate / 20);
+            expectWithinAbsoluteError (display.correlation(), -1.f, 1.e-6f);
+            expectEquals (display.fanRadii().front(), 1.0);
+            display.setVisible (observer, false);
+        }
+
+        beginTest ("Old trail extrema retain their simultaneous channel pair after the raw ring wraps");
+        for (const auto layout : { OutputLayout::stereo, OutputLayout::fiveOne, OutputLayout::fiveOneTwo, OutputLayout::sevenOneTwo })
+        {
+            AudioVisualiser source;
+            const auto channels = toAudioChannelSet (layout);
+            source.prepare (sampleRate, channels);
+            const int last = channels.size() - 1;
+            const auto token = source.addInput ({ { last, 0 }, VisualiserChannelMode::leftRight });
+            source.setActive (true);
+            juce::AudioBuffer<float> pcm (channels.size(), 16000);
+            for (int i = 0; i < 6; ++i)
+            {
+                pcm.clear();
+                if (i == 0)
+                {
+                    pcm.setSample (last, 177, -0.93f);
+                    pcm.setSample (0, 177, 0.32f);
+                    pcm.setSample (0, 781, 0.86f);
+                }
+                source.push (pcm, 0, 16000, source.beginBlock());
+                waitForSamples (source, static_cast<uint64_t> (i + 1) * 16000);
+            }
+            const auto frame = source.snapshot (token);
+            expectEquals (frame.droppedFrames, uint64_t { 0 });
+            expect (std::ranges::is_sorted (frame.trail, {}, &Frame::TrailSample::position));
+            const auto low = std::ranges::find (frame.trail, uint64_t { 177 }, &Frame::TrailSample::position);
+            const auto high = std::ranges::find (frame.trail, uint64_t { 781 }, &Frame::TrailSample::position);
+            expect (low != frame.trail.end() && low->value == Frame::StereoSample { -0.93f, 0.32f });
+            expect (high != frame.trail.end() && high->value == Frame::StereoSample { 0.f, 0.86f });
+        }
+
         beginTest ("Visibility suspends collection while retaining history, peaks and clear boundaries");
         {
             AudioVisualiser source;
@@ -507,7 +613,8 @@ public:
             PlotConsumer consumer;
             display.setVisible (consumer, true);
             uint64_t position = 0;
-            const int samples = 2 * std::max (fftSamples, static_cast<int> (rate / Frame::framesPerSecond));
+            // Allow a full post-Clear group of overlapping FFTs plus one publication interval.
+            const int samples = fftSamples + 2 * static_cast<int> (rate / Frame::framesPerSecond);
             juce::AudioBuffer<float> pcm (2, samples);
             const auto push = [&] (bool silent)
             {

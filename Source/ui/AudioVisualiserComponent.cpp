@@ -415,7 +415,7 @@ float AudioVisualiserComponent::waveformRange() const
         for (const auto& sample : raw.last (count))
             max = std::max ({ max, std::abs (sample[0]), std::abs (sample[1]) });
     }
-    else max = std::max (max, VisualiserEnvelope::visible (shared.history(), data.sampleRate, opts.overviewSeconds).peak (opts.waveformRms));
+    else max = std::max (max, shared.waveform().peak (opts.waveformRms));
     return std::exp2 (std::ceil (std::log2 (max)));
 }
 
@@ -761,7 +761,9 @@ void AudioVisualiserComponent::drawPanel (juce::Graphics& g, int id)
     }
     const bool usesSamples = currentPlot == VisualiserPlot::stereo
                           || (currentPlot == VisualiserPlot::waveform && opts.waveform == WaveformMode::scope);
-    if (usesSamples ? shared.raw().empty() : shared.history().empty())
+    const bool empty = usesSamples ? shared.raw().empty()
+                     : currentPlot == VisualiserPlot::waveform ? shared.waveform().rows.empty() : shared.history().empty();
+    if (empty)
     {
         caption (shared.isFrozen() ? "Resume to collect audio" : "Waiting for audio", area.withHeight (lineHeight).withCentre (area.getCentre()));
         return;
@@ -896,7 +898,6 @@ void AudioVisualiserComponent::drawWaveform (juce::Graphics& g, juce::Rectangle<
 {
     const auto& data = shared.snapshot();
     const auto raw = shared.raw();
-    const auto history = shared.history();
     const auto limit = waveformRange();
     for (size_t c = 0; c < static_cast<size_t> (shared.signalCount()); ++c)
     {
@@ -913,9 +914,9 @@ void AudioVisualiserComponent::drawWaveform (juce::Graphics& g, juce::Rectangle<
                         r.getWidth(), appearance.referenceWidth);
         }
         g.setColour (traceColour (2, c != 0));
-        if (opts.waveform == WaveformMode::overview && ! history.empty())
+        if (opts.waveform == WaveformMode::overview)
         {
-            const auto visible = VisualiserEnvelope::visible (shared.history(), data.sampleRate, opts.overviewSeconds);
+            const auto visible = shared.waveform();
             if (visible.rows.empty()) continue;
             const auto beginning = visible.beginning;
             const auto xAt = [&] (double t)
@@ -925,25 +926,26 @@ void AudioVisualiserComponent::drawWaveform (juce::Graphics& g, juce::Rectangle<
             juce::Path envelope;
             envelope.preallocateSpace (static_cast<int> (visible.rows.size()) * 12 + 8);
             // A missing capture interval has no measured extrema to interpolate.
-            for (auto first = visible.rows.begin(); first != visible.rows.end();)
+            for (size_t first = 0; first < visible.rows.size();)
             {
                 auto end = first;
                 do
                 {
-                    const auto x = xAt (end->seconds - end->sampleCount / data.sampleRate);
-                    const auto y = amplitudeY (opts.waveformRms ? end->rms[c] : end->maximum[c]);
+                    const auto& row = visible[end];
+                    const auto x = xAt (row.seconds - row.sampleCount / data.sampleRate);
+                    const auto y = amplitudeY (opts.waveformRms ? row.rms[c] : row.maximum[c]);
                     if (end == first) envelope.startNewSubPath (x, y); else envelope.lineTo (x, y);
-                    envelope.lineTo (xAt (end->seconds), y);
+                    envelope.lineTo (xAt (row.seconds), y);
                     ++end;
                 }
-                while (end != visible.rows.end()
-                       && std::llround ((end->seconds - (end - 1)->seconds) * data.sampleRate) == end->sampleCount);
+                while (end < visible.rows.size()
+                       && std::llround ((visible[end].seconds - visible[end - 1].seconds) * data.sampleRate) == visible[end].sampleCount);
                 for (auto it = end; it != first;)
                 {
-                    --it;
-                    const auto y = amplitudeY (opts.waveformRms ? -it->rms[c] : it->minimum[c]);
-                    envelope.lineTo (xAt (it->seconds), y);
-                    envelope.lineTo (xAt (it->seconds - it->sampleCount / data.sampleRate), y);
+                    const auto& row = visible[--it];
+                    const auto y = amplitudeY (opts.waveformRms ? -row.rms[c] : row.minimum[c]);
+                    envelope.lineTo (xAt (row.seconds), y);
+                    envelope.lineTo (xAt (row.seconds - row.sampleCount / data.sampleRate), y);
                 }
                 envelope.closeSubPath();
                 first = end;
