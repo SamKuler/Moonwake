@@ -15,8 +15,8 @@ struct MusicSourceJobResult
     int retryAfterSeconds = 0;
 };
 
-// Each call owns one short-lived helper. Call from a background worker and keep
-// the cancellation flag alive until the method returns and the child is reaped.
+// Call from a background worker. For a streamed result the cache takes over
+// cancellation of the helper when resolve returns.
 class MusicSourceRuntime
 {
 public:

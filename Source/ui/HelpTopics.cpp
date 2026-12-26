@@ -305,8 +305,9 @@ std::span<const Topic> guides()
               "Check moonwake.accountActions before declaring account.capabilities. The guide includes examples for playlists, liked songs and recommendations.\n\n"
               "Write your own source\n"
               "Call moonwake.register once with a manifest and an async handler. Declare search and lyrics for song matching, or resolve for authorised playback. "
+              "Return a URL or supply audio bytes directly. Include sizeBytes with a chunked stream to allow playback while it arrives. "
               "Save the API guide for data formats and limits. Keep credentials out of scripts. Use Replace extension to test edits."),
-          "developer extension javascript js scripts moonwake.register catalogue lyrics search resolve artwork api example playlists recommendations" },
+          "developer extension javascript js scripts moonwake.register catalogue lyrics search resolve stream audio artwork api example playlists recommendations" },
        #endif
     };
     return catalogue;

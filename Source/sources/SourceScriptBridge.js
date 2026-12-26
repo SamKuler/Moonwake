@@ -98,6 +98,7 @@
                 setType('application/json')
         }
         const timeout = lxResponse ? (options.timeout ?? 60000) : (options.timeout ?? 10000)
+        const binaryResponse = options.responseType === 'arraybuffer'
         const duringAction = started
         if (duringAction) ++actionRequests
         const id = host.http(JSON.stringify({ url, headers, method: options.method || 'GET', timeout }), body,
@@ -118,7 +119,8 @@
                 const type = Object.entries(responseHeaders).find(([k]) => k.toLowerCase() === 'content-type')?.[1] || ''
                 let content = data
                 try {
-                    if (lxResponse) {
+                    if (binaryResponse) content = data.buffer
+                    else if (lxResponse) {
                         content = utils.buffer.bufToString(data)
                         try { content = JSON.parse(content) } catch (_) {}
                     } else if (/json/i.test(type)) content = JSON.parse(utils.buffer.bufToString(data))
@@ -139,6 +141,32 @@
     const actions = [...catalogueActions,'lyrics','artwork','resolve']
     const accountActions = Object.freeze(['login','account','playlists','liked','daily','recommendations','logout'])
     const lxActions = { musicUrl:'resolve', lyric:'lyrics', pic:'artwork' }
+    const binary = value => value instanceof Uint8Array || value instanceof ArrayBuffer
+    const iterable = value => typeof value?.[Symbol.asyncIterator] === 'function'
+        || (typeof value === 'object' && typeof value?.[Symbol.iterator] === 'function')
+    async function playbackResource(value) {
+        if (typeof value === 'string') return { url:value }
+        check(record(value), 'The source did not return a playback resource.')
+        check(!value.ekey && !value.qmc2_ekey, 'This source returned protected audio that Moonwake cannot play.')
+        const direct = binary(value) || iterable(value)
+        if (!direct && !Object.hasOwn(value, 'stream')) return value
+        check(host.beginAudio && !('url' in value) && !('headers' in value), 'Expected a single playback URL or audio stream.')
+        const stream = direct ? value : value.stream
+        const single = binary(stream)
+        check(single || iterable(stream), 'Expected an audio byte stream.')
+        const sizeBytes = value.sizeBytes === undefined && single ? stream.byteLength : value.sizeBytes
+        check(sizeBytes === undefined || (Number.isSafeInteger(sizeBytes) && sizeBytes > 0), 'Invalid audio stream length.')
+        host.beginAudio(serialize({value:{sizeBytes, mimeType:value.mimeType, version:value.version}, updateLog, updateUrl}))
+        const write = chunk => {
+            check(binary(chunk), 'Audio chunks must be Uint8Array or ArrayBuffer.')
+            const data = view(chunk)
+            for (let i = 0; i < data.byteLength; i += host.audioChunk)
+                host.writeAudio(data.subarray(i, i + host.audioChunk))
+        }
+        if (single) write(stream)
+        else for await (const chunk of stream) write(chunk)
+        return true
+    }
     const accountAdapters = new Map()
     function checkAuthorization(auth) {
         check(record(auth), 'Missing account authorization')
@@ -289,7 +317,6 @@
                 check(typeof response?.then === 'function', 'LX handler must return a Promise')
                 const value = await response
                 if (action === 'artwork') return { url:optional(value,16384,'LX artwork URL') }
-                if (action === 'resolve') return { url:string(value,16384,'LX URL') }
                 return value
             })
         }
@@ -369,7 +396,8 @@
                     const reply = account ? adaptAccount(p, job.params)
                         : handler({ provider:job.provider, action:job.action, params:job.params })
                     check(typeof reply?.then === 'function', 'Source handler must return a Promise')
-                    Promise.resolve(reply).then(value => {
+                    Promise.resolve(reply).then(async value => {
+                        if (job.action === 'resolve') value = await playbackResource(value)
                         check(value !== undefined, 'Source handler returned no result')
                         outcome = serialize({ value, updateLog, updateUrl, retryAfterSeconds:remainingDelay() || undefined })
                     }).catch(failed)

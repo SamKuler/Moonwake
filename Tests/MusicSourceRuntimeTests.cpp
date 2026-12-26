@@ -6,6 +6,9 @@
 #include "fixtures/LoopbackHttp.h"
 #if JUCE_MAC
  #include <Security/Security.h>
+ #include <juce_audio_formats/juce_audio_formats.h>
+ #include "fixtures/WavServer.h"
+ #include "fixtures/TemporaryDirectoryCleanup.h"
 #endif
 
 #if JUCE_MAC
@@ -858,6 +861,213 @@ static SourceHttpPolicyTests sourceHttpPolicyTests;
 
 
 #if JUCE_MAC
+class PlaybackResourceTests final : public juce::UnitTest
+{
+public:
+    PlaybackResourceTests() : juce::UnitTest ("Playback resource results", "Sources") {}
+    void runTest() override
+    {
+        std::async (std::launch::async, [this]
+        {
+            MusicSourceRuntime runtime (juce::File { MOONWAKE_RUNNER_PATH });
+            const std::atomic_bool cancelled {};
+            TrackSource track;
+            track.kind = TrackSource::Kind::catalog;
+            track.provider = "fixture";
+            track.itemId = "001";
+            for (const auto lx : { true, false })
+            {
+                beginTest (lx ? "LX objects preserve playback metadata and host-owned permissions"
+                              : "Native resolvers accept plain addresses and preserve resource metadata");
+                juce::TemporaryFile script (".js");
+                expect (script.getFile().replaceWithText (lx ? R"JS(/** @name LX fixture */
+                    lx.on(lx.EVENT_NAMES.request, async ({info}) => info.musicInfo.result)
+                    lx.send(lx.EVENT_NAMES.inited, {sources:{fixture:{type:'music',actions:['musicUrl'],qualitys:['320k']}}})
+                )JS" : R"JS(
+                    moonwake.register({name:'Native',providers:[{id:'fixture',name:'Test',actions:['resolve'],qualities:['320k']}]},
+                                      async ({params}) => params.publicMusicInfo.result)
+                )JS"));
+                auto source = runtime.inspect (script.getFile(), cancelled);
+                expect (source.status.wasOk(), source.status.getErrorMessage());
+                if (source.status.failed()) continue;
+                source.value.enabled = true;
+                const auto resolve = [&] (const juce::var& value)
+                {
+                    juce::var info (new juce::DynamicObject);
+                    info.getDynamicObject()->setProperty ("result", value);
+                    return runtime.resolve (source.value, track, "320k", info, cancelled);
+                };
+                const juce::String address = "https://media.example/stream?sig=ab%2Bc&part=1&part=2";
+                const auto plain = resolve (address);
+                expect (plain.status.wasOk() && plain.value.url.toString (true) == address, plain.status.getErrorMessage());
+                auto resource = juce::JSON::parse (R"({"headers":{"X-Media":"fixture"},"version":"v1","mimeType":"audio/wav","sizeBytes":1234,"allowInsecureHttp":true})");
+                resource.getDynamicObject()->setProperty ("url", address);
+                const auto rich = resolve (resource);
+                expect (rich.status.wasOk(), rich.status.getErrorMessage());
+                expect (rich.value.url.toString (true) == address && rich.value.headers["X-Media"] == "fixture"
+                        && rich.value.version == "v1" && rich.value.mimeType == "audio/wav" && rich.value.sizeBytes == 1234);
+                expect (! rich.value.allowInsecureHttp && rich.value.identity == track.identity());
+                resource.getDynamicObject()->setProperty ("headers", juce::JSON::parse (R"({"X-Media":"a\r\nBad:b"})"));
+                expect (resolve (resource).status.failed());
+                resource.getDynamicObject()->removeProperty ("headers");
+                resource.getDynamicObject()->setProperty ("ekey", "fixture-only");
+                const auto protectedMedia = resolve (resource);
+                expect (protectedMedia.status.failed() && protectedMedia.value.url.isEmpty());
+            }
+        }).get();
+    }
+} playbackResourceTests;
+
+class ScriptAudioStreamTests final : public juce::UnitTest
+{
+public:
+    ScriptAudioStreamTests() : juce::UnitTest ("Script audio stream", "Sources") {}
+    void runTest() override
+    {
+        std::async (std::launch::async, [this]
+        {
+            const auto root = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile (juce::Uuid().toString());
+            const juce::ScopeGuard cleanup ([&] { expect (deleteTestDirectory (root)); });
+            RemoteAudioCache cache (root);
+            MusicSourceRuntime runtime (juce::File { MOONWAKE_RUNNER_PATH });
+            auto cancelled = std::make_shared<std::atomic_bool> (false);
+            TrackSource track;
+            track.kind = TrackSource::Kind::catalog;
+            track.provider = "fixture";
+            track.itemId = "001";
+            WavServer audio;
+            juce::var info (new juce::DynamicObject);
+            info.getDynamicObject()->setProperty ("url", audio.resource().url.toString (true));
+            info.getDynamicObject()->setProperty ("size", audio.resource().sizeBytes);
+            const auto resolve = [&] (const juce::String& code)
+            {
+                juce::TemporaryFile script (".js");
+                expect (script.getFile().replaceWithText (code));
+                auto source = runtime.inspect (script.getFile(), *cancelled);
+                expect (source.status.wasOk(), source.status.getErrorMessage());
+                source.value.enabled = true;
+                source.value.allowInsecureHttp = true;
+                return runtime.resolve (source.value, track, "320k", info, *cancelled);
+            };
+            const juce::String native = R"JS(
+                moonwake.register({name:'Fixture',providers:[{id:'fixture',name:'Fixture',actions:['resolve'],qualities:['320k']}]},
+                    async ({params:{publicMusicInfo:info}}) => media(info))
+            )JS";
+            beginTest ("A script supplies a playable prefix while the rest is blocked, then the decoder seeks in the same track");
+            audio.holdFar = true;
+            auto result = resolve (native + R"JS(
+                function media({url,size}) {
+                    async function* chunks() {
+                        for (const range of ['0-393215', '393216-' + (size - 1)])
+                            yield await new Promise((ok,fail) => moonwake.request(url, {headers:{Range:'bytes=' + range}},
+                                (error, response) => error ? fail(error) : ok(response.body)))
+                    }
+                    return {stream:chunks(), sizeBytes:size, mimeType:'audio/wav'}
+                }
+            )JS");
+            expect (result.status.wasOk(), result.status.getErrorMessage());
+            if (result.status.wasOk())
+            {
+                auto opened = cache.open (result.value, cancelled);
+                expect (opened.stream != nullptr, opened.error);
+                expect (audio.farBlocked.wait (2000) && audio.bytes == 393216);
+                juce::WavAudioFormat wav;
+                std::unique_ptr<juce::AudioFormatReader> reader (opened.stream ? wav.createReaderFor (opened.stream.release(), true) : nullptr);
+                expect (reader != nullptr);
+                if (reader)
+                {
+                    juce::AudioBuffer<float> sample (1, 1);
+                    for (int frame : { 100, 690123, 110 })
+                    {
+                        if (frame == 690123) audio.holdFar = false;
+                        expect (reader->read (&sample, 0, 1, frame, true, true));
+                        expectWithinAbsoluteError (sample.getSample (0, 0), WavServer::sample (frame) / 32768.0f, 0.00001f);
+                    }
+                }
+            }
+            audio.holdFar = false;
+
+            beginTest ("LX can return a byte view with a nonzero offset and no playback address");
+            audio.mime = false;
+            auto lx = resolve (R"JS(/** @name Stream fixture */
+                lx.on(lx.EVENT_NAMES.request, async ({info}) => {
+                    const buffer = await new Promise((ok, fail) => lx.request(info.musicInfo.url, {responseType:'arraybuffer'},
+                        (error, response) => error ? fail(error) : ok(response.body)))
+                    const body = new Uint8Array(buffer)
+                    const padded = new Uint8Array(body.length + 7)
+                    padded.set(body, 3)
+                    return padded.subarray(3, body.length + 3)
+                })
+                lx.send(lx.EVENT_NAMES.inited, {sources:{fixture:{type:'music',actions:['musicUrl'],qualitys:['320k']}}})
+            )JS");
+            expect (lx.status.wasOk() && lx.value.sizeBytes == audio.resource().sizeBytes, lx.status.getErrorMessage());
+            if (lx.status.wasOk())
+            {
+                auto opened = cache.open (lx.value, cancelled);
+                expect (opened.stream != nullptr, opened.error);
+                juce::MemoryBlock received;
+                if (opened.stream) opened.stream->readIntoMemoryBlock (received);
+                expect (received == audio.wav.getMemoryBlock());
+            }
+
+            beginTest ("An unknown-length generator exceeds the JSON limit and publishes only at EOF");
+            auto large = resolve (native + R"JS(
+                async function* media() {
+                    const block = new Uint8Array(256 * 1024)
+                    for (let i = 0; i < 36; ++i) {
+                        block[0] = i
+                        yield block.buffer
+                    }
+                }
+            )JS");
+            expect (large.status.wasOk(), large.status.getErrorMessage());
+            if (large.status.wasOk())
+            {
+                auto opened = cache.open (large.value, cancelled);
+                expect (opened.stream != nullptr, opened.error);
+                if (opened.stream)
+                {
+                    expect (opened.stream->getTotalLength() == 9 * 1024 * 1024);
+                    expect (opened.stream->setPosition (35 * 256 * 1024) && opened.stream->readByte() == 35);
+                }
+            }
+            beginTest ("A short stream, a producer error at the declared end, and a malformed chunk publish no audio");
+            for (const auto* body : { "yield new ArrayBuffer(3)", "yield new ArrayBuffer(4); throw Error('interrupted')",
+                                      "yield 'not bytes'", "yield new ArrayBuffer(5)" })
+            {
+                auto bad = resolve (native + "function media(){return {sizeBytes:4,stream:(async function*(){"
+                                    + body + "})()}}");
+                expect (bad.status.wasOk(), bad.status.getErrorMessage());
+                if (bad.status.failed()) continue;
+                auto opened = cache.open (bad.value, cancelled);
+                expect (! opened.stream && opened.status && opened.status->failure() == RemoteStreamStatus::Failure::script);
+            }
+            expect (resolve (native + "function media({url}){return {url,stream:new Uint8Array(4)}}").status.failed());
+
+            beginTest ("Cancelling a stalled producer releases the cache reservation and helper slot even with a retained resolution");
+            RemoteAudioCache::Usage usage;
+            expect (cache.inspectUsage (true, *cancelled, usage).wasOk());
+            std::vector<ResolvedMusicResource> held;
+            for (int i = 0; i <= sourceScriptLimits::helperJobs; ++i)
+            {
+                auto stalled = resolve (native + R"JS(
+                    function media() {
+                        async function* chunks() { yield new ArrayBuffer(65536); await new Promise(() => {}) }
+                        return {stream:chunks(), sizeBytes:524288}
+                    }
+                )JS");
+                expect (stalled.status.wasOk(), stalled.status.getErrorMessage());
+                if (stalled.status.failed()) break;
+                held.push_back (std::move (stalled.value));
+                const auto cancel = std::make_shared<std::atomic_bool> (false);
+                auto opened = cache.open (held.back(), cancel, [&] (auto, auto) { *cancel = true; });
+                expect (*cancel && ! opened.stream);
+                expect (cache.inspectUsage (false, *cancelled, usage).wasOk() && usage.used == 0);
+            }
+        }).get();
+    }
+} scriptAudioStreamTests;
+
 class LxSourceHttpCompatibilityTests final : public juce::UnitTest
 {
 public:

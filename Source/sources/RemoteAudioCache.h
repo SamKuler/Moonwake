@@ -3,6 +3,16 @@
 #include "sources/SourceHttp.h"
 #include <mutex>
 
+// One sequential producer per resolution. Readers share its seekable cache session.
+struct ScriptAudioStream
+{
+    using Write = std::function<juce::String(const void*, size_t)>;
+    virtual ~ScriptAudioStream() = default;
+    virtual juce::String transfer (const std::atomic_bool& cancelled, const Write&) = 0;
+    const juce::String id = juce::Uuid().toString();
+    std::atomic_bool retired {};
+};
+
 struct ResolvedMusicResource
 {
     juce::URL url;
@@ -12,12 +22,13 @@ struct ResolvedMusicResource
     // Effective playback configuration; supplied by the host, never by source scripts.
     juce::String cacheScope;
     bool allowInsecureHttp = false;
+    std::shared_ptr<ScriptAudioStream> stream;
 };
 
 class RemoteStreamStatus
 {
 public:
-    enum class Failure { other, authorizationExpired, nonAudio };
+    enum class Failure { other, authorizationExpired, nonAudio, script };
     explicit RemoteStreamStatus (std::shared_ptr<RemoteStreamStatus> transport = {}) : upstream (std::move (transport)) {}
     [[nodiscard]] juce::String getError() const;
     void fail (juce::String, Failure = Failure::other);

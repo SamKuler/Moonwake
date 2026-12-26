@@ -6,6 +6,7 @@
 #include <chrono>
 #include <future>
 #include <map>
+#include <unistd.h>
 
 namespace
 {
@@ -20,6 +21,20 @@ NSData* errorResult (NSString* message)
 bool cleanText (NSString* value)
 {
     return [value isKindOfClass:NSString.class] && [value rangeOfString:@"\0"].location == NSNotFound;
+}
+
+bool writeAudio (const void* data, size_t count)
+{
+    auto* bytes = static_cast<const uint8_t*> (data);
+    while (count != 0)
+    {
+        const auto n = ::write (sourceScriptLimits::audioDescriptor, bytes, count);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) return false;
+        bytes += n;
+        count -= static_cast<size_t> (n);
+    }
+    return true;
 }
 
 struct Pending
@@ -144,6 +159,28 @@ NSData* runSourceScript (NSString* source, NSString* job)
         return networkPtr->start (metadata, bytes, callback);
     };
     host[@"cancel"] = ^(int id) { networkPtr->cancel (id); };
+    if ([hostJob[@"audioOutput"] isEqual:@YES])
+    {
+        host[@"audioChunk"] = @(sourceScriptLimits::audioChunk);
+        host[@"beginAudio"] = ^(JSValue* metadata)
+        {
+            auto* text = sourceScript::boundedString (metadata, sourceScriptLimits::json);
+            auto* data = [text dataUsingEncoding:NSUTF8StringEncoding];
+            const auto length = static_cast<uint32_t> (data.length);
+            if (! length || length > sourceScriptLimits::json || ! writeAudio (&length, sizeof length)
+                || ! writeAudio (data.bytes, length))
+                sourceScript::raise (@"Could not open the audio stream.");
+        };
+        host[@"writeAudio"] = ^(JSValue* value)
+        {
+            @autoreleasepool
+            {
+                auto* data = sourceScript::readBytes (value, sourceScriptLimits::audioChunk);
+                if (! data || ! writeAudio (data.bytes, data.length))
+                    sourceScript::raise (@"Could not write the audio stream.");
+            }
+        };
+    }
 
     auto* bootstrap = [[NSString alloc] initWithBytes:MoonwakeSourceBridgeResource::SourceScriptBridge_js
         length:MoonwakeSourceBridgeResource::SourceScriptBridge_jsSize encoding:NSUTF8StringEncoding];

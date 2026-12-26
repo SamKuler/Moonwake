@@ -140,7 +140,7 @@ RemoteAudioCache::RemoteAudioCache (juce::File directory, juce::int64 limit)
 RemoteAudioCache::OpenResult RemoteAudioCache::open (ResolvedMusicResource resource,
     std::shared_ptr<std::atomic_bool> cancel, Progress progress, bool background)
 {
-    if (resource.identity.isEmpty() || ! SourceHttp::isHttpUrl (resource.url))
+    if (resource.identity.isEmpty() || (resource.stream ? ! resource.url.isEmpty() : ! SourceHttp::isHttpUrl (resource.url)))
         return { {}, {}, "Invalid remote audio resource.", {}, {} };
     if (auto r = storage->initialise(); r.failed()) return { {}, {}, r.getErrorMessage(), {}, {} };
     for (int attempt = 0; attempt < 2; ++attempt)
@@ -155,7 +155,7 @@ RemoteAudioCache::OpenResult RemoteAudioCache::open (ResolvedMusicResource resou
         }
         auto error = status->getError();
         if (error.isEmpty()) error = "Remote playback cancelled.";
-        if (background || attempt != 0 || error != "Remote audio cache capacity exceeded." || (cancel && *cancel))
+        if (resource.stream || background || attempt != 0 || error != "Remote audio cache capacity exceeded." || (cancel && *cancel))
             return { {}, status, error, {}, {} };
         input.reset();
         PressureHandler handler;

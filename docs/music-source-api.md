@@ -1,6 +1,6 @@
 # Moonwake 音乐来源扩展
 
-macOS 直装版 Moonwake 可以运行用户导入的单个 UTF-8 JavaScript 文件。扩展由作者提供目录、歌词、封面或播放地址。提供方标识和曲目标识共同确定曲目身份。扩展作者负责说明服务权限、使用条件和数据处理方式。使用音乐作品和外部服务所需的授权由相应权利人或服务方确定。
+macOS 直装版 Moonwake 可以运行用户导入的单个 UTF-8 JavaScript 文件。扩展可以提供目录、歌词、封面、播放地址或音频流。提供方标识和曲目标识共同确定曲目身份。扩展作者负责说明服务权限、使用条件和数据处理方式。使用音乐作品和外部服务所需的授权由相应权利人或服务方确定。
 
 ## 扩展和播放器各自负责什么
 
@@ -10,7 +10,7 @@ macOS 直装版 Moonwake 可以运行用户导入的单个 UTF-8 JavaScript 文�
 | --- | --- | --- |
 | 浏览 | 对接服务接口，解析字段，返回稳定 ID、署名、图片地址、分页游标和可选分类 | 绘制目录，按分类筛选，维护历史、选中项和滚动位置 |
 | 歌单 | 按原顺序交付条目。按需通过 `details` 批量补齐元数据 | 合并相同查询，校验分页身份和顺序，保留重复曲目，管理队列 |
-| 播放 | `resolve` 将曲目 ID 和音质转换为可用的音频资源 | 获取和缓存音频，解码，执行播放、切歌和音频处理 |
+| 播放 | `resolve` 按曲目和音质返回 URL，或直接提供音频字节 | 按 URL 取回音频或接收脚本流，负责缓存、解码、播放和音频处理 |
 | 歌词与封面 | `lyrics` 返回歌词，`artwork` 返回封面地址 | 选择来源，按时间展示歌词，读取、缓存和清理图片 |
 | 账号 | 声明支持的操作和访问方式，按协议整理歌单信息 | 显示登录界面，隔离授权状态，管理断开和切换 |
 | 请求失败 | 解释平台业务码，区分缺项、访问限制和限流 | 执行请求间隔和暂停，保留已读页面，提供重试入口 |
@@ -38,7 +38,7 @@ macOS 直装版 Moonwake 可以运行用户导入的单个 UTF-8 JavaScript 文�
 
 ## Moonwake Source API 1
 
-`moonwake.version` 为字符串 `1.4.0`。脚本调用一次 `moonwake.register(manifest, handler)`。注册可以在异步 HTTP 回调中完成。每次检查或调用都会创建新的脚本上下文，handler 接收 `{ provider, action, params }` 并返回 Promise。
+`moonwake.version` 为字符串 `1.6.0`。脚本调用一次 `moonwake.register(manifest, handler)`。注册可以在异步 HTTP 回调中完成。每次检查或调用都会创建新的脚本上下文，handler 接收 `{ provider, action, params }` 并返回 Promise。
 
 ```js
 moonwake.register({
@@ -66,7 +66,7 @@ moonwake.register({
 | `details` | `ids` | `{ items }` |
 | `lyrics` | `id, publicMusicInfo?` | `{ lyric, tlyric?, rlyric?, lxlyric? }` |
 | `artwork` | `id, publicMusicInfo?` | 有封面时返回 `{ url }`，缺少封面时返回 `{}` 或 `null` |
-| `resolve` | `id, quality?, publicMusicInfo?` | `{ url, headers?, version?, mimeType?, sizeBytes? }` |
+| `resolve` | `id, quality?, publicMusicInfo?` | [播放地址或资源对象](#播放地址与缓存)，也可返回[音频流](#脚本音频流)（1.6 起） |
 
 Online 默认发送 `type: "all"`。输入 `type:songs`、`type:artists` 或 `type:albums` 可限定范围，宿主将类型和去掉限定词的 `query` 分开传递。省略 `type` 时，扩展按歌曲查询处理。
 
@@ -302,23 +302,70 @@ try {
 
 ### 播放地址与缓存
 
+Source API 1.5 统一了原生 `resolve` 和兼容脚本 `musicUrl` 的返回格式。只需一个 HTTP(S) 地址时，可以直接返回字符串。需要指定请求头、内容版本、媒体类型或文件大小时，返回资源对象。兼容旧版宿主时，原生扩展使用对象，LX 扩展使用字符串。
+
+```js
+return {
+    url: 'https://media.example/recordings/001',
+    headers: { Accept: 'audio/flac' },
+    version: 'take-2',
+    mimeType: 'audio/flac',
+    sizeBytes: 2457600
+}
+```
+
 播放地址接受 HTTP(S)。公网 HTTP 连接需要为该扩展开启 Allow HTTP；本地网络连接遵循系统规则。可选请求头由字符串组成，可选 `version` 标识内容版本，`sizeBytes` 为非负整数字节数。宿主根据请求的提供方和曲目标识确定缓存身份。播放地址与请求头仅供本次运行使用。对会过期的分段地址，服务器宜提供强 ETag 与稳定的同源 Content-Location，或由扩展提供随内容变化的非空 `version`。重新解析后，宿主校验强 ETag、实际长度、内容版本以及表示身份，再打开新的解码器。`publicMusicInfo` 用于两份扩展间传递公开歌曲详情，目录作者须选择可公开共享的字段。
 
-首次打开音频或预加载时，宿主检查响应的媒体类型与文件开头。若收到网页、JSON 等非音频内容，宿主丢弃该响应，按扩展列表顺序尝试相同提供方下其他已启用且支持 `resolve` 的播放源。每个候选扩展独立解析同一曲目，使用自己的请求头、HTTP 权限和缓存。已选音质可用时优先沿用，否则使用该扩展的默认档。LX 扩展需要目录提供 `details`。
+宿主优先使用已启用且符合条件的首选播放源。首选源不可用或未指定时，从列表中第一个可用的播放源开始。解析、传输、媒体校验或解码失败后，宿主按扩展列表顺序尝试同一提供方下其他已启用且支持 `resolve` 的播放源。每个候选扩展独立解析同一曲目，使用自己的请求头、HTTP 权限和缓存。已选音质可用时优先沿用，否则使用该扩展的默认档。LX 扩展需要目录提供 `details`。
 
-缓存和系统播放复用成功的解析结果。开始读取某个版本的音频后，后续分段请求与地址续期沿用该播放源和版本校验规则。
+预加载、普通播放和系统播放可以复用成功的解析结果。同一音源内的地址续期仍校验版本和长度。换源时，宿主为新资源重新建立解码器或系统播放会话，并按时间接续。对象音频仍须满足当前节目和声场要求。取消请求会终止尝试。所有音源均失败时，通知逐项列出扩展名称和错误原因。
+
+### 脚本音频流
+
+从 Source API 1.6 起，原生 `resolve` 和 LX 兼容脚本的 `musicUrl` 可以直接交付一首曲目的音频。扩展负责获取数据并按顺序交付，Moonwake 从字节流读取、缓存并解码。音频格式与播放文件时相同，例如 WAV、FLAC、MP3 或 M4A。每个分块都是同一份文件中连续的一段。
+
+| 返回值 | 行为 |
+| --- | --- |
+| `Uint8Array` 或 `ArrayBuffer` | 直接提供完整音频，宿主按视图的实际长度读取 |
+| 可异步迭代的对象，例如 `async function*` 返回的生成器 | 每次交付一个 `Uint8Array` 或 `ArrayBuffer`，结束时确定长度 |
+| `{ stream, sizeBytes?, mimeType?, version? }` | `stream` 接受上述字节或分块迭代器。已知总长度时建议传入 `sizeBytes`，系统播放建议提供 `mimeType` |
+
+例如，以下函数将支持 Range 的固定版本音频按 512 KiB 分段交付。扩展在播放处理函数中调用 `return audioResource(url, sizeBytes, 'audio/flac')`。示例显式请求二进制响应，适用于省略 Content-Type 的服务。
+
+```js
+function audioResource(url, sizeBytes, mimeType) {
+    async function* chunks() {
+        const step = 512 * 1024
+        for (let start = 0; start < sizeBytes; start += step) {
+            const end = Math.min(sizeBytes, start + step) - 1
+            const headers = { Range: 'bytes=' + start + '-' + end }
+            const response = await new Promise((resolve, reject) =>
+                moonwake.request(url, { headers, responseType: 'arraybuffer' }, (error, result) =>
+                    error ? reject(error) : resolve(result)))
+            if (response.statusCode !== 206 || response.body.byteLength !== end - start + 1)
+                throw Error('Incomplete audio segment')
+            yield response.body
+        }
+    }
+    return { stream: chunks(), sizeBytes, mimeType }
+}
+```
+
+每次解析选择一种返回方式。`url` 和 `headers` 仅用于地址模式。`sizeBytes` 为正整数，必须与全部音频字节数相符。已知长度的长音频累计收到 256 KiB 后即可交给解码器，实际起播时间还取决于容器索引的位置。向后拖动可以复用缓存，跳到未接收的位置会等待相应字节到达。省略长度的分块流会先缓存至结束，适用于长度未知的有限音频。
+
+预加载和播放共用同一次传输。最后一个读取者释放未完成的流时，宿主终止脚本并回收临时缓存。空流、长度不符、脚本异常和传输中断均适用[播放源切换规则](#播放地址与缓存)。
 
 ## 兼容脚本协议
 
 `lx.env` 为 `desktop`，`lx.version` 为字符串 `2.0.0`。文件开头的块注释（`/** … */`、`/*! … */` 或 `/* … */`）承载 `@name` 和可选 `@author`、`@version`、`@description`、`@homepage`。`lx.currentScriptInfo` 提供这些字段及 `rawScript`。通过 `lx.on(lx.EVENT_NAMES.request, handler)` 安装异步处理函数，以 `lx.send(lx.EVENT_NAMES.inited, { sources })` 声明能力。`lx.EVENT_NAMES.updateAlert` 接受一次 `{ log, updateUrl? }`，日志与更新链接各限 1024 个字符。来源详情保留当前脚本版本最新的一条提示，相同提示合并。用户可点击 HTTP(S) 更新链接或清单主页。
 
-`sources` 每个条目的 `type` 为 `music`，`name` 可选，`actions` 和 `qualitys` 为数组。提供方键与音质标识允许 ASCII 字母、数字及 `-_.~`，长度为 1–128 个字符。在线提供方声明最多 32 个互不重复的自有音质标识，Moonwake 按声明呈现并原样传递；local 使用空数组。提供方 ID 原样采用脚本声明的键，回调的 `source` 使用同一个值。目录来源与播放来源通过相同的提供方 ID 配对。回调收到 `{ source, action, info }`，其中 `info.musicInfo` 保持目录传入的 `publicMusicInfo` 对象以及字段类型。`musicUrl` 另含 `info.type`，在线来源取选定音质，local 取 `null`。`musicUrl` 和 `pic` 返回地址字符串，`lyric` 返回歌词对象。
+`sources` 每个条目的 `type` 为 `music`，`name` 可选，`actions` 和 `qualitys` 为数组。提供方键与音质标识允许 ASCII 字母、数字及 `-_.~`，长度为 1–128 个字符。在线提供方声明最多 32 个互不重复的自有音质标识，Moonwake 按声明呈现并原样传递；local 使用空数组。提供方 ID 原样采用脚本声明的键，回调的 `source` 使用同一个值。目录来源与播放来源通过相同的提供方 ID 配对。回调收到 `{ source, action, info }`，其中 `info.musicInfo` 保持目录传入的 `publicMusicInfo` 对象以及字段类型。`musicUrl` 另含 `info.type`，在线来源取选定音质，local 取 `null`。`musicUrl` 返回[播放地址或资源对象](#播放地址与缓存)或[音频流](#脚本音频流)，`pic` 返回地址字符串，`lyric` 返回歌词对象。
 
 ## HTTP 与数据工具
 
 `moonwake.request` 和 `lx.request` 使用相同签名 `request(url, options, callback)`，返回取消函数。回调签名为 `(error, response, body)`，`response` 提供 `statusCode`、`headers` 和同一 `body`。HTTP 状态码随响应交给扩展处理。传输、解码、超时和取消错误交给回调的第一个参数。
 
-请求可指定 `method`、字符串 `headers` 和毫秒 `timeout`。请求体选用 `body`、URL 编码 `form` 或 multipart `formData`。原始 body 支持字符串、字节和 JSON 对象。multipart 字段支持文本、字节或 `{ value, options: { filename, contentType } }`。Moonwake API 的响应按 Content-Type 解析，JSON 转为对象或值，文本、XML 和无类型响应按 UTF-8 解码，其他类型返回 Uint8Array。兼容 API 将正文解码为 UTF-8 字符串，尝试 JSON 解析，无法解析时保留文本，与兼容脚本的返回约定一致。兼容脚本的 `timeout` 指定响应等待时间；未指定时请求覆盖宿主的剩余工作期限，整项工作仍限制为 20 秒。扩展自行处理 HTTP 状态，最终执行失败时附上最近一次失败响应的 HTTP 状态码。
+请求可指定 `method`、字符串 `headers` 和毫秒 `timeout`。从 1.6 起，`moonwake.request` 和 `lx.request` 均可指定 `responseType: 'arraybuffer'` 获取原始的 `ArrayBuffer`，跳过文本和 JSON 解析。请求体选用 `body`、URL 编码 `form` 或 multipart `formData`。原始 body 支持字符串、字节和 JSON 对象。multipart 字段支持文本、字节或 `{ value, options: { filename, contentType } }`。默认情况下，Moonwake API 的响应按 Content-Type 解析，JSON 转为对象或值，文本、XML 和无类型响应按 UTF-8 解码，其他类型返回 Uint8Array。兼容 API 将正文解码为 UTF-8 字符串，尝试 JSON 解析，无法解析时保留文本，与兼容脚本的返回约定一致。兼容脚本的 `timeout` 指定响应等待时间；未指定时请求覆盖宿主的剩余工作期限，工作期限见[运行环境与资源限制](#运行环境与资源限制)。扩展自行处理 HTTP 状态，最终执行失败时附上最近一次失败响应的 HTTP 状态码。
 
 HTTPS 使用独立的 NSURLSession 临时会话，遵循系统 ATS、证书校验和代理设置。扩展的网络权限默认遵循系统 ATS（含本地网络规则）。在 Settings → Music Sources → Extensions 选中扩展，打开“…”菜单并勾选 **Allow HTTP**，即可为该扩展的请求和音频地址启用 HTTP，包括从 HTTPS 重定向到 HTTP 的情况。HTTP 会明文传输地址中的查询参数和响应内容，仅对可信扩展开启。
 
@@ -344,4 +391,4 @@ Moonwake 最多跟随 10 次重定向，HTTP 和 HTTPS 共用这一上限。协�
 
 脚本运行于系统 JavaScriptCore，支持 ECMAScript 与 Promise。`console` 提供标准日志、分组、计数和计时方法，日志内容不输出或保存。`setTimeout(callback, delay, ...args)` 返回数字 ID，`clearTimeout(id)` 取消回调；回调在 JavaScript 所属线程的后续轮询中按到期时间执行，使用单调时钟，递归零延迟回调会让出执行机会供 HTTP 完成。定时器沿用每项工作的期限与资源限制，工作结束后释放。DOM、Node.js、模块加载、系统文件、shell、应用凭据、`setInterval` 和 DevTools 均在支持范围以外。
 
-每项工作使用独立进程，同时最多运行 2 个进程，每进程最多 4 个 HTTP 请求。单个脚本上限 2 MiB，JSON 与单次 HTTP 内容上限 8 MiB，解压上限 16 MiB，父进程同时监督常驻内存（RSS）和操作系统计入进程的物理内存占用（含压缩或换出的私有页）。父进程每 5 ms 采样一次，发现任一指标超过 256 MiB 后终止进程；采样与调度间隔内可能短暂超限，单次工作期限为 20 秒。输入脚本按精确字节校验摘要，替换后须重新导入。返回的 JSON 最多嵌套 64 层，每个对象最多 512 个字段，整个结果最多包含 65,536 个节点。容器、属性名和标量各计一个节点。整数范围为有符号 64 位，浮点数须有限。
+每项工作使用独立进程，同时最多运行 2 个进程，每进程最多 4 个 HTTP 请求。单个脚本上限 2 MiB，JSON 与单次 HTTP 内容上限 8 MiB，解压上限 16 MiB，父进程同时监督常驻内存（RSS）和操作系统计入进程的物理内存占用（含压缩或换出的私有页）。父进程每 5 ms 采样一次，发现任一指标超过 256 MiB 后终止进程；采样与调度间隔内可能短暂超限。普通工作和音频流首批字节的等待期限均为 20 秒。每次收到音频字节后，等待下一批数据的期限更新为 20 秒。音频流使用独立二进制通道，总大小受音频缓存预算约束，单次 HTTP 请求仍受 8 MiB 限制。输入脚本按精确字节校验摘要，替换后须重新导入。返回的 JSON 最多嵌套 64 层，每个对象最多 512 个字段，整个结果最多包含 65,536 个节点。容器、属性名和标量各计一个节点。整数范围为有符号 64 位，浮点数须有限。

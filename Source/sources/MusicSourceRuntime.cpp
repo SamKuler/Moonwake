@@ -5,10 +5,13 @@
 #include <juce_events/juce_events.h>
 
 #if JUCE_MAC
+ #include <array>
  #include <chrono>
  #include <cstdio>
  #include <fcntl.h>
+ #include <future>
  #include <libproc.h>
+ #include <poll.h>
  #include <semaphore>
  #include <spawn.h>
  #include <sys/resource.h>
@@ -16,6 +19,7 @@
  #include <sys/wait.h>
  #include <unistd.h>
  #include <thread>
+ #include <utility>
 #endif
 
 namespace
@@ -53,48 +57,49 @@ MusicSourceJobResult<T> publish (MusicSourceJobResult<T> result, const Job& job)
 }
 
 #if JUCE_MAC
-JsonResult supervise (const juce::File& runner, const juce::MemoryBlock& code, const juce::var& request,
-                      const Job& job)
+using FilePtr = std::unique_ptr<FILE, decltype (&std::fclose)>;
+using TimePoint = std::chrono::steady_clock::time_point;
+std::counting_semaphore<helperJobs> slots { helperJobs };
+
+struct Helper
+{
+    ~Helper()
+    {
+        if (pid > 0)
+        {
+            kill (pid, SIGKILL);
+            while (waitpid (pid, nullptr, 0) < 0 && errno == EINTR) {}
+        }
+        slots.release();
+    }
+    pid_t pid = -1;
+};
+
+JsonResult parseEnvelope (JsonResult result, const juce::var& envelope, const Job& job)
+{
+    if (! envelope.isObject()) return fail<juce::var> ("Invalid source result envelope.");
+    const auto& delay = envelope["retryAfterSeconds"];
+    if (delay.isInt() || delay.isInt64() || delay.isDouble())
+        result.retryAfterSeconds = static_cast<int> (juce::jlimit (0.0, 86400.0, static_cast<double> (delay)));
+    if (envelope["error"].isString())
+        result.status = juce::Result::fail (envelope["error"].toString().substring (0, 1024));
+    else if (envelope.hasProperty ("value")) result.value = envelope["value"];
+    else return fail<juce::var> ("Source result is missing its value.");
+    result.updateLog = envelope["updateLog"].toString().substring (0, 1024);
+    if (webUrl (envelope["updateUrl"]) && envelope["updateUrl"].toString().length() <= 1024)
+        result.updateUrl = envelope["updateUrl"].toString();
+    return publish (std::move (result), job);
+}
+
+JsonResult monitor (std::unique_ptr<Helper> child, FilePtr output, Job job, const std::atomic<TimePoint>* deadline = nullptr)
 {
     using namespace std::chrono;
-    const auto arguments = juce::JSON::toString (request, true);
-    const auto count = arguments.getNumBytesAsUTF8();
-    if (count > json) return fail<juce::var> ("Source request exceeds 8 MiB.");
-    using FilePtr = std::unique_ptr<FILE, decltype (&std::fclose)>;
-    FilePtr input (std::tmpfile(), std::fclose), output (std::tmpfile(), std::fclose);
-    const auto length = static_cast<uint32_t> (code.getSize());
-    if (! input || ! output || std::fwrite (&length, sizeof length, 1, input.get()) != 1
-        || std::fwrite (code.getData(), 1, length, input.get()) != length
-        || std::fwrite (arguments.toRawUTF8(), 1, count, input.get()) != count
-        || std::fflush (input.get()) || std::fseek (input.get(), 0, SEEK_SET))
-        return fail<juce::var> ("Could not prepare private source job files.");
-    posix_spawn_file_actions_t files;
-    posix_spawnattr_t attributes;
-    if (posix_spawn_file_actions_init (&files)) return fail<juce::var> ("Could not prepare source helper.");
-    const juce::ScopeGuard freeFiles ([&] { posix_spawn_file_actions_destroy (&files); });
-    if (posix_spawnattr_init (&attributes)) return fail<juce::var> ("Could not prepare source helper attributes.");
-    const juce::ScopeGuard freeAttributes ([&] { posix_spawnattr_destroy (&attributes); });
-    if (posix_spawnattr_setflags (&attributes, POSIX_SPAWN_CLOEXEC_DEFAULT)
-        || posix_spawn_file_actions_adddup2 (&files, fileno (input.get()), STDIN_FILENO)
-        || posix_spawn_file_actions_adddup2 (&files, fileno (output.get()), STDOUT_FILENO)
-        || posix_spawn_file_actions_addopen (&files, STDERR_FILENO, "/dev/null", O_WRONLY, 0))
-        return fail<juce::var> ("Could not isolate source helper descriptors.");
-    const auto path = runner.getFullPathName().toStdString();
-    char* argv[] { const_cast<char*> (path.c_str()), nullptr };
-    char* environment[] { nullptr };
-    pid_t pid = -1;
-    if (posix_spawn (&pid, path.c_str(), &files, &attributes, argv, environment) != 0)
-        return fail<juce::var> ("Could not start the bundled source helper.");
-    const juce::ScopeGuard reap ([&]
-    {
-        if (pid <= 0) return;
-        kill (pid, SIGKILL);
-        while (waitpid (pid, nullptr, 0) < 0 && errno == EINTR) {}
-    });
+    auto& pid = child->pid;
     JsonResult result;
     int status = 0;
     for (;;)
     {
+        if (deadline) job.deadline = deadline->load();
         if (auto active = job.check(); active.failed()) { result.status = active; return result; }
         struct rusage finalUsage {};
         const auto ended = wait4 (pid, &status, WNOHANG, &finalUsage);
@@ -140,36 +145,147 @@ JsonResult supervise (const juce::File& runner, const juce::MemoryBlock& code, c
     juce::var envelope;
     result.status = sourceScriptResult::read (output.get(), static_cast<size_t> (info.st_size), job, envelope);
     if (result.status.failed()) return result;
-    if (! envelope.isObject()) return fail<juce::var> ("Invalid source result envelope.");
     result.responseBytes = static_cast<size_t> (info.st_size);
-    const auto& delay = envelope["retryAfterSeconds"];
-    if (delay.isInt() || delay.isInt64() || delay.isDouble())
-        result.retryAfterSeconds = static_cast<int> (juce::jlimit (0.0, 86400.0, static_cast<double> (delay)));
-    if (envelope["error"].isString())
-        result.status = juce::Result::fail (envelope["error"].toString().substring (0, 1024));
-    else if (envelope.hasProperty ("value")) result.value = envelope["value"];
-    else return fail<juce::var> ("Source result is missing its value.");
-    result.updateLog = envelope["updateLog"].toString().substring (0, 1024);
-    if (webUrl (envelope["updateUrl"]) && envelope["updateUrl"].toString().length() <= 1024)
-        result.updateUrl = envelope["updateUrl"].toString();
-    return publish (std::move (result), job);
+    return parseEnvelope (std::move (result), envelope, job);
+}
+
+// The optional pipe carries one length-prefixed JSON envelope followed by raw
+// bytes. stdout remains the authoritative result, including late script errors.
+class AudioPipe final : public ScriptAudioStream
+{
+public:
+    explicit AudioPipe (TimePoint end) : deadline (end) {}
+    ~AudioPipe() override
+    {
+        retired = true;
+        if (completion.valid()) completion.wait();
+        for (const auto fd : ends) if (fd >= 0) ::close (fd);
+    }
+
+    bool prepare (posix_spawn_file_actions_t& files)
+    {
+        return ::pipe (ends) == 0 && fcntl (ends[0], F_SETFD, FD_CLOEXEC) == 0
+            && fcntl (ends[1], F_SETFD, FD_CLOEXEC) == 0
+            && posix_spawn_file_actions_adddup2 (&files, ends[1], audioDescriptor) == 0;
+    }
+
+    JsonResult start (std::unique_ptr<Helper> child, FilePtr output, const Job& job)
+    {
+        ::close (std::exchange (ends[1], -1));
+        completion = std::async (std::launch::async, [this, helper = std::move (child), file = std::move (output)] () mutable
+        {
+            return monitor (std::move (helper), std::move (file), Job { retired }, &deadline);
+        });
+        uint32_t length = 0;
+        const auto n = read (job.cancelled, &length, sizeof length);
+        if (n == 0) return completion.get(); // Ordinary URL or a failure before the first chunk.
+        if (n != sizeof length || length == 0 || length > json)
+            return fail<juce::var> ("Invalid audio stream header.");
+        std::string bytes (length, '\0');
+        size_t offset = 0;
+        while (offset < bytes.size())
+        {
+            const auto got = read (job.cancelled, bytes.data() + offset, bytes.size() - offset);
+            if (got <= 0) return fail<juce::var> ("Incomplete audio stream header.");
+            offset += static_cast<size_t> (got);
+        }
+        juce::var envelope;
+        JsonResult result;
+        result.status = sourceScriptResult::decode (bytes, job, envelope);
+        if (result.status.failed()) return result;
+        result.responseBytes = length;
+        streaming = true;
+        return parseEnvelope (std::move (result), envelope, job);
+    }
+
+    juce::String transfer (const std::atomic_bool& cancelled, const Write& write) override
+    {
+        if (started.test_and_set()) return "The audio stream has already been consumed.";
+        std::array<char, 65536> bytes;
+        for (;;)
+        {
+            const auto count = read (cancelled, bytes.data(), bytes.size());
+            if (count == 0) return completion.get().status.getErrorMessage();
+            if (count < 0) return cancelled ? "Remote playback cancelled." : "Could not read the audio stream.";
+            deadline = std::chrono::steady_clock::now() + std::chrono::seconds (sourceScriptLimits::seconds);
+            if (auto error = write (bytes.data(), static_cast<size_t> (count)); error.isNotEmpty()) return error;
+        }
+    }
+
+    bool streaming = false;
+
+private:
+    ssize_t read (const std::atomic_bool& cancelled, void* data, size_t count)
+    {
+        pollfd p { ends[0], POLLIN, 0 };
+        while (! cancelled)
+        {
+            const auto ready = ::poll (&p, 1, 10);
+            if (ready == 0 || (ready < 0 && errno == EINTR)) continue;
+            if (ready < 0) break;
+            const auto n = ::read (p.fd, data, count);
+            if (n >= 0 || errno != EINTR) return n;
+        }
+        return -1;
+    }
+
+    int ends[2] { -1, -1 };
+    std::atomic_flag started {};
+    std::atomic<TimePoint> deadline;
+    std::future<JsonResult> completion;
+};
+
+JsonResult supervise (const juce::File& runner, const juce::MemoryBlock& code, const juce::var& request,
+                      const Job& job, std::unique_ptr<Helper> child, std::shared_ptr<ScriptAudioStream>* stream)
+{
+    const auto arguments = juce::JSON::toString (request, true);
+    const auto count = arguments.getNumBytesAsUTF8();
+    if (count > json) return fail<juce::var> ("Source request exceeds 8 MiB.");
+    FilePtr input (std::tmpfile(), std::fclose), output (std::tmpfile(), std::fclose);
+    const auto length = static_cast<uint32_t> (code.getSize());
+    if (! input || ! output || std::fwrite (&length, sizeof length, 1, input.get()) != 1
+        || std::fwrite (code.getData(), 1, length, input.get()) != length
+        || std::fwrite (arguments.toRawUTF8(), 1, count, input.get()) != count
+        || std::fflush (input.get()) || std::fseek (input.get(), 0, SEEK_SET))
+        return fail<juce::var> ("Could not prepare private source job files.");
+    posix_spawn_file_actions_t files;
+    posix_spawnattr_t attributes;
+    if (posix_spawn_file_actions_init (&files)) return fail<juce::var> ("Could not prepare source helper.");
+    const juce::ScopeGuard freeFiles ([&] { posix_spawn_file_actions_destroy (&files); });
+    if (posix_spawnattr_init (&attributes)) return fail<juce::var> ("Could not prepare source helper attributes.");
+    const juce::ScopeGuard freeAttributes ([&] { posix_spawnattr_destroy (&attributes); });
+    if (posix_spawnattr_setflags (&attributes, POSIX_SPAWN_CLOEXEC_DEFAULT)
+        || posix_spawn_file_actions_adddup2 (&files, fileno (input.get()), STDIN_FILENO)
+        || posix_spawn_file_actions_adddup2 (&files, fileno (output.get()), STDOUT_FILENO)
+        || posix_spawn_file_actions_addopen (&files, STDERR_FILENO, "/dev/null", O_WRONLY, 0))
+        return fail<juce::var> ("Could not isolate source helper descriptors.");
+    const auto path = runner.getFullPathName().toStdString();
+    char* argv[] { const_cast<char*> (path.c_str()), nullptr };
+    char* environment[] { nullptr };
+    auto audio = stream ? std::make_shared<AudioPipe> (job.deadline) : nullptr;
+    if (audio && ! audio->prepare (files)) return fail<juce::var> ("Could not prepare the audio stream.");
+    if (posix_spawn (&child->pid, path.c_str(), &files, &attributes, argv, environment) != 0)
+        return fail<juce::var> ("Could not start the bundled source helper.");
+    if (! audio) return monitor (std::move (child), std::move (output), job);
+    auto result = audio->start (std::move (child), std::move (output), job);
+    if (audio->streaming && result.status.wasOk()) *stream = std::move (audio);
+    return result;
 }
 #endif
 
 JsonResult run (const juce::File& executable, const juce::File& file, juce::String& digest,
-                const juce::var& request, const Job& job)
+                const juce::var& request, const Job& job, std::shared_ptr<ScriptAudioStream>* stream = nullptr)
 {
 #if JUCE_MAC
     auto* manager = juce::MessageManager::getInstanceWithoutCreating();
     if (manager != nullptr && manager->isThisTheMessageThread())
         return fail<juce::var> ("Run music source requests on a background worker.");
     using namespace std::chrono;
-    static std::counting_semaphore<helperJobs> slots { helperJobs };
     do
     {
         if (auto active = job.check(); active.failed()) return fail<juce::var> (active.getErrorMessage());
     } while (! slots.try_acquire_for (milliseconds (10)));
-    const juce::ScopeGuard release ([&] { slots.release(); });
+    auto child = std::make_unique<Helper>();
     const int descriptor = ::open (file.getFullPathName().toRawUTF8(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
     if (descriptor < 0) return fail<juce::var> ("Could not open the source script.");
     const juce::ScopeGuard closeFile { [&] { ::close (descriptor); } };
@@ -192,9 +308,9 @@ JsonResult run (const juce::File& executable, const juce::File& file, juce::Stri
     const auto actual = juce::SHA256 (bytes.getData(), bytes.getSize()).toHexString();
     if (digest.isNotEmpty() && digest != actual) return fail<juce::var> ("Source script changed. Import the updated file.");
     digest = actual;
-    return supervise (executable, bytes, request, job);
+    return supervise (executable, bytes, request, job, std::move (child), stream);
 #else
-    juce::ignoreUnused (executable, file, digest, request, job);
+    juce::ignoreUnused (executable, file, digest, request, job, stream);
     return fail<juce::var> ("Music source scripts require macOS.");
 #endif
 }
@@ -322,7 +438,7 @@ MusicSourceJobResult<ImportedMusicSource> MusicSourceRuntime::inspect (const juc
 namespace
 {
 JsonResult invokeSource (const juce::File& executable, const ImportedMusicSource& source, const juce::String& provider,
-    const juce::String& action, const juce::var& params, const Job& job)
+    const juce::String& action, const juce::var& params, const Job& job, std::shared_ptr<ScriptAudioStream>* stream = nullptr)
 {
     const auto it = source.providers.find (provider);
     if (! source.enabled || source.digest.isEmpty()) return fail<juce::var> ("Enable an inspected music source first.");
@@ -352,8 +468,9 @@ JsonResult invokeSource (const juce::File& executable, const ImportedMusicSource
     fields->setProperty ("action", action);
     fields->setProperty ("params", params);
     fields->setProperty ("allowInsecureHttp", source.allowInsecureHttp);
+    if (stream) fields->setProperty ("audioOutput", true);
     auto digest = source.digest;
-    return run (executable, source.scriptFile, digest, request, job);
+    return run (executable, source.scriptFile, digest, request, job, stream);
 }
 }
 
@@ -389,13 +506,19 @@ MusicSourceJobResult<ResolvedMusicResource> MusicSourceRuntime::resolve (const I
     fields->setProperty ("id", track.itemId);
     if (quality.isNotEmpty()) fields->setProperty ("quality", quality);
     if (! publicMusicInfo.isVoid()) fields->setProperty ("publicMusicInfo", publicMusicInfo);
-    const auto result = invokeSource (executable, source, track.provider, "resolve", params, job);
+    std::shared_ptr<ScriptAudioStream> stream;
+    const auto result = invokeSource (executable, source, track.provider, "resolve", params, job, &stream);
     auto output = transfer<ResolvedMusicResource> (result);
     if (result.status.failed()) return output;
     const auto& value = result.value;
-    if (! webUrl (value["url"])) return fail<ResolvedMusicResource> ("Source returned an invalid HTTP playback URL.");
     auto& resource = output.value;
-    resource.url = juce::URL::createWithoutParsing (value["url"].toString());
+    if (stream)
+        resource.stream = std::move (stream);
+    else
+    {
+        if (! webUrl (value["url"])) return fail<ResolvedMusicResource> ("Source returned an invalid HTTP playback URL.");
+        resource.url = juce::URL::createWithoutParsing (value["url"].toString());
+    }
     resource.identity = track.identity();
     resource.allowInsecureHttp = source.allowInsecureHttp;
     for (auto key : { "version", "mimeType" })
