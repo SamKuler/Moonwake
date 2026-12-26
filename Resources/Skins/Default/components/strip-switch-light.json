@@ -120,7 +120,7 @@
     "hover": {
       "interaction.opacity": {"$ref": "metrics.controlHoverOpacity"},
       "label.color": {"$ref": "colors.listening.text"},
-      "feedback.fill": {"$ref": "colors.console.light.lift2"},
+      "feedback.fill": {"$expr": "alpha(token.colors.console.light.ink,token.metrics.controlHoverOpacity)"},
       "activeFeedback.opacity": {"$ref": "metrics.controlHoverOpacity"}
     },
     "pressed": {
@@ -138,7 +138,7 @@
     },
     "focused": {
       "focus.opacity": 1,
-      "feedback.fill": {"$ref": "colors.console.light.lift2"}
+      "feedback.fill": {"$expr": "alpha(token.colors.console.light.ink,token.metrics.controlHoverOpacity)"}
     }
   },
   "transitions": {

@@ -21,7 +21,7 @@
           "visible": {"$expr": "state.hover or state.focused or state.pressed or strip.editing"},
           "frame": {"anchor": "bounds"},
           "radius": 4,
-          "fill": {"$ref": "colors.console.light.lift2"}
+          "fill": {"$expr": "alpha(token.colors.console.light.ink,token.metrics.controlHoverOpacity)"}
         }
       ]
     },

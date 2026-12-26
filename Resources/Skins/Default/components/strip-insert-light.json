@@ -76,7 +76,7 @@
             {
               "id": "tile",
               "type": "roundedRect",
-              "visible": {"$expr": "insert.tile and insert.available and not insert.bypassed and not insert.hover"},
+              "visible": {"$expr": "insert.tile and insert.available and not insert.bypassed"},
               "frame": {"anchor": "bounds"},
               "radius": 4,
               "fill": {"$expr": "mix(token.colors.console.light.lift, insert.color, 0.24)"}
@@ -87,12 +87,12 @@
               "visible": {"$expr": "insert.tile and insert.hover"},
               "frame": {"anchor": "bounds"},
               "radius": 4,
-              "fill": {"$expr": "mix(token.colors.console.light.lift, insert.color, 0.38)"}
+              "fill": {"$expr": "alpha(token.colors.console.light.ink,token.metrics.controlHoverOpacity)"}
             },
             {
               "id": "row",
               "type": "roundedRect",
-              "visible": {"$expr": "not insert.tile and insert.available and not insert.bypassed and not insert.hover"},
+              "visible": {"$expr": "not insert.tile and insert.available and not insert.bypassed"},
               "frame": {
                 "x": {"$expr": "-insert.x"},
                 "y": 0,
@@ -113,7 +113,7 @@
                 "height": {"$context": "bounds.height"}
               },
               "radius": 4,
-              "fill": {"$ref": "colors.console.light.lift2"}
+              "fill": {"$expr": "alpha(token.colors.console.light.ink,token.metrics.controlHoverOpacity)"}
             },
             {
               "id": "border",
@@ -265,7 +265,7 @@
               "visible": {"$expr": "state.hover or state.focused or state.pressed"},
               "frame": {"anchor": "bounds"},
               "radius": 4,
-              "fill": {"$ref": "colors.console.light.lift2"}
+              "fill": {"$expr": "alpha(token.colors.console.light.ink,token.metrics.controlHoverOpacity)"}
             },
             {
               "id": "empty",

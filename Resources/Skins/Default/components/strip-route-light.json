@@ -67,14 +67,31 @@
       "id": "overview",
       "type": "group",
       "visible": {
-        "$expr": "strip.mode == 'overview' and (not ((strip.part == 'reference' or strip.part == 'rackMenu') or strip.part == 'addSend') or strip.hover or state.hover or state.focused or state.pressed)"
+        "$expr": "strip.mode == 'overview' and (strip.part != 'rackMenu' or strip.hover or state.hover or state.focused or state.pressed)"
       },
       "children": [
-        {"id": "button", "type": "roundedRect", "frame": {"anchor": "bounds"}, "radius": 4, "fill": "#00000000"},
+        {
+          "id": "emptySend",
+          "type": "roundedRect",
+          "visible": {"$expr": "strip.part == 'addSend' and not state.focused"},
+          "frame": {"anchor": "bounds"},
+          "radius": 4,
+          "fill": "#00000000",
+          "stroke": {"color": {"$ref": "colors.console.light.hair"}, "width": 1, "placement": "inside"}
+        },
+        {
+          "id": "tap",
+          "type": "roundedRect",
+          "visible": {"$expr": "strip.part == 'sendTap'"},
+          "frame": {"anchor": "bounds", "inset": 1},
+          "radius": 3,
+          "fill": {"$expr": "alpha(token.colors.console.light.aux,0.17)"}
+        },
+        {"id": "button", "type": "roundedRect", "visible": {"$expr": "strip.part != 'sendTap'"}, "frame": {"anchor": "bounds"}, "radius": 4, "fill": "#00000000"},
         {
           "id": "feedback",
           "type": "roundedRect",
-          "visible": {"$expr": "not state.selected"},
+          "visible": {"$expr": "not state.selected or strip.part == 'sendTap'"},
           "frame": {"anchor": "bounds"},
           "radius": 4,
           "fill": "#00000000"
@@ -82,7 +99,7 @@
         {
           "id": "activeFeedback",
           "type": "roundedRect",
-          "visible": {"$expr": "state.selected and not state.focused"},
+          "visible": {"$expr": "state.selected and not state.focused and strip.part != 'sendTap'"},
           "frame": {"anchor": "bounds"},
           "radius": 4,
           "fill": "#00000000",
@@ -93,7 +110,7 @@
           "id": "caption",
           "type": "text",
           "visible": {
-            "$expr": "strip.part != 'polarity' and not ((strip.part == 'reference' or strip.part == 'rackMenu') and strip.selected and not (state.hover or state.focused or state.pressed))"
+            "$expr": "strip.part != 'polarity' and strip.part != 'sendTap' and not (strip.part == 'rackMenu' and strip.selected)"
           },
           "frame": {"anchor": "contentBounds", "inset": {"left": 1, "right": 1}},
           "text": {"$context": "text.primary"},
@@ -114,6 +131,19 @@
           "stroke": {"color": {"$ref": "colors.console.light.accentInk"}, "width": 1, "placement": "inside"}
         },
         {
+          "id": "tapLabel",
+          "type": "text",
+          "visible": {"$expr": "strip.part == 'sendTap'"},
+          "frame": {"anchor": "contentBounds", "inset": 1},
+          "text": {"$context": "text.primary"},
+          "font": {"$ref": "fonts.workspaceSemibold"},
+          "fontSize": {"$ref": "metrics.textCaption"},
+          "color": {"$ref": "colors.console.light.aux"},
+          "align": "center",
+          "maxLines": 1,
+          "overflow": "shrink"
+        },
+        {
           "id": "phase",
           "type": "text",
           "visible": {"$expr": "strip.part == 'polarity'"},
@@ -130,7 +160,7 @@
           "id": "header",
           "type": "text",
           "visible": {
-            "$expr": "(strip.part == 'reference' or strip.part == 'rackMenu') and strip.selected and not (state.hover or state.focused or state.pressed)"
+            "$expr": "strip.part == 'rackMenu' and strip.selected"
           },
           "frame": {"anchor": "contentBounds", "inset": {"left": 1, "right": 1}},
           "text": {"$context": "text.primary"},
@@ -152,12 +182,14 @@
       "power.stroke.color": {"$ref": "colors.console.light.ink2"},
       "button.fill": {"$ref": "colors.console.light.warn"},
       "caption.color": {"$ref": "colors.console.light.onFlag"},
+      "tap.fill": {"$expr": "alpha(token.colors.console.light.accentInk,0.17)"},
+      "tapLabel.color": {"$ref": "colors.console.light.accentInk"},
       "phase.color": {"$ref": "colors.console.light.onFlag"}
     },
     "hover": {
       "interaction.opacity": {"$ref": "metrics.controlHoverOpacity"},
       "label.color": {"$ref": "colors.console.light.ink"},
-      "feedback.fill": {"$ref": "colors.console.light.lift2"},
+      "feedback.fill": {"$expr": "alpha(token.colors.console.light.ink,token.metrics.controlHoverOpacity)"},
       "activeFeedback.opacity": {"$ref": "metrics.controlHoverOpacity"}
     },
     "pressed": {
@@ -176,7 +208,7 @@
     },
     "focused": {
       "focus.opacity": 1,
-      "feedback.fill": {"$ref": "colors.console.light.lift2"}
+      "feedback.fill": {"$expr": "alpha(token.colors.console.light.ink,token.metrics.controlHoverOpacity)"}
     }
   },
   "transitions": {

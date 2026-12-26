@@ -32,7 +32,7 @@
           "visible": {"$expr": "(state.hover or state.focused or state.pressed) and not state.selected"},
           "frame": {"anchor": "bounds"},
           "radius": 4,
-          "fill": {"$ref": "colors.console.dark.lift2"}
+          "fill": {"$expr": "alpha(token.colors.console.dark.ink,token.metrics.controlHoverOpacity)"}
         },
         {
           "id": "clipped",
