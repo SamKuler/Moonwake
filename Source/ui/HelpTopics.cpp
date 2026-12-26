@@ -72,6 +72,67 @@ std::span<const Topic> guides()
              #endif
           ), "devices speakers headphones microphone live routing" },
 
+        { Id::mixerFlow, "Mixer & Signal Flow", "Audio & Effects",
+          juce::String::fromUTF8 (
+              "Follow a channel\nIn Studio B, choose Mixer. The signal flows through Pre (trim and polarity) → Inserts → EQ → Fader → Output. "
+              "Inserts run from top to bottom. Output routes the result to another bus or Master.\n\n"
+              "Edit a channel\nSelect its name. Use Channel on the right for Pre, Inserts and EQ, or Rack for the plug-in chain. "
+              "Click + Insert to add a plug-in. Double-click an insert to open its editor. "
+              "The list grows to three rows. Scroll within Inserts to reach other plug-ins or the next empty slot. "
+              "View chooses visible rows and switches between plug-in names and compact icons.\n\n"
+              "Check a level change\nSelect VU and compare Pre-FX with Pre-Fader to hear and measure the effect of inserts and EQ. "
+              "Compare Pre-Fader with Post-Fader to check the fader and mute. Selecting a meter position only changes the reading."),
+          "routing signal path console channel strip buses processing order 信号流 调音台 插件 推子" },
+
+        { Id::metering, "Metering", "Audio & Effects",
+          juce::String::fromUTF8 (
+              "In Studio B → Mixer, choose a meter view from the toolbar.\n\n"
+              "Peak\nWatch the highest sample level in each channel. The number below the bar holds the peak. Click it to clear that channel’s history.\n\n"
+              "TP/RMS\nThe bar shows average energy (RMS), calibrated for a sine wave. The Master marker estimates true peaks between samples. "
+              "Other strips use sample peaks.\n\n"
+              "VU\nThe needles respond to sustained level over about 300 ms. Keep an eye on the peak bars for short transients. "
+              "Stereo Master has separate L and R needles. A group, aux or surround Master shows the highest VU reading across its channels.\n\n"
+              "Loudness\nMaster shows momentary (M), short-term (S) and integrated (I) loudness in LUFS. "
+              "Reset starts a fresh measurement. For a whole-song reading, reset before playback."),
+          "sample true peak rms lufs level meter dBFS volume units 电平表 峰值 响度" },
+
+        { Id::vuCalibration, "VU Position & Calibration", "Audio & Effects",
+          juce::String::fromUTF8 (
+              "Choose VU in Studio B → Mixer. Click the position beside the Master dials to change all Mixer needles.\n\n"
+              "Pre-FX\nAfter trim and polarity, before the first insert. Use it to check how hard you drive a compressor.\n\n"
+              "Pre-Fader\nAfter inserts and EQ, before the fader and mute. Lowering the fader leaves this reading unchanged.\n\n"
+              "Post-Fader (default)\nAfter the fader and mute. Use this to balance channels. Each bus measures its own signal at the selected position.\n\n"
+              "Set 0 VU\nChoose −18, −12 or −6 dBFS. With the default −18 setting, a steady sine peaking at −18 dBFS reads 0 VU. "
+              "Use −12 or −6 for hotter mixes if the needles stay at the right stop. Calibration changes the scale only.\n\n"
+              "The peak bars stay post-fader. Tape artwork shares the reference level and always reads the post-fader Master."),
+          "VU meter pre fx pre fader post fader prefx prefader postfader tap reference dBFS 校准 取样位置 推子前 推子后 效果器前" },
+
+        { Id::sendsAndBuses, "Sends & Buses", "Audio & Effects",
+          juce::String::fromUTF8 (
+              "Group or Aux?\nChoose + Channel → Group to mix several channels through one fader. Set each channel’s Output to the group. "
+              "Use an Aux to process a copy of a signal alongside the original.\n\n"
+              "Choose the width\nMono stays at one channel. Stereo stays at two. Match Layout uses the current mix width and changes with Layout. "
+              "For example, Stereo → 5.1 changes a matching bus from two channels to six. Choose plug-ins that support the new width.\n\n"
+              "Add a send\nClick + Send below EQ and choose a bus or New Aux. A new empty slot appears below your sends. "
+              "The rack shows up to three rows. Scroll within Sends to reach the next slot or adjust an earlier send. "
+              "Each channel supports up to eight sends.\n\n"
+              "Adjust a send\nClick its Pre or Post button to switch only that send. The default skin uses teal for Pre and amber for Post. "
+              "Drag the level or double-click to enter dB. "
+              "Click the destination to reroute, disable or remove the send.\n\n"
+              "Pre-Fader sends a copy after EQ, independently of the fader. Post-Fader (default) follows the fader and works well for reverb. "
+              "Mute silences both. Each send has its own position, independent of the VU setting."),
+          "pre fader post fader prefader postfader send return auxiliary bus width mono stereo follow mix layout group 发送 总线 编组 声道" },
+
+        { Id::masterMonitoring, "Master & Monitoring", "Audio & Effects",
+          juce::String::fromUTF8 (
+              "Master controls the mix\nThe Master receives the routed channels and returns. Its post-fader meters include Master inserts, EQ and fader gain. "
+              "Use Post-Fader when checking the final mix.\n\n"
+              "Listening controls\nThe bottom volume control, Dim and monitor Mono affect listening after the Master meters. "
+              "Dim lowers the monitor level by 20 dB. Use Mono to check how the mix folds down.\n\n"
+              "Spatial and calibration\nMix → HRTF renders headphones after Master. HRTF → Mix renders the source before the mixer. "
+              "Speaker calibration and headphone EQ follow the Master meters. Open Check Signal Path to inspect the active route."),
+          "master output monitoring headphones speakers dim mono volume level 监听 主输出 校准" },
+
         { Id::spatialAudio, "Spatial audio", "Audio & Effects",
           juce::String::fromUTF8 (
               "Choose your output device in Settings → Audio. For music, turn off Use system playback. "

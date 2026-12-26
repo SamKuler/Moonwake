@@ -10,7 +10,8 @@ enum class Id
 {
     gettingStarted = 0, permissions = 1, musicSources = 2, spatialAudio = 3, noSound = 4, plugins = 5,
     workspace = 6, backup = 7, shortcuts = 8, support = 9, privacy = 10, licences = 11, extensions = 12,
-    playing = 13, audioSetup = 14
+    playing = 13, audioSetup = 14, mixerFlow = 15, metering = 16, vuCalibration = 17,
+    sendsAndBuses = 18, masterMonitoring = 19
 };
 
 struct Topic

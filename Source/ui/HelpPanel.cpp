@@ -278,6 +278,10 @@ void HelpPanel::select (int index)
                 break;
             case Id::audioSetup: case Id::permissions: setAction (primary, Action::audio, "Audio settings"); break;
             case Id::musicSources: setAction (primary, Action::sources, "Music sources"); break;
+            case Id::mixerFlow: case Id::masterMonitoring:
+                setAction (primary, Action::signalPath, "Check signal path");
+                break;
+            case Id::metering: case Id::vuCalibration: case Id::sendsAndBuses: break;
             case Id::noSound: case Id::spatialAudio:
                 setAction (primary, Action::signalPath, "Check signal path");
                 setAction (secondary, Action::audio, "Audio settings");

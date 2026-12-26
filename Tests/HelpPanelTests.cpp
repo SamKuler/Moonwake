@@ -60,6 +60,16 @@ public:
         expect (main.keyPressed (juce::KeyPress (juce::KeyPress::F1Key)));
         expect (window.isVisible() && main.helpWindow.get() == &window);
         beginTest ("Search drops old actions and articles and the selected result opens the matching settings");
+        for (const auto& [query, expected] : std::array {
+            std::pair { "signal flow", Id::mixerFlow }, std::pair { "LUFS", Id::metering },
+            std::pair { "Pre-FX calibration", Id::vuCalibration }, std::pair { "post-fader send", Id::sendsAndBuses },
+            std::pair { "monitor dim", Id::masterMonitoring } })
+        {
+            search->setText (query, false);
+            search->onTextChange();
+            const auto results = HelpTopics::search (query);
+            expect (! results.empty() && results.front()->id == expected && article->getTitle() == results.front()->title, query);
+        }
         search->setText ("no such topic 12345", false);
         search->onTextChange();
         expect (! primary->isVisible() && ! secondary->isVisible() && ! article->isVisible());
@@ -233,7 +243,8 @@ public:
                             expect (! button->getBounds().intersects (article->getBounds()));
                         }
                     if (captures.isNotEmpty() && (topic->id == Id::gettingStarted || topic->id == Id::shortcuts
-                        || topic->id == Id::support || topic->id == Id::noSound || topic->id == Id::extensions))
+                        || topic->id == Id::support || topic->id == Id::noSound || topic->id == Id::extensions
+                        || topic->id == Id::vuCalibration || topic->id == Id::sendsAndBuses || topic->id == Id::mixerFlow))
                         capture (help, topic->title);
                 }
                 main.showHelp (Id::gettingStarted);
