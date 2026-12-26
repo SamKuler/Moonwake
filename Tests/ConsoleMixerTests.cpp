@@ -957,6 +957,17 @@ class ConsoleMixerTests final : public juce::UnitTest
                 const auto verifyBank = [&]
                 {
                     const auto visibleBank = boundsInMain (main.consoleMixer);
+                    const auto rackEdge = boundsInMain (main.consoleRacks).getRight();
+                    const auto fxEdge = boundsInMain (main.bypassAllEffectsButton).getX();
+                    for (auto* control : main.consoleMixer.getChildren())
+                    {
+                        const auto controlId = control->getComponentID();
+                        if (!control->isVisible() || !(controlId.startsWith ("console.jump.")
+                            || controlId == "console.previousPage" || controlId == "console.nextPage")) continue;
+                        const auto button = boundsInMain (*control);
+                        expect (button.getX() >= rackEdge && button.getRight() <= fxEdge && button.getWidth() >= 24,
+                                controlId + " overlaps the toolbar or is too narrow at " + button.toString());
+                    }
                     const auto masterArea = boundsInMain (*master);
                     const auto reference = faderArea (*master);
                     expect (placed (*masterInsert) && boundsInMain (*masterInsert).getBottom() <= reference.getY());
@@ -1140,9 +1151,8 @@ class ConsoleMixerTests final : public juce::UnitTest
             {
                 expect (room.getParentComponent() == &main.consoleMixer && ! room.isCurrentlyModal());
                 const auto area = main.consoleMixer.getLocalBounds();
-                expect (room.getBounds() == area.withTrimmedTop (room.getY())
-                        && boundsInMain (room).getY() >= boundsInMain (main.meterModeBox).getBottom(),
-                        "Spatial should fill the space below the meter controls");
+                expect (room.getBounds() == area && !placed (main.meterModeBox) && !placed (main.resetMeterButton),
+                        "Spatial uses the row below the signal path for its own controls");
                 expect (! boundsInMain (room).intersects (boundsInMain (main.playPauseButton)));
                 expect (placed (main.playPauseButton) && hitCentre (main.playPauseButton));
             }
@@ -1646,8 +1656,8 @@ class ConsoleMixerTests final : public juce::UnitTest
                     main.finishPresentationAnimations();
                     checkView (spatialButton);
                     const auto sceneTop = boundsInMain (room).getY();
-                    for (auto* item : std::array<juce::Component*, 5> { &main.consoleViews, &main.outputLayoutBox,
-                                                                      &main.monitoringBox, &main.meterModeBox, &main.resetMeterButton })
+                    for (auto* item : std::array<juce::Component*, 3> { &main.consoleViews, &main.outputLayoutBox,
+                                                                      &main.monitoringBox })
                         expect (placed (*item) && boundsInMain (*item).getBottom() <= sceneTop && hitCentre (*item),
                                 item->getComponentID() + " is covered by the scene");
                     expect (placed (*sidebar) == room.controlsOpen() && placed (*editSpeakers) == placed (*sidebar));

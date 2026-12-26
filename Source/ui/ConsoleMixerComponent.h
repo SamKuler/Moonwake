@@ -42,7 +42,7 @@ class ConsoleMixerComponent final : public juce::Component, private juce::Scroll
     PlayerController& player() noexcept { return controller; }
     bool showingSource() const noexcept;
     bool showingMixer() const noexcept;
-    void setViewBar (juce::Component&);
+    void setViewBar (juce::Component&, std::initializer_list<juce::Component*> toolbar);
     [[nodiscard]] ObjectAudio::Scene objectScene() const { return controller.getObjectScene(); }
     [[nodiscard]] double playbackSeconds() const { return controller.spatialPositionSeconds(); }
     [[nodiscard]] bool isLiveInputSelected() const { return controller.isLiveInputSelected(); }
@@ -99,7 +99,7 @@ class ConsoleMixerComponent final : public juce::Component, private juce::Scroll
     void setInsertTiles (bool);
     void layoutGutter();
     void layoutNavigation (juce::Rectangle<int>);
-    juce::Rectangle<int> rowLabels;
+    juce::Rectangle<int> rowLabels, pageArea;
     juce::String outputDestination;
     juce::TextButton previousPage, nextPage;
     juce::Label channelRange;

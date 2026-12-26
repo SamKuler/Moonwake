@@ -1394,6 +1394,8 @@ MainComponent::MainComponent (std::unique_ptr<IAudioDeviceBackend> device, std::
     addConsoleChannel.setTitle ("Add channel");
     addConsoleChannel.setTooltip ("Add a group or auxiliary channel");
     addConsoleChannel.onClick = [this] { consoleMixer.showAddMenu (addConsoleChannel); };
+    consoleRacks.setTitle ("Mixer view");
+    consoleRacks.setTooltip ("Choose visible rows and channel width");
     consoleRacks.onClick = [this] { consoleMixer.showRacksMenu (consoleRacks); };
     effectsChannel.setTitle ("Effects channel");
     effectsChannel.onChange = [this]
@@ -3774,7 +3776,8 @@ void MainComponent::refreshConsole()
             return;
         }
         mixLabel.setText (consoleViews.getHeight() >= ConsoleLayout::sideHeader ? "Layout" : "Mix", juce::dontSendNotification);
-        consoleMixer.setViewBar (consoleViews);
+        consoleMixer.setViewBar (consoleViews, { &addConsoleChannel, &consoleRacks, &bypassAllEffectsButton,
+                                                &clearEffectTailsButton, &effectsButton, &meterModeBox, &resetMeterButton });
         consoleMixer.refresh (state.outputLayout, state.audioSampleRate);
     }
     if (consoleInspector.isVisible()) consoleInspector.refresh();

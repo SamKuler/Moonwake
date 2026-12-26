@@ -443,10 +443,11 @@
                                         }
                                       },
                                       {
-                                        "id": "room-studio-37-console-view-row",
+                                        "id": "room-studio-37-console-channel-actions",
+                                        "visibleWhen": "not view.consoleSpatial",
                                         "type": "row",
                                         "align": "center",
-                                        "gap": 0,
+                                        "gap": 8,
                                         "height": 32,
                                         "shrink": 0,
                                         "children": [
@@ -460,13 +461,40 @@
                                             "width": 84
                                           },
                                           {
+                                            "id": "room-studio-37-console-console-racksMenu",
+                                            "type": "component",
+                                            "component": "console.racksMenu",
+                                            "style": "textButton.consoleGhostLight",
+                                            "height": 28,
+                                            "focusOrder": 21,
+                                            "width": 52
+                                          }
+                                        ],
+                                        "width": 144,
+                                        "anchors": {
+                                          "top": 0,
+                                          "left": 0
+                                        },
+                                        "zIndex": 1,
+                                        "justify": "start"
+                                      },
+                                      {
+                                        "id": "room-studio-37-console-view-row",
+                                        "visibleWhen": "not view.consoleSpatial",
+                                        "type": "row",
+                                        "align": "center",
+                                        "gap": 4,
+                                        "height": 32,
+                                        "shrink": 0,
+                                        "children": [
+                                          {
                                             "id": "room-studio-37-console-effects-bypassAll",
                                             "type": "component",
                                             "component": "effects.bypassAll",
                                             "style": "textButton.listeningActionPower",
                                             "height": 28,
-                                            "focusOrder": 21,
-                                            "width": 30
+                                            "focusOrder": 22,
+                                            "width": 32
                                           },
                                           {
                                             "id": "room-studio-37-console-effects-clearTails",
@@ -474,8 +502,8 @@
                                             "component": "effects.clearTails",
                                             "style": "textButton.listeningClearTails",
                                             "height": 28,
-                                            "focusOrder": 22,
-                                            "width": 30
+                                            "focusOrder": 23,
+                                            "width": 32
                                           },
                                           {
                                             "id": "room-studio-37-console-effects-open",
@@ -483,8 +511,8 @@
                                             "component": "effects.open",
                                             "style": "textButton.listeningRackExpand",
                                             "height": 28,
-                                            "focusOrder": 23,
-                                            "width": 30
+                                            "focusOrder": 24,
+                                            "width": 32
                                           },
                                           {
                                             "id": "room-studio-37-console-meter-divider",
@@ -494,8 +522,8 @@
                                             "height": 18,
                                             "opacity": 0.3,
                                             "margin": {
-                                              "left": 3,
-                                              "right": 4
+                                              "left": 6,
+                                              "right": 6
                                             }
                                           },
                                           {
@@ -504,8 +532,8 @@
                                             "component": "output.mode",
                                             "style": "comboBox.consoleSelectorLight",
                                             "height": 28,
-                                            "focusOrder": 24,
-                                            "width": 76
+                                            "focusOrder": 25,
+                                            "width": 82
                                           },
                                           {
                                             "id": "room-studio-37-console-output-reset",
@@ -513,20 +541,11 @@
                                             "component": "output.reset",
                                             "style": "textButton.listeningActionReset",
                                             "height": 28,
-                                            "focusOrder": 25,
-                                            "width": 30
-                                          },
-                                          {
-                                            "id": "room-studio-37-console-console-racksMenu",
-                                            "type": "component",
-                                            "component": "console.racksMenu",
-                                            "style": "textButton.consoleGhostLight",
-                                            "height": 28,
                                             "focusOrder": 26,
-                                            "width": 46
+                                            "width": 32
                                           }
                                         ],
-                                        "width": 340,
+                                        "width": 243,
                                         "anchors": {
                                           "top": 0,
                                           "right": 0
@@ -1581,10 +1600,11 @@
                                             }
                                           },
                                           {
-                                            "id": "system-live-branch-00--room-studio-37-dark-console-view-row",
+                                            "id": "system-live-branch-00--room-studio-37-dark-console-channel-actions",
+                                            "visibleWhen": "not view.consoleSpatial",
                                             "type": "row",
                                             "align": "center",
-                                            "gap": 0,
+                                            "gap": 8,
                                             "height": 32,
                                             "shrink": 0,
                                             "children": [
@@ -1598,13 +1618,40 @@
                                                 "width": 84
                                               },
                                               {
+                                                "id": "system-live-branch-00--room-studio-37-dark-console-console-racksMenu",
+                                                "type": "component",
+                                                "component": "console.racksMenu",
+                                                "style": "textButton.consoleGhostDark",
+                                                "height": 28,
+                                                "focusOrder": 21,
+                                                "width": 52
+                                              }
+                                            ],
+                                            "width": 144,
+                                            "anchors": {
+                                              "top": 0,
+                                              "left": 0
+                                            },
+                                            "zIndex": 1,
+                                            "justify": "start"
+                                          },
+                                          {
+                                            "id": "system-live-branch-00--room-studio-37-dark-console-view-row",
+                                            "visibleWhen": "not view.consoleSpatial",
+                                            "type": "row",
+                                            "align": "center",
+                                            "gap": 4,
+                                            "height": 32,
+                                            "shrink": 0,
+                                            "children": [
+                                              {
                                                 "id": "system-live-branch-00--room-studio-37-dark-console-effects-bypassAll",
                                                 "type": "component",
                                                 "component": "effects.bypassAll",
                                                 "style": "textButton.studioActionPower",
                                                 "height": 28,
-                                                "focusOrder": 21,
-                                                "width": 30
+                                                "focusOrder": 22,
+                                                "width": 32
                                               },
                                               {
                                                 "id": "system-live-branch-00--room-studio-37-dark-console-effects-clearTails",
@@ -1612,8 +1659,8 @@
                                                 "component": "effects.clearTails",
                                                 "style": "textButton.studioClearTails",
                                                 "height": 28,
-                                                "focusOrder": 22,
-                                                "width": 30
+                                                "focusOrder": 23,
+                                                "width": 32
                                               },
                                               {
                                                 "id": "system-live-branch-00--room-studio-37-dark-console-effects-open",
@@ -1621,8 +1668,8 @@
                                                 "component": "effects.open",
                                                 "style": "textButton.studioRackExpand",
                                                 "height": 28,
-                                                "focusOrder": 23,
-                                                "width": 30
+                                                "focusOrder": 24,
+                                                "width": 32
                                               },
                                               {
                                                 "id": "system-live-branch-00--room-studio-37-dark-console-meter-divider",
@@ -1632,8 +1679,8 @@
                                                 "height": 18,
                                                 "opacity": 0.3,
                                                 "margin": {
-                                                  "left": 3,
-                                                  "right": 4
+                                                  "left": 6,
+                                                  "right": 6
                                                 }
                                               },
                                               {
@@ -1642,8 +1689,8 @@
                                                 "component": "output.mode",
                                                 "style": "comboBox.consoleSelectorDark",
                                                 "height": 28,
-                                                "focusOrder": 24,
-                                                "width": 76
+                                                "focusOrder": 25,
+                                                "width": 82
                                               },
                                               {
                                                 "id": "system-live-branch-00--room-studio-37-dark-console-output-reset",
@@ -1651,20 +1698,11 @@
                                                 "component": "output.reset",
                                                 "style": "textButton.studioActionReset",
                                                 "height": 28,
-                                                "focusOrder": 25,
-                                                "width": 30
-                                              },
-                                              {
-                                                "id": "system-live-branch-00--room-studio-37-dark-console-console-racksMenu",
-                                                "type": "component",
-                                                "component": "console.racksMenu",
-                                                "style": "textButton.consoleGhostDark",
-                                                "height": 28,
                                                 "focusOrder": 26,
-                                                "width": 46
+                                                "width": 32
                                               }
                                             ],
-                                            "width": 340,
+                                            "width": 243,
                                             "anchors": {
                                               "top": 0,
                                               "right": 0
@@ -2725,10 +2763,11 @@
                                             }
                                           },
                                           {
-                                            "id": "live-branch-00--room-studio-37-dark-console-view-row",
+                                            "id": "live-branch-00--room-studio-37-dark-console-channel-actions",
+                                            "visibleWhen": "not view.consoleSpatial",
                                             "type": "row",
                                             "align": "center",
-                                            "gap": 0,
+                                            "gap": 8,
                                             "height": 32,
                                             "shrink": 0,
                                             "children": [
@@ -2742,13 +2781,40 @@
                                                 "width": 84
                                               },
                                               {
+                                                "id": "live-branch-00--room-studio-37-dark-console-console-racksMenu",
+                                                "type": "component",
+                                                "component": "console.racksMenu",
+                                                "style": "textButton.consoleGhostDark",
+                                                "height": 28,
+                                                "focusOrder": 21,
+                                                "width": 52
+                                              }
+                                            ],
+                                            "width": 144,
+                                            "anchors": {
+                                              "top": 0,
+                                              "left": 0
+                                            },
+                                            "zIndex": 1,
+                                            "justify": "start"
+                                          },
+                                          {
+                                            "id": "live-branch-00--room-studio-37-dark-console-view-row",
+                                            "visibleWhen": "not view.consoleSpatial",
+                                            "type": "row",
+                                            "align": "center",
+                                            "gap": 4,
+                                            "height": 32,
+                                            "shrink": 0,
+                                            "children": [
+                                              {
                                                 "id": "live-branch-00--room-studio-37-dark-console-effects-bypassAll",
                                                 "type": "component",
                                                 "component": "effects.bypassAll",
                                                 "style": "textButton.studioActionPower",
                                                 "height": 28,
-                                                "focusOrder": 21,
-                                                "width": 30
+                                                "focusOrder": 22,
+                                                "width": 32
                                               },
                                               {
                                                 "id": "live-branch-00--room-studio-37-dark-console-effects-clearTails",
@@ -2756,8 +2822,8 @@
                                                 "component": "effects.clearTails",
                                                 "style": "textButton.studioClearTails",
                                                 "height": 28,
-                                                "focusOrder": 22,
-                                                "width": 30
+                                                "focusOrder": 23,
+                                                "width": 32
                                               },
                                               {
                                                 "id": "live-branch-00--room-studio-37-dark-console-effects-open",
@@ -2765,8 +2831,8 @@
                                                 "component": "effects.open",
                                                 "style": "textButton.studioRackExpand",
                                                 "height": 28,
-                                                "focusOrder": 23,
-                                                "width": 30
+                                                "focusOrder": 24,
+                                                "width": 32
                                               },
                                               {
                                                 "id": "live-branch-00--room-studio-37-dark-console-meter-divider",
@@ -2776,8 +2842,8 @@
                                                 "height": 18,
                                                 "opacity": 0.3,
                                                 "margin": {
-                                                  "left": 3,
-                                                  "right": 4
+                                                  "left": 6,
+                                                  "right": 6
                                                 }
                                               },
                                               {
@@ -2786,8 +2852,8 @@
                                                 "component": "output.mode",
                                                 "style": "comboBox.consoleSelectorDark",
                                                 "height": 28,
-                                                "focusOrder": 24,
-                                                "width": 76
+                                                "focusOrder": 25,
+                                                "width": 82
                                               },
                                               {
                                                 "id": "live-branch-00--room-studio-37-dark-console-output-reset",
@@ -2795,20 +2861,11 @@
                                                 "component": "output.reset",
                                                 "style": "textButton.studioActionReset",
                                                 "height": 28,
-                                                "focusOrder": 25,
-                                                "width": 30
-                                              },
-                                              {
-                                                "id": "live-branch-00--room-studio-37-dark-console-console-racksMenu",
-                                                "type": "component",
-                                                "component": "console.racksMenu",
-                                                "style": "textButton.consoleGhostDark",
-                                                "height": 28,
                                                 "focusOrder": 26,
-                                                "width": 46
+                                                "width": 32
                                               }
                                             ],
-                                            "width": 340,
+                                            "width": 243,
                                             "anchors": {
                                               "top": 0,
                                               "right": 0
@@ -3724,10 +3781,11 @@
                                             }
                                           },
                                           {
-                                            "id": "room-studio-37-dark-console-view-row",
+                                            "id": "room-studio-37-dark-console-channel-actions",
+                                            "visibleWhen": "not view.consoleSpatial",
                                             "type": "row",
                                             "align": "center",
-                                            "gap": 0,
+                                            "gap": 8,
                                             "height": 32,
                                             "shrink": 0,
                                             "children": [
@@ -3741,13 +3799,40 @@
                                                 "width": 84
                                               },
                                               {
+                                                "id": "room-studio-37-dark-console-console-racksMenu",
+                                                "type": "component",
+                                                "component": "console.racksMenu",
+                                                "style": "textButton.consoleGhostDark",
+                                                "height": 28,
+                                                "focusOrder": 21,
+                                                "width": 52
+                                              }
+                                            ],
+                                            "width": 144,
+                                            "anchors": {
+                                              "top": 0,
+                                              "left": 0
+                                            },
+                                            "zIndex": 1,
+                                            "justify": "start"
+                                          },
+                                          {
+                                            "id": "room-studio-37-dark-console-view-row",
+                                            "visibleWhen": "not view.consoleSpatial",
+                                            "type": "row",
+                                            "align": "center",
+                                            "gap": 4,
+                                            "height": 32,
+                                            "shrink": 0,
+                                            "children": [
+                                              {
                                                 "id": "room-studio-37-dark-console-effects-bypassAll",
                                                 "type": "component",
                                                 "component": "effects.bypassAll",
                                                 "style": "textButton.studioActionPower",
                                                 "height": 28,
-                                                "focusOrder": 21,
-                                                "width": 30
+                                                "focusOrder": 22,
+                                                "width": 32
                                               },
                                               {
                                                 "id": "room-studio-37-dark-console-effects-clearTails",
@@ -3755,8 +3840,8 @@
                                                 "component": "effects.clearTails",
                                                 "style": "textButton.studioClearTails",
                                                 "height": 28,
-                                                "focusOrder": 22,
-                                                "width": 30
+                                                "focusOrder": 23,
+                                                "width": 32
                                               },
                                               {
                                                 "id": "room-studio-37-dark-console-effects-open",
@@ -3764,8 +3849,8 @@
                                                 "component": "effects.open",
                                                 "style": "textButton.studioRackExpand",
                                                 "height": 28,
-                                                "focusOrder": 23,
-                                                "width": 30
+                                                "focusOrder": 24,
+                                                "width": 32
                                               },
                                               {
                                                 "id": "room-studio-37-dark-console-meter-divider",
@@ -3775,8 +3860,8 @@
                                                 "height": 18,
                                                 "opacity": 0.3,
                                                 "margin": {
-                                                  "left": 3,
-                                                  "right": 4
+                                                  "left": 6,
+                                                  "right": 6
                                                 }
                                               },
                                               {
@@ -3785,8 +3870,8 @@
                                                 "component": "output.mode",
                                                 "style": "comboBox.consoleSelectorDark",
                                                 "height": 28,
-                                                "focusOrder": 24,
-                                                "width": 76
+                                                "focusOrder": 25,
+                                                "width": 82
                                               },
                                               {
                                                 "id": "room-studio-37-dark-console-output-reset",
@@ -3794,20 +3879,11 @@
                                                 "component": "output.reset",
                                                 "style": "textButton.studioActionReset",
                                                 "height": 28,
-                                                "focusOrder": 25,
-                                                "width": 30
-                                              },
-                                              {
-                                                "id": "room-studio-37-dark-console-console-racksMenu",
-                                                "type": "component",
-                                                "component": "console.racksMenu",
-                                                "style": "textButton.consoleGhostDark",
-                                                "height": 28,
                                                 "focusOrder": 26,
-                                                "width": 46
+                                                "width": 32
                                               }
                                             ],
-                                            "width": 340,
+                                            "width": 243,
                                             "anchors": {
                                               "top": 0,
                                               "right": 0
@@ -4862,10 +4938,11 @@
                                             }
                                           },
                                           {
-                                            "id": "system-live-branch-02--room-studio-37-console-view-row",
+                                            "id": "system-live-branch-02--room-studio-37-console-channel-actions",
+                                            "visibleWhen": "not view.consoleSpatial",
                                             "type": "row",
                                             "align": "center",
-                                            "gap": 0,
+                                            "gap": 8,
                                             "height": 32,
                                             "shrink": 0,
                                             "children": [
@@ -4879,13 +4956,40 @@
                                                 "width": 84
                                               },
                                               {
+                                                "id": "system-live-branch-02--room-studio-37-console-console-racksMenu",
+                                                "type": "component",
+                                                "component": "console.racksMenu",
+                                                "style": "textButton.consoleGhostLight",
+                                                "height": 28,
+                                                "focusOrder": 21,
+                                                "width": 52
+                                              }
+                                            ],
+                                            "width": 144,
+                                            "anchors": {
+                                              "top": 0,
+                                              "left": 0
+                                            },
+                                            "zIndex": 1,
+                                            "justify": "start"
+                                          },
+                                          {
+                                            "id": "system-live-branch-02--room-studio-37-console-view-row",
+                                            "visibleWhen": "not view.consoleSpatial",
+                                            "type": "row",
+                                            "align": "center",
+                                            "gap": 4,
+                                            "height": 32,
+                                            "shrink": 0,
+                                            "children": [
+                                              {
                                                 "id": "system-live-branch-02--room-studio-37-console-effects-bypassAll",
                                                 "type": "component",
                                                 "component": "effects.bypassAll",
                                                 "style": "textButton.listeningActionPower",
                                                 "height": 28,
-                                                "focusOrder": 21,
-                                                "width": 30
+                                                "focusOrder": 22,
+                                                "width": 32
                                               },
                                               {
                                                 "id": "system-live-branch-02--room-studio-37-console-effects-clearTails",
@@ -4893,8 +4997,8 @@
                                                 "component": "effects.clearTails",
                                                 "style": "textButton.listeningClearTails",
                                                 "height": 28,
-                                                "focusOrder": 22,
-                                                "width": 30
+                                                "focusOrder": 23,
+                                                "width": 32
                                               },
                                               {
                                                 "id": "system-live-branch-02--room-studio-37-console-effects-open",
@@ -4902,8 +5006,8 @@
                                                 "component": "effects.open",
                                                 "style": "textButton.listeningRackExpand",
                                                 "height": 28,
-                                                "focusOrder": 23,
-                                                "width": 30
+                                                "focusOrder": 24,
+                                                "width": 32
                                               },
                                               {
                                                 "id": "system-live-branch-02--room-studio-37-console-meter-divider",
@@ -4913,8 +5017,8 @@
                                                 "height": 18,
                                                 "opacity": 0.3,
                                                 "margin": {
-                                                  "left": 3,
-                                                  "right": 4
+                                                  "left": 6,
+                                                  "right": 6
                                                 }
                                               },
                                               {
@@ -4923,8 +5027,8 @@
                                                 "component": "output.mode",
                                                 "style": "comboBox.consoleSelectorLight",
                                                 "height": 28,
-                                                "focusOrder": 24,
-                                                "width": 76
+                                                "focusOrder": 25,
+                                                "width": 82
                                               },
                                               {
                                                 "id": "system-live-branch-02--room-studio-37-console-output-reset",
@@ -4932,20 +5036,11 @@
                                                 "component": "output.reset",
                                                 "style": "textButton.listeningActionReset",
                                                 "height": 28,
-                                                "focusOrder": 25,
-                                                "width": 30
-                                              },
-                                              {
-                                                "id": "system-live-branch-02--room-studio-37-console-console-racksMenu",
-                                                "type": "component",
-                                                "component": "console.racksMenu",
-                                                "style": "textButton.consoleGhostLight",
-                                                "height": 28,
                                                 "focusOrder": 26,
-                                                "width": 46
+                                                "width": 32
                                               }
                                             ],
-                                            "width": 340,
+                                            "width": 243,
                                             "anchors": {
                                               "top": 0,
                                               "right": 0
@@ -5999,10 +6094,11 @@
                                             }
                                           },
                                           {
-                                            "id": "live-branch-02--room-studio-37-console-view-row",
+                                            "id": "live-branch-02--room-studio-37-console-channel-actions",
+                                            "visibleWhen": "not view.consoleSpatial",
                                             "type": "row",
                                             "align": "center",
-                                            "gap": 0,
+                                            "gap": 8,
                                             "height": 32,
                                             "shrink": 0,
                                             "children": [
@@ -6016,13 +6112,40 @@
                                                 "width": 84
                                               },
                                               {
+                                                "id": "live-branch-02--room-studio-37-console-console-racksMenu",
+                                                "type": "component",
+                                                "component": "console.racksMenu",
+                                                "style": "textButton.consoleGhostLight",
+                                                "height": 28,
+                                                "focusOrder": 21,
+                                                "width": 52
+                                              }
+                                            ],
+                                            "width": 144,
+                                            "anchors": {
+                                              "top": 0,
+                                              "left": 0
+                                            },
+                                            "zIndex": 1,
+                                            "justify": "start"
+                                          },
+                                          {
+                                            "id": "live-branch-02--room-studio-37-console-view-row",
+                                            "visibleWhen": "not view.consoleSpatial",
+                                            "type": "row",
+                                            "align": "center",
+                                            "gap": 4,
+                                            "height": 32,
+                                            "shrink": 0,
+                                            "children": [
+                                              {
                                                 "id": "live-branch-02--room-studio-37-console-effects-bypassAll",
                                                 "type": "component",
                                                 "component": "effects.bypassAll",
                                                 "style": "textButton.listeningActionPower",
                                                 "height": 28,
-                                                "focusOrder": 21,
-                                                "width": 30
+                                                "focusOrder": 22,
+                                                "width": 32
                                               },
                                               {
                                                 "id": "live-branch-02--room-studio-37-console-effects-clearTails",
@@ -6030,8 +6153,8 @@
                                                 "component": "effects.clearTails",
                                                 "style": "textButton.listeningClearTails",
                                                 "height": 28,
-                                                "focusOrder": 22,
-                                                "width": 30
+                                                "focusOrder": 23,
+                                                "width": 32
                                               },
                                               {
                                                 "id": "live-branch-02--room-studio-37-console-effects-open",
@@ -6039,8 +6162,8 @@
                                                 "component": "effects.open",
                                                 "style": "textButton.listeningRackExpand",
                                                 "height": 28,
-                                                "focusOrder": 23,
-                                                "width": 30
+                                                "focusOrder": 24,
+                                                "width": 32
                                               },
                                               {
                                                 "id": "live-branch-02--room-studio-37-console-meter-divider",
@@ -6050,8 +6173,8 @@
                                                 "height": 18,
                                                 "opacity": 0.3,
                                                 "margin": {
-                                                  "left": 3,
-                                                  "right": 4
+                                                  "left": 6,
+                                                  "right": 6
                                                 }
                                               },
                                               {
@@ -6060,8 +6183,8 @@
                                                 "component": "output.mode",
                                                 "style": "comboBox.consoleSelectorLight",
                                                 "height": 28,
-                                                "focusOrder": 24,
-                                                "width": 76
+                                                "focusOrder": 25,
+                                                "width": 82
                                               },
                                               {
                                                 "id": "live-branch-02--room-studio-37-console-output-reset",
@@ -6069,20 +6192,11 @@
                                                 "component": "output.reset",
                                                 "style": "textButton.listeningActionReset",
                                                 "height": 28,
-                                                "focusOrder": 25,
-                                                "width": 30
-                                              },
-                                              {
-                                                "id": "live-branch-02--room-studio-37-console-console-racksMenu",
-                                                "type": "component",
-                                                "component": "console.racksMenu",
-                                                "style": "textButton.consoleGhostLight",
-                                                "height": 28,
                                                 "focusOrder": 26,
-                                                "width": 46
+                                                "width": 32
                                               }
                                             ],
-                                            "width": 340,
+                                            "width": 243,
                                             "anchors": {
                                               "top": 0,
                                               "right": 0

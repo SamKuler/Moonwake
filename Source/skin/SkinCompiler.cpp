@@ -946,6 +946,8 @@ std::shared_ptr<const CompiledSkin> SkinCompiler::compile (
                     requireFeatureVersion ("Sources section condition", "0.13.0");
                 if (condition && condition->referencesContext ("view.settingsGroup"))
                     requireFeatureVersion ("Settings group condition", "0.13.0");
+                if (condition && condition->referencesContext ("view.consoleSpatial"))
+                    requireFeatureVersion ("Spatial view condition", "0.14.0");
                 if (condition && condition->referencesContext ("view.consoleInspectorExpanded"))
                     requireFeatureVersion ("Console inspector condition", "0.14.0");
                 if (condition && condition->referencesContext ("view.compactCollection"))

@@ -1336,6 +1336,7 @@ component 省略 style 时从第 3 步开始。container 或 visual 的 style �
 | view.lyricsOpen | boolean，既有歌词面板开关 | false |
 | view.listeningView | string：deck、artwork、lyrics、visualizer | deck |
 | view.consoleInspectorExpanded | boolean，0.14.0 起。Studio 通道检查器当前展开状态 | true |
+| view.consoleSpatial | boolean，0.14.0 起。Studio 当前打开 Spatial 页面 | false |
 | view.artworkStyle | string，0.13.0：cover、vinyl、tapeMachine；用户选择的 Artwork 呈现方式 | cover |
 | view.navigationCanGoBack | boolean，0.13.0。存在可返回的浏览页面；历史覆盖 Now Playing、Library、Online 与集合页面 | false |
 | view.settingsTaskActive | boolean，0.13.0。当前设置分区正在扫描目录、扫描插件、分析响度或预览皮肤 | false |
@@ -1752,7 +1753,7 @@ transport.seek 仅允许 linearHorizontal。皮肤不能改变值域或步进。
 
 ### 模拟调音台与通道检查器
 
-从应用 0.14.0 起，Studio 和 immersive 的 Studio 工作区可以使用下列 Skin API 1 组件。引用这些组件或布局条件 `view.consoleInspectorExpanded` 时，将 manifest 的 `minAppVersion` 设为 `0.14.0` 或更高。
+从应用 0.14.0 起，Studio 和 immersive 的 Studio 工作区可以使用下列 Skin API 1 组件。引用这些组件或布局条件 `view.consoleInspectorExpanded`、`view.consoleSpatial` 时，将 manifest 的 `minAppVersion` 设为 `0.14.0` 或更高。
 
 | 组件 | 渲染目标 | 最小尺寸（逻辑像素） | 用途 |
 |---|---|---|---|
@@ -1768,7 +1769,7 @@ transport.seek 仅允许 linearHorizontal。皮肤不能改变值域或步进。
 
 Studio 的全局工具栏在四个视图中保持可见。按顺序放置 `console.mixLabel`、`effects.outputLayout`、`console.monitorLabel` 和 `console.monitoring`。布局选择器决定混音声道数。Speakers 选择 Direct 时，设备按混音布局输出。Before Mix 在进入立体声混音台前进行双耳渲染，After Mix 将 Master 渲染为双声道耳机信号。可选项由应用根据设备和平台能力提供。
 
-默认皮肤的 Studio 与 Listening 共用侧栏、页面标题栏和底部播放栏。Studio 将 `console.views` 放在标题栏下方的信号链工具栏中，通道条和检查器沿用当前主题的画布背景。高度达到 38 个逻辑像素时，每个信号链按钮分两行显示视图名称和信号状态，两行共用点击区域和键盘焦点。单行布局的标签按钮使用 `console.mixer` 的 `view.tab` 样式槽，缺省时回退到 `strip.action`。信号链按钮使用 `strip.route`，回退到 `view.tab`。混音台上方显示通道概览，右端为通道操作和仪表控件预留 340 个逻辑像素。左右箭头切换可见通道，Master 与检查器保持原位。
+默认皮肤的 Studio 与 Listening 共用侧栏、页面标题栏和底部播放栏。Studio 将 `console.views` 放在标题栏下方的信号链工具栏中，通道条和检查器沿用当前主题的画布背景。高度达到 38 个逻辑像素时，每个信号链按钮分两行显示视图名称和信号状态，两行共用点击区域和键盘焦点。单行布局的标签按钮使用 `console.mixer` 的 `view.tab` 样式槽，缺省时回退到 `strip.action`。信号链按钮使用 `strip.route`，回退到 `view.tab`。默认皮肤将新增通道和 View 放在混音台工具栏左侧，效果器和仪表控件放在右侧。通道概览使用工具栏中最长的连续空白区域。左右箭头切换可见通道，Master 与检查器保持原位。
 
 单行布局可在工具栏下方用一个 `row` 放置 `console.views`、`console.addChannel` 和 `console.racksMenu`。为 `console.views` 设置 `grow: 1`，建议高度为 28 个逻辑像素。空间不足时优先保留混音与监听顺序，最窄时收成一个 Signal Path 入口。省略 `console.views` 时，应用将标签放在 `console.mixer` 顶部。
 
@@ -1813,7 +1814,7 @@ Input 页在对象解码时按 Channels、Bed、Objects 的顺序显示三个带
 
 多声道 Master（0.14.0 起）可绑定 `master.surround`。在 Master 菜单选择 **Speaker map** 或 **Grouped speaker levels** 可进入详细模式。表头左侧按顺序提供 `master.map` 和 `master.groups` 两个互斥按钮，`state.selected` 表示当前视图。两者使用 `strip.action` 作为样式回退。切换输出布局和工作区时保留当前窗口的选择。
 
-Studio B 的四个标签按 **Source / Input / Spatial / Mixer** 排列。标签按可用宽度分配空间。`text.primary` 为应用提供的名称，`state.selected` 标记当前视图。Source 选择音轨、解码方式和播放速度，Input 展示混音前的源电平，Spatial 展开声场和参数，Mixer 提供轨道与 Master。`console.inspector` 随 Mixer 一起显示。
+Studio B 的四个标签按 **Source / Input / Spatial / Mixer** 排列。标签按可用宽度分配空间。`text.primary` 为应用提供的名称，`state.selected` 标记当前视图。Source 选择音轨、解码方式和播放速度，Input 展示混音前的源电平，Spatial 展开声场和参数，Mixer 提供轨道与 Master。混音专用工具行可设置 `"visibleWhen": "not view.consoleSpatial"`，使 Spatial 使用信号链下方的单行场景工具。`console.inspector` 随 Mixer 一起显示。
 
 Spatial 的可选样式见[声场与检查器](SPATIAL.md)。省略时沿用调音台配色。侧栏标题使用 `strip.name`，分组标题和旋钮说明使用 `inspector.label`。场景标签沿用 `master.speakers` 的字体，角度和峰值读数分别使用 `strip.gain` 和 `strip.peak`。侧栏的模式选择使用 `master.speakers`，操作按钮使用 `strip.action`。
 

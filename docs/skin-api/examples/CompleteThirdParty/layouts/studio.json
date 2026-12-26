@@ -272,6 +272,7 @@
                             },
                             {
                               "id": "room-studio-37-console-effects-bypassAll",
+                              "visibleWhen": "not view.consoleSpatial",
                               "type": "component",
                               "component": "effects.bypassAll",
                               "style": "textButton.defaultCompact",
@@ -281,6 +282,7 @@
                             },
                             {
                               "id": "room-studio-37-console-effects-clearTails",
+                              "visibleWhen": "not view.consoleSpatial",
                               "type": "component",
                               "component": "effects.clearTails",
                               "style": "textButton.defaultCompact",
@@ -290,6 +292,7 @@
                             },
                             {
                               "id": "room-studio-37-console-meter-divider",
+                              "visibleWhen": "not view.consoleSpatial",
                               "type": "visual",
                               "style": "surface.panelInsertion",
                               "width": 1,
@@ -302,6 +305,7 @@
                             },
                             {
                               "id": "room-studio-37-console-output-mode",
+                              "visibleWhen": "not view.consoleSpatial",
                               "type": "component",
                               "component": "output.mode",
                               "style": "comboBox.default",
@@ -311,6 +315,7 @@
                             },
                             {
                               "id": "room-studio-37-console-output-reset",
+                              "visibleWhen": "not view.consoleSpatial",
                               "type": "component",
                               "component": "output.reset",
                               "style": "textButton.defaultCompact",
@@ -1306,6 +1311,7 @@
                                 },
                                 {
                                   "id": "live-branch-00--room-studio-37-console-effects-bypassAll",
+                                  "visibleWhen": "not view.consoleSpatial",
                                   "type": "component",
                                   "component": "effects.bypassAll",
                                   "style": "textButton.defaultCompact",
@@ -1315,6 +1321,7 @@
                                 },
                                 {
                                   "id": "live-branch-00--room-studio-37-console-effects-clearTails",
+                                  "visibleWhen": "not view.consoleSpatial",
                                   "type": "component",
                                   "component": "effects.clearTails",
                                   "style": "textButton.defaultCompact",
@@ -1324,6 +1331,7 @@
                                 },
                                 {
                                   "id": "live-branch-00--room-studio-37-console-meter-divider",
+                                  "visibleWhen": "not view.consoleSpatial",
                                   "type": "visual",
                                   "style": "surface.panelInsertion",
                                   "width": 1,
@@ -1336,6 +1344,7 @@
                                 },
                                 {
                                   "id": "live-branch-00--room-studio-37-console-output-mode",
+                                  "visibleWhen": "not view.consoleSpatial",
                                   "type": "component",
                                   "component": "output.mode",
                                   "style": "comboBox.default",
@@ -1345,6 +1354,7 @@
                                 },
                                 {
                                   "id": "live-branch-00--room-studio-37-console-output-reset",
+                                  "visibleWhen": "not view.consoleSpatial",
                                   "type": "component",
                                   "component": "output.reset",
                                   "style": "textButton.defaultCompact",

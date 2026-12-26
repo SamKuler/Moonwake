@@ -542,6 +542,7 @@ SkinLayoutState MainComponent::layoutState() const
     result.consoleInspectorExpanded = controller.getConsoleState().inspectorExpanded;
     result.consoleSmallBank = controller.hasSmallConsoleBank();
     result.consoleMixing = consoleMixer.showingMixer();
+    result.consoleSpatial = speakerRoom.isVisible();
     result.onlineCatalogue = MusicSourceRuntime::available;
     result.compactCollection = controller.isCompactCollection();
     result.navigationCanGoBack = musicLibraryPanel.canGoBack();

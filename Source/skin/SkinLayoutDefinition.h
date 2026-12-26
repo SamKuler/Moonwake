@@ -71,6 +71,7 @@ struct SkinLayoutState
     bool consoleInspectorExpanded = true;
     bool consoleSmallBank = false;
     bool consoleMixing = true;
+    bool consoleSpatial = false;
     bool onlineCatalogue = true;
     bool compactCollection = false;
     bool operator== (const SkinLayoutState&) const = default;

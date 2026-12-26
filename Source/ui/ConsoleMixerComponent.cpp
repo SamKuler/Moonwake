@@ -1438,15 +1438,12 @@ public:
         auto text = getLocalBounds().reduced (1, 2);
         const auto& meter = strip.reading();
         const bool cut = muted || meter.soloSuppressed;
-        const auto showName = getWidth() >= 12;
-        auto bar = showName ? text.removeFromBottom (3).reduced (2, 0) : text.reduced (1, 3);
-        if (showName && ! custom)
+        auto bar = text.removeFromBottom (3).reduced (2, 0);
+        if (! custom)
         {
             g.setColour (cut || ! inView ? p.ink3 : p.ink);
             g.setFont (skin->fontForTokens (owner, mixerTarget, "fonts.workspaceControl", "metrics.textCaption", g.getCurrentFont()));
-            const auto label = getButtonText();
-            const auto shortName = getWidth() < 22 && label.length() > 3 ? label.substring (0, 2) : label;
-            g.drawFittedText (shortName, text, juce::Justification::centred, 1, .54f);
+            g.drawText (getButtonText(), text, juce::Justification::centred, true);
         }
         const auto db = juce::Decibels::gainToDecibels (meter.peak, -60.f);
         const auto level = juce::jlimit (0.f, 1.f, (db + 60.f) / 60.f);
@@ -1457,8 +1454,7 @@ public:
         g.setColour (p.tick);
         g.fillRoundedRectangle (bar.toFloat(), 1.f);
         g.setColour (meter.clipped ? p.clip : cut ? p.ink3 : p.go);
-        if (showName) g.fillRect (bar.removeFromLeft (juce::roundToInt (static_cast<float> (bar.getWidth()) * level)));
-        else g.fillRect (bar.removeFromBottom (juce::roundToInt (static_cast<float> (bar.getHeight()) * level)));
+        g.fillRect (bar.removeFromLeft (juce::roundToInt (static_cast<float> (bar.getWidth()) * level)));
     }
 
 private:
@@ -1748,8 +1744,25 @@ bool ConsoleMixerComponent::showingMixer() const noexcept
     return bankView == Bank::output && ! (room && room->isVisible());
 }
 
-void ConsoleMixerComponent::setViewBar (juce::Component& host)
+void ConsoleMixerComponent::setViewBar (juce::Component& host, std::initializer_list<juce::Component*> toolbar)
 {
+    // The skin can anchor tool groups at either edge of the bank.
+    if (host.isVisible() && host.getHeight() >= ConsoleLayout::sideHeader && showingMixer())
+    {
+        const auto band = getLocalBounds().withHeight (ConsoleLayout::toolbarHeight);
+        juce::RectangleList<int> space (band);
+        for (const auto* button : toolbar)
+            if (button->isVisible())
+            {
+                const auto bounds = getLocalArea (button, button->getLocalBounds());
+                if (bounds.intersects (band))
+                    space.subtract (bounds.withY (0).withHeight (band.getHeight()).expanded (4, 0));
+            }
+        pageArea = {};
+        for (const auto& gap : space)
+            if (gap.getWidth() > pageArea.getWidth()) pageArea = gap;
+    }
+
     // Older skins leave the view controls in the mixer itself.
     auto* next = host.isVisible() ? &host : nullptr;
     if (viewBar != next)
@@ -1899,7 +1912,8 @@ void ConsoleMixerComponent::layoutNavigation (juce::Rectangle<int> area)
     const int count = static_cast<int> (jumps.size());
     const bool show = host && showingMixer() && area.getWidth() >= 100;
     const bool pages = show && count > pageSize;
-    const bool jumpBar = pages && stacked && area.getWidth() >= 48 + 12 * count;
+    constexpr int arrowWidth = 24, jumpWidth = 28;
+    const bool jumpBar = pages && stacked && area.getWidth() >= 2 * arrowWidth + jumpWidth * count;
     for (auto* child : std::array<juce::Component*, 3> { &previousPage, &channelRange, &nextPage })
     {
         if (child->getParentComponent() != host)
@@ -1911,24 +1925,20 @@ void ConsoleMixerComponent::layoutNavigation (juce::Rectangle<int> area)
     }
     for (auto& jump : jumps) jump->setVisible (jumpBar);
     if (! show) return;
-    area = area.withSizeKeepingCentre (area.getWidth(), juce::jmin (26, area.getHeight()));
+    const int width = !pages ? 90 : jumpBar ? 2 * arrowWidth + jumpWidth * count : 120;
+    area = area.withSizeKeepingCentre (juce::jmin (width, area.getWidth()), juce::jmin (26, area.getHeight()));
     if (! pages)
     {
-        channelRange.setBounds (area.removeFromLeft (90));
+        channelRange.setBounds (area);
         channelRange.setText (juce::String (count) + (count == 1 ? " channel" : " channels"), juce::dontSendNotification);
         return;
     }
-    previousPage.setBounds (area.removeFromLeft (24));
+    previousPage.setBounds (area.removeFromLeft (arrowWidth));
+    nextPage.setBounds (area.removeFromRight (arrowWidth));
     if (! jumpBar)
-        channelRange.setBounds (area.removeFromLeft (72));
+        channelRange.setBounds (area);
     else
-    {
-        const int available = juce::jmin (area.getWidth() - 24, count * (getTopLevelComponent()->getWidth() < 1120 ? 23 : 28));
-        auto cells = area.removeFromLeft (available);
-        for (int i = 0; i < count; ++i)
-            jumps[static_cast<size_t> (i)]->setBounds (cells.removeFromLeft (cells.getWidth() / (count - i)));
-    }
-    nextPage.setBounds (area.removeFromLeft (24));
+        for (auto& jump : jumps) jump->setBounds (area.removeFromLeft (jumpWidth));
 }
 
 void ConsoleMixerComponent::resized ()
@@ -1960,10 +1970,7 @@ void ConsoleMixerComponent::resized ()
     {
         if (route->getBounds() == header) route->resized();
         else route->setBounds (header);
-        // The skin places the channel, bypass, meter and View controls at
-        // the trailing edge of this same row, above the fixed Master.
-        navigation = area.removeFromTop (ConsoleLayout::toolbarHeight);
-        navigation.removeFromRight (340);
+        if (! spatial) navigation = area.removeFromTop (ConsoleLayout::toolbarHeight).getIntersection (pageArea);
     }
     else
     {

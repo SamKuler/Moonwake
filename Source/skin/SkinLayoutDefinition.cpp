@@ -11,6 +11,7 @@ const std::map<juce::String, SkinExpressionType>& skinLayoutContextTypes()
         { "view.systemMediaAvailable", SkinExpressionType::boolean },
         { "view.queueOpen", SkinExpressionType::boolean },
         { "view.consoleInspectorExpanded", SkinExpressionType::boolean },
+        { "view.consoleSpatial", SkinExpressionType::boolean },
         { "view.lyricsOpen", SkinExpressionType::boolean },
         { "view.listeningView", SkinExpressionType::string },
         { "view.artworkStyle", SkinExpressionType::string },
@@ -53,6 +54,7 @@ std::optional<SkinExpressionValue> SkinLayoutState::lookup (std::string_view pat
     if (path == "view.systemMediaAvailable") return systemMediaAvailable;
     if (path == "view.queueOpen") return queueOpen;
     if (path == "view.consoleInspectorExpanded") return consoleInspectorExpanded;
+    if (path == "view.consoleSpatial") return consoleSpatial;
     if (path == "view.lyricsOpen") return lyricsOpen;
     if (path == "view.listeningView") return juce::String (listeningViewName (listeningView).data());
     if (path == "view.artworkStyle")
@@ -117,6 +119,8 @@ std::vector<SkinLayoutState> skinLayoutStateSamples (const std::set<juce::String
         expand (&SkinLayoutState::darkAppearance, std::array { false, true });
     if (paths.contains ("view.compactCollection"))
         expand (&SkinLayoutState::compactCollection, std::array { false, true });
+    if (paths.contains ("view.consoleSpatial"))
+        expand (&SkinLayoutState::consoleSpatial, std::array { false, true });
     if (paths.contains ("view.consoleInspectorExpanded"))
         expand (&SkinLayoutState::consoleInspectorExpanded, std::array { false, true });
     // Queue and lyrics controls have reachability contracts even without expressions.
