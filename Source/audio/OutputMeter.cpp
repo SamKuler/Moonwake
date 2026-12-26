@@ -1,4 +1,5 @@
 #include "audio/OutputMeter.h"
+#include "audio/VuMeter.h"
 
 #include "audio/Ebur128Support.h"
 
@@ -36,12 +37,10 @@ struct OutputMeter::Impl final : juce::Thread
 
     struct Detector
     {
-        juce::dsp::IIR::Filter<double> needle;
         double sum = 0.0, correction = 0.0;
 
         void reset()
         {
-            needle.reset();
             sum = correction = 0.0;
         }
 
@@ -58,14 +57,6 @@ struct OutputMeter::Impl final : juce::Thread
             addEnergy (-oldestSquare);
             oldestSquare = sample * sample;
             addEnergy (oldestSquare);
-        }
-
-        float updateVu (const float* samples, size_t frames)
-        {
-            double value = 0.0;
-            for (size_t i = 0; i < frames; ++i)
-                value = needle.processSample (std::abs (samples[i]));
-            return static_cast<float> (std::max (0.0, value) * juce::MathConstants<double>::halfPi);
         }
 
         float rms (size_t frames) const
@@ -86,15 +77,8 @@ struct OutputMeter::Impl final : juce::Thread
         std::vector<double> rmsHistory (rmsFrames * count);
         size_t rmsIndex = 0;
         std::array<Detector, maximumOutputChannels> detectors;
-        // Interpolation before rectification reduces phase-dependent error at high frequencies.
         juce::AudioBuffer<float> planar (channels, static_cast<int> (packetFrames));
-        using Interpolator = juce::dsp::Oversampling<float>;
-        Interpolator vuInput (count, rate < 96000 ? 2 : rate < 192000 ? 1 : 0, Interpolator::filterHalfBandFIREquiripple);
-        vuInput.initProcessing (packetFrames);
-        const auto vuRate = sampleRate * static_cast<double> (vuInput.getOversamplingFactor());
-        // Second-order VU movement: 99% travel in 300 ms with 1.25% overshoot.
-        const auto movement = juce::dsp::IIR::Coefficients<double>::makeLowPass (vuRate, 2.150487675, 0.615220315);
-        for (size_t c = 0; c < count; ++c) detectors[c].needle.coefficients = movement;
+        VuMeter vu (count, sampleRate, packetFrames, VuMeter::Interpolator::filterHalfBandFIREquiripple);
 
         // Match libebur128's integer 100 ms blocks, including rates not divisible by ten.
         const uint64_t blockFrames = (rate + 5) / 10;
@@ -130,7 +114,7 @@ struct OutputMeter::Impl final : juce::Thread
                 current.available = state != nullptr;
                 measuredFrames = rmsIndex = 0;
                 nextQuery = (blockFrames + 1) / 2;
-                vuInput.reset();
+                vu.reset();
                 for (size_t c = 0; c < count; ++c) detectors[c].reset();
                 std::fill (rmsHistory.begin(), rmsHistory.end(), 0.0);
                 publish (current, activeEpoch);
@@ -161,12 +145,11 @@ struct OutputMeter::Impl final : juce::Thread
                     if (++rmsIndex == rmsFrames) rmsIndex = 0;
                 }
                 const auto input = juce::dsp::AudioBlock<const float> (planar).getSubBlock (0, packet.frames);
-                const auto oversampled = vuInput.processSamplesUp (input);
-                for (size_t c = 0; c < count; ++c)
+                vu.process (input, [&] (size_t c, float value)
                 {
                     current.rms[c] = detectors[c].rms (rmsFrames);
-                    current.vu[c] = detectors[c].updateVu (oversampled.getChannelPointer (c), oversampled.getNumSamples());
-                }
+                    current.vu[c] = value;
+                });
 
                 {
                     const std::lock_guard libraryLock (MoonwakeEbu::ebur128WorkerMutex());

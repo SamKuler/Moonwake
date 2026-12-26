@@ -3261,14 +3261,16 @@ void AudioEngine::EffectProcessingSource::getNextAudioBlock (const juce::AudioSo
         const auto compare = comparison.isEnabled();
         // Keep the inaudible inserted branch clocked so tails and PDC history follow the transport.
         const auto runWet = graphPermitted;
+        const auto position = vuTap.load (std::memory_order_relaxed);
         const auto stripMeters = [&] (bool audible)
         {
-            return audible && meterEpoch == outputMeter.beginBlock() ? ConsoleGraph::Metering::strips
-                                                                     : ConsoleGraph::Metering::disabled;
+            if (! audible || meterEpoch != outputMeter.beginBlock()) return ConsoleGraph::Metering::disabled;
+            return stripVuEnabled.load (std::memory_order_relaxed) ? ConsoleGraph::Metering::stripsWithVu
+                                                                  : ConsoleGraph::Metering::strips;
         };
         juce::AudioBuffer<float> raw (rawDry.getArrayOfWritePointers(), channelCount, bufferToFill.numSamples);
         plan->render (processBuffer, raw, true, lastTransportPositionSeconds, blockPlaying, 0,
-                      stripMeters (! runWet || bypass), meterStart);
+                      stripMeters (! runWet || bypass), meterStart, position);
         transition.pushDry (raw, dryBuffer);
 #if defined(MOONWAKE_AUDIO_TEST_HOOKS)
         if (afterDryReference) afterDryReference (afterDryContext);
@@ -3276,7 +3278,7 @@ void AudioEngine::EffectProcessingSource::getNextAudioBlock (const juce::AudioSo
         if (runWet)
             completion.wet = plan->render (processBuffer, processBuffer, false, lastTransportPositionSeconds,
                                            blockPlaying, transition.requiredRevision(),
-                                           stripMeters (! bypass), meterStart);
+                                           stripMeters (! bypass), meterStart, position);
         uncompensatedDry.setTargetValue (bypass && ! compare && ! transition.isTransitioning()
             && effectWetMix.getCurrentValue() == 0.0f ? 1.0f : 0.0f);
         effectWetMix.setTargetValue (bypass || uncompensatedDry.getCurrentValue() > 0.0f ? 0.0f : 1.0f);

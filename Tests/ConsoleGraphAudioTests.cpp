@@ -77,6 +77,46 @@ public:
 
     void runTest() override
     {
+        beginTest ("Strip VU follows each post-fader signal across layouts without altering audio or peak metering");
+        for (const auto layout : { OutputLayout::stereo, OutputLayout::fiveOne, OutputLayout::fiveOneTwo,
+                                   OutputLayout::sevenOneTwo, OutputLayout::nineOneSix })
+        {
+            auto mix = parallelBus (layout);
+            mix.findChannel ("speaker.L")->faderDb = -6.0f;
+            constexpr int frames = 480;
+            const auto width = getChannelCount (layout);
+            juce::AudioBuffer<float> input (width, frames), out (width, frames);
+            input.clear();
+            for (int i = 0; i < frames; ++i)
+            {
+                const float sine = std::sin (juce::MathConstants<float>::twoPi * static_cast<float> (i) / 48.0f);
+                input.setSample (0, i, 0.25f * sine);
+                input.setSample (1, i, -0.125f * sine);
+            }
+            ConsoleGraph graph (mix, layout, 48000, frames, {});
+            const auto run = [&] (int count)
+            {
+                juce::UnitTestAllocationChecker allocations (*this);
+                for (int i = 0; i < count; ++i)
+                    graph.render (input, out, false, 0, true, 0, ConsoleGraph::Metering::stripsWithVu);
+            };
+            run (1);
+            auto first = graph.getMeter ("speaker.R");
+            expect (first.vu > 0 && first.vu < first.peak * 0.1f);
+            run (59);
+            expectWithinAbsoluteError (graph.getMeter ("speaker.L").vu, 0.25f * juce::Decibels::decibelsToGain (-6.f), 0.001f);
+            expectWithinAbsoluteError (graph.getMeter ("speaker.R").vu, 0.125f, 0.001f);
+            expectWithinAbsoluteError (graph.getMeter ("group").vu, 0.125f, 0.001f);
+            if (width > 2) expectEquals (graph.getMeter ("speaker.C").vu, 0.f);
+            const auto sample = out.getSample (1, 12);
+            graph.render (input, out, false, 0, true);
+            expectEquals (out.getSample (1, 12), sample);
+            expectEquals (graph.getMeter ("speaker.R").vu, 0.f);
+            expectWithinAbsoluteError (graph.getMeter ("speaker.R").peak, 0.125f, 0.0001f);
+            run (1);
+            expectWithinAbsoluteError (graph.getMeter ("speaker.R").vu, first.vu, 0.0001f);
+        }
+
         beginTest ("Strip and master overs expire in audio time, independently of peak hold");
         for (const auto layout : { OutputLayout::stereo, OutputLayout::fiveOne, OutputLayout::fiveOneTwo,
                                    OutputLayout::sevenOneTwo, OutputLayout::nineOneSix })
@@ -173,6 +213,53 @@ public:
                                    OutputLayout::sevenOneTwo, OutputLayout::nineOneSix })
         {
             const auto channels = getChannelCount (layout);
+            beginTest ("Live VU taps isolate trim, inserts, EQ and fader without changing the " + juce::String (channels) + "-channel mix");
+            for (const bool onMaster : { false, true })
+            {
+                auto state = makeDefaultConsoleState();
+                ensureConsoleSpeakersForLayout (state, layout);
+                auto* strip = state.findChannel (onMaster ? "master" : "speaker.L");
+                strip->trimDb = -6;
+                strip->equalizer.bands[2].gainDb = 12;
+                strip->faderDb = -12;
+                auto effect = std::make_shared<EffectGraph>();
+                effect->prepareToPlay (48000, block, onMaster ? toAudioChannelSet (layout) : juce::AudioChannelSet::mono());
+                juce::String error;
+                if (!effect->addProcessor (1, std::make_unique<ConsoleDelay> (0, 0.5f), error)) { expect (false, error); return; }
+                ConsoleGraph::Inserts chain;
+                if (!onMaster) chain.emplace (strip->id, effect);
+                ConsoleGraph graph (state, layout, 48000, block, chain, onMaster ? effect.get() : nullptr);
+                juce::AudioBuffer<float> input (channels, block), out (channels, block);
+                input.clear();
+                int sample = 0;
+                const auto pre = 0.25f * juce::Decibels::decibelsToGain (-6.f);
+                const auto equalised = pre * 0.5f * juce::Decibels::decibelsToGain (12.f);
+                const auto post = equalised * juce::Decibels::decibelsToGain (-12.f);
+                for (auto tap : {ConsoleVuTap::preFx, ConsoleVuTap::preFader, ConsoleVuTap::postFader})
+                {
+                    for (int b = 0; b < 160; ++b)
+                    {
+                        for (int i = 0; i < block; ++i, ++sample)
+                        {
+                            const auto sine = std::sin (juce::MathConstants<float>::twoPi * static_cast<float> (sample % 48) / 48.f);
+                            input.setSample (0, i, 0.25f * sine);
+                            input.setSample (1, i, -0.125f * sine);
+                        }
+                        juce::UnitTestAllocationChecker allocations (*this);
+                        graph.render (input, out, false, 0, true, 0, ConsoleGraph::Metering::stripsWithVu, 0, tap);
+                        graph.measureMaster (out, 0);
+                    }
+                    const auto reading = graph.getMeter (strip->id);
+                    const auto expected = tap == ConsoleVuTap::preFx ? pre : tap == ConsoleVuTap::preFader ? equalised : post;
+                    if (!onMaster || tap != ConsoleVuTap::postFader)
+                    {
+                        expectWithinAbsoluteError (reading.vu, expected, 0.001f);
+                        if (onMaster && channels == 2) expectWithinAbsoluteError (reading.vuRight, expected * 0.5f, 0.001f);
+                    }
+                    expectWithinAbsoluteError (out.getMagnitude (0, 0, block), post, 0.0001f);
+                    expectWithinAbsoluteError (reading.peak, post, 0.0001f);
+                }
+            }
             beginTest ("Speaker and Master inserts receive trim and polarity before EQ and fader on "
                        + juce::String (channels) + " channels");
             for (const bool onMaster : { false, true })

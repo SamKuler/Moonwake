@@ -225,6 +225,9 @@ public:
     bool isMasterDim() const noexcept { return effectProcessingSource.monitorDim.load(); }
     bool isMasterMonoCheck() const noexcept { return effectProcessingSource.monitorMono.load(); }
     ConsoleMeterReading getConsoleMeter (const ConsoleChannelId&) const;
+    void setStripVuEnabled (bool enabled) { effectProcessingSource.stripVuEnabled.store (enabled, std::memory_order_relaxed); }
+    void setConsoleVuTap (ConsoleVuTap tap) { effectProcessingSource.vuTap.store (tap, std::memory_order_relaxed); }
+    ConsoleVuTap getConsoleVuTap() const noexcept { return effectProcessingSource.vuTap.load (std::memory_order_relaxed); }
     void clearConsoleMeter (const ConsoleChannelId&);
     // Non-reentrant message-thread transactions, serialised by the controller.
     juce::String replaceEffectPlugins (std::vector<PreparedEffect>);
@@ -454,6 +457,8 @@ private:
         int consoleBlock = 512;
         double consoleRate = 48000;
         std::atomic_bool monitorDim { false }, monitorMono { false };
+        std::atomic_bool stripVuEnabled { false };
+        std::atomic<ConsoleVuTap> vuTap { ConsoleVuTap::postFader };
         juce::SmoothedValue<float> dimGain, monoAmount, uncompensatedDry;
         juce::AudioBuffer<float> rawDry, monitorStereo;
         const juce::AudioChannelSet stereoMonitorLayout = juce::AudioChannelSet::stereo();

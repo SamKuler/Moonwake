@@ -9,6 +9,7 @@ enum class ConsoleChannelKind { speaker, virtualBus, master };
 enum class ConsoleBusFormat { mono, stereo, outputLayout };
 enum class ConsoleBusRole { group, aux };
 enum class ConsoleSendTap { preFader, postFader };
+enum class ConsoleVuTap { preFx, preFader, postFader };
 
 struct ConsoleSendState
 {

@@ -1,5 +1,6 @@
 #include "ConsoleGraph.h"
 #include "ConsoleStripProcessor.h"
+#include "VuMeter.h"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -58,7 +59,9 @@ struct ConsoleGraph::Impl
     struct Node
     {
         Node (const ConsoleChannelState& c, int width, double hz, int frames)
-            : state (c), strip (width, hz, c), buffer (width, frames) {}
+            : state (c), strip (width, hz, c), buffer (width, frames),
+              movement (static_cast<size_t> (width), hz, static_cast<size_t> (frames),
+                        VuMeter::Interpolator::filterHalfBandPolyphaseIIR) {}
         ConsoleChannelState state;
         ConsoleStripProcessor strip;
         juce::AudioBuffer<float> buffer;
@@ -68,6 +71,33 @@ struct ConsoleGraph::Impl
         std::vector<std::unique_ptr<Edge>> edges;
         juce::MidiBuffer midi;
         std::atomic<float> peak { 0 }, rms { 0 }, hold { 0 };
+        using VuPair = std::array<float, 2>;
+        static_assert (std::atomic<VuPair>::is_always_lock_free);
+        std::atomic<VuPair> vu {};
+        VuMeter movement;
+        std::optional<ConsoleVuTap> activeTap;
+        void resetVu() noexcept
+        {
+            if (! activeTap) return;
+            movement.reset();
+            vu.store ({}, std::memory_order_relaxed);
+            activeTap.reset();
+        }
+        void measureVu (const juce::AudioBuffer<float>& signal, int start, ConsoleVuTap tap) noexcept
+        {
+            if (activeTap != tap) resetVu();
+            if (start == signal.getNumSamples()) return;
+            activeTap = tap;
+            const auto blockView = juce::dsp::AudioBlock<const float> (signal).getSubBlock (static_cast<size_t> (start));
+            const bool stereoMaster = state.kind == ConsoleChannelKind::master && signal.getNumChannels() == 2;
+            VuPair values {};
+            movement.process (blockView, [&] (size_t channel, float amplitude)
+            {
+                if (stereoMaster) values[channel] = amplitude;
+                else values[0] = std::max (values[0], amplitude);
+            });
+            vu.store (values, std::memory_order_relaxed);
+        }
         std::atomic<bool> clipped { false }, clear { false }, soloSuppressed { false };
         int holdFrames = 0, clipFrames = 0;
         float held = 0;
@@ -76,6 +106,7 @@ struct ConsoleGraph::Impl
         {
             if (! clear.load()) return;
             held = 0;
+            resetVu();
             holdFrames = clipFrames = 0;
             peak.store (0); rms.store (0); hold.store (0); clipped.store (false);
             clear.store (false);
@@ -322,7 +353,7 @@ bool ConsoleGraph::updateParameters (const ConsoleState& state)
 
 EffectGraph::RenderResult ConsoleGraph::render (const juce::AudioBuffer<float>& input, juce::AudioBuffer<float>& output,
                                                  bool dry, double seconds, bool playing, uint64_t revision,
-                                                 Metering meters, int meterStart) noexcept
+                                                 Metering meters, int meterStart, ConsoleVuTap tap) noexcept
 {
     const int count = input.getNumSamples();
     const bool meter = meters != Metering::disabled;
@@ -340,7 +371,11 @@ EffectGraph::RenderResult ConsoleGraph::render (const juce::AudioBuffer<float>& 
     {
         auto& n = *impl->nodes[i];
         juce::AudioBuffer<float> view (n.buffer.getArrayOfWritePointers(), n.buffer.getNumChannels(), count);
+        // The output worker measures the post-fader Master after bypass transitions.
+        const bool vu = meters == Metering::stripsWithVu && (i != impl->master || tap != ConsoleVuTap::postFader);
+        if (meter && ! vu) n.resetVu();
         n.strip.processPre (view, dry);
+        if (vu && tap == ConsoleVuTap::preFx) n.measureVu (view, meterStart, tap);
         if (! dry && n.inserts)
         {
             n.midi.clear();
@@ -350,10 +385,13 @@ EffectGraph::RenderResult ConsoleGraph::render (const juce::AudioBuffer<float>& 
             if (i == impl->master) result = status;
         }
         n.strip.processEq (view, dry);
+        if (vu && tap == ConsoleVuTap::preFader) n.measureVu (view, meterStart, tap);
         for (auto& e : n.edges)
             if (e->pre) e->mix (view, impl->nodes[e->to]->buffer, dry);
         n.strip.processFader (view, dry);
-        if (meter && (i != impl->master || meters == Metering::all)) impl->measure (n, view, meterStart);
+        if (vu && tap == ConsoleVuTap::postFader) n.measureVu (view, meterStart, tap);
+        if (meter && (i != impl->master || meters == Metering::all))
+            impl->measure (n, view, meterStart);
         for (auto& e : n.edges)
             if (! e->pre) e->mix (view, impl->nodes[e->to]->buffer, dry);
     }
@@ -374,7 +412,8 @@ ConsoleMeterReading ConsoleGraph::getMeter (const ConsoleChannelId& id) const no
     if (it == impl->index.end()) return {};
     const auto& n = *impl->nodes[it->second];
     if (n.clear.load()) return { 0, 0, 0, false, n.soloSuppressed.load() };
-    return { n.peak.load(), n.rms.load(), n.hold.load(), n.clipped.load(), n.soloSuppressed.load() };
+    const auto values = n.vu.load (std::memory_order_relaxed);
+    return { n.peak.load(), n.rms.load(), n.hold.load(), n.clipped.load(), n.soloSuppressed.load(), values[0], values[1] };
 }
 void ConsoleGraph::clearMeter (const ConsoleChannelId& id) noexcept
 {
