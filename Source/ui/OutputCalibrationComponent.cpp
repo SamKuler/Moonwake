@@ -158,6 +158,10 @@ OutputCalibrationComponent::OutputCalibrationComponent()
         for (int i = 0; i < channels.size(); ++i)
             channel.changeItemText (i + 1, localisedSpeakerName (channels.getTypeOfChannel (i)));
         channel.setSelectedId (speakerId, juce::dontSendNotification);
+        const int band = eqBand.getSelectedId();
+        for (int i = 1; i <= eqBand.getNumItems(); ++i)
+            eqBand.changeItemText (i, I18n::tr ("studio.band") + juce::String (i));
+        eqBand.setSelectedId (band, juce::dontSendNotification);
         const int signal = signalKind.getSelectedId();
         signalKind.changeItemText (1, I18n::tr ("studio.pinkNoise"));
         signalKind.changeItemText (2, I18n::tr ("studio.sineTone"));
@@ -167,7 +171,7 @@ OutputCalibrationComponent::OutputCalibrationComponent()
         refreshEqBypass (eq);
         updateEqTypeButton (eq.bands[static_cast<size_t> (selectedEqBand)].type);
         refreshCalibrationTitles();
-        refreshTest();
+        refreshTestLabels();
         resized();
     });
 }
@@ -467,11 +471,11 @@ void OutputCalibrationComponent::selectEqBand()
     refreshEqBand (selectedEqualizer());
 }
 
-void OutputCalibrationComponent::showError (juce::String message)
+void OutputCalibrationComponent::showError (juce::String message, const char* validationId)
 {
-    status.setText (std::move (message), juce::dontSendNotification);
-    status.setTooltip (status.getText());
-    status.setTitle (I18n::tr ("studio.calibrationError") + status.getText());
+    backendError = std::move (message);
+    validationErrorId = validationId;
+    refreshTestLabels();
     reveal (status);
 }
 
@@ -480,8 +484,8 @@ bool OutputCalibrationComponent::commitCalibration()
     if (refreshing || selectedChannel() == juce::AudioChannelSet::unknown) return false;
     const auto trimValue = numberInRange (trim.getText(), minimumCalibrationTrimDb, maximumCalibrationTrimDb);
     const auto delayValue = numberInRange (delay.getText(), 0.0, maximumCalibrationDelayMs);
-    if (! trimValue) { showError (I18n::tr ("studio.trimEnter24To12Db")); return false; }
-    if (! delayValue) { showError (I18n::tr ("studio.delayEnter0To200Ms")); return false; }
+    if (! trimValue) { showError ({}, "studio.trimEnter24To12Db"); return false; }
+    if (! delayValue) { showError ({}, "studio.delayEnter0To200Ms"); return false; }
     auto value = selectedCalibration();
     if (trim.getText() != juce::String (value.trimDb, 1)) value.trimDb = static_cast<float> (*trimValue);
     if (delay.getText() != juce::String (value.delayMs, 2)) value.delayMs = *delayValue;
@@ -501,13 +505,13 @@ bool OutputCalibrationComponent::commitEqualizer()
     auto& band = eq.bands[static_cast<size_t> (selectedEqBand)];
     const auto hz = numberInRange (eqFrequency.getText(), minimumOutputEqFrequencyHz, maximumOutputEqFrequencyHz);
     const auto q = numberInRange (eqQ.getText(), minimumOutputEqQ, maximumOutputEqQ);
-    if (! hz) { showError (I18n::tr ("studio.eqFrequencyEnter20To20000Hz")); return false; }
-    if (! q) { showError (I18n::tr ("studio.eqQEnter01To10")); return false; }
+    if (! hz) { showError ({}, "studio.eqFrequencyEnter20To20000Hz"); return false; }
+    if (! q) { showError ({}, "studio.eqQEnter01To10"); return false; }
 
     if (band.usesGain() && eqGain.getText() != juce::String (band.gainDb, 2))
     {
         const auto gain = numberInRange (eqGain.getText(), minimumOutputEqGainDb, maximumOutputEqGainDb);
-        if (!gain) { showError (I18n::tr ("studio.eqGainEnter18To18Db")); return false; }
+        if (! gain) { showError ({}, "studio.eqGainEnter18To18Db"); return false; }
         band.gainDb = *gain;
     }
     if (eqFrequency.getText() != juce::String (band.frequencyHz, 2)) band.frequencyHz = *hz;
@@ -579,9 +583,9 @@ bool OutputCalibrationComponent::commitTestParameters (bool starting)
     const auto active = starting || testSignal.kind != CalibrationTestSignal::Kind::off;
     auto proposed = testSignal;
     auto result = juce::Result::ok();
-    if (! levelValue) result = juce::Result::fail (I18n::tr ("studio.levelEnter60To12Dbfs"));
-    else if (! frequencyValue) result = juce::Result::fail (I18n::tr ("studio.frequencyEnter20To20000Hz"));
-    else
+    const char* validationId = ! levelValue ? "studio.levelEnter60To12Dbfs"
+                             : ! frequencyValue ? "studio.frequencyEnter20To20000Hz" : nullptr;
+    if (validationId == nullptr)
     {
         proposed.levelDbFS = level.getText() == juce::String (acceptedLevelDbFS, 1)
             ? acceptedLevelDbFS : static_cast<float> (*levelValue);
@@ -594,11 +598,10 @@ bool OutputCalibrationComponent::commitTestParameters (bool starting)
             result = onTestChange ? onTestChange (proposed, starting) : juce::Result::fail (I18n::tr ("studio.testSignalIsUnavailable"));
         }
     }
-    if (result.failed())
+    if (validationId != nullptr || result.failed())
     {
         signalKind.setSelectedId (acceptedSignalKind == CalibrationTestSignal::Kind::pinkNoise ? 1 : 2, juce::dontSendNotification);
-        refreshTest();
-        showError (result.getErrorMessage());
+        showError (result.getErrorMessage(), validationId);
         return false;
     }
     if (active) testSignal = proposed;
@@ -634,9 +637,23 @@ void OutputCalibrationComponent::toggleTest()
 
 void OutputCalibrationComponent::refreshTest()
 {
+    validationErrorId = nullptr;
+    backendError.clear();
+    refreshTestLabels();
+}
+
+void OutputCalibrationComponent::refreshTestLabels()
+{
     const auto active = testSignal.kind != CalibrationTestSignal::Kind::off;
     startStop.setButtonText (active ? I18n::tr ("studio.stopTest") : I18n::tr ("studio.startTest"));
     frequency.setEnabled (selectedChannel() != juce::AudioChannelSet::unknown && signalKind.getSelectedId() == 2);
+    if (validationErrorId != nullptr || backendError.isNotEmpty())
+    {
+        status.setText (validationErrorId != nullptr ? I18n::tr (validationErrorId) : backendError, juce::dontSendNotification);
+        status.setTooltip (status.getText());
+        status.setTitle (I18n::tr ("studio.calibrationError") + status.getText());
+        return;
+    }
     const auto speaker = active ? testSignal.channel : selectedChannel();
     status.setText (headphoneEq ? I18n::tr ("studio.linkedLRSavedPerDevice")
         : speaker == juce::AudioChannelSet::unknown ? I18n::tr ("studio.noOutputSpeakerAvailable")

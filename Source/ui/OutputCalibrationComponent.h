@@ -47,7 +47,8 @@ private:
     void toggleTest();
     bool sendTest (CalibrationTestSignal);
     void refreshTest();
-    void showError (juce::String);
+    void refreshTestLabels();
+    void showError (juce::String, const char* validationId = nullptr);
     void escapeEditing();
     void reveal (juce::Component&);
     [[nodiscard]] juce::AudioChannelSet::ChannelType selectedChannel() const;
@@ -89,6 +90,8 @@ private:
     Editor eqFrequency { *this }, eqGain { *this }, eqQ { *this };
     Button polarity { *this }, eqBypass { *this }, eqType { *this }, eqBandBypass { *this }, startStop { *this };
     juce::Label channelLabel, trimLabel, delayLabel, signalLabel, levelLabel, frequencyLabel, status;
+    const char* validationErrorId = nullptr;
+    juce::String backendError;
     juce::Label eqBandLabel, eqFrequencyLabel, eqGainLabel, eqQLabel;
     int selectedEqBand = 2;
     double sampleRate = 48000.0;

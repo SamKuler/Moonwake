@@ -1266,6 +1266,18 @@ public:
         expect (covers->isEnabled() && clean->isEnabled() && online->isEnabled());
         expectEquals (mode->getSelectedId(), 2);
         expectEquals (count->getSelectedId(), 3);
+        if (auto* usage = named<juce::Label> (panel, "Cover storage"))
+        {
+            const auto original = usage->getText();
+            const auto revision = service.view().revision;
+            I18n::setLanguage (I18n::Language::simplifiedChinese);
+            expect (usage->getText().contains (juce::String::fromUTF8 ("张封面")));
+            expect (mode->getSelectedId() == 2 && count->getSelectedId() == 3);
+            I18n::setLanguage (I18n::Language::english);
+            expectEquals (usage->getText(), original);
+            expect (service.view().revision == revision && ! service.view().busy);
+        }
+        else expect (false, "The cover usage summary is available");
         const auto folder = juce::SystemStats::getEnvironmentVariable ("MOONWAKE_CACHE_CAPTURES", {});
         for (const bool dark : { false, true })
         {
@@ -1404,6 +1416,7 @@ public:
 };
 static MusicSourceCacheSettingsTests musicSourceCacheSettingsTests;
 static MusicSourcePageTests musicSourcePageTests;
+}
 
 class BilingualMusicSourcesTests final : public juce::UnitTest
 {
@@ -1478,10 +1491,52 @@ public:
         expectEquals (playback->getTitle(), juce::String ("Playback source"));
         expectEquals (playback->getTextWhenNothingSelected(), juce::String ("No playback extension"));
         expectEquals (draft->getText(), juce::String ("Music Sources"));
+
+        beginTest ("A custom category matching a translated heading keeps its own identity, selection and query");
+        OnlineMusicPanel online (player, adapter);
+        auto directory = std::make_shared<CatalogCollectionPage>();
+        const auto suppliedCategory = juce::String::fromUTF8 ("榜单");
+        directory->items = { { "chart", "Weekly", "chart", {}, {}, {} },
+                             { "mw.account.liked", "Daily Mix", "playlist", {}, {}, suppliedCategory } };
+        online.displayedCollections = directory;
+        online.updateCollectionChoices (false, 3);
+        online.updateCollectionRows();
+        online.selectCollectionRow ("mw.account.liked");
+        online.query.setText ("type:unknown Daily Mix", false);
+        online.search.onClick();
+        const auto playlistId = "playlist:" + saved;
+        player.setLibraryBrowseState (playlistId, "artist:Daily Mix");
+        MusicLibraryPanel library (player, adapter);
+        const auto selection = library.collectionsControl().getSelectedId();
+        expect (selection > 0);
+        const auto revision = player.getStateRevision();
+        const auto sourceRevision = player.musicSources().view().revision;
+        SmartPlaylistRules rules;
+        rules.rules.emplace_back();
+        for (const auto language : { I18n::Language::simplifiedChinese, I18n::Language::english })
+        {
+            I18n::setLanguage (language);
+            expectEquals (online.collectionKind.getNumItems(), 3);
+            expectEquals (online.collectionKind.getSelectedId(), 3);
+            expectEquals (online.collectionKind.getText(), suppliedCategory);
+            expect (online.collectionKind.getItemText (1) != suppliedCategory);
+            expectEquals (online.collectionList.getNumRowsInTree(), 1);
+            const auto* item = online.collectionList.getSelectedItem (0);
+            expect (item != nullptr && online.collectionList.getItemOnRow (0) == item);
+            if (auto* row = online.collectionList.getItemOnRow (0))
+                expectEquals (row->getAccessibilityName(), juce::String ("Daily Mix"));
+            expectEquals (online.query.getText(), juce::String ("type:unknown Daily Mix"));
+            expectEquals (online.status.getText(), I18n::tr ("library.searchTypeError"));
+            expectEquals (library.collectionsControl().getSelectedId(), selection);
+            expectEquals (library.collectionsControl().getText(), juce::String ("Daily Mix"));
+            expectEquals (player.getLibraryCollectionId(), playlistId);
+            expectEquals (player.getLibrarySearchQuery(), juce::String ("artist:Daily Mix"));
+            expect (player.getStateRevision() == revision && player.musicSources().view().revision == sourceRevision);
+            expectEquals (validateSmartPlaylistRules (rules).getErrorMessage(), I18n::tr ("library.ruleTextRequired"));
+        }
         expectEquals (audio->setupChanges, setups);
         expectEquals (audio->callbackAttachments, attachments);
     }
 };
 static BilingualMusicSourcesTests bilingualMusicSourcesTests;
-}
 #endif

@@ -28,7 +28,7 @@ public:
 
 private:
     class RuleList;
-    void updatePreview();
+    void updatePreview (bool recount = true);
     void saveDraft();
     void componentMovedOrResized (juce::Component&, bool, bool) override;
     void handleAsyncUpdate() override;
@@ -36,6 +36,8 @@ private:
     std::function<int(bool)> transitionDuration;
     UiValueAnimation visibilityAnimation;
     bool closing = false;
+    bool showingSaveError = false;
+    int matchingTracks = 0;
     void finishClose();
     juce::Component::SafePointer<juce::Component> host, returnFocus;
     std::unique_ptr<RuleList> rules;

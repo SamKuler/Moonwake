@@ -1,4 +1,5 @@
 #include "fixtures/TestComponentPeer.h"
+#include "i18n/TranslationManager.h"
 #include "ui/SmartPlaylistEditor.h"
 #include "skin/SkinBuiltInPackages.h"
 #include "skin/SkinCompiler.h"
@@ -79,6 +80,31 @@ public:
                      [&] (const auto&, const auto&) { ++saved; return juce::Result::ok(); });
         expect (previewed > 0);
         expectEquals (dynamic_cast<juce::Label*> (findEditorControl (editor, "Matching tracks and rule validation"))->getText(), juce::String ("3 matching tracks"));
+        beginTest ("Switching language leaves the rule editor, selection and draft intact");
+        {
+            // Use the existing test peer. Relabelling should never rebuild a row.
+            juce::Component::SafePointer<juce::TextEditor> input (dynamic_cast<juce::TextEditor*> (findEditorControl (editor, "Rule value")));
+            juce::Component::SafePointer<juce::ComboBox> field (dynamic_cast<juce::ComboBox*> (findEditorControl (editor, "Rule 1 field")));
+            juce::Component::SafePointer<juce::ComboBox> comparison (dynamic_cast<juce::ComboBox*> (findEditorControl (editor, "Rule comparison")));
+            if (input) input->setHighlightedRegion ({ 1, 4 });
+            const auto beforeSwitch = previewed;
+            for (const auto language : { I18n::Language::simplifiedChinese, I18n::Language::english })
+            {
+                I18n::setLanguage (language);
+                expect (input && field && comparison);
+                if (! input || ! field || ! comparison) continue;
+                expectEquals (input->getText(), juce::String ("Example"));
+                expect (input->getHighlightedRegion() == juce::Range<int> (1, 4));
+                expectEquals (field->getSelectedId(), static_cast<int> (SmartPlaylistField::artist) + 1);
+                expectEquals (comparison->getSelectedId(), static_cast<int> (SmartPlaylistOperator::contains) + 1);
+                expectEquals (field->getText(), I18n::tr ("library.artist"));
+                expectEquals (comparison->getText(), I18n::tr ("library.contains"));
+                const auto* preview = dynamic_cast<juce::Label*> (findEditorControl (editor, I18n::tr ("library.matchingTracksAndRuleValidation")));
+                expect (preview && preview->getText() == I18n::format ("library.matchingTrackCount", {{ "count", "3" }}));
+                expectEquals (previewed, beforeSwitch);
+                expectEquals (saved, 0);
+            }
+        }
         dynamic_cast<juce::TextButton*> (findEditorControl (editor, "Cancel"))->onClick();
         expect (! editor.isVisible());
         expectEquals (saved, 0);

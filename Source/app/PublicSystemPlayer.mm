@@ -34,12 +34,12 @@ juce::String readError (Status status, const juce::String& player)
 {
     switch (status)
     {
-        case Status::notRunning: return I18n::tr ("status.open") + player + I18n::tr ("status.toSeeSongDetails");
-        case Status::permissionRequired: return I18n::tr ("status.choose") + player + I18n::tr ("status.inPlaybackSystemPlayerToAllowAccess");
-        case Status::denied: return I18n::tr ("status.allowMoonwakeToControl") + player + I18n::tr ("status.inPrivacySecurityAutomation");
-        case Status::timedOut: return player + I18n::tr ("status.tookTooLongToRespond");
-        case Status::unavailable: return I18n::tr ("status.songDetailsAreUnavailableFrom") + player + ".";
-        case Status::failed: return I18n::tr ("status.couldNotReadSongDetailsFrom") + player + ".";
+        case Status::notRunning: return I18n::format ("status.systemPlayer.notRunning", {{ "player", player }});
+        case Status::permissionRequired: return I18n::format ("status.systemPlayer.permissionRequired", {{ "player", player }});
+        case Status::denied: return I18n::format ("status.systemPlayer.denied", {{ "player", player }});
+        case Status::timedOut: return I18n::format ("status.systemPlayer.timedOut", {{ "player", player }});
+        case Status::unavailable: return I18n::format ("status.systemPlayer.unavailable", {{ "player", player }});
+        case Status::failed: return I18n::format ("status.systemPlayer.failed", {{ "player", player }});
         case Status::skipped:
         case Status::noSession:
         case Status::noMedia:

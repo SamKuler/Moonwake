@@ -56,6 +56,7 @@ public:
         {
             setTitle (I18n::tr ("studio.outputChannelMap"));
             setRouteChangeCallback (onRouteChange);
+            const juce::ScopedValueSetter<bool> guard (relabelling, true);
             updateContent();
         });
     }
@@ -254,17 +255,18 @@ private:
 
         void update (int index)
         {
-            if (row != index || device != owner.deviceIdentifier
-                || layout != owner.deviceLayout || currentRouting != owner.routing)
-                output.hidePopup();
+            const bool changed = row != index || device != owner.deviceIdentifier
+                              || layout != owner.deviceLayout || currentRouting != owner.routing;
+            if (changed) output.hidePopup();
             row = index;
             currentRouting = owner.routing;
             device = owner.deviceIdentifier;
             layout = owner.deviceLayout;
             output.setTitle (I18n::tr ("studio.outputFor") + owner.names[row]);
             output.setTooltip (I18n::tr ("studio.chooseThePhysicalOutputFor") + owner.names[row]);
-            output.clear (juce::dontSendNotification);
             const auto selected = currentRouting[static_cast<size_t> (row)];
+            const auto pending = owner.relabelling && ! changed ? output.getSelectedId() : 0;
+            output.clear (juce::dontSendNotification);
             output.addItem (I18n::tr ("studio.disconnected"), 1);
             for (const auto& port : owner.outputs)
             {
@@ -273,7 +275,7 @@ private:
                 output.setItemEnabled (id, port.deviceChannelIndex == selected
                     || std::find (currentRouting.begin(), currentRouting.end(), port.deviceChannelIndex) == currentRouting.end());
             }
-            output.setSelectedId (selected + 2, juce::dontSendNotification);
+            output.setSelectedId (pending != 0 ? pending : selected + 2, juce::dontSendNotification);
             if (output.getSelectedId() == 0)
                 output.setText (owner.destinationLabel (row), juce::dontSendNotification);
             resized();
@@ -357,6 +359,7 @@ private:
     std::vector<int> routing;
     juce::String deviceIdentifier;
     OutputLayout deviceLayout = OutputLayout::stereo;
+    bool relabelling = false;
 };
 
 AudioSettingsPanel::AudioSettingsPanel (PlayerController& controllerToUse,
@@ -500,8 +503,9 @@ AudioSettingsPanel::AudioSettingsPanel (PlayerController& controllerToUse,
         sampleRateBox.setTitle (I18n::tr ("studio.audioSampleRate"));
         bufferSizeBox.setTitle (I18n::tr ("studio.audioBufferSize"));
         channelLayoutBox.setTitle (I18n::tr ("studio.mixLayout"));
-        refresh();
+        if (! inputIds.isEmpty()) refreshMenus (true);
     });
+    refresh();
 }
 
 AudioSettingsPanel::~AudioSettingsPanel() = default;
@@ -574,14 +578,23 @@ void AudioSettingsPanel::refresh()
 {
     const juce::ScopedValueSetter<bool> guard (refreshing, true);
     lastDeviceRevision = controller.getAudioDeviceConfigurationRevision();
-    const auto settings = controller.getAudioDeviceSettings();
-    const auto viewState = controller.getViewState();
+    deviceSettings = controller.getAudioDeviceSettings();
+    availableInputs = controller.getAudioInputDevices();
+    refreshMenus (false);
+}
 
+void AudioSettingsPanel::refreshMenus (bool languageOnly)
+{
+    // Reuse the current device list and preserve pending asynchronous selections when relabelling.
+    const juce::ScopedValueSetter<bool> guard (refreshing, true);
+    const auto& settings = deviceSettings;
+    const auto viewState = controller.getViewState();
+    const auto inputSelection = inputBox.getSelectedItemIndex();
     inputIds.clear();
     inputIds.add (juce::String {});
     inputBox.clear (juce::dontSendNotification);
     inputBox.addItem (I18n::tr ("studio.musicPlayer"), 1);
-    for (const auto& input : controller.getAudioInputDevices())
+    for (const auto& input : availableInputs)
     {
         inputIds.add (input.id);
         const auto channels = input.channels > 0 ? " / " + juce::String (input.channels) + I18n::tr ("studio.channelUnit") : juce::String {};
@@ -594,49 +607,56 @@ void AudioSettingsPanel::refresh()
         inputBox.addItem (viewState.selectedTrackTitle + I18n::tr ("studio.unavailable"), inputIds.size());
         inputIndex = inputIds.size() - 1;
     }
-    inputBox.setSelectedItemIndex (inputIndex, juce::dontSendNotification);
-    lastSyncedInputId = controller.getSelectedAudioInputId();
+    inputBox.setSelectedItemIndex (languageOnly ? inputSelection : inputIndex, juce::dontSendNotification);
+    if (! languageOnly) lastSyncedInputId = controller.getSelectedAudioInputId();
 
-    availableDevices = settings.devices;
+    const int deviceSelection = deviceBox.getSelectedId();
     deviceBox.clear (juce::dontSendNotification);
     if (settings.supportsSystemDefault)
         deviceBox.addItem (I18n::tr ("studio.systemDefault") + (settings.currentDevice.isNotEmpty() && settings.followsSystemDefault
             ? settings.currentDevice : I18n::tr ("studio.followOutput")), 1);
-    for (int index = 0; index < availableDevices.size(); ++index)
-        deviceBox.addItem (availableDevices[index], index + 2);
-    const auto deviceIndex = availableDevices.indexOf (settings.currentDevice);
-    deviceBox.setSelectedId (settings.followsSystemDefault && settings.supportsSystemDefault ? 1
-        : deviceIndex >= 0 ? deviceIndex + 2 : 0, juce::dontSendNotification);
+    for (int index = 0; index < settings.devices.size(); ++index)
+        deviceBox.addItem (settings.devices[index], index + 2);
+    const auto deviceIndex = settings.devices.indexOf (settings.currentDevice);
+    const auto currentDevice = settings.followsSystemDefault && settings.supportsSystemDefault ? 1
+        : deviceIndex >= 0 ? deviceIndex + 2 : 0;
+    deviceBox.setSelectedId (languageOnly ? deviceSelection : currentDevice, juce::dontSendNotification);
 
-    availableSampleRates = settings.sampleRates;
+    const int rateSelection = sampleRateBox.getSelectedId();
     sampleRateBox.clear (juce::dontSendNotification);
-    for (int index = 0; index < availableSampleRates.size(); ++index)
-        sampleRateBox.addItem (sampleRateLabel (availableSampleRates[index]), index + 1);
+    for (int index = 0; index < settings.sampleRates.size(); ++index)
+        sampleRateBox.addItem (sampleRateLabel (settings.sampleRates[index]), index + 1);
     sampleRateBox.addSeparator();
     sampleRateBox.addItem (I18n::tr ("studio.system"), systemRate);
     sampleRateBox.addItem (I18n::tr ("studio.matchSource"), sourceRate);
     const auto mode = controller.getOutputPolicy().mode;
     const auto selectedRate = mode == SampleRateMode::system ? systemRate
-        : mode == SampleRateMode::matchSource ? sourceRate : availableSampleRates.indexOf (settings.currentSampleRate) + 1;
-    sampleRateBox.setSelectedId (selectedRate, juce::dontSendNotification);
+        : mode == SampleRateMode::matchSource ? sourceRate : settings.sampleRates.indexOf (settings.currentSampleRate) + 1;
+    sampleRateBox.setSelectedId (languageOnly ? rateSelection : selectedRate, juce::dontSendNotification);
     sampleRateBox.setTooltip (viewState.sampleRatePolicyStatus + " · " + sampleRateLabel (settings.currentSampleRate)
         + I18n::tr ("studio.selectARateToKeepItFixed"));
 
-    availableBufferSizes = settings.bufferSizes;
+    const auto bufferSelection = bufferSizeBox.getSelectedItemIndex();
     bufferSizeBox.clear (juce::dontSendNotification);
-    for (int index = 0; index < availableBufferSizes.size(); ++index)
-        bufferSizeBox.addItem (juce::String (availableBufferSizes[index]) + I18n::tr ("studio.samples"),
+    for (int index = 0; index < settings.bufferSizes.size(); ++index)
+        bufferSizeBox.addItem (juce::String (settings.bufferSizes[index]) + I18n::tr ("studio.samples"),
                                index + 1);
     bufferSizeBox.setSelectedItemIndex (
-        availableBufferSizes.indexOf (settings.currentBufferSize),
+        languageOnly ? bufferSelection : settings.bufferSizes.indexOf (settings.currentBufferSize),
         juce::dontSendNotification);
 
-    lastMixLayout = viewState.outputLayout;
-    lastMonitorMode = viewState.monitorMode;
+    const int layoutSelection = channelLayoutBox.getSelectedId();
+    if (! languageOnly)
+    {
+        lastMixLayout = viewState.outputLayout;
+        lastMonitorMode = viewState.monitorMode;
+        lastMonitorBypass = lastMonitorMode != MonitorMode::speakers && controller.getSpatialSettings().monitorBypassed;
+        channelMap->setState (viewState.deviceOutputLayout, settings);
+        routing->setState (viewState.deviceOutputLayout, settings);
+    }
     updateOutputLayoutMenu (channelLayoutBox, mixLayoutCapacity (settings.availableOutputChannels, lastMonitorMode), I18n::tr ("studio.channelUnitName"));
-    channelLayoutBox.setSelectedId (static_cast<int> (lastMixLayout) + 1, juce::dontSendNotification);
+    channelLayoutBox.setSelectedId (languageOnly ? layoutSelection : static_cast<int> (lastMixLayout) + 1, juce::dontSendNotification);
     const auto headphones = lastMonitorMode != MonitorMode::speakers;
-    lastMonitorBypass = headphones && controller.getSpatialSettings().monitorBypassed;
     const auto route = OutputStageComponent::monitorDescription (viewState, lastMonitorBypass);
     const auto heading = viewState.systemPlaybackActive ? I18n::tr ("studio.output") : I18n::tr ("studio.outputGroup") + route;
     outputHeading.setText (heading, juce::dontSendNotification);
@@ -647,8 +667,6 @@ void AudioSettingsPanel::refresh()
         : headphones ? route + I18n::tr ("studio.chooseDirectOutputForSpeakerCalibration")
         : I18n::tr ("studio.chooseAMixForTheDeviceS") + juce::String (settings.availableOutputChannels)
             + I18n::tr ("studio.outputsForHeadphonesChooseMonitoringInOutput"));
-    channelMap->setState (viewState.deviceOutputLayout, settings);
-    routing->setState (viewState.deviceOutputLayout, settings);
     // Device discovery can change the output revision. Reconcile it on the next poll.
     updateInputStatus();
 }
@@ -736,9 +754,9 @@ void AudioSettingsPanel::applyDeviceSelection()
     if (refreshing || deviceBox.getSelectedId() <= 0)
         return;
     const auto index = deviceBox.getSelectedId() - 2;
-    if (deviceBox.getSelectedId() != 1 && ! juce::isPositiveAndBelow (index, availableDevices.size())) return;
+    if (deviceBox.getSelectedId() != 1 && ! juce::isPositiveAndBelow (index, deviceSettings.devices.size())) return;
     const auto error = deviceBox.getSelectedId() == 1 ? controller.selectSystemDefaultOutput()
-        : controller.selectOutputDevice (availableDevices[index]);
+        : controller.selectOutputDevice (deviceSettings.devices[index]);
     refresh();
     reportStatus (error.isNotEmpty() ? error : controller.getLastStatusMessage(),
                   error.isNotEmpty());
@@ -759,9 +777,9 @@ void AudioSettingsPanel::applySampleRateSelection()
         return;
     }
     const auto index = sampleRateBox.getSelectedItemIndex();
-    if (! juce::isPositiveAndBelow (index, availableSampleRates.size()))
+    if (! juce::isPositiveAndBelow (index, deviceSettings.sampleRates.size()))
         return;
-    const auto error = controller.setAudioSampleRate (availableSampleRates[index]);
+    const auto error = controller.setAudioSampleRate (deviceSettings.sampleRates[index]);
     refresh();
     reportStatus (error.isNotEmpty() ? error : controller.getLastStatusMessage(),
                   error.isNotEmpty());
@@ -772,9 +790,9 @@ void AudioSettingsPanel::applyBufferSizeSelection()
     if (refreshing)
         return;
     const auto index = bufferSizeBox.getSelectedItemIndex();
-    if (! juce::isPositiveAndBelow (index, availableBufferSizes.size()))
+    if (! juce::isPositiveAndBelow (index, deviceSettings.bufferSizes.size()))
         return;
-    const auto error = controller.setAudioBufferSize (availableBufferSizes[index]);
+    const auto error = controller.setAudioBufferSize (deviceSettings.bufferSizes[index]);
     refresh();
     reportStatus (error.isNotEmpty() ? error : controller.getLastStatusMessage(),
                   error.isNotEmpty());

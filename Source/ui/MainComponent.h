@@ -240,6 +240,7 @@ private:
     void updateEmptyQueueState();
     [[nodiscard]] bool hasLibraryPages() const;
     void refreshPlugins();
+    void refreshPluginLabels();
     void refreshEffects();
     void refreshChangedEffects();
     void layoutEffects (bool animationFrame = false);

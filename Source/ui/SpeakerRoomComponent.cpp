@@ -1211,16 +1211,17 @@ void SpeakerRoomComponent::paint (juce::Graphics& g)
         sceneName = SignalPath::monitorBypassText();
     else if (route == nullptr)
     {
-        const auto from = mixer.controller.isLiveInputSelected() ? I18n::tr ("studio.liveInput")
-                        : monitor.input == Spatial::Input::objects ? I18n::tr ("studio.objects")
-                        : input.discreteChannels > 0 ? juce::String (input.discreteChannels) + I18n::tr ("studio.channelAbbr")
-                        : input.available ? localisedOutputLayoutName (input.layout)
-                        : monitor.input != Spatial::Input::none ? localisedOutputLayoutName (monitor.layout) : I18n::tr ("studio.noInput");
-        const auto rendering = OutputStageComponent::rendering (editor->mode, meter.outputLayout(),
-                                                                mixer.controller.isPlaying(), monitor, settings);
-        sceneName = from;
-        if (from != I18n::tr ("studio.noInput"))
+        const bool live = mixer.controller.isLiveInputSelected();
+        if (! live && monitor.input == Spatial::Input::none && input.discreteChannels <= 0 && ! input.available)
+            sceneName = I18n::tr ("studio.noInput");
+        else
         {
+            sceneName = live ? I18n::tr ("studio.liveInput")
+                      : monitor.input == Spatial::Input::objects ? I18n::tr ("studio.objects")
+                      : input.discreteChannels > 0 ? juce::String (input.discreteChannels) + I18n::tr ("studio.channelAbbr")
+                      : localisedOutputLayoutName (input.available ? input.layout : monitor.layout);
+            const auto rendering = OutputStageComponent::rendering (editor->mode, meter.outputLayout(),
+                                                                    mixer.controller.isPlaying(), monitor, settings);
             if (rendering.transform.isNotEmpty()) sceneName += separator + rendering.transform;
             sceneName += separator + (binaural ? rendering.monitor : localisedOutputLayoutName (display) + I18n::tr ("studio.mixSuffix"));
         }

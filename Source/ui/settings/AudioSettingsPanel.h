@@ -44,6 +44,7 @@ public:
 private:
     class ChannelMapView;
 
+    void refreshMenus (bool languageOnly);
     void applyInputSelection();
     void updateInputStatus();
     void refreshSystemPlaybackStatus();
@@ -75,8 +76,7 @@ private:
     juce::ComboBox channelLayoutBox;
     std::unique_ptr<ChannelMapView> channelMap;
     std::unique_ptr<ChannelMapView> routing;
-    juce::StringArray availableDevices;
-    juce::Array<double> availableSampleRates;
-    juce::Array<int> availableBufferSizes;
+    AudioDeviceSettingsView deviceSettings;
+    std::vector<LiveInputDevice> availableInputs;
     bool refreshing = false;
 };

@@ -29,6 +29,7 @@ public:
     std::function<void(const juce::String&)> onNotice;
 
 private:
+    friend class BilingualMusicSourcesTests;
     struct Provider { juce::String sourceId, provider, name, extension; };
     struct MenuActions
     {
@@ -133,6 +134,9 @@ private:
     void scrollBarMoved (juce::ScrollBar*, double) override;
     void updateCollectionRows (bool appended = false);
     void updateCollectionChoices (bool hasAccount, int selectedId);
+    juce::String collectionTitle (const juce::String& id, const juce::String& fallback, bool personal) const;
+    juce::String collectionCategoryKey (const CatalogCollection&) const;
+    juce::String collectionCategoryLabel (const juce::String& key) const;
     void updateAlbumGrid();
     void selectCollectionRow (juce::String);
     bool needsMoreCollections() const;
@@ -190,6 +194,7 @@ private:
     juce::Label entityKind;
     juce::TextButton albumArtist;
     juce::ComboBox collectionKind;
+    juce::StringArray collectionCategoryKeys;
     struct DirectoryRoot final : juce::TreeViewItem
     {
         bool mightContainSubItems() override { return true; }
@@ -212,7 +217,8 @@ private:
     PlaylistGridComponent albumGrid;
     SourceItemTable results;
     std::vector<Provider> providers;
-    juce::String sourceId, providerId, selectedResource, actionFeedback;
+    juce::String sourceId, providerId, selectedResource;
+    juce::String actionFeedback; // Translation key for local search validation.
     std::shared_ptr<const CatalogPage> displayedPage;
     std::shared_ptr<const CatalogCollectionPage> displayedCollections;
     std::shared_ptr<const CatalogArtistAlbumsPage> displayedArtistAlbums;

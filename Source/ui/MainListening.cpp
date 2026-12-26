@@ -38,14 +38,17 @@ public:
         : selector (juce::ColourSelector::showColourAtTop | juce::ColourSelector::showColourspace),
           changed (std::move (onChange)), invalidHex (std::move (invalid)), backdrop (background)
     {
-        selector.setName (I18n::tr ("player.themeColorPicker"));
+        I18n::bind (*this, [this]
+        {
+            selector.setName (I18n::tr ("player.themeColorPicker"));
+            hex.setName (I18n::tr ("player.themeColorHex"));
+            hex.setTooltip (I18n::tr ("player.hexColorForExample60646A"));
+        });
         selector.setColour (juce::ColourSelector::backgroundColourId, background);
         selector.setColour (juce::ColourSelector::labelTextColourId, background.contrasting());
         selector.setCurrentColour (initial, juce::dontSendNotification);
         selector.addChangeListener (this);
         addAndMakeVisible (selector);
-        hex.setName (I18n::tr ("player.themeColorHex"));
-        hex.setTooltip (I18n::tr ("player.hexColorForExample60646A"));
         hex.setInputRestrictions (7, "#0123456789abcdefABCDEF");
         hex.setLookAndFeel (&adapter);
         addAndMakeVisible (hex);
@@ -101,8 +104,9 @@ class ThemeColourWindow final : public juce::DocumentWindow
 {
 public:
     ThemeColourWindow (std::unique_ptr<juce::Component> content, juce::Colour background)
-        : DocumentWindow (I18n::tr ("player.themeColor"), background, closeButton)
+        : DocumentWindow ({}, background, closeButton)
     {
+        I18n::bind (*this, [this] { setName (I18n::tr ("player.themeColor")); });
         setUsingNativeTitleBar (true);
         setContentOwned (content.release(), true);
         centreWithSize (320, 340);
@@ -136,21 +140,41 @@ void MainComponent::showThemeColourPicker()
 
 void MainComponent::setInterfaceLanguage (I18n::Language language)
 {
+    // JUCE changes the selected ID before asynchronously delivering onChange.
+    // A language switch in between must not replace a queued choice with the
+    // previous model value when the transport or settings page is refreshed.
+    std::vector<std::pair<juce::ComboBox*, int>> selections;
+    const auto remember = [&selections] (juce::ComboBox& box)
+    {
+        if (const auto id = box.getSelectedId(); id != 0) selections.emplace_back (&box, id);
+    };
+    for (auto* box : { &outputLayoutBox, &monitoringBox, &effectsChannel,
+                       &appearanceModeBox, &themeAccentBox, &collectionLayoutBox })
+        remember (*box);
+    for (auto id : { "settings.playback.mode", "settings.desktop.lines", "settings.menuBar.caption" })
+        if (auto* box = dynamic_cast<juce::ComboBox*> (skinBindings.find (id))) remember (*box);
+
     auto prefs = desktopIntegration->preferences();
-    prefs.language = language;
+    const bool wasChinese = I18n::isChinese();
     languageBox.setSelectedId (static_cast<int> (language), juce::dontSendNotification);
     I18n::setLanguage (language);
-    desktopIntegration->change (prefs);
+    if (prefs.language != language || desktopIntegration->error().isNotEmpty())
+    {
+        prefs.language = language;
+        desktopIntegration->change (prefs);
+    }
     setStatusError (StatusFeedback::ErrorSource::desktopPreferences, desktopIntegration->error());
+    if (wasChinese == I18n::isChinese()) return;
     lastMonitorCapacity = -1;
     applyWorkspaceVisuals();
-    refreshLyricsTrack();
-    refreshPlugins();
+    refreshEffectScopes();
     refreshEffects();
-    refreshPresetControls();
     updateEmptyQueueState();
     updateTransportState();
     resized();
+    for (const auto& [box, id] : selections)
+        if (box->getSelectedId() != id && box->indexOfItemId (id) >= 0)
+            box->setSelectedId (id, juce::dontSendNotification);
     repaint();
 }
 

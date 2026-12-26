@@ -53,7 +53,8 @@ juce::String capabilityName (const juce::String& action)
     static const std::map<juce::String, const char*> names {
         { "resolve", "library.playback" }, { "musicUrl", "library.playback" }, { "details", "library.tracks" },
         { "album", "library.albums" }, { "artist", "library.artists" },
-        { "search", "library.search" }, { "playlist", "library.playlists" }, { "lyrics", "library.lyrics" },
+        { "search", "library.search" }, { "collections", "library.collections" }, { "playlist", "library.playlists" },
+        { "lyrics", "library.lyrics" },
         { "lyric", "library.lyrics" }, { "artwork", "library.coverArtwork" }, { "pic", "library.coverArtwork" }
     };
     if (const auto found = names.find (action); found != names.end()) return I18n::tr (found->second);
@@ -386,6 +387,7 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
             control->setButtonText (caption);
         }
         label (areaLabel, I18n::tr ("library.musicSources")); area.setTitle (I18n::tr ("library.musicSources"));
+        scroll.setName (I18n::tr ("library.musicSourceSettings"));
         folderContent.setTitle (I18n::tr ("library.localMusicFolders"));
         label (connectionLabel, I18n::tr ("library.connection")); connections.setTitle (I18n::tr ("library.savedWebDAVConnection"));
         const juce::StringArray names { I18n::tr ("library.name"), I18n::tr ("library.serverURL"), I18n::tr ("library.rootPath"), I18n::tr ("library.user"), I18n::tr ("library.password") };
@@ -446,6 +448,7 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
         coverBudget.setTooltip (I18n::tr ("library.coverLimitHint"));
         coverUsage.setTitle (I18n::tr ("library.coverStorage"));
         coverDetail.setTitle (I18n::tr ("library.coverCacheDetails"));
+        refreshCoverLabels();
         cleanCovers.setTitle (cleanCovers.getButtonText());
         clearOnline.setTitle (clearOnline.getButtonText());
         cleanCovers.setTooltip (I18n::tr ("library.unusedCoversHint"));
@@ -715,31 +718,45 @@ void MusicSourcesPanel::inspectCovers (ArtworkStore::Action action)
 {
     if (readingCovers) return;
     readingCovers = true;
+    coverAction = action;
     cleanCovers.setEnabled (false);
     clearOnline.setEnabled (false);
     coverBudget.setEnabled (false);
-    label (coverUsage, (action == ArtworkStore::Action::measure
-        ? I18n::tr ("library.checkingCoversAction") : I18n::tr ("library.cleaningCoversAction")));
-    label (coverDetail, {});
+    refreshCoverLabels();
     sources.inspectArtworkCache (action, [safe = juce::Component::SafePointer<MusicSourcesPanel> (this), action]
         (ArtworkStore::Usage result)
     {
         if (! safe) return;
         safe->readingCovers = false;
-        if (action != ArtworkStore::Action::measure && safe->onArtworkCacheCleaned)
-            safe->onArtworkCacheCleaned();
-        const auto separator = juce::String::fromUTF8 (" · ");
-        auto summary = juce::String (result.count) + (result.count == 1 ? I18n::tr ("library.coverSuffix") : I18n::tr ("library.coversSuffix"))
-            + separator + juce::File::descriptionOfSizeInBytes (result.bytes);
-        if (action != ArtworkStore::Action::measure)
-            summary += separator + juce::File::descriptionOfSizeInBytes (result.freed) + I18n::tr ("library.freedSuffix");
-        label (safe->coverUsage, summary);
-        label (safe->coverDetail, result.error.isNotEmpty() ? result.error : juce::String (result.unused)
-            + I18n::tr ("library.unusedSuffix") + separator + juce::File::descriptionOfSizeInBytes (result.onlineBytes) + I18n::tr ("library.onlineSuffix"));
+        safe->coverStats = result;
+        safe->refreshCoverLabels();
         safe->cleanCovers.setEnabled (result.error.isEmpty() && result.count > 0);
         safe->clearOnline.setEnabled (result.error.isEmpty() && result.online > 0);
         safe->coverBudget.setEnabled (! safe->sources.view().busy);
+        if (action != ArtworkStore::Action::measure && safe->onArtworkCacheCleaned)
+            safe->onArtworkCacheCleaned();
     });
+}
+
+void MusicSourcesPanel::refreshCoverLabels()
+{
+    if (readingCovers)
+    {
+        label (coverUsage, coverAction == ArtworkStore::Action::measure
+            ? I18n::tr ("library.checkingCoversAction") : I18n::tr ("library.cleaningCoversAction"));
+        label (coverDetail, {});
+        return;
+    }
+    if (! coverStats) return;
+    const auto& stats = *coverStats;
+    const auto separator = juce::String::fromUTF8 (" · ");
+    auto summary = juce::String (stats.count) + (stats.count == 1 ? I18n::tr ("library.coverSuffix") : I18n::tr ("library.coversSuffix"))
+        + separator + juce::File::descriptionOfSizeInBytes (stats.bytes);
+    if (coverAction != ArtworkStore::Action::measure)
+        summary += separator + juce::File::descriptionOfSizeInBytes (stats.freed) + I18n::tr ("library.freedSuffix");
+    label (coverUsage, summary);
+    label (coverDetail, stats.error.isNotEmpty() ? stats.error : juce::String (stats.unused)
+        + I18n::tr ("library.unusedSuffix") + separator + juce::File::descriptionOfSizeInBytes (stats.onlineBytes) + I18n::tr ("library.onlineSuffix"));
 }
 
 void MusicSourcesPanel::updatePreferences()

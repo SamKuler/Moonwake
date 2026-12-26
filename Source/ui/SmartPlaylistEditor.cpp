@@ -131,15 +131,36 @@ private:
     public:
         Row (RuleList& ownerList, size_t ruleIndex) : list (ownerList), index (ruleIndex)
         {
-            for (const auto& [fieldValue, labelKey] : fields) field.addItem (I18n::tr (labelKey), static_cast<int> (fieldValue) + 1);
+            I18n::bind (*this, [this]
+            {
+                // Updating the labels must not reconfigure the rule or replace
+                // a partially entered number with its parsed representation.
+                const auto currentField = field.getSelectedId();
+                const auto currentComparison = comparison.getSelectedId();
+                const auto currentBoolean = boolean.getSelectedId();
+                field.clear (juce::dontSendNotification);
+                for (const auto& [fieldValue, labelKey] : fields)
+                    field.addItem (I18n::tr (labelKey), static_cast<int> (fieldValue) + 1);
+                field.setSelectedId (currentField, juce::dontSendNotification);
+                field.setName (I18n::format ("library.ruleFieldIndex", {{ "index", juce::String (static_cast<int> (index + 1)) }}));
+                comparison.setName (I18n::tr ("library.ruleComparison"));
+                for (int i = 0; i < comparison.getNumItems(); ++i)
+                {
+                    const auto id = comparison.getItemId (i);
+                    comparison.changeItemText (id, operatorLabel (static_cast<Operator> (id - 1)));
+                }
+                comparison.setSelectedId (currentComparison, juce::dontSendNotification);
+                value.setName (I18n::tr ("library.ruleValue"));
+                boolean.setName (I18n::tr ("library.ruleValue"));
+                boolean.clear (juce::dontSendNotification);
+                boolean.addItem (I18n::tr ("library.yes"), 1);
+                boolean.addItem (I18n::tr ("library.no"), 2);
+                boolean.setSelectedId (currentBoolean, juce::dontSendNotification);
+                remove.setButtonText (I18n::tr ("library.remove"));
+                remove.setName (remove.getButtonText());
+                remove.setTooltip (I18n::tr ("library.removeThisRule"));
+            });
             field.setSelectedId (static_cast<int> (rule().field) + 1, juce::dontSendNotification);
-            field.setName (I18n::format ("library.ruleFieldIndex", {{ "index", juce::String (static_cast<int> (index + 1)) }}));
-            comparison.setName (I18n::tr ("library.ruleComparison"));
-            value.setName (I18n::tr ("library.ruleValue"));
-            boolean.setName (I18n::tr ("library.ruleValue"));
-            boolean.addItem (I18n::tr ("library.yes"), 1);
-            boolean.addItem (I18n::tr ("library.no"), 2);
-            remove.setTooltip (I18n::tr ("library.removeThisRule"));
             int order = 1;
             for (auto* control : std::array<juce::Component*, 5> { &field, &comparison, &value, &boolean, &remove })
             {
@@ -219,7 +240,7 @@ private:
         size_t index;
         FocusControl<juce::ComboBox> field { *this }, comparison { *this }, boolean { *this };
         FocusControl<juce::TextEditor> value { *this };
-        FocusControl<juce::TextButton> remove { *this, I18n::tr ("library.remove") };
+        FocusControl<juce::TextButton> remove { *this };
     };
     SmartPlaylistEditor& owner;
     juce::Viewport viewport;
@@ -250,6 +271,7 @@ SmartPlaylistEditor::SmartPlaylistEditor (JuceSkinAdapter& skin, std::function<i
         match.addItem (I18n::tr ("library.matchAllRules"), 1);
         match.addItem (I18n::tr ("library.matchAnyRule"), 2);
         match.setSelectedId (selected, juce::dontSendNotification);
+        if (isVisible() && ! closing && ! showingSaveError) updatePreview (false);
     });
     int order = 1;
     for (auto* component : std::array<juce::Component*, 9> { &heading, &nameLabel, &name, &match, rules.get(), &add, &preview, &save, &cancel })
@@ -395,15 +417,17 @@ bool SmartPlaylistEditor::keyPressed (const juce::KeyPress& key)
     if (key == juce::KeyPress::escapeKey) { close(); return true; }
     return false;
 }
-void SmartPlaylistEditor::updatePreview()
+void SmartPlaylistEditor::updatePreview (bool recount)
 {
+    showingSaveError = false;
     const auto validation = validateSmartPlaylistRules (draft);
     const auto named = name.getText().trim().isNotEmpty();
     save.setEnabled (named && validation.wasOk());
     add.setEnabled (draft.rules.size() < SmartPlaylistRules::maximumRules);
+    if (recount && named && validation.wasOk()) matchingTracks = previewCount ? previewCount (draft) : 0;
     auto text = ! named ? I18n::tr ("library.enterAPlaylistNameMessage")
         : validation.failed() ? validation.getErrorMessage()
-        : I18n::format ("library.matchingTrackCount", {{ "count", juce::String (previewCount ? previewCount (draft) : 0) }});
+        : I18n::format ("library.matchingTrackCount", {{ "count", juce::String (matchingTracks) }});
     preview.setText (text, juce::dontSendNotification);
     preview.setTooltip (text);
 }
@@ -415,6 +439,7 @@ void SmartPlaylistEditor::saveDraft()
     const auto result = saveCallback (name.getText().trim(), draft);
     if (result.failed())
     {
+        showingSaveError = true;
         preview.setText (result.getErrorMessage(), juce::dontSendNotification);
         preview.setTooltip (result.getErrorMessage());
         return;

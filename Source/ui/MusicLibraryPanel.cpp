@@ -206,7 +206,8 @@ MusicLibraryPanel::MusicLibraryPanel (PlayerController& owner, JuceSkinAdapter& 
         overviewHistory.setTitle (gridSearch.recentSearchesTitle());
         overviewHistory.setTooltip (gridSearch.recentSearchesTitle());
         table->getHeader().setColumnName (1, I18n::tr ("library.track"));
-        table->getHeader().setColumnName (2, I18n::tr ("library.artistAlbum"));
+        table->getHeader().setColumnName (2, table->getHeader().isColumnVisible (4)
+            ? I18n::tr ("library.artist") : I18n::tr ("library.artistAlbum"));
         table->getHeader().setColumnName (3, I18n::tr ("library.time"));
         refresh();
     });
@@ -669,7 +670,12 @@ juce::String MusicLibraryPanel::getCellTooltip (int row, int)
         if (controller.musicSources().savedOfflineKey (*track).isNotEmpty()) text += I18n::tr ("library.navailableOffline");
         if (collectionId == "history")
             for (const auto& entry : controller.getLibrary().getPlayHistory())
-                if (entry.id == track->id) return text + I18n::tr ("library.nplayedPrefix") + juce::Time (entry.playedAtMs).toString (true, true);
+                if (entry.id == track->id)
+                {
+                    const juce::Time played (entry.playedAtMs);
+                    return text + I18n::tr ("library.nplayedPrefix")
+                        + (I18n::isChinese() ? played.formatted ("%Y-%m-%d %H:%M:%S") : played.toString (true, true));
+                }
         return text;
     }
     return {};

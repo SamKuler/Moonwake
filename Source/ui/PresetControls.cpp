@@ -12,7 +12,14 @@ PresetControls::PresetControls (juce::String nounToUse) : noun (std::move (nounT
         selector.setTextWhenNothingSelected (I18n::format ("studio.unsaved", {{ "noun", noun.toLowerCase() }}));
         selector.setTextWhenNoChoicesAvailable (I18n::format ("studio.noSavedNounS", {{ "noun", noun.toLowerCase() }}));
         actions.setTitle (noun + I18n::tr ("studio.actions"));
-        if (! pendingAction) refreshSelection();
+        if (! pendingAction)
+        {
+            // The user may have selected a different preset whose onChange is still queued.
+            // Preset names are user data. Only the surrounding text needs to change.
+            if (dirty && selector.getSelectedId() == 0 && selectedName().isNotEmpty())
+                selector.setText (selectedName() + I18n::tr ("studio.modified"), juce::dontSendNotification);
+            refreshSelectionText();
+        }
         else if (actions.getProperties()[SkinComponentBindings::iconNameProperty].toString() == "retry")
             setActionsPresentation (I18n::tr ("studio.retry"), "retry", I18n::tr ("studio.clickToRetrySavingRightClickFor"));
         else
@@ -138,6 +145,11 @@ void PresetControls::refreshSelection()
     }
     selector.setSelectedId (selected, juce::dontSendNotification);
     if (selected > 0 && dirty) selector.setText (selectedName() + I18n::tr ("studio.modified"), juce::dontSendNotification);
+    refreshSelectionText();
+}
+
+void PresetControls::refreshSelectionText()
+{
     setActionsPresentation (I18n::tr ("studio.actionsLabel"), "more", I18n::format ("studio.saveManageImportOrExportNounS", {{ "noun", noun.toLowerCase() }}));
     selector.setTooltip (noun + (dirty ? I18n::tr ("studio.hasUnsavedChanges") : ""));
 }

@@ -7,6 +7,7 @@
 #include "ui/SkinScrollViewport.h"
 #include "ui/UiContentTransition.h"
 #include <map>
+#include <optional>
 
 class MusicSourcesPanel final : public juce::Component, public juce::FileDragAndDropTarget, private juce::Timer
 {
@@ -42,6 +43,7 @@ private:
     juce::PopupMenu createExtensionActionsMenu();
     void confirmRemoval (bool connection);
     void inspectCovers (ArtworkStore::Action);
+    void refreshCoverLabels();
     void preferencesChanged();
     void updatePreferences();
     void updateDirectoryActions();
@@ -64,6 +66,8 @@ private:
     juce::Label playbackHeading, storageHeading, offlineHeading, coverBudgetLabel, coverUsage, coverDetail;
     juce::TextButton cleanCovers, clearOnline;
     bool readingCovers = false;
+    ArtworkStore::Action coverAction = ArtworkStore::Action::measure;
+    std::optional<ArtworkStore::Usage> coverStats;
     juce::Label areaLabel, connectionLabel, extensionLabel, providerLabel, catalogueLabel, playbackLabel, qualityLabel, lyricsLabel,
         status, directory, usage, budgetLabel, assignments, candidate, cacheModeLabel, preloadLabel, preloadStatus;
     juce::Label extensionSummary;

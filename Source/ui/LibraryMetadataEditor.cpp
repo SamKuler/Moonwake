@@ -17,7 +17,20 @@ LibraryMetadataEditor::Field::Field (Key id, const char* captionKey) : key (id)
         const auto caption = I18n::tr (captionKey);
         value.setName (caption);
         label.setText (caption, juce::dontSendNotification);
+        if (mixed) updatePlaceholder();
     });
+}
+
+void LibraryMetadataEditor::Field::updatePlaceholder()
+{
+    value.setTextToShowWhenEmpty (mixed ? (edited ? I18n::tr ("library.clearForAllSongs") : I18n::tr ("library.multipleValues")) : "",
+        value.findColour (juce::TextEditor::textColourId).withAlpha (0.65f));
+}
+
+void LibraryMetadataEditor::updateHeading()
+{
+    heading.setText (trackCount == 1 ? I18n::tr ("library.editSongDetails")
+        : I18n::format ("library.editSongCount", {{ "count", juce::String (trackCount) }}), juce::dontSendNotification);
 }
 
 LibraryMetadataEditor::LibraryMetadataEditor (JuceSkinAdapter& skin)
@@ -33,6 +46,7 @@ LibraryMetadataEditor::LibraryMetadataEditor (JuceSkinAdapter& skin)
     I18n::bind (*this, [this]
     {
         setName (I18n::tr ("library.librarySongDetails"));
+        updateHeading();
         hint.setText (I18n::tr ("library.editMetadataHint"), juce::dontSendNotification);
         save.setButtonText (I18n::tr ("library.saveChanges"));
         cancel.setButtonText (I18n::tr ("library.cancel"));
@@ -47,8 +61,7 @@ LibraryMetadataEditor::LibraryMetadataEditor (JuceSkinAdapter& skin)
         field.value.onTextChange = [this, &field]
         {
             field.edited = field.mixed || field.value.getText() != field.original;
-            if (field.mixed && field.value.getText().isEmpty())
-                field.value.setTextToShowWhenEmpty (I18n::tr ("library.clearForAllSongs"), field.value.findColour (juce::TextEditor::textColourId));
+            if (field.mixed && field.value.getText().isEmpty()) field.updatePlaceholder();
             status.setText ({}, juce::dontSendNotification);
             save.setEnabled (std::any_of (fields.begin(), fields.end(), [] (const auto& item) { return item.edited; }));
         };
@@ -74,9 +87,8 @@ void LibraryMetadataEditor::show (juce::Component& host, const MusicLibrary& lib
                                   const std::vector<juce::String>& ids, Save persist)
 {
     commit = std::move (persist);
-    const auto count = static_cast<int> (ids.size());
-    heading.setText (count == 1 ? I18n::tr ("library.editSongDetails") : I18n::format ("library.editSongCount", {{ "count", juce::String (count) }}),
-                     juce::dontSendNotification);
+    trackCount = static_cast<int> (ids.size());
+    updateHeading();
     status.setText ({}, juce::dontSendNotification);
     for (auto& field : fields)
     {
@@ -171,8 +183,7 @@ void LibraryMetadataEditor::resized()
         adapter.applySlotStyle (field.label, *this, editorTarget, "editor.nameLabel");
         adapter.applySlotStyle (field.value, *this, editorTarget, "editor.name");
         adapter.configureTextEditor (field.value);
-        field.value.setTextToShowWhenEmpty (field.mixed ? (field.edited ? I18n::tr ("library.clearForAllSongs") : I18n::tr ("library.multipleValues")) : "",
-            field.value.findColour (juce::TextEditor::textColourId).withAlpha (0.65f));
+        field.updatePlaceholder();
     }
 }
 

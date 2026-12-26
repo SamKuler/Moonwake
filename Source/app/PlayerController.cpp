@@ -37,6 +37,12 @@ TrackSource playbackSourceFor (const TrackItem& track)
     if (! source.isRemote()) source.path = track.file.getFullPathName();
     return source;
 }
+
+juce::String restoreDiagnostic (const juce::String& pluginName, const juce::String& error)
+{
+    // Keep the session's slot error canonical and translate only the notification.
+    return I18n::format ("status.plugInRestoreFailure", { { "name", pluginName }, { "error", I18n::effectError (error) } });
+}
 }
 bool PlayerController::usesPreparedPlayback (const TrackItem& track) const
 {
@@ -3298,7 +3304,7 @@ void PlayerController::restoreNextEffect (std::shared_ptr<std::vector<RestoreSlo
     {
         const juce::String error = "Plug-in is not installed or the cache needs to be rescanned.";
         chain.setAvailability (savedSlot.id, false, error);
-        restoreDiagnostics.add (savedSlot.pluginName + ": " + error);
+        restoreDiagnostics.add (restoreDiagnostic (savedSlot.pluginName, error));
         ++effectChainRevision;
         const auto alive = lifetimeFlag;
         juce::MessageManager::callAsync ([this, alive, restoreSlots = std::move (slots), index, generation]
@@ -3377,7 +3383,7 @@ void PlayerController::restoreNextEffect (std::shared_ptr<std::vector<RestoreSlo
                     static_cast<void> (audioEngine.removeChannelEffectPlugin (id, savedSlot.id));
                 if (error.isEmpty()) error = "Plug-in could not be restored.";
                 channel->inserts.setAvailability (savedSlot.id, false, error);
-                restoreDiagnostics.add (savedSlot.pluginName + ": " + error);
+                restoreDiagnostics.add (restoreDiagnostic (savedSlot.pluginName, error));
             }
 
             ++effectChainRevision;

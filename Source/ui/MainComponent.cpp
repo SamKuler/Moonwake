@@ -1774,7 +1774,6 @@ void MainComponent::bindSkinComponents()
         skinBindings.bind ("settings.section." + juce::String (settingsSectionNames[n].data()), settingsSectionButtons[n], report);
     listeningPresetControls.bind (skinBindings, "listeningPreset", report);
     effectPresetControls.bind (skinBindings, "effects.preset", report);
-    effectPresetControls.selector.setTextWhenNothingSelected (I18n::tr ("player.unsavedPreset"));
     pluginFilters.bind (skinBindings, "effects", report);
     audioSettingsPanel.bind (skinBindings, report);
     loudnessControls.bind (skinBindings, report);
@@ -2349,6 +2348,8 @@ void MainComponent::setWorkspaceMode (WorkspaceMode mode)
 
 void MainComponent::refreshInterfaceText()
 {
+    refreshPluginLabels();
+    effectPresetControls.selector.setTextWhenNothingSelected (I18n::tr ("player.unsavedPreset"));
     studioModeButton.setButtonText (I18n::tr ("player.studio"));
     listeningModeButton.setButtonText (I18n::tr ("player.listening"));
     mixLabel.setText (I18n::tr ("player.mix"), juce::dontSendNotification);
@@ -2461,7 +2462,7 @@ void MainComponent::refreshInterfaceText()
     meterModeBox.setSelectedId (meter, juce::dontSendNotification);
     auto& header = playlistTable.getHeader();
     header.setColumnName (1, I18n::tr ("player.trackLabel"));
-    header.setColumnName (2, I18n::tr ("player.artistAlbum"));
+    header.setColumnName (2, header.isColumnVisible (4) ? I18n::tr ("player.artist") : I18n::tr ("player.artistAlbum"));
     header.setColumnName (3, I18n::tr ("player.time"));
     header.setColumnName (4, I18n::tr ("player.album"));
     if (libraryFilter.query().isEmpty())
@@ -3638,16 +3639,22 @@ void MainComponent::refreshPlugins()
         pluginCombo.addItem ("[" + format + "] " + plugin.name + " - " + PluginFilter::manufacturerName (plugin), i + 1);
         if (identifier == previous) selectedId = i + 1;
     }
-    pluginCombo.setTextWhenNothingSelected (plugins.isEmpty()
-        ? I18n::tr ("player.noEnabledEffectPlugIns") : I18n::tr ("player.noMatchingPlugIns"));
-    emptyRackLabel.setText (plugins.isEmpty()
-        ? I18n::tr ("player.noEffectsYetEnableAFormatAnd")
-        : I18n::tr ("player.noEffectsYetChooseAPlugIn"), juce::dontSendNotification);
+    refreshPluginLabels();
     pluginCombo.setSelectedId (selectedId > 0 ? selectedId : pluginCombo.getItemId (0), juce::dontSendNotification);
     pluginChooser.setPlugins (std::move (choices), controller.getPluginFormatPreferences(),
                               pluginCombo.getNumItems() != plugins.size());
     pluginChooser.setSelectedPlugin (chooserPluginIds.indexOf (pluginCombo.getSelectedId()));
     addEffectButton.setEnabled (canInsertEffect());
+}
+
+void MainComponent::refreshPluginLabels()
+{
+    const auto empty = catalogPluginIdentifiers.isEmpty();
+    pluginCombo.setTextWhenNothingSelected (empty
+        ? I18n::tr ("player.noEnabledEffectPlugIns") : I18n::tr ("player.noMatchingPlugIns"));
+    emptyRackLabel.setText (empty
+        ? I18n::tr ("player.noEffectsYetEnableAFormatAnd")
+        : I18n::tr ("player.noEffectsYetChooseAPlugIn"), juce::dontSendNotification);
 }
 
 void MainComponent::selectConsoleStrip (const ConsoleChannelId& id, bool expand)

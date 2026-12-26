@@ -59,6 +59,7 @@ PluginSettingsPanel::PluginSettingsPanel (PlayerController& controllerToUse,
     {
         removeDirectory.setButtonText (I18n::tr ("studio.removeFolder"));
         const auto scope = scanScope.getSelectedId();
+        const auto transition = reconfigurationTransition.getSelectedId();
         scanScope.clear (juce::dontSendNotification);
         reconfigurationTransition.clear (juce::dontSendNotification);
         for (auto* control : { &vst3Enabled, &auEnabled })
@@ -103,7 +104,10 @@ PluginSettingsPanel::PluginSettingsPanel (PlayerController& controllerToUse,
         removeDirectory.setTooltip (I18n::tr ("studio.stopScanningThisCustomFolderKnownPlug"));
         scanScope.setSelectedId (scope > 0 ? scope : 1, juce::dontSendNotification);
         formatsLabel.setText (I18n::tr ("studio.plugIns"), juce::dontSendNotification);
-        refreshReconfigurationMode();
+        if (transition > 0)
+            reconfigurationTransition.setSelectedId (transition, juce::dontSendNotification);
+        else
+            refreshReconfigurationMode();
         refreshDirectories();
         refreshScanState();
     });

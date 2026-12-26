@@ -21,6 +21,7 @@ private:
     struct Field
     {
         Field (LibraryMetadataField key, const char* captionKey);
+        void updatePlaceholder();
         LibraryMetadataField key;
         juce::Label label;
         juce::TextEditor value;
@@ -29,6 +30,8 @@ private:
     };
     void close();
     void apply();
+    void updateHeading();
+    int trackCount = 0;
     JuceSkinAdapter& adapter;
     std::array<Field, 8> fields;
     juce::Label heading, hint, status;

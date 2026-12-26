@@ -52,6 +52,7 @@ private:
     void showActions (bool secondaryClick);
     void submitDraft();
     void refreshSelection();
+    void refreshSelectionText();
     void setActionsPresentation (const juce::String& text, const juce::String& icon, const juce::String& tooltip);
     void prepareNameEditor();
     void report (const juce::Result&);
