@@ -55,6 +55,7 @@ class ConsoleMixerComponent final : public juce::Component, private juce::Scroll
     void setMasterSpeakerView (OutputStageComponent::SpeakerView);
     void revealInsert (const ConsoleChannelId&, int slotId);
     void setMasterMeterMode (OutputStageComponent::MeterMode, bool showVu);
+    void appendVuSettings (juce::PopupMenu&);
     void visibilityChanged() override;
     OutputStageComponent& masterMeter ()
     {

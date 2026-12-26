@@ -102,7 +102,7 @@ std::span<const Topic> guides()
 
         { Id::vuCalibration, "VU Position & Calibration", "Audio & Effects",
           juce::String::fromUTF8 (
-              "Choose VU in Studio B → Mixer. Click the position beside the Master dials to change all Mixer needles.\n\n"
+              "In Studio B → Mixer, select VU in the meter menu. Open it again to set VU position and 0 VU reference for all channels.\n\n"
               "Pre-FX\nAfter trim and polarity, before the first insert. Use it to check how hard you drive a compressor.\n\n"
               "Pre-Fader\nAfter inserts and EQ, before the fader and mute. Lowering the fader leaves this reading unchanged.\n\n"
               "Post-Fader (default)\nAfter the fader and mute. Use this to balance channels. Each bus measures its own signal at the selected position.\n\n"

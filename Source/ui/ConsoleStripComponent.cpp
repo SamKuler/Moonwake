@@ -14,17 +14,6 @@ namespace
 {
 constexpr auto target = SkinRenderTarget::channelMixer;
 
-const char* vuPositionName(ConsoleVuTap tap)
-{
-    switch (tap)
-    {
-        case ConsoleVuTap::preFx: return "Pre-FX";
-        case ConsoleVuTap::preFader: return "Pre-Fader";
-        case ConsoleVuTap::postFader: return "Post-Fader";
-    }
-    jassertfalse;
-    return "";
-}
 int stripHeaderHeight(int height)
 {
     return height > 400 ? ConsoleLayout::sideHeader : height < 250 ? 24 : ConsoleLayout::compactHeader;
@@ -47,42 +36,46 @@ void drawVuDial(juce::Graphics& g, juce::Rectangle<float> bounds, float deflecti
                 const juce::String& label, const juce::Font& caption, const ConsolePalette& palette)
 {
     const auto w = bounds.getWidth(), h = bounds.getHeight();
-    const auto pivot = juce::Point<float>(bounds.getCentreX(), bounds.getBottom() - 6);
-    const float radiusY = h - 20, radiusX = juce::jmin((w - 19) * 0.59f, radiusY * 1.8f);
+    const float radius = juce::jmin(h - 21.f, (w - 15.f) * 0.58f);
+    if (radius <= 0) return;
+    const auto pivot = juce::Point<float>(bounds.getCentreX(), bounds.getCentreY() + radius * 0.5f + 4.f);
     const auto angle = [](float position) { return (position * 2 - 1) * 1.02f; };
     const auto position = [](float db) { return juce::Decibels::decibelsToGain(db - 3.0f); };
     const auto point = [&](float a, float offset)
     {
-        return pivot.translated((radiusX + offset) * std::sin(a), -(radiusY + offset) * std::cos(a));
+        return pivot.translated((radius + offset) * std::sin(a), -(radius + offset) * std::cos(a));
     };
     const auto arc = [&](float start, float finish, juce::Colour colour, float thickness)
     {
         juce::Path path;
-        path.addCentredArc(pivot.x, pivot.y, radiusX, radiusY, 0, angle(start), angle(finish), true);
+        path.addCentredArc(pivot.x, pivot.y, radius, radius, 0, angle(start), angle(finish), true);
         g.setColour(colour);
         g.strokePath(path, juce::PathStrokeType(thickness));
     };
     const float zero = position(0);
     arc(0, zero, palette.ink2, 1.0f);
     arc(zero, 1, palette.clip, 2.0f);
-    g.setFont(caption.withHeight(juce::jmin(caption.getHeight(), w < 80 ? 10.f : 11.f)));
+    const bool spacious = radius >= 48.f;
+    g.setFont(caption.withHeight(spacious ? juce::jmax(12.f, caption.getHeight()) : radius < 32 ? 10.f : 11.f));
     for (const int db : {-20, -10, -7, -5, -3, -2, -1, 0, 1, 2, 3})
     {
-        const bool tick = db == 0 || db == -10 || db == 3 || db == -5;
+        const bool tick = db == 0 || db == -10 || db == 3 || db == -5 || (spacious && db == -3);
         const auto a = angle(position(static_cast<float>(db)));
-        g.setColour(db > 0 ? palette.clip : db == 0 ? palette.ink : palette.ink2);
-        g.drawLine({point(a, 0), point(a, tick ? -4.0f : -2.0f)}, db == 0 ? 1.6f : 1.0f);
-        if (db != 0 && db != -10 && !(db == 3 && w >= 56) && !(db == -5 && w >= 86)) continue;
-        const auto centre = point(a, 8).roundToInt();
+        g.setColour(db > 0 ? palette.clip : tick ? palette.ink : palette.ink2);
+        g.drawLine({point(a, 0), point(a, (tick ? -4.0f : -2.0f) * (spacious ? 1.4f : 1.f))}, db == 0 ? 1.6f : 1.0f);
+        if (db != 0 && db != -10 && !(db == 3 && radius >= 26) && !(db == -5 && radius >= 36)
+            && !(db == -3 && radius >= 66)) continue;
+        const auto centre = point(a, spacious ? 9.f : 8.f).roundToInt();
+        if (db == 3 && centre.x + 7 > juce::roundToInt(w)) continue;
         const auto value = db > 0 ? "+3" : juce::String(db);
-        const int x = juce::jlimit(9, juce::roundToInt(w) - 9, centre.x);
-        g.drawFittedText(value, x - 9, centre.y - (db == 3 ? 9 : 6), 18, 12, juce::Justification::centred, 1);
+        g.drawText(value, centre.x - 9, centre.y - 6, 18, 12, juce::Justification::centred);
     }
     g.setColour(palette.ink2);
-    g.drawText(label, bounds.reduced(4, 2), juce::Justification::bottomLeft);
+    const bool captionBelow = (label == "L" || label == "R") && h - radius >= 40.f;
+    g.drawText(label, bounds.reduced(4, 2), captionBelow ? juce::Justification::centredBottom : juce::Justification::bottomLeft);
     const auto tip = point(angle(deflection), 1);
     g.setColour(palette.accentInk);
-    g.drawLine({pivot, tip}, 1.6f);
+    g.drawLine({pivot, tip}, spacious ? 1.9f : 1.6f);
     g.fillEllipse(pivot.x - 3, pivot.y - 3, 6, 6);
     g.setColour(palette.well);
     g.fillEllipse(pivot.x - 1.25f, pivot.y - 1.25f, 2.5f, 2.5f);
@@ -673,7 +666,19 @@ class ConsoleStripComponent::InsertRow final : public juce::Component
         const bool editing = strip.owner.isEditingInsert && strip.owner.isEditingInsert(strip.id, slotId);
         strip.setSlotContext(ctx, child, part, editing, this);
         ctx.state = JuceSkinAdapter::stateFor(child, over, down, child.getToggleState());
-        ctx.primaryText = &child == &open && tiled() ? monogram : child.getButtonText();
+        ctx.primaryText = child.getButtonText();
+        if (&child == &open)
+        {
+            if (tiled()) ctx.primaryText = monogram;
+            else
+            {
+                const auto font = skin.fontForTokens(strip.owner, target,
+                    available && !power.getToggleState() ? "fonts.workspaceSemibold" : "fonts.workspaceControl",
+                    getWidth() < 78 ? "metrics.textCaption" : "metrics.textSecondary",
+                    child.getLookAndFeel().getTextButtonFont(open, child.getHeight()));
+                ctx.primaryText = ConsolePalette(*this).insertLabel(pluginIdentifier, open.getButtonText(), font, child.getWidth());
+            }
+        }
         ctx.textAlignment = "center";
         if (&child == &power)
         {
@@ -702,8 +707,8 @@ class ConsoleStripComponent::InsertRow final : public juce::Component
         }
         if (path == "insert.category")
         {
-            if (const auto categories = ConsolePalette(*this).categories)
-                if (const auto it = categories->find(pluginIdentifier); it != categories->end()) return it->second;
+            const ConsolePalette palette(*this);
+            if (const auto* info = palette.pluginInfo(pluginIdentifier)) return info->category;
             return juce::String();
         }
         return std::nullopt;
@@ -912,29 +917,7 @@ ConsoleStripComponent::ConsoleStripComponent(ConsoleMixerComponent& m, ConsoleCh
     reference.onClick = [this]
     {
         juce::PopupMenu choices;
-        choices.addSectionHeader("VU position for all channels");
-        for (auto tap : {ConsoleVuTap::preFx, ConsoleVuTap::preFader, ConsoleVuTap::postFader})
-            choices.addItem(vuPositionName(tap), true, tap == owner.controller.getConsoleVuTap(),
-                            [safe = juce::Component::SafePointer<ConsoleStripComponent>(this), tap]
-                            {
-                                if (!safe) return;
-                                safe->owner.controller.setConsoleVuTap(tap);
-                                safe->refresh();
-                                safe->owner.repaint();
-                            });
-        choices.addSeparator();
-        choices.addSectionHeader("Calibration");
-        for (auto level : vuReferenceLevelsDb)
-            choices.addItem("0 VU = " + juce::String(level) + " dBFS", true, level == owner.controller.getVuReferenceDb(),
-                            [safe = juce::Component::SafePointer<ConsoleStripComponent>(this), level]
-                            {
-                                if (safe)
-                                {
-                                    safe->owner.controller.setVuReferenceDb(level);
-                                    safe->refresh();
-                                    safe->owner.repaint();
-                                }
-                            });
+        owner.appendVuSettings (choices);
         SkinMenu::show (std::move (choices), popupAt(reference));
     };
     insertRack.setTitle("Insert slots");
@@ -1406,13 +1389,23 @@ void ConsoleStripComponent::layoutSends(juce::Rectangle<int> area, int pitch)
     }
 }
 
-void ConsoleStripComponent::layoutVuControl(juce::Rectangle<int> area)
+void ConsoleStripComponent::layoutSwitches(juce::Rectangle<int> area, int gap)
 {
-    const auto position = juce::String(vuPositionName(owner.controller.getConsoleVuTap()));
-    const auto level = juce::String(owner.controller.getVuReferenceDb());
-    reference.setBounds(area);
-    reference.setButtonText("VU " + position + juce::String::fromUTF8(" · ") + level + juce::String::fromUTF8(" ▾"));
-    reference.setTooltip("VU position: " + position + ". 0 VU = " + level + " dBFS. Click to change all VU meters.");
+    const bool master = id == "master";
+    const int count = master ? 3 : 2;
+    const int width = juce::jlimit(0, 64, (area.getWidth() - gap * (count - 1)) / count);
+    auto row = area.withSizeKeepingCentre(width * count + gap * (count - 1), area.getHeight());
+    solo.setVisible(!master);
+    dim.setVisible(master);
+    mono.setVisible(master);
+    mute.setBounds(row.removeFromLeft(width));
+    row.removeFromLeft(gap);
+    if (master)
+    {
+        dim.setBounds(row.removeFromLeft(width));
+        mono.setBounds(row.removeFromRight(width));
+    }
+    else solo.setBounds(row);
 }
 
 void ConsoleStripComponent::layoutOverview()
@@ -1428,7 +1421,7 @@ void ConsoleStripComponent::layoutOverview()
     namePlate = rows.header;
     auto header = namePlate.withTrimmedTop(4).withHeight(19);
     const int margin = master ? 25 : getWidth() < 90 ? 13 : 18;
-    reference.setVisible(master && owner.vu);
+    reference.setVisible(false);
     if (master && owner.speakerMap.isVisible())
     {
         auto selectors = namePlate.withTrimmedTop(21).reduced(4, 0);
@@ -1455,23 +1448,20 @@ void ConsoleStripComponent::layoutOverview()
     layoutSends(rows.sends.reduced(inset, 0), rows.sendSlotHeight);
 
     auto values = rows.values.reduced(getWidth() >= 96 ? 10 : 2, 2);
+    const auto switches = rows.switches.reduced(inset, juce::jlimit(1, 5, (rows.switches.getHeight() - 22) / 2));
+    layoutSwitches(switches, 4);
     const int readout = juce::jmin(44, values.getWidth() / 2);
-    peak->setBounds(values.removeFromLeft(readout));
-    gain.setBounds(values.removeFromRight(readout));
-    if (!gain.isBeingEdited()) gain.setText(gainText(channel->faderDb), juce::dontSendNotification);
-    auto switches = rows.switches.reduced(inset, juce::jlimit(1, 5, (rows.switches.getHeight() - 22) / 2));
-    const int switchWidth = master ? (switches.getWidth() - 8) / 3 : (switches.getWidth() - 4) / 2;
-    mute.setBounds(switches.removeFromLeft(switchWidth));
-    switches.removeFromLeft(4);
-    solo.setVisible(!master);
-    dim.setVisible(master);
-    mono.setVisible(master);
-    if (master)
+    if (!master && mute.getWidth() >= readout)
     {
-        mono.setBounds(switches.removeFromRight(switchWidth));
-        dim.setBounds(switches.withTrimmedRight(4));
+        peak->setBounds(values.withWidth(readout).withCentre({mute.getBounds().getCentreX(), values.getCentreY()}));
+        gain.setBounds(values.withWidth(readout).withCentre({solo.getBounds().getCentreX(), values.getCentreY()}));
     }
-    else solo.setBounds(switches);
+    else
+    {
+        peak->setBounds(values.removeFromLeft(readout));
+        gain.setBounds(values.removeFromRight(readout));
+    }
+    if (!gain.isBeingEdited()) gain.setText(gainText(channel->faderDb), juce::dontSendNotification);
     route.setVisible(config.showRoutingRack);
     if (route.isVisible())
     {
@@ -1481,13 +1471,7 @@ void ConsoleStripComponent::layoutOverview()
                             (getWidth() < 66 ? juce::String() : juce::String::fromUTF8("→ ")) + (dest ? dest->name : "None"));
     }
 
-    auto dials = rows.vu;
-    if (owner.vu)
-    {
-        const auto controls = rows.sends.isEmpty() ? dials.removeFromTop(18) : rows.sends.withTrimmedTop(juce::jmax(0, rows.sends.getHeight() - 26));
-        if (master) layoutVuControl(controls.reduced(inset, 1).withSizeKeepingCentre(controls.getWidth() - 2 * inset, juce::jmin(22, controls.getHeight() - 2)));
-    }
-    vuBounds = dials.reduced(inset, 2);
+    vuBounds = rows.vu.reduced(inset, 2);
     const auto travel = rows.fader;
     const int channels = master ? getChannelCount(owner.layout) : 1;
     const bool multiLane = channels > 2;
@@ -1568,20 +1552,7 @@ void ConsoleStripComponent::resized()
     area.removeFromBottom(compact ? 4 : 6);
     auto switches = area.removeFromBottom(tall ? 28 : compact ? 20 : 24);
     const int gap = narrow ? 3 : 4;
-    const int switchWidth = (switches.getWidth() - gap * (master ? 2 : 1)) / (master ? 3 : 2);
-    mute.setBounds(switches.removeFromLeft(switchWidth));
-    switches.removeFromLeft(gap);
-    solo.setVisible(!master);
-    dim.setVisible(master);
-    mono.setVisible(master);
-    if (master)
-    {
-        mono.setBounds(switches.removeFromRight(switchWidth));
-        switches.removeFromRight(gap);
-        dim.setBounds(switches);
-    }
-    else
-        solo.setBounds(switches);
+    layoutSwitches(switches, gap);
 
     // Keep fader travel aligned across the bank and scroll overflow within each rack.
     const int rackHeight = compact ? (wideDisplay ? 52 : 2 * InsertRow::rowHeight)
@@ -1625,15 +1596,6 @@ void ConsoleStripComponent::resized()
     {
         const int height = juce::jlimit(0, tall ? 75 : 61, area.getHeight() - (tall ? 132 : 100));
         if (height >= 34) vuBounds = area.removeFromTop(height).reduced(0, 2);
-        if (height >= 52)
-        {
-            auto controls = vuBounds.removeFromTop(18);
-            if (master)
-            {
-                reference.setVisible(true);
-                layoutVuControl(controls);
-            }
-        }
     }
     const auto centre = area.getCentreX();
     const int offset = juce::jlimit(19, 40, (area.getWidth() + gap) / 4);
@@ -1906,7 +1868,7 @@ void ConsoleStripComponent::paint(juce::Graphics& g)
     ctx.state = {};
     ctx.state.enabled = isEnabled();
     const bool dimmed = c->muted || meter.soloSuppressed;
-    if (!vuBounds.isEmpty() && (g.clipRegionIntersects(vuBounds) || (reference.isVisible() && g.clipRegionIntersects(reference.getBounds()))))
+    if (!vuBounds.isEmpty() && g.clipRegionIntersects(vuBounds))
     {
         const auto gainToStop = juce::Decibels::decibelsToGain(-3.f - static_cast<float>(owner.controller.getVuReferenceDb()));
         const auto dial = [&](juce::Rectangle<int> area, float value, const juce::String& label)
@@ -1925,9 +1887,7 @@ void ConsoleStripComponent::paint(juce::Graphics& g)
             drawVuDial(g, gauge.bounds, static_cast<float>(gauge.normalisedValue), label, caption, palette);
         };
         g.setColour(palette.well);
-        auto well = vuBounds;
-        if (reference.isVisible()) well = well.getUnion(reference.getBounds());
-        g.fillRoundedRectangle(well.toFloat(), 4);
+        g.fillRoundedRectangle(vuBounds.toFloat(), 4);
         if (id == "master")
         {
             const bool post = owner.controller.getConsoleVuTap() == ConsoleVuTap::postFader;

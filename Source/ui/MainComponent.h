@@ -391,7 +391,13 @@ private:
     juce::ComboBox effectScopeBox;
     juce::Label effectScopeLabel;
     std::vector<EffectScope> effectScopeChoices;
-    juce::ComboBox meterModeBox;
+    struct MeterModeBox final : juce::ComboBox
+    {
+        explicit MeterModeBox (MainComponent& main) : owner (main) {}
+        juce::PopupMenu menuForCurrentMode() const;
+        void showPopup() override;
+        MainComponent& owner;
+    } meterModeBox { *this };
     juce::Slider vuReferenceSlider;
     juce::TextButton resetMeterButton { "Reset" };
     juce::TextButton addEffectButton { "Add effect" };

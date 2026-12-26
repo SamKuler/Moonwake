@@ -166,18 +166,95 @@ void ConsolePalette::apply (const SkinTokenStore& tokens, bool darkAppearance)
     img = colour ("img", accentInk);
 }
 
+const ConsolePalette::PluginInfo* ConsolePalette::pluginInfo (const juce::String& identifier) const
+{
+    if (plugins)
+        if (const auto match = plugins->find (identifier); match != plugins->end())
+            return &match->second;
+    return nullptr;
+}
+
+juce::String ConsolePalette::insertLabel (const juce::String& id, const juce::String& name,
+                                         const juce::Font& font, int width) const
+{
+    const auto fits = [&] (const juce::String& text) { return juce::GlyphArrangement::getStringWidthInt (font, text) <= width; };
+    if (fits (name)) return name;
+    auto label = name;
+    if (const auto* info = pluginInfo (id))
+    {
+        const auto& maker = info->manufacturer;
+        if (maker.isNotEmpty() && label.startsWithIgnoreCase (maker))
+        {
+            const auto rest = label.substring (maker.length());
+            const auto product = rest.trimCharactersAtStart (juce::String::fromUTF8 (" -–—:"));
+            if (product.isNotEmpty() && product != rest) label = product;
+        }
+        const auto format = info->format == "AudioUnit" ? juce::String ("AU") : info->format;
+        const auto suffix = " (" + format + ")";
+        if (label.endsWithIgnoreCase (suffix) && label.length() > suffix.length())
+            label = label.dropLastCharacters (suffix.length());
+        if (fits (label)) return label;
+    }
+
+    // Keep model numbers and the last word intact when shortening a multi-word name.
+    juce::String initials;
+    auto rest = label;
+    while (rest.containsChar (' '))
+    {
+        const auto word = rest.upToFirstOccurrenceOf (" ", false, false);
+        if (word.containsAnyOf ("0123456789")) break;
+        initials += word.substring (0, 1).toUpperCase();
+        rest = rest.fromFirstOccurrenceOf (" ", false, false).trimStart();
+        if (rest.isEmpty()) break;
+        const auto candidate = initials + " " + rest;
+        if (fits (candidate)) return candidate;
+    }
+    if (initials.length() >= 2 && rest.isNotEmpty() && !rest.containsAnyOf ("0123456789"))
+    {
+        const auto monogram = initials + rest.substring (0, 1).toUpperCase();
+        if (fits (monogram)) return monogram;
+    }
+    return label;
+}
+
 juce::Colour ConsolePalette::plugin (const juce::String& identifier) const
 {
-    if (! categories) return dyn;
-    const auto match = categories->find (identifier);
-    if (match == categories->end()) return dyn;
-    const auto& key = match->second;
+    const auto* info = pluginInfo (identifier);
+    if (!info) return dyn;
+    const auto& key = info->category;
     if (key.contains ("reverb") || key.contains ("room")) return verb;
     if (key.contains ("delay") || key.contains ("echo")) return dly;
     if (key.contains ("filter") || key.contains ("eq") || key.contains ("pass")) return filt;
     if (key.contains ("distort") || key.contains ("tape") || key.contains ("saturat")) return sat;
     if (key.contains ("stereo") || key.contains ("spatial") || key.contains ("pan")) return img;
     return dyn;
+}
+
+juce::PopupMenu MainComponent::MeterModeBox::menuForCurrentMode() const
+{
+    auto menu = *getRootMenu();
+    for (juce::PopupMenu::MenuItemIterator it (menu); it.next();)
+        it.getItem().isTicked = it.getItem().itemID == getSelectedId();
+    if (getSelectedId() == vuViewId)
+    {
+        menu.addSeparator();
+        owner.consoleMixer.appendVuSettings (menu);
+    }
+    return menu;
+}
+
+void MainComponent::MeterModeBox::showPopup()
+{
+    if (getSelectedId() != vuViewId) return juce::ComboBox::showPopup();
+    if (! isEnabled() || ! isShowing()) return hidePopup();
+    // Calibration actions have their own check marks and never select a different meter mode.
+    SkinMenu::show (menuForCurrentMode(), juce::PopupMenu::Options().withTargetComponent (this),
+        [safe = juce::Component::SafePointer<MeterModeBox> (this)] (int result)
+        {
+            if (! safe) return;
+            safe->hidePopup();
+            if (result > 0 && safe->indexOfItemId (result) >= 0) safe->setSelectedId (result);
+        });
 }
 
 class MainComponent::EffectSlotRow final : public juce::Component
@@ -862,7 +939,7 @@ MainComponent::MainComponent (std::unique_ptr<IAudioDeviceBackend> device, std::
     meterModeBox.addItem ("Peak", 1);
     meterModeBox.addItem ("TP/RMS", 2);
     meterModeBox.addItem ("VU", vuViewId);
-    meterModeBox.setTooltip ("Peak, TP/RMS, VU with peak bars, loudness or speaker mix. Set 0 VU on the Master strip.");
+    meterModeBox.setTooltip ("Choose a meter view. In VU mode, open this menu to set the position and 0 VU reference for all channels.");
     meterModeBox.addItem ("Loudness", 3);
     meterModeBox.addItem ("Mixer", 4);
     meterModeBox.setSelectedId (4, juce::dontSendNotification);
@@ -3679,7 +3756,7 @@ void MainComponent::refreshPlugins()
     pluginCombo.clear (juce::dontSendNotification);
     catalogPluginIdentifiers.clear();
     const auto plugins = controller.getInsertEffectPlugins();
-    auto categories = std::make_shared<ConsolePalette::Categories>();
+    auto info = std::make_shared<ConsolePalette::PluginMap>();
     pluginFilters.setPlugins (plugins);
     const auto filter = pluginFilters.filter();
     int selectedId = 0;
@@ -3690,7 +3767,7 @@ void MainComponent::refreshPlugins()
         const auto& plugin = plugins.getReference (i);
         const auto identifier = plugin.createIdentifierString();
         catalogPluginIdentifiers.add (identifier);
-        categories->emplace (identifier, plugin.category.toLowerCase());
+        info->emplace (identifier, ConsolePalette::PluginInfo { plugin.category.toLowerCase(), plugin.manufacturerName.trim(), plugin.pluginFormatName });
         if (! filter.matches (plugin)) continue;
         choices.add (plugin);
         chooserPluginIds.add (i + 1);
@@ -3698,7 +3775,7 @@ void MainComponent::refreshPlugins()
         pluginCombo.addItem ("[" + format + "] " + plugin.name + " - " + PluginFilter::manufacturerName (plugin), i + 1);
         if (identifier == previous) selectedId = i + 1;
     }
-    consolePalette.categories = std::move (categories);
+    consolePalette.plugins = std::move (info);
     pluginCombo.setTextWhenNothingSelected (plugins.isEmpty()
         ? "No enabled effect plug-ins" : "No matching plug-ins");
     emptyRackLabel.setText (plugins.isEmpty()

@@ -1674,6 +1674,32 @@ void ConsoleMixerComponent::visibilityChanged()
     controller.setStripVuEnabled (vu && isVisible() && showingMixer());
 }
 
+void ConsoleMixerComponent::appendVuSettings (juce::PopupMenu& menu)
+{
+    const auto safe = juce::Component::SafePointer<ConsoleMixerComponent> (this);
+    menu.addSectionHeader ("VU position");
+    for (const auto& [tap, name] : { std::pair { ConsoleVuTap::preFx, "Pre-FX" },
+                                     std::pair { ConsoleVuTap::preFader, "Pre-Fader" },
+                                     std::pair { ConsoleVuTap::postFader, "Post-Fader" } })
+        menu.addItem (name, true, tap == controller.getConsoleVuTap(), [safe, tap]
+        {
+            if (! safe) return;
+            safe->controller.setConsoleVuTap (tap);
+            safe->repaint();
+        });
+    menu.addSeparator();
+    menu.addSectionHeader ("0 VU reference");
+    for (auto level : vuReferenceLevelsDb)
+        menu.addItem (juce::String (level) + " dBFS", true, level == controller.getVuReferenceDb(), [safe, level]
+        {
+            if (! safe) return;
+            safe->controller.setVuReferenceDb (level);
+            safe->masterVu.setVuReferenceDb (level);
+            safe->master->refresh();
+            safe->repaint();
+        });
+}
+
 void ConsoleMixerComponent::setMasterMeterMode (OutputStageComponent::MeterMode mode, bool showVu)
 {
     masterVu.setMeterMode (mode);

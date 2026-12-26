@@ -11,8 +11,12 @@ struct ConsolePalette
     ConsolePalette() = default;
     explicit ConsolePalette (const juce::Component&);
     void apply (const SkinTokenStore&, bool darkAppearance);
-    using Categories = std::map<juce::String, juce::String>;
-    std::shared_ptr<const Categories> categories;
+    struct PluginInfo { juce::String category, manufacturer, format; };
+    using PluginMap = std::map<juce::String, PluginInfo>;
+    std::shared_ptr<const PluginMap> plugins;
+    [[nodiscard]] const PluginInfo* pluginInfo (const juce::String& identifier) const;
+    [[nodiscard]] juce::String insertLabel (const juce::String& id, const juce::String& name,
+                                            const juce::Font&, int width) const;
     [[nodiscard]] juce::Colour plugin (const juce::String& identifier) const;
 
     bool dark = true;

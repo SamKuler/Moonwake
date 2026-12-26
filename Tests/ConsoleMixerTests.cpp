@@ -122,6 +122,19 @@ public:
 
     void runTest() override
     {
+        beginTest ("Insert labels keep product and model when the manufacturer and format exceed the available width");
+        {
+            ConsolePalette palette;
+            auto plugins = std::make_shared<ConsolePalette::PluginMap>();
+            plugins->emplace ("eq", ConsolePalette::PluginInfo { "filter", "Acme", "VST3" });
+            palette.plugins = plugins;
+            const juce::Font font { juce::FontOptions (13.f) };
+            const juce::String name = "Acme Pro EQ 2 (VST3)";
+            const auto width = juce::GlyphArrangement::getStringWidthInt (font, "Pro EQ 2");
+            expectEquals (palette.insertLabel ("eq", name, font, width), juce::String ("Pro EQ 2"));
+            expectEquals (palette.insertLabel ("eq", name, font, 400), name);
+            expectEquals (palette.insertLabel ("eq", "AcmeVerb", font, 12), juce::String ("AcmeVerb"));
+        }
         beginTest ("Independent slot colours survive overview thresholds and selected channels");
         const auto isolated = ProductPaths::isolatedProfile();
         SkinValidationReport report;
@@ -627,9 +640,9 @@ static StripSkinTests stripSkinTests;
 class ConsoleMixerTests final : public juce::UnitTest
 {
   public:
-    enum class Case { mixer, objectSeek, presentation, mixPlacement, navigation };
+    enum class Case { mixer, objectSeek, presentation, mixPlacement, navigation, vu };
     explicit ConsoleMixerTests (Case testCase = Case::mixer)
-        : UnitTest (testCase == Case::navigation ? "Player page transitions" : testCase == Case::mixPlacement ? "Studio mix placement"
+        : UnitTest (testCase == Case::vu ? "Studio VU layout" : testCase == Case::navigation ? "Player page transitions" : testCase == Case::mixPlacement ? "Studio mix placement"
                     : testCase == Case::mixer ? "ConsoleMixer" : testCase == Case::presentation ? "Studio audio presentation"
                     : "Spatial object seek", "ui"), which (testCase)
     {
@@ -637,7 +650,8 @@ class ConsoleMixerTests final : public juce::UnitTest
 
     void runTest () override
     {
-        beginTest (which == Case::navigation ? "Only a change of destination starts a page fade"
+        beginTest (which == Case::vu ? "VU settings stay in the meter menu across strip widths"
+                  : which == Case::navigation ? "Only a change of destination starts a page fade"
                   : which == Case::mixPlacement ? "Changing headphone placement applies once and restores the previous multichannel mix"
                   : which == Case::presentation ? "Choose an audio stream and decode path without replacing the song"
                   : which == Case::objectSeek ? "A prepared seek preserves the selected object, view and edits"
@@ -764,6 +778,105 @@ class ConsoleMixerTests final : public juce::UnitTest
         expect (master && left && placed (main.consoleMixer) && placed (main.consoleInspector), details);
         if (!master || !left)
             return;
+        const auto childOf = [] (const juce::Component& parent, const juce::String& title) -> juce::Component*
+        {
+            for (auto* child : parent.getChildren())
+                if (child->getTitle() == title) return child;
+            return nullptr;
+        };
+        const auto song = profile.getNonexistentChildFile ("Studio reference", ".wav");
+        const juce::ScopeGuard clearSong {[&] { song.deleteFile(); }};
+        juce::WavAudioFormat format;
+        std::unique_ptr<juce::OutputStream> stream = song.createOutputStream ();
+        auto writer = format.createWriterFor (
+            stream,
+            juce::AudioFormatWriterOptions ().withNumChannels (2).withSampleRate (48000).withBitsPerSample (24));
+        expect (writer != nullptr);
+        if (!writer)
+            return;
+        juce::AudioBuffer<float> tone (2, 96000);
+        for (int i = 0; i < tone.getNumSamples (); ++i)
+        {
+            auto sample = 0.85f * std::sin (juce::MathConstants<float>::twoPi * static_cast<float> (i % 48) / 48);
+            tone.setSample (0, i, sample);
+            tone.setSample (1, i, sample * .5f);
+        }
+        expect (writer->writeFromAudioSampleBuffer (tone, 0, tone.getNumSamples ()));
+        writer.reset ();
+        if (which == Case::vu)
+        {
+            auto chooseSetting = [&] (const juce::String& name)
+            {
+                auto menu = main.meterModeBox.menuForCurrentMode();
+                for (juce::PopupMenu::MenuItemIterator it (menu); it.next();)
+                {
+                    const auto& item = it.getItem();
+                    if (item.text == name && item.isEnabled && item.action)
+                    {
+                        item.action();
+                        return true;
+                    }
+                }
+                return false;
+            };
+            main.meterModeBox.setSelectedId (2, juce::sendNotificationSync);
+            expect (! chooseSetting ("Pre-FX"));
+            main.meterModeBox.setSelectedId (5, juce::sendNotificationSync);
+            expect (chooseSetting ("Pre-FX") && player.getConsoleVuTap() == ConsoleVuTap::preFx);
+            expect (chooseSetting ("Pre-Fader") && player.getConsoleVuTap() == ConsoleVuTap::preFader);
+            expect (chooseSetting ("Post-Fader") && player.getConsoleVuTap() == ConsoleVuTap::postFader);
+            expect (chooseSetting ("-12 dBFS") && player.getVuReferenceDb() == -12);
+            expectEquals (main.meterModeBox.getSelectedId(), 5);
+            player.addFiles ({ song });
+            expect (player.setChannelMix ("speaker.L", -12, false, false, false).wasOk());
+            expect (player.setChannelMix ("speaker.R", -10, false, false, false).wasOk());
+            expect (player.setPlaying (true));
+            juce::AudioBuffer<float> block (2, 256);
+            for (int i = 0; i < 76; ++i)
+            {
+                audio->render (block);
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (2);
+            }
+            main.updateTransportState();
+            main.consoleMixer.refreshMeters();
+            const auto& masterLevels = main.consoleMixer.masterMeter().meterReadings().vu;
+            expect (left->reading().vu > 0, "The left strip follows its post-fader signal");
+            expect (masterLevels[0] > masterLevels[1] && masterLevels[1] > 0, "Master keeps independent post-fader needles");
+            for (auto theme : { AppearanceMode::dark, AppearanceMode::light })
+            {
+                player.setAppearanceMode (theme);
+                main.updateTransportState();
+                for (int width : { 1040, 1240 })
+                {
+                    player.setConsoleInspectorExpanded (width == 1040);
+                    main.setSize (width, width == 1040 ? 700 : 800);
+                    main.resized();
+                    main.finishPresentationAnimations();
+                    expect (placed (main.meterModeBox) && placed (*master) && placed (*left));
+                    expect (master->overviewMeter().getY() == left->overviewMeter().getY());
+                    auto* mute = childOf (*left, "Mute L");
+                    auto* solo = childOf (*left, "Solo L");
+                    expect (mute && solo && mute->getWidth() <= 68 && solo->getWidth() <= 68);
+                    if (mute && solo)
+                        expect (std::abs ((mute->getX() + solo->getRight()) - left->getWidth()) <= 1);
+                    auto* button = childOf (*master, "VU position and reference for all channels");
+                    expect (!button || !placed (*button), "The Master send row must not host global metering controls");
+                    saveImage (juce::String (theme == AppearanceMode::dark ? "dark-" : "light-") + juce::String (width) + "-vu.png");
+                }
+            }
+            main.setWorkspaceMode (WorkspaceMode::listening);
+            main.musicLibraryPanel.showPlayer();
+            main.setListeningView (ListeningView::deck);
+            for (int width : { 1040, 1240 })
+            {
+                main.setSize (width, width == 1040 ? 700 : 800);
+                main.updateTransportState();
+                main.finishPresentationAnimations();
+                expect (placed (main.nowPlayingFormatLabel));
+                saveImage ("quality-" + juce::String (width) + ".png");
+            }
+            return;
+        }
         const auto clickComponent = [&] (juce::Component& target, int modifiers = juce::ModifierKeys::leftButtonModifier)
         {
             const auto point = target.getLocalBounds().toFloat().getCentre();
@@ -886,12 +999,6 @@ class ConsoleMixerTests final : public juce::UnitTest
         beginTest ("Compact channels keep the preamp and insert actions aligned as settings change");
         main.setSize (1240, 800);
         main.finishPresentationAnimations();
-        const auto childOf = [] (const juce::Component& parent, const juce::String& title) -> juce::Component*
-        {
-            for (auto* child : parent.getChildren())
-                if (child->getTitle() == title) return child;
-            return nullptr;
-        };
         auto* input = childOf (*left, "Input trim and polarity");
         auto* menu = childOf (*left, "Channel rack actions");
         const auto sendRack = [] (juce::Component& strip) -> juce::Viewport*
@@ -2116,25 +2223,6 @@ class ConsoleMixerTests final : public juce::UnitTest
         };
         capture ("normal");
 
-        const auto song = profile.getNonexistentChildFile ("Studio reference", ".wav");
-        const juce::ScopeGuard clearSong {[&] { song.deleteFile(); }};
-        juce::WavAudioFormat format;
-        std::unique_ptr<juce::OutputStream> stream = song.createOutputStream ();
-        auto writer = format.createWriterFor (
-            stream,
-            juce::AudioFormatWriterOptions ().withNumChannels (2).withSampleRate (48000).withBitsPerSample (24));
-        expect (writer != nullptr);
-        if (!writer)
-            return;
-        juce::AudioBuffer<float> tone (2, 96000);
-        for (int i = 0; i < tone.getNumSamples (); ++i)
-        {
-            auto sample = 0.85f * std::sin (juce::MathConstants<float>::twoPi * static_cast<float> (i % 48) / 48);
-            tone.setSample (0, i, sample);
-            tone.setSample (1, i, sample * .5f);
-        }
-        expect (writer->writeFromAudioSampleBuffer (tone, 0, tone.getNumSamples ()));
-        writer.reset ();
         juce::AudioBuffer<float> frame (2, 256);
 
 #if defined(MOONWAKE_TEST_VST3_PATH)
@@ -2564,7 +2652,7 @@ class ConsoleMixerTests final : public juce::UnitTest
         main.finishPresentationAnimations();
         main.consoleMixer.refreshMeters();
         expect (left->reading().vu > 0 && left->reading().peak > 0);
-        expect (referenceButton && hitCentre (*referenceButton));
+        expect (referenceButton && ! placed (*referenceButton) && hitCentre (main.meterModeBox));
         expect (faderArea (*master).getY() == faderArea (*left).getY());
         capture ("vu");
         const auto postFader = left->reading();
@@ -4368,6 +4456,7 @@ class ConsoleMixerTests final : public juce::UnitTest
    #endif
 };
 static ConsoleMixerTests consoleMixerTests;
+static ConsoleMixerTests vuLayoutTests (ConsoleMixerTests::Case::vu);
 static ConsoleMixerTests navigationTests (ConsoleMixerTests::Case::navigation);
 static ConsoleMixerTests mixPlacementTests (ConsoleMixerTests::Case::mixPlacement);
 #if MOONWAKE_OBJECT_AUDIO && MOONWAKE_OOA_HAS_916

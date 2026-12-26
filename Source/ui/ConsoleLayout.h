@@ -101,11 +101,17 @@ struct StripRows
         values = area.removeFromBottom (metrics.pixels ("valueHeight", compact ? 22 : small ? 24 : 26, 22, 30));
 
         const int eqHeight = mapVisible ? 64 : state.showEqMiniRack ? metrics.pixels ("eqHeight", compact ? 24 : small ? 38 : 44, 24, 52) : 0;
-        const int vuHeight = showVu ? (compact ? 42 : small ? 50 : 60) + (sendHeight ? 0 : 18) : 0;
         if (state.showInsertsRack) inserts = area.removeFromTop (insertDepth * slotHeight + 4);
         if (eqHeight > 0) eq = area.removeFromTop (eqHeight);
         if (sendHeight > 0) sends = area.removeFromTop (sendHeight);
-        if (showVu) vu = area.removeFromTop (vuHeight);
+        if (showVu)
+        {
+            // Size all dials from the bank width, leaving the faders a shared travel range.
+            const int baseline = compact ? 46 : small ? 56 : 62;
+            const int preferred = juce::jlimit (baseline, compact ? 72 : 96, stripWidth / 2 + 16);
+            const int available = juce::jmax (baseline, area.getHeight() - (compact ? 134 : 170));
+            vu = area.removeFromTop (juce::jmin (preferred, available));
+        }
         fader = area;
     }
 

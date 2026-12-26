@@ -23,7 +23,7 @@ Mixer 绑定 `master.levels`，宽度达到 370、高度达到 460 个逻辑像�
 | `strip.vu` | `progressBar` | `vu`，`value.display` 标识 VU、L、R 或 MAX。`value.normalized` 是相对 +3 VU 的线性偏转，0 VU 约为 0.708 |
 | `strip.mute`、`strip.solo` | `toggleButton` | `mute` 静音，`solo` 独奏 |
 | `strip.action` | `textButton` | `dim`、`mono`，以及紧凑布局的 `addInsert` |
-| `strip.route` | `textButton` | `reference` VU 取样位置与参考电平，`polarity` 极性，`rackMenu` 通道菜单，`output` 输出去向 |
+| `strip.route` | `textButton` | `reference` 传统宽版 Master 表头的 VU 设置，`polarity` 极性，`rackMenu` 通道菜单，`output` 输出去向 |
 | `strip.insertSlot` | `textButton` | `insert` 打开插件，`insertPower` 旁路，`insertMenu` 菜单，总览的 `addInsert` 添加插件。`overflow` 保留用于兼容早期皮肤 |
 | `strip.sendSlot` | `textButton` | `addSend` 添加发送，`send` 选择目标，`sendTap` 切换取样点。选中态为 Pre，常态为 Post。两个状态都保留文字 |
 | `strip.sendGain` | `linearSlider` | `sendGain`，紧凑布局中的水平发送推子。省略此槽时使用 `linearSlider.default` |
@@ -66,7 +66,9 @@ Source、Input、Spatial 和视图工具栏会复用部分通道样式。复用�
 | `insert.x`、`insert.width` | 数值 | 子按钮相对当前效果行的横坐标、整行宽度。连续底板可使用 `-insert.x` 和 `insert.width` 作为局部起点和宽度 |
 | `insert.hover` | 布尔值 | 效果行包含悬停或带键盘焦点的控件 |
 
-`state.enabled`、`state.hover`、`state.pressed` 和 `state.focused` 描述具体控件。`state.selected` 在底板和名称上表示通道选中，在峰值上表示削波，在按钮上表示开关状态，插入效果的电源按钮选中表示旁路。图块上的 `text.primary` 是缩写，列表使用全名，添加和溢出按钮提供适合当前宽度的文字。`icon.name` 为添加插入效果提供 `add`，为电源按钮提供 `power`。
+`state.enabled`、`state.hover`、`state.pressed` 和 `state.focused` 描述具体控件。`state.selected` 在底板和名称上表示通道选中，在峰值上表示削波，在按钮上表示开关状态，插入效果的电源按钮选中表示旁路。图块上的 `text.primary` 是缩写。列表优先显示全名，宽度不足时可省去厂商前缀、格式后缀或缩写多词名称。`insert.name` 和悬停提示保留全名。添加和溢出按钮提供适合当前宽度的文字。`icon.name` 为添加插入效果提供 `add`，为电源按钮提供 `power`。
+
+开关按钮随通道宽度排列，每个按钮最大宽度为 64，按钮组居中。VU 表底板随通道铺满，表盘在推子行程允许时随通道加宽而等比放大。
 
 Dim、Mono 和极性反转按键的选中状态可以和悬停、按下、焦点同时生效。建议为选中底色与交互反馈各设一层，焦点描边保持单层。拖动效果时，若将 A 移到 B 的位置，原顺序 A、B、C 变为 B、A、C，提示落在 C 上。按住 Option 复制时，提示落在 B 上。
 

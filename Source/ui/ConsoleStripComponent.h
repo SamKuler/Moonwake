@@ -135,7 +135,7 @@ class ConsoleStripComponent final : public juce::Component, public juce::DragAnd
     void layoutSlots (juce::Rectangle<int>, bool showInserts, bool showSends);
     bool isNarrow () const;
     void layoutOverview ();
-    void layoutVuControl (juce::Rectangle<int>);
+    void layoutSwitches (juce::Rectangle<int>, int gap);
     void layoutInserts(juce::Rectangle<int> area, int pitch);
     void layoutSends(juce::Rectangle<int> area, int pitch);
     void channelMenu ();

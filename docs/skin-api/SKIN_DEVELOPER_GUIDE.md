@@ -1809,7 +1809,7 @@ Input 页在对象解码时按 Channels、Bed、Objects 的顺序显示三个带
 
 在组件索引的 `slots` 中为上述子控件选择样式。生成的 `component-index.schema.json` 通过 `x-slotTargetsByComponent` 提供逐组件的槽位名称和目标类型，供编辑器补全样式引用。推子和竖向电平条的 `value.normalized` 共用 −60 至 +6 dB 的刻度，−12 dB 位于行程中点。推帽的交互区域高 34 px，轨道上下各留 17 px。皮肤可在交互区域内居中绘制更薄的推帽。电平表的边界与推帽中心的行程一致。`progressBar.consoleLed` 按 −6 和 0 dBFS 区分正常、警示和过载，应用绘制分段线、保持峰值和削波提示。输入和 EQ 旋钮的精确数值通过可编辑字段输入，曲线和控制点由应用根据五段均衡参数生成。Foundation 提供 `colors.console.glass`、`grid`、`ink`、`ledWell`、`ledNominal`、`ledUpper`、`ledWarn`、`ledClip`、`ledHold` 及 `eqLowShelf`、`eqPeak1`、`eqPeak2`、`eqPeak3`、`eqHighShelf`；浅色面板通过 `eqLightLowShelf`、`eqLightPeak1`、`eqLightPeak2`、`eqLightPeak3`、`eqLightHighShelf` 调整各频段的对比度，旋钮指针和刻度使用 `dialPointer` 和 `dialTick`。这些颜色名称共用 `colors.console.` 前缀。既有皮肤可继续绑定 `output.mixer`、`output.stage` 与 `output.calibration`。
 
-在 Mixer 的 **VU** 模式下，点击 Master 表盘旁的按钮，统一设置通道条、总线和 Master 各自的取样位置。Pre-FX 位于前级之后、插入效果之前，Pre-Fader 位于 EQ 之后、推子之前，默认 Post-Fader 包含推子增益与静音。竖向电平条始终使用推子后的样本峰值。每个多声道总线显示各路 VU 读数的最大值。立体声 Master 并排显示 L、R 两个表盘，环绕声 Master 用 MAX 显示各输出中最大的 VU 读数，分声道电平条仍然独立。通过 Master 的 0 VU 菜单统一校准全部表盘。三档设置仅影响指针偏转。
+在 Mixer 的 **VU** 模式下，再次打开电平表菜单（`output.mode`），可统一设置通道条、总线和 Master 的取样位置。Pre-FX 位于前级之后、插入效果之前，Pre-Fader 位于 EQ 之后、推子之前，默认 Post-Fader 包含推子增益与静音。竖向电平条始终使用推子后的样本峰值。每个多声道总线显示各路 VU 读数的最大值。立体声 Master 并排显示 L、R 两个表盘，环绕声 Master 用 MAX 显示各输出中最大的 VU 读数，分声道电平条仍然独立。同一菜单的 **0 VU reference** 用于统一校准全部表盘。三档设置仅影响指针偏转。
 
 可选槽 `strip.vu` 从 0.14.0 起提供，每个表盘调用一次。`strip.part` 为 `vu`，`value.display` 为 `VU`、`L`、`R` 或 `MAX`。`value.normalized` 为相对 +3 VU 满偏的线性幅度，静音为 0，0 VU 约为 0.708，+3 VU 及以上为 1。省略该槽时通道条使用当前皮肤的字体、刻度、指针和过载配色绘制表盘。完整示例使用 `progressBar.exampleVu`。
 
@@ -1865,7 +1865,7 @@ effects.chain 内部动态槽使用固定 style slots：
 | output.stage | outputStage | 可选 | 当前多声道电平、响度和扬声器标签 |
 | output.mixer | channelMixer | 可选 | 逐声道增益、静音、独奏、峰值与 Channel Strip 详情入口 |
 | output.calibration | outputCalibration | Settings 可选 | 逐扬声器增益、延时、极性、参数均衡与测试信号 |
-| output.mode | comboBox | 可选 | 选择 Peak、True Peak + RMS、Loudness 或 Mixer；0.4.0 起 |
+| output.mode | comboBox | 可选 | 选择 Peak、True Peak + RMS、VU、Loudness 或 Mixer。VU 模式下提供取样位置和参考电平设置 |
 | output.vuReference | linearSlider | 可选 | 0.13.0 起，三档 VU 参考拨杆；`linearVertical` 呈现，最小 36 × 100，建议 36 × 140；支持点击、拖动、键盘与辅助功能调整 |
 | output.reset | textButton | 可选 | 仪表模式下开始新测量；Mixer 模式下重置所有声道增益、静音和独奏；Settings 校准卡片内停止测试并重置校准；0.4.0 起，校准行为自 0.9.0 起 |
 
