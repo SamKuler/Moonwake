@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace
 {
@@ -101,10 +102,12 @@ void drawPath (juce::Graphics& g, const View& view, const Style& style, const Sp
     path.startNewSubPath (point (0));
     for (int i = 1; i <= steps; ++i)
         path.lineTo (point (s.period * static_cast<double> (i) / steps));
-    g.setColour (style.well.withAlpha (.75f));
-    g.strokePath (path, juce::PathStrokeType (4, juce::PathStrokeType::curved));
-    g.setColour (style.hold.withAlpha (.59f));
-    g.strokePath (path, juce::PathStrokeType (1.6f, juce::PathStrokeType::curved));
+    const auto& overlay = style.overlay;
+    const auto pathColour = overlay.path.value_or (style.hold);
+    g.setColour (style.well.withMultipliedAlpha (.75f * pathColour.getFloatAlpha()));
+    g.strokePath (path, juce::PathStrokeType (overlay.pathWidth + 2.4f, juce::PathStrokeType::curved));
+    g.setColour (pathColour.withMultipliedAlpha (.59f));
+    g.strokePath (path, juce::PathStrokeType (overlay.pathWidth, juce::PathStrokeType::curved));
 
     // Sample the playback clock so pauses and seeks move the trail with the sound.
     loop = s;
@@ -115,18 +118,19 @@ void drawPath (juce::Graphics& g, const View& view, const Style& style, const Sp
         if (custom && s.pathEntry >= 0 && seconds >= s.pathEntry && time < s.pathEntry) break;
         const auto previous = point (time);
         const float weight = 1.f - static_cast<float> (i) / 24;
-        g.setColour (style.hold.interpolatedWith (style.ink, weight).withAlpha (weight));
-        g.drawLine ({ previous, end }, 1.6f + 2.6f * weight);
+        g.setColour (pathColour.interpolatedWith (style.ink, weight).withAlpha (weight * pathColour.getFloatAlpha()));
+        g.drawLine ({ previous, end }, overlay.pathWidth + 2.6f * weight);
         end = previous;
     }
     if (custom)
         for (int i = 0; i < s.pathSize; ++i)
         {
-            const auto node = dot (project (s.path[static_cast<size_t> (i)]), 8);
-            g.setColour (i == 0 ? style.hold : style.well);
-            g.fillEllipse (node);
-            g.setColour (i == 0 ? style.ink : style.hold);
-            g.drawEllipse (node, 1.4f);
+            const auto node = dot (project (s.path[static_cast<size_t> (i)]), overlay.knotDiameter);
+            const auto knot = overlay.knot.value_or (style.hold);
+            g.setColour (i == 0 ? knot : style.well);
+            style.fillMarker (g, node);
+            g.setColour (i == 0 ? style.ink : knot);
+            style.outlineMarker (g, node, 1.4f);
         }
 }
 
@@ -148,19 +152,19 @@ void drawPair (juce::Graphics& g, const View& view, const Style& style, const Se
     g.setFont (style.font);
     for (size_t i : { 0u, 1u })
     {
-        const auto colour = i == 0 ? style.height : style.bed;
-        g.setColour (colour.withAlpha (.80f));
+        const auto colour = i == 0 ? style.overlay.left.value_or (style.height) : style.overlay.right.value_or (style.bed);
+        g.setColour (colour.withMultipliedAlpha (.80f));
         g.strokePath (arcs[i], juce::PathStrokeType (1.6f, juce::PathStrokeType::curved));
         g.drawLine ({ sources[i], labels[i] });
         g.setColour (style.well);
-        g.fillEllipse (dot (sources[i], 11));
+        style.fillMarker (g, dot (sources[i], 11));
         g.setColour (colour);
-        g.fillEllipse (dot (sources[i], 8));
+        style.fillMarker (g, dot (sources[i], 8));
         const auto badge = dot (labels[i], 19);
         g.setColour (style.well.interpolatedWith (colour, .12f));
-        g.fillEllipse (badge);
+        style.fillMarker (g, badge);
         g.setColour (colour);
-        g.drawEllipse (badge, 1.5f);
+        style.outlineMarker (g, badge, 1.5f);
         g.drawText (i == 0 ? "L" : "R", badge, juce::Justification::centred);
     }
 }
@@ -200,11 +204,11 @@ void SpatialSourceOverlay::drawField (juce::Graphics& g, const View& view, const
     };
     std::array<Marker, maximumOutputChannels> markers;
     int count = 0, hovered = -1;
-    float nearest = 14;
+    float nearest = std::numeric_limits<float>::max();
     visitField (view, s, seconds, layout, before, [&] (int index, auto type, Spatial::Position world, Point point)
     {
         markers[static_cast<size_t> (count++)] = { point, world, type, index };
-        if (cursor && cursor->getDistanceFrom (point) < nearest)
+        if (cursor && view.hitsMarker (*cursor, point, 14) && cursor->getDistanceFrom (point) < nearest)
         {
             hovered = index;
             nearest = cursor->getDistanceFrom (point);
@@ -216,7 +220,7 @@ void SpatialSourceOverlay::drawField (juce::Graphics& g, const View& view, const
         if (m.index != selected) continue;
         auto anchor = inRoom (m.world);
         anchor.y = origin.y;
-        g.setColour (style.hold.withAlpha (.6f));
+        g.setColour (style.overlay.active.value_or (style.hold).withMultipliedAlpha (.6f));
         g.drawLine ({ view.project (origin), view.project (anchor) });
         g.drawLine ({ view.project (anchor), m.point });
     }
@@ -227,7 +231,7 @@ void SpatialSourceOverlay::drawField (juce::Graphics& g, const View& view, const
             const bool active = m.index == selected;
             const bool hot = m.index == hovered;
             if ((hot ? 2 : active ? 1 : 0) != layer) continue;
-            const auto colour = active ? style.hold : style.height;
+            const auto colour = active ? style.overlay.active.value_or (style.hold) : style.overlay.source.value_or (style.height);
             const bool tight = count > 7 || std::ranges::any_of (visible, [&] (const auto& other)
             {
                 return m.index != other.index && m.point.getDistanceFrom (other.point) < 28;
@@ -235,17 +239,18 @@ void SpatialSourceOverlay::drawField (juce::Graphics& g, const View& view, const
             if (tight && ! active && ! hot)
             {
                 g.setColour (style.well);
-                g.fillEllipse (dot (m.point, 11));
+                style.fillMarker (g, dot (m.point, 11));
                 g.setColour (colour);
-                g.fillEllipse (dot (m.point, 8));
+                style.fillMarker (g, dot (m.point, 8));
                 continue;
             }
             const auto label = juce::AudioChannelSet::getAbbreviatedChannelTypeName (m.type);
             const auto area = dot (m.point, 21).expanded (static_cast<float> (label.length() - 1) * 3.f, 0);
             g.setColour (style.well.interpolatedWith (colour, .12f));
-            g.fillRoundedRectangle (area, 10.5f);
+            const auto radius = 10.5f * style.markerRoundness;
+            g.fillRoundedRectangle (area, radius);
             g.setColour (colour);
-            g.drawRoundedRectangle (area, 10.5f, active ? 2.f : 1.2f);
+            g.drawRoundedRectangle (area, radius, active ? style.overlay.activeWidth : 1.2f);
             g.drawText (label, area, juce::Justification::centred);
         }
 }
@@ -254,10 +259,11 @@ int SpatialSourceOverlay::grabChannel (Point cursor, const View& view, const Set
                                        OutputLayout layout, bool before)
 {
     if (! view.containsOverlayPoint (cursor)) return -1;
-    float closest = 14;
+    float closest = std::numeric_limits<float>::max();
     int channel = -1;
     visitField (view, s, seconds, layout, before, [&] (int index, auto, Spatial::Position world, Point point)
     {
+        if (! view.hitsMarker (cursor, point, 14)) return;
         const auto distance = cursor.getDistanceFrom (point);
         if (distance >= closest) return;
         closest = distance;
@@ -279,24 +285,26 @@ void ListenerOverlay::draw (juce::Graphics& g, const View& view, const Style& st
     view.clipOverlay (g);
     const auto head = view.project (view.reference());
     const auto tip = view.bearing (s.yaw, arrowRadius);
-    const auto accent = style.bed.interpolatedWith (style.ink, .35f);
+    const auto& overlay = style.overlay;
+    const auto accent = overlay.direction.value_or (style.bed.interpolatedWith (style.ink, .35f));
 
     juce::Path wedge;
     wedge.startNewSubPath (head);
     for (int i = -24; i <= 24; i += 4)
         wedge.lineTo (view.bearing (s.yaw + static_cast<float> (i), SpatialRoom::compassRadius));
     wedge.closeSubPath();
-    g.setColour (accent.withAlpha (.17f));
+    g.setColour (overlay.cone.value_or (accent.withMultipliedAlpha (.17f)));
     g.fillPath (wedge);
     const juce::Line<float> arrow (head, tip);
-    if (arrow.getLength() > 17.f)
+    const auto inset = .5f * overlay.listenerDiameter + 1;
+    if (arrow.getLength() > inset)
     {
-        const auto shaft = arrow.withShortenedStart (17);
+        const auto shaft = arrow.withShortenedStart (inset);
         const auto size = std::min (1.f, shaft.getLength() / 14.f);
         g.setColour (style.well);
-        g.drawArrow (shaft, 4 * size, 15 * size, 14 * size);
+        g.drawArrow (shaft, (overlay.directionWidth + 2) * size, 15 * size, 14 * size);
         g.setColour (accent);
-        g.drawArrow (shaft, 2 * size, 11 * size, 11 * size);
+        g.drawArrow (shaft, overlay.directionWidth * size, 11 * size, 11 * size);
     }
 
     // Trace elevation separately so a vertical look retains its horizontal bearing.
@@ -304,7 +312,7 @@ void ListenerOverlay::draw (juce::Graphics& g, const View& view, const Style& st
     const auto gaze = view.project ({ v.x, view.reference().y + v.y, v.z });
     if (gaze.getDistanceFrom (tip) > 5)
     {
-        g.setColour (style.height);
+        g.setColour (overlay.elevation.value_or (style.height));
         g.drawLine ({ tip, gaze }, 1.4f);
         g.fillEllipse (dot (gaze, 6));
     }
@@ -355,7 +363,7 @@ void SpatialSourceOverlay::draw (juce::Graphics& g, const View& view, const Styl
     const auto world = inRoom (p);
     const auto centre = view.project (world);
     const auto foot = view.project ({ world.x, origin.y, world.z });
-    g.setColour (style.hold.withAlpha (.45f));
+    g.setColour (style.grid.projection.value_or (style.overlay.source.value_or (style.hold).withMultipliedAlpha (.45f)));
     g.drawLine ({ view.project (origin), foot });
     if (foot.getDistanceFrom (centre) > 10)
     {
@@ -367,12 +375,13 @@ void SpatialSourceOverlay::draw (juce::Graphics& g, const View& view, const Styl
     if (s.mode == Spatial::Mode::pair)
         drawPair (g, view, style, s, p, centre);
 
-    const auto accent = drawing ? style.ink : style.hold;
+    const auto accent = drawing ? style.overlay.editing.value_or (style.ink) : style.overlay.source.value_or (style.hold);
+    const auto diameter = style.overlay.sourceDiameter;
     g.setColour (style.well);
-    g.fillEllipse (dot (centre, 21));
+    style.fillMarker (g, dot (centre, diameter + 1));
     g.setColour (accent);
-    g.drawEllipse (dot (centre, 20), 1.8f);
-    g.fillEllipse (dot (centre, 12));
+    style.outlineMarker (g, dot (centre, diameter), 1.8f);
+    style.fillMarker (g, dot (centre, diameter * .6f));
 }
 
 bool SpatialSourceOverlay::mouseDown (Point cursor, const juce::ModifierKeys&, const View& view,
@@ -395,14 +404,14 @@ bool SpatialSourceOverlay::mouseDown (Point cursor, const juce::ModifierKeys&, c
     const auto current = Spatial::at (track, seconds);
     const auto centre = view.project (inRoom (current));
     start = current;
-    if (Spatial::movable (s.mode) && cursor.getDistanceFrom (centre) < 14) grabbed = Handle::centre;
+    if (Spatial::movable (s.mode) && view.hitsMarker (cursor, centre, 14)) grabbed = Handle::centre;
     if (s.mode == Spatial::Mode::pair)
     {
         const auto [pair, labels] = stereo (view, s, current, centre);
         startWidth = s.width;
         for (size_t i : { 0u, 1u })
-            if (cursor.getDistanceFrom (labels[i]) < 12
-                || (cursor.getDistanceFrom (centre) > 11 && cursor.getDistanceFrom (pair[i]) < 9))
+            if (view.hitsMarker (cursor, labels[i], 12)
+                || (! view.hitsMarker (cursor, centre, 11) && view.hitsMarker (cursor, pair[i], 9)))
             {
                 grabbed = i == 0 ? Handle::left : Handle::right;
                 return true;
@@ -412,12 +421,14 @@ bool SpatialSourceOverlay::mouseDown (Point cursor, const juce::ModifierKeys&, c
     if (track.motion == Spatial::Motion::custom)
     {
         const Spatial::FieldTransform field (s, seconds);
-        float nearest = 8;
+        float nearest = std::numeric_limits<float>::max();
         for (int i = 0; i < track.pathSize; ++i)
         {
             const auto index = static_cast<size_t> (i);
             const auto world = selected.channel >= 0 ? field.project (track.path[index]) : track.path[index];
-            const auto distance = cursor.getDistanceFrom (view.project (inRoom (world)));
+            const auto node = view.project (inRoom (world));
+            if (! view.hitsMarker (cursor, node, 8)) continue;
+            const auto distance = cursor.getDistanceFrom (node);
             if (distance >= nearest) continue;
             nearest = distance;
             grabbed = Handle::knot;

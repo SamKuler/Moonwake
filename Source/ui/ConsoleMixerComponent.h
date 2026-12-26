@@ -66,7 +66,7 @@ class ConsoleMixerComponent final : public juce::Component, private juce::Scroll
     std::function<void (const ConsoleChannelId&, int slotId)> onOpenInsert;
     std::function<void (const ConsoleChannelId&, int slotId)> onFloatInsert;
     std::function<bool (const ConsoleChannelId&, int slotId)> isEditingInsert;
-    std::function<void (const ConsoleChannelId&, int replaceSlot)> onAddInsert;
+    std::function<void (const ConsoleChannelId&, int replaceSlot, juce::Component& anchor)> onChooseInsert;
     std::function<void (const juce::String&)> onError;
     std::function<void ()> onChanged;
 

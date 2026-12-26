@@ -5,6 +5,8 @@
 #include "ConsolePalette.h"
 #include "skin/PlayerComponentCatalog.h"
 #include "EqControls.h"
+#include "InteractiveEqDisplay.h"
+#include "SkinFader.h"
 #include "JuceSkinAdapter.h"
 #include <cmath>
 
@@ -28,77 +30,6 @@ int meterY(juce::Rectangle<int> travel, int db)
     const auto position = ConsoleStripComponent::meterRange().convertTo0to1(db);
     return travel.getBottom() - juce::roundToInt(travel.getHeight() * position);
 }
-
-class StripInsertButton final : public juce::TextButton
-{
-  public:
-    std::function<void()> activate, options, floatEditor, bypass;
-    std::function<void(bool)> drag;
-    bool custom = false;
-    void paintButton(juce::Graphics& g, bool over, bool down) override
-    {
-        if (!custom) return juce::TextButton::paintButton(g, over, down);
-    }
-    void buttonStateChanged() override
-    {
-        juce::TextButton::buttonStateChanged();
-        if (custom && getParentComponent()) getParentComponent()->repaint();
-    }
-    bool keyPressed(const juce::KeyPress& key) override
-    {
-        if (custom && bypass && !key.getModifiers().isAnyModifierKeyDown() &&
-            (key.getTextCharacter() == 'b' || key.getTextCharacter() == 'B'))
-        {
-            bypass();
-            return true;
-        }
-        if (custom && options && key.getKeyCode() == juce::KeyPress::F10Key && key.getModifiers().isShiftDown())
-        {
-            options();
-            return true;
-        }
-        return juce::TextButton::keyPressed(key);
-    }
-    void mouseDown(const juce::MouseEvent& event) override
-    {
-        dragged = false;
-        if (event.mods.isPopupMenu() && options)
-        {
-            dragged = true;
-            return options();
-        }
-        if (floatEditor && event.getNumberOfClicks() > 1)
-        {
-            dragged = true;
-            return floatEditor();
-        }
-        juce::TextButton::mouseDown(event);
-    }
-    void mouseDrag(const juce::MouseEvent& event) override
-    {
-        if (!dragged && event.getDistanceFromDragStart() > 5 && drag)
-        {
-            dragged = true;
-            drag(event.mods.isAltDown());
-        }
-        juce::TextButton::mouseDrag(event);
-    }
-    void mouseUp(const juce::MouseEvent& event) override
-    {
-        if (!std::exchange(dragged, false))
-            juce::TextButton::mouseUp(event);
-        else
-            setState(juce::Button::buttonNormal);
-    }
-    void clicked(const juce::ModifierKeys& mods) override
-    {
-        if (floatEditor && mods.isAltDown()) return floatEditor();
-        if (activate) activate();
-    }
-
-  private:
-    bool dragged = false;
-};
 
 class RoutePanControl final : public juce::PopupMenu::CustomComponent
 {
@@ -134,48 +65,97 @@ juce::PopupMenu::Options popupAt(juce::Component& targetComponent)
 }
 } // namespace
 
-class ConsoleStripComponent::Name final : public juce::Label
+ConsoleStripComponent::StripLabel::StripLabel(ConsoleStripComponent& ownerStrip, const char* slotName,
+                                               const char* partName, const juce::String& key)
+    : strip(ownerStrip), slot(slotName), part(partName), instance(key)
+{
+    setJustificationType(juce::Justification::centred);
+    setRepaintsOnMouseActivity(true);
+}
+
+juce::TextEditor* ConsoleStripComponent::StripLabel::createEditorComponent()
+{
+    if (!dynamic_cast<JuceSkinAdapter*>(&getLookAndFeel())) return juce::Label::createEditorComponent();
+    // The label draws the slot once. JUCE draws the editable glyphs, selection and caret in its child viewport.
+    struct Editor final : juce::TextEditor
+    {
+        void paint(juce::Graphics&) override {}
+    };
+    auto* editor = new Editor();
+    editor->setName(getName());
+    return editor;
+}
+
+void ConsoleStripComponent::StripLabel::editorShown(juce::TextEditor* editor)
+{
+    if (auto* skin = dynamic_cast<JuceSkinAdapter*>(&getLookAndFeel()))
+        skin->configureTextEditor(*editor);
+    juce::Label::editorShown(editor);
+}
+
+void ConsoleStripComponent::StripLabel::paint(juce::Graphics& g)
+{
+    auto* skin = dynamic_cast<JuceSkinAdapter*>(&getLookAndFeel());
+    if (!skin) return juce::Label::paint(g);
+    SkinRenderContext ctx;
+    strip.setSlotContext(ctx, *this, part, isBeingEdited());
+    const bool selected = std::string_view(part) == "name" && strip.owner.controller.getConsoleState().selectedChannelId == strip.id;
+    ctx.state = JuceSkinAdapter::stateFor(*this, isMouseOver(true), isMouseButtonDown(), selected);
+    ctx.textAlignment = this == &strip.pre && !strip.owner.rowLabels.isEmpty() ? "left" : "center";
+    ctx.primaryText = getText();
+    if (auto* editor = getCurrentTextEditor())
+    {
+        if (const auto style = skin->slotTextStyleFor(strip.owner, target, slot, ctx))
+        {
+            if (editor->getFont() != style->font) editor->applyFontToAllText(style->font, true);
+            if (editor->findColour(juce::TextEditor::textColourId) != style->colour)
+                editor->applyColourToAllText(style->colour, true);
+            const auto frame = style->bounds.getSmallestIntegerContainer().getIntersection(editor->getLocalBounds());
+            const juce::BorderSize<int> border(frame.getY(), frame.getX(), editor->getHeight() - frame.getBottom(),
+                                               editor->getWidth() - frame.getRight());
+            if (editor->getBorder() != border) editor->setBorder(border);
+            editor->setJustification(style->alignment);
+        }
+        ctx.primaryText.clear();
+    }
+    strip.drawLabelSlot(g, *skin, slot, std::move(ctx), strip.id + ":" + part + instance, isBeingEdited());
+}
+
+void ConsoleStripComponent::drawLabelSlot(juce::Graphics& g, JuceSkinAdapter& skin, const char* slot,
+                                          SkinRenderContext ctx, const juce::String& key, bool editing) const
+{
+    const bool focused = ctx.state.focused;
+    const auto bounds = ctx.bounds;
+    skin.drawCustomSlot(g, owner, target, slot, SkinRenderTarget::label, std::move(ctx), key);
+    if ((!focused && !editing)
+        || (focused && skin.slotUsesContext(owner, target, slot, SkinRenderTarget::label, "state.focused"))
+        || (editing && skin.slotUsesContext(owner, target, slot, SkinRenderTarget::label, "strip.editing")))
+        return;
+    const auto radius = skin.metricTokenFor(owner, target, "metrics.radius", 3.f);
+    g.setColour(skin.colourTokenFor(owner, target, "colors.focus", findColour(juce::Label::textColourId)));
+    g.drawRoundedRectangle(bounds.reduced(1.25f), radius, 1.5f);
+}
+
+class ConsoleStripComponent::Name final : public StripLabel
 {
   public:
-    explicit Name(ConsoleStripComponent& strip) : owner(strip)
-    {
-    }
-    void paint(juce::Graphics& g) override
-    {
-        if (owner.owner.rowLabels.isEmpty() || isBeingEdited()) return juce::Label::paint(g);
-        const ConsolePalette p(*this);
-        const bool selected = owner.owner.controller.getConsoleState().selectedChannelId == owner.id;
-        g.setColour(selected ? p.onAccent : p.ink);
-        g.setFont(owner.stripFont("fonts.workspaceSemibold", "metrics.textControl"));
-        g.drawText(getText(), getLocalBounds().reduced(2, 0), juce::Justification::centred, true);
-    }
+    explicit Name(ConsoleStripComponent& ownerStrip) : StripLabel(ownerStrip, "strip.name", "name") {}
     void mouseDown(const juce::MouseEvent& e) override
     {
         if (e.mods.isPopupMenu())
-            owner.channelMenu();
+            strip.channelMenu();
         else
         {
-            owner.select();
+            strip.select();
             juce::Label::mouseDown(e);
         }
     }
-
-  private:
-    ConsoleStripComponent& owner;
 };
 
-juce::Font ConsoleStripComponent::stripFont(const char* family, const char* size) const
+ConsoleStripComponent::Field::Field(ConsoleStripComponent& ownerStrip, const char* partName, const juce::String& key)
+    : StripLabel(ownerStrip, "strip.gain", partName, key)
 {
-    if (auto* skin = dynamic_cast<JuceSkinAdapter*>(&owner.getLookAndFeel()))
-        return skin->fontForTokens(owner, target, family, size, name->getFont());
-    return name->getFont();
-}
-
-ConsoleStripComponent::Field::Field(ConsoleStripComponent& ownerStrip) : strip(ownerStrip)
-{
-    setJustificationType(juce::Justification::centred);
     setViewportIgnoreDragFlag(true);
-    setRepaintsOnMouseActivity(true);
 }
 
 void ConsoleStripComponent::Field::mouseDown(const juce::MouseEvent& e)
@@ -200,70 +180,28 @@ void ConsoleStripComponent::Field::mouseUp(const juce::MouseEvent& e)
     if (click && e.getNumberOfClicks() == 1) click();
 }
 
-void ConsoleStripComponent::Field::paint(juce::Graphics& g)
-{
-    if (strip.owner.rowLabels.isEmpty() || isBeingEdited()) return juce::Label::paint(g);
-    const ConsolePalette p(*this);
-    const bool trim = this == &strip.pre;
-    const bool gainReadout = this == &strip.gain;
-    const bool focus = JuceSkinAdapter::hasVisibleKeyboardFocus(*this);
-    if (gainReadout || focus || isMouseOverOrDragging())
-    {
-        g.setColour(focus || isMouseOverOrDragging() ? p.lift2 : p.well);
-        g.fillRoundedRectangle(getLocalBounds().toFloat(), 4);
-    }
-    const bool tinted = trim && getText() == "0.0";
-    g.setColour(tinted || !isEnabled() ? p.ink2 : p.ink);
-    g.setFont(strip.stripFont(gainReadout || (trim && !tinted) ? "fonts.workspaceSemibold" : "fonts.workspaceControl",
-                         getWidth() < 32 ? "metrics.textCaption" : "metrics.textSecondary"));
-    g.drawFittedText(getText(), getLocalBounds().reduced(1, 0),
-                     trim ? juce::Justification::centredLeft : juce::Justification::centred, 1);
-}
-
 void ConsoleStripComponent::Action::paintButton(juce::Graphics& g, bool over, bool down)
 {
-    if (strip.owner.rowLabels.isEmpty()) return juce::TextButton::paintButton(g, over, down);
-    const ConsolePalette p(*this);
-    const bool focus = JuceSkinAdapter::hasVisibleKeyboardFocus(*this);
-    const bool hovered = over || focus;
-    const bool on = getToggleState();
-    const bool flag = this == &strip.dim || this == &strip.mono;
-    const bool head = this == &strip.rackActions || this == &strip.reference;
+    auto* skin = dynamic_cast<JuceSkinAdapter*>(&getLookAndFeel());
+    if (!skin) return juce::TextButton::paintButton(g, over, down);
+    const bool overview = !strip.owner.rowLabels.isEmpty();
     const bool add = this == &strip.addEffect;
-    const bool empty = add && strip.inserts.empty() && !strip.owner.insertTiles;
-    const bool selected = strip.owner.controller.getConsoleState().selectedChannelId == strip.id;
-    if ((head || this == &strip.addSend) && !hovered && !strip.isMouseOver(true)) return;
-    const auto bounds = getLocalBounds().toFloat();
-    if (flag || hovered || on)
-    {
-        g.setColour(on ? p.warn : down ? p.tick : hovered ? p.lift2 : p.lift);
-        g.fillRoundedRectangle(bounds, 4);
-    }
-    if (empty || focus)
-    {
-        g.setColour(focus ? p.accentInk : p.hair);
-        g.drawRoundedRectangle(bounds.reduced(0.5f), 4, 1);
-    }
-    g.setColour(on ? p.onFlag : head && selected && !hovered ? p.onAccent : hovered ? p.ink :
-                add || this == &strip.phase ? p.ink3 : p.ink2);
-    g.setFont(strip.stripFont(flag ? "fonts.workspaceSemibold" : "fonts.workspaceControl",
-                         getWidth() < 40 ? "metrics.textCaption" : "metrics.textSecondary"));
+    SkinRenderContext ctx;
+    strip.setSlotContext(ctx, *this, part);
+    ctx.state = JuceSkinAdapter::stateFor(*this, over, down, getToggleState());
+    ctx.primaryText = getButtonText();
+    ctx.textAlignment = "center";
     if (add)
     {
-        const auto text = getButtonText();
-        const float midX = bounds.getCentreX() - (text.isEmpty() ? 0.0f :
-            4 + juce::GlyphArrangement::getStringWidth(g.getCurrentFont(), text) * .5f);
-        const float midY = bounds.getCentreY();
-        g.drawLine(midX - 4, midY, midX + 4, midY, 1.3f);
-        g.drawLine(midX, midY - 4, midX, midY + 4, 1.3f);
-        if (text.isNotEmpty())
-            g.drawText(text, bounds.withLeft(midX + 8), juce::Justification::centredLeft);
-        return;
+        ctx.iconName = "add";
+        ctx.iconPathData = PlayerComponentCatalog::fallbackIconPathData(ctx.iconName);
+        ctx.iconPath = PlayerComponentCatalog::fallbackIconPath(ctx.iconName);
+        ctx.primaryText = ctx.primaryText.isEmpty() ? "+" : "+ " + ctx.primaryText;
     }
     if (this == &strip.route && strip.id == "master")
-        g.drawText(juce::String::fromUTF8("→ ") + strip.owner.outputDestination, getLocalBounds().reduced(3, 0), juce::Justification::centred);
-    else
-        g.drawFittedText(getButtonText(), getLocalBounds().reduced(1, 0), juce::Justification::centred, 1);
+        ctx.primaryText = juce::String::fromUTF8("→ ") + strip.owner.outputDestination;
+    skin->drawCustomSlot(g, strip.owner, target, add && !overview ? "strip.action" : slot,
+                         SkinRenderTarget::textButton, std::move(ctx), strip.id + ":" + part + instance);
 }
 
 class ConsoleStripComponent::Fader final : public juce::Slider
@@ -281,8 +219,10 @@ class ConsoleStripComponent::Fader final : public juce::Slider
     }
     void mouseDown(const juce::MouseEvent& e) override
     {
+        if (!isEnabled()) return;
+        gesture.begin();
         strip.select();
-        grabKeyboardFocus();
+        if (isShowing()) grabKeyboardFocus();
         fine = e.mods.isShiftDown();
         initial = getValue();
         const double thumbY = getHeight() - 17 - valueToProportionOfLength(initial) * travel();
@@ -296,6 +236,8 @@ class ConsoleStripComponent::Fader final : public juce::Slider
     }
     void mouseDrag(const juce::MouseEvent& e) override
     {
+        if (!isEnabled()) return;
+        gesture.drag(e);
         if (fine)
             setValue(initial - std::round(e.getDistanceFromDragStartY() / 3.0) * 0.1, juce::sendNotificationSync);
         else
@@ -305,7 +247,13 @@ class ConsoleStripComponent::Fader final : public juce::Slider
     }
     void mouseUp(const juce::MouseEvent&) override
     {
+        gesture.end();
         fine = false;
+    }
+    void enablementChanged() override
+    {
+        if (!isEnabled()) gesture.end();
+        juce::Slider::enablementChanged();
     }
     void paint(juce::Graphics& g) override
     {
@@ -316,25 +264,24 @@ class ConsoleStripComponent::Fader final : public juce::Slider
                 const ConsolePalette palette(*this);
                 const auto track = getLocalBounds().reduced(0, 17);
                 const int axis = track.getCentreX();
+                const ConsoleLayout::StripMetrics metrics(strip.owner);
+                const int thickness = metrics.pixels("faderTickWidth", 1, 0, 3);
+                const auto unity = strip.owner.ink("colors.console.faderUnity", palette.ink2);
+                const auto majorTick = strip.owner.ink("colors.console.faderMajor", palette.tick);
+                const auto minorTick = strip.owner.ink("colors.console.faderMinor", palette.grid);
                 const auto tick = [&](int db, bool major)
                 {
                     const int end = juce::jmin(axis, db == 0 ? 16 : major ? 14 : 11);
                     const int y = meterY(track, db);
-                    g.setColour(db == 0 ? palette.ink2 : major ? palette.tick : palette.grid);
-                    g.fillRect(axis - end, y, end - 6, 1);
+                    g.setColour(db == 0 ? unity : major ? majorTick : minorTick);
+                    g.fillRect(axis - end, y - thickness / 2, end - 6, thickness);
                 };
                 for (int db : labelledTicks) tick(db, true);
                 for (int db : {3, -3, -9, -18, -30, -48}) tick(db, false);
             }
-            SkinRenderContext ctx;
-            ctx.bounds = ctx.contentBounds = getLocalBounds().toFloat();
-            ctx.normalisedValue = valueToProportionOfLength(getValue());
-            ctx.minimum = -60;
-            ctx.maximum = 6;
-            ctx.state.enabled = isEnabled();
-            ctx.state.focused = JuceSkinAdapter::hasVisibleKeyboardFocus(*this);
-            ctx.state.hover = isMouseOver();
-            ctx.state.pressed = isMouseButtonDown();
+            auto ctx = gesture.context();
+            strip.setSlotContext(ctx, *this, "fader");
+            ctx.displayValue = dbText(static_cast<float>(getValue())) + " dB";
             skin->drawCustomSlot(g, strip.owner, target, "strip.fader", SkinRenderTarget::linearSlider, ctx,
                                  strip.id);
         }
@@ -348,6 +295,7 @@ class ConsoleStripComponent::Fader final : public juce::Slider
     }
     double initial = 0;
     bool fine = false;
+    SkinFaderGesture gesture{*this};
 };
 
 class ConsoleStripComponent::PeakReadout final : public juce::Button
@@ -358,31 +306,14 @@ class ConsoleStripComponent::PeakReadout final : public juce::Button
     }
     void paintButton(juce::Graphics& g, bool over, bool down) override
     {
-        if (!strip.owner.rowLabels.isEmpty())
-        {
-            const ConsolePalette p(*this);
-            const bool focused = JuceSkinAdapter::hasVisibleKeyboardFocus(*this);
-            if (strip.meter.clipped || focused || over || down)
-            {
-                g.setColour(strip.meter.clipped ? p.clip : p.lift2);
-                g.fillRoundedRectangle(getLocalBounds().toFloat(), 4);
-            }
-            g.setColour(strip.meter.clipped ? p.onFlag : over || focused ? p.ink : p.ink3);
-            g.setFont(strip.stripFont(strip.meter.clipped ? "fonts.workspaceSemibold" : "fonts.workspaceControl",
-                                      getWidth() < 32 ? "metrics.textCaption" : "metrics.textSecondary"));
-            g.drawFittedText(getButtonText(), getLocalBounds(), juce::Justification::centred, 1);
-            return;
-        }
         if (auto* skin = dynamic_cast<JuceSkinAdapter*>(&getLookAndFeel()))
         {
             SkinRenderContext ctx;
-            ctx.bounds = ctx.contentBounds = getLocalBounds().toFloat();
+            strip.setSlotContext(ctx, *this, "peak");
             ctx.primaryText = getButtonText();
-            ctx.state.hover = over;
-            ctx.state.pressed = down;
-            ctx.state.selected = strip.meter.clipped;
-            ctx.state.focused = JuceSkinAdapter::hasVisibleKeyboardFocus(*this);
-            skin->drawCustomSlot(g, strip.owner, target, "strip.peak", SkinRenderTarget::label, ctx, strip.id);
+            ctx.textAlignment = "center";
+            ctx.state = JuceSkinAdapter::stateFor(*this, over, down, strip.meter.clipped);
+            strip.drawLabelSlot(g, *skin, "strip.peak", std::move(ctx), strip.id);
         }
     }
 
@@ -410,7 +341,9 @@ class ConsoleStripComponent::Thumbnail final : public juce::Button
     }
     void paintButton(juce::Graphics& g, bool over, bool down) override
     {
-        auto bounds = getLocalBounds().toFloat().reduced(1.0f, 1.5f);
+        const EqPlotStyle plot(strip.owner, target);
+        const auto inset = plot.metric("thumbnailInset", 1.f);
+        auto bounds = getLocalBounds().toFloat().reduced(inset, inset * 1.5f);
         auto ink = findColour(juce::Label::textColourId);
         if (auto* adapter = dynamic_cast<const JuceSkinAdapter*>(&getLookAndFeel()))
             if (const auto style = adapter->slotTextStyleFor(strip.owner, target, "strip.name", {}))
@@ -419,37 +352,27 @@ class ConsoleStripComponent::Thumbnail final : public juce::Button
         const bool isDark = ink.getPerceivedBrightness() > 0.5f;
         const ConsolePalette p(*this);
         const bool overview = !strip.owner.rowLabels.isEmpty();
-        const auto wellFill = overview ? p.sink : strip.owner.ink(isDark ? "colors.studio.strip.display" : "colors.listening.strip.display",
-                                              isDark ? juce::Colour(0xff1d1e21) : juce::Colour(0xffe5e4df));
+        const auto wellFill = plot.colour("thumbnail", overview ? p.sink : strip.owner.ink(isDark ? "colors.studio.strip.display" : "colors.listening.strip.display",
+                                              isDark ? juce::Colour(0xff1d1e21) : juce::Colour(0xffe5e4df)));
         const bool highlight = over || JuceSkinAdapter::hasVisibleKeyboardFocus(*this);
         g.setColour(highlight ? wellFill.interpolatedWith(ink, down ? 0.14f : 0.07f) : wellFill);
-        g.fillRoundedRectangle(bounds, 3.0f);
+        g.fillRoundedRectangle(bounds, plot.metric("thumbnailRadius", 3.f));
         if (!overview)
         {
-            g.setColour(ink.withMultipliedAlpha(0.085f));
+            g.setColour(plot.colour("grid", ink.withMultipliedAlpha(0.085f)));
+            const float gridWidth = plot.metric("gridWidth", 1.f);
             for (const float position : {0.233f, 0.566f, 0.9f})
-                g.drawVerticalLine(juce::roundToInt(bounds.getX() + position * bounds.getWidth()), bounds.getY(), bounds.getBottom());
+                plot.drawVerticalLine(g, bounds.getX() + position * bounds.getWidth(), bounds.getY(),
+                                      bounds.getBottom(), gridWidth);
         }
-        g.setColour(overview ? (bypassed || shaped ? p.tick : p.accentInk) : ink.withMultipliedAlpha(shaped ? 0.22f : 0.42f));
-        g.drawHorizontalLine(juce::roundToInt(bounds.getCentreY()), bounds.getX(), bounds.getRight());
+        g.setColour(plot.colour("axis", overview ? (bypassed || shaped ? p.tick : p.accentInk)
+                                                  : ink.withMultipliedAlpha(shaped ? 0.22f : 0.42f)));
+        plot.drawHorizontalLine(g, bounds.getCentreY(), bounds.getX(), bounds.getRight(), plot.metric("axisWidth", 1.f));
         if (!shaped) return;
         bounds.reduce(0.0f, 3.0f);
-        juce::Path curve;
-        bool first = true;
-        for (auto pt : response.points)
-        {
-            if (pt.frequencyHz > 20000)
-                break;
-            const float x =
-                bounds.getX() + bounds.getWidth() * static_cast<float>(std::log10(pt.frequencyHz / 20.0) / 3.0);
-            const float y = bounds.getCentreY() - bounds.getHeight() * juce::jlimit(-18.0f, 18.0f, pt.gainDb) / 36.0f;
-            if (first)
-                curve.startNewSubPath(x, y);
-            else
-                curve.lineTo(x, y);
-            first = false;
-        }
-        const auto accent = overview ? p.accentInk : strip.owner.ink(isDark ? "colors.console.focus" : "colors.console.eqLightPeak2", ink);
+        const auto curve = EqPlotStyle::responsePath(bounds, response);
+        const auto accent = plot.colour("trace", overview ? p.accentInk :
+                                        strip.owner.ink(isDark ? "colors.console.focus" : "colors.console.eqLightPeak2", ink));
         if (!bypassed && !curve.isEmpty())
         {
             auto fill = curve;
@@ -459,8 +382,9 @@ class ConsoleStripComponent::Thumbnail final : public juce::Button
             g.setColour(accent.withAlpha(0.18f));
             g.fillPath(fill);
         }
-        g.setColour(bypassed ? ink.withAlpha(0.26f) : accent);
-        g.strokePath(curve, juce::PathStrokeType(1.35f, juce::PathStrokeType::curved));
+        g.setColour(bypassed ? plot.colour("bypassTrace", ink.withAlpha(0.26f)) : accent);
+        g.strokePath(curve, juce::PathStrokeType(plot.metric(bypassed ? "bypassWidth" : "traceWidth", 1.35f),
+                                                juce::PathStrokeType::curved));
     }
 
   private:
@@ -469,28 +393,105 @@ class ConsoleStripComponent::Thumbnail final : public juce::Button
     bool bypassed = false, shaped = false;
 };
 
-class ConsoleStripComponent::SoloSwitch final : public juce::ToggleButton
+void ConsoleStripComponent::Switch::paintButton(juce::Graphics& g, bool over, bool down)
 {
-  public:
-    explicit SoloSwitch(ConsoleStripComponent& s) : juce::ToggleButton("S"), strip(s)
-    {
-    }
-    void clicked(const juce::ModifierKeys& mods) override
-    {
-        if (const auto* c = strip.state())
-        {
-            const bool safeClick = c->kind == ConsoleChannelKind::virtualBus && mods.isCommandDown();
-            strip.mix(c->faderDb, c->muted, safeClick ? c->solo : !c->solo, safeClick ? !c->soloSafe : c->soloSafe);
-        }
-    }
+    auto* skin = dynamic_cast<JuceSkinAdapter*>(&getLookAndFeel());
+    if (!skin) return juce::ToggleButton::paintButton(g, over, down);
+    SkinRenderContext ctx;
+    const bool muteButton = this == &strip.mute;
+    strip.setSlotContext(ctx, *this, muteButton ? "mute" : "solo");
+    ctx.primaryText = getButtonText();
+    ctx.textAlignment = "center";
+    ctx.state = JuceSkinAdapter::stateFor(*this, over, down, getToggleState());
+    skin->drawCustomSlot(g, strip.owner, target, muteButton ? "strip.mute" : "strip.solo",
+                         SkinRenderTarget::toggleButton, std::move(ctx), strip.id + (muteButton ? ":mute" : ":solo"));
+}
 
-  private:
-    ConsoleStripComponent& strip;
-};
+void ConsoleStripComponent::Switch::clicked(const juce::ModifierKeys& mods)
+{
+    if (const auto* c = strip.state())
+    {
+        if (this == &strip.mute)
+            return strip.mix(c->faderDb, !c->muted, c->solo, c->soloSafe);
+        const bool safeClick = c->kind == ConsoleChannelKind::virtualBus && mods.isCommandDown();
+        strip.mix(c->faderDb, c->muted, safeClick ? c->solo : !c->solo, safeClick ? !c->soloSafe : c->soloSafe);
+    }
+}
 
 class ConsoleStripComponent::InsertRow final : public juce::Component
 {
   public:
+    class Button final : public juce::TextButton
+    {
+      public:
+        std::function<void()> activate, options, floatEditor, bypass;
+        std::function<void(bool)> drag;
+        Button(InsertRow& row, const char* partName) : parent(row), part(partName) {}
+        void paintButton(juce::Graphics& g, bool over, bool down) override
+        {
+            if (auto* skin = dynamic_cast<JuceSkinAdapter*>(&getLookAndFeel()))
+                parent.paintControl(*skin, g, *this, part, over, down);
+            else
+                juce::TextButton::paintButton(g, over, down);
+        }
+        bool keyPressed(const juce::KeyPress& key) override
+        {
+            if (parent.overview() && bypass && !key.getModifiers().isAnyModifierKeyDown() &&
+                (key.getTextCharacter() == 'b' || key.getTextCharacter() == 'B'))
+            {
+                bypass();
+                return true;
+            }
+            if (parent.overview() && options && key.getKeyCode() == juce::KeyPress::F10Key && key.getModifiers().isShiftDown())
+            {
+                options();
+                return true;
+            }
+            return juce::TextButton::keyPressed(key);
+        }
+        void mouseDown(const juce::MouseEvent& event) override
+        {
+            dragged = false;
+            if (event.mods.isPopupMenu() && options)
+            {
+                dragged = true;
+                return options();
+            }
+            if (floatEditor && event.getNumberOfClicks() > 1)
+            {
+                dragged = true;
+                return floatEditor();
+            }
+            juce::TextButton::mouseDown(event);
+        }
+        void mouseDrag(const juce::MouseEvent& event) override
+        {
+            if (!dragged && event.getDistanceFromDragStart() > 5 && drag)
+            {
+                dragged = true;
+                drag(event.mods.isAltDown());
+            }
+            juce::TextButton::mouseDrag(event);
+        }
+        void mouseUp(const juce::MouseEvent& event) override
+        {
+            if (!std::exchange(dragged, false))
+                juce::TextButton::mouseUp(event);
+            else
+                setState(juce::Button::buttonNormal);
+        }
+        void clicked(const juce::ModifierKeys& mods) override
+        {
+            if (floatEditor && mods.isAltDown()) return floatEditor();
+            if (activate) activate();
+        }
+
+      private:
+        bool dragged = false;
+        InsertRow& parent;
+        const char* part;
+    };
+
     static constexpr int rowHeight = 22;
     InsertRow(ConsoleStripComponent& ownerStrip, int stableId) : strip(ownerStrip), slotId(stableId)
     {
@@ -563,7 +564,7 @@ class ConsoleStripComponent::InsertRow final : public juce::Component
                                        return;
                                    }
                                    if (item == 1)
-                                       s.addInsert(safe->slotId);
+                                       s.addInsert(*safe, safe->slotId);
                                    if (item == 2 && s.indexOf(safe->slotId) >= 0)
                                    {
                                        const auto removed =
@@ -586,6 +587,7 @@ class ConsoleStripComponent::InsertRow final : public juce::Component
     void update(const EffectSlotState& slot)
     {
         pluginIdentifier = slot.pluginIdentifier;
+        available = slot.available;
         open.setButtonText(slot.pluginName);
         juce::StringArray words;
         words.addTokens(slot.pluginName, " /-_", "");
@@ -596,7 +598,6 @@ class ConsoleStripComponent::InsertRow final : public juce::Component
         const auto status = slot.pluginName + (bypassed ? " (bypassed)" : "");
         open.setTitle(status);
         open.setEnabled(slot.available);
-        open.setAlpha(bypassed && slot.available ? 0.6f : 1.0f);
         open.setTooltip(slot.errorMessage.isNotEmpty() ? status + ": " + slot.errorMessage :
                         "Open " + status + ". Drag to move. Option-drag to copy.");
         EqControls::setPower(power, !bypassed);
@@ -605,85 +606,53 @@ class ConsoleStripComponent::InsertRow final : public juce::Component
         more.setTitle("Insert options for " + slot.pluginName);
         more.setTooltip("Options for " + slot.pluginName);
         repaint();
-        if (auto* skin = dynamic_cast<JuceSkinAdapter*>(&getLookAndFeel()))
-            for (auto* child : std::array<juce::Component*, 3>{&power, &open, &more})
-                skin->applySlotStyle(*child, strip.owner, target, "strip.insertSlot");
     }
-    void paint(juce::Graphics& g) override
+    void paintControl(JuceSkinAdapter& skin, juce::Graphics& g, const juce::TextButton& child,
+                      const char* part, bool over, bool down)
     {
-        const bool active = open.isEnabled() && !power.getToggleState() && !strip.owner.controller.areAllEffectsBypassed();
-        if (open.custom)
+        SkinRenderContext ctx;
+        const bool editing = strip.owner.isEditingInsert && strip.owner.isEditingInsert(strip.id, slotId);
+        strip.setSlotContext(ctx, child, part, editing, this);
+        ctx.state = JuceSkinAdapter::stateFor(child, over, down, child.getToggleState());
+        ctx.primaryText = &child == &open && tiled() ? monogram : child.getButtonText();
+        ctx.textAlignment = "center";
+        if (&child == &power)
         {
-            const ConsolePalette p(*this);
-            const bool tile = strip.owner.insertTiles;
-            const bool focused = JuceSkinAdapter::hasVisibleKeyboardFocus(open) ||
-                                 JuceSkinAdapter::hasVisibleKeyboardFocus(power) || JuceSkinAdapter::hasVisibleKeyboardFocus(more);
-            const bool hot = isMouseOver(true) || focused;
-            const auto colour = !open.isEnabled() ? p.warn : active ? p.plugin(pluginIdentifier) : p.ink3;
-            const auto bounds = getLocalBounds().toFloat();
-            const auto face = tile ? p.lift.interpolatedWith(colour, hot ? .38f : .24f)
-                                   : hot ? p.lift2 : p.dark ? p.lift : p.stripMaster;
-            if (active || hot)
-            {
-                g.setColour(face);
-                g.fillRoundedRectangle(bounds, 4);
-            }
-            const bool editing = strip.owner.isEditingInsert && strip.owner.isEditingInsert(strip.id, slotId);
-            if (!active || !p.dark || focused || editing)
-            {
-                g.setColour(focused ? p.accentInk : editing ? p.ink3 : tile && !active ? p.tick : p.hair);
-                g.drawRoundedRectangle(bounds.reduced(.5f), 4, 1);
-            }
-            if (tile)
-            {
-                g.setFont(strip.stripFont("fonts.workspaceSemibold", "metrics.textCaption"));
-                g.setColour(colour);
-                g.drawFittedText(monogram, getLocalBounds().reduced(1, 0), juce::Justification::centred, 1);
-                return;
-            }
-            const auto dot = power.getBounds().toFloat().withSizeKeepingCentre(6, 6);
-            g.setColour(colour);
-            if (power.isMouseOver() || JuceSkinAdapter::hasVisibleKeyboardFocus(power))
-            {
-                const auto centre = dot.getCentre();
-                if (const auto glyph = PlayerComponentCatalog::fallbackIconPath("power"))
-                    g.strokePath(*glyph, juce::PathStrokeType(1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded),
-                                 juce::AffineTransform::scale(.6f).translated(centre.x - 7.2f, centre.y - 7.2f));
-            }
-            else if (active) g.fillEllipse(dot);
-            else g.drawEllipse(dot.reduced(.5f), 1.5f);
-            auto label = getLocalBounds().withTrimmedLeft(power.getWidth()).withTrimmedRight(2);
-            if (hot && more.isVisible())
-            {
-                label.setRight(more.getX());
-                const auto point = more.getBounds().getCentre().toFloat();
-                g.setColour(p.ink2);
-                g.drawLine(point.x - 3, point.y - 1, point.x, point.y + 2, 1.3f);
-                g.drawLine(point.x, point.y + 2, point.x + 3, point.y - 1, 1.3f);
-            }
-            g.setFont(strip.stripFont(active ? "fonts.workspaceSemibold" : "fonts.workspaceControl",
-                                 getWidth() < 78 ? "metrics.textCaption" : "metrics.textSecondary"));
-            g.setColour(active ? p.ink : p.ink3);
-            g.drawText(open.getButtonText(), label, juce::Justification::centredLeft, true);
-            if (!active)
-            {
-                g.setColour(p.tick);
-                const auto end = juce::jmin(label.getRight(), label.getX() +
-                    juce::roundToInt(juce::GlyphArrangement::getStringWidth(g.getCurrentFont(), open.getButtonText())));
-                g.drawHorizontalLine(label.getCentreY(), static_cast<float>(label.getX()), static_cast<float>(end));
-            }
-            return;
+            ctx.iconName = "power";
+            ctx.iconPathData = PlayerComponentCatalog::fallbackIconPathData(ctx.iconName);
+            ctx.iconPath = PlayerComponentCatalog::fallbackIconPath(ctx.iconName);
         }
-        const auto colour = strip.owner.ink(active ? "colors.console.eqPeak3" : "colors.console.bevel",
-                                            findColour(juce::Label::textColourId));
-        g.setColour(colour.withAlpha(active ? .26f : .1f));
-        g.fillRoundedRectangle(getLocalBounds().toFloat().reduced(0, 1), 3);
+        skin.drawCustomSlot(g, strip.owner, target, "strip.insertSlot", SkinRenderTarget::textButton, std::move(ctx),
+                            strip.id + ":" + part + ":" + juce::String(slotId));
+    }
+    bool overview() const { return !strip.owner.rowLabels.isEmpty(); }
+    bool tiled() const { return overview() && strip.owner.insertTiles; }
+    void focusOfChildComponentChanged(FocusChangeType) override { repaint(); }
+    std::optional<SkinExpressionValue> lookup(std::string_view path, const juce::Component& child) const
+    {
+        if (path == "insert.width") return static_cast<double>(getWidth());
+        if (path == "insert.x") return static_cast<double>(child.getX());
+        if (path == "insert.hover") return isMouseOver(true) || JuceSkinAdapter::hasVisibleKeyboardFocus(*this, true);
+        if (path == "insert.bypassed") return power.getToggleState();
+        if (path == "insert.available") return available;
+        if (path == "insert.name") return open.getButtonText();
+        if (path == "insert.color")
+        {
+            const ConsolePalette palette(*this);
+            return !available ? palette.warn : power.getToggleState() ? palette.ink3 : palette.plugin(pluginIdentifier);
+        }
+        if (path == "insert.category")
+        {
+            if (const auto categories = ConsolePalette(*this).categories)
+                if (const auto it = categories->find(pluginIdentifier); it != categories->end()) return it->second;
+            return juce::String();
+        }
+        return std::nullopt;
     }
     void resized() override
     {
         auto a = getLocalBounds();
         const bool overview = !strip.owner.rowLabels.isEmpty();
-        open.custom = power.custom = more.custom = overview;
         power.setVisible(!overview || !strip.owner.insertTiles);
         more.setVisible(!overview || (!strip.owner.insertTiles && getWidth() >= 78));
         if (overview)
@@ -710,7 +679,8 @@ class ConsoleStripComponent::InsertRow final : public juce::Component
 
   private:
     juce::String monogram, pluginIdentifier;
-    StripInsertButton power, more, open;
+    bool available = false;
+    Button power{*this, "insertPower"}, more{*this, "insertMenu"}, open{*this, "insert"};
 };
 
 class ConsoleStripComponent::SendRow final : public juce::Component
@@ -719,34 +689,28 @@ class ConsoleStripComponent::SendRow final : public juce::Component
     class SendSlider final : public juce::Slider
     {
       public:
-        explicit SendSlider(ConsoleStripComponent& s) : strip(s) {}
+        explicit SendSlider(SendRow& row) : send(row) {}
         void paint(juce::Graphics& g) override
         {
-            const auto start = getPositionOfValue(getMinimum());
-            const auto end = getPositionOfValue(getMaximum());
-            const auto handleX = getPositionOfValue(getValue());
-            auto ink = findColour(juce::Label::textColourId);
-            if (auto* adapter = dynamic_cast<const JuceSkinAdapter*>(&getLookAndFeel()))
-                if (const auto style = adapter->slotTextStyleFor(strip.owner, target, "strip.name", {}))
-                    if (!style->colour.isTransparent()) ink = style->colour;
-            const auto centreY = getLocalBounds().toFloat().getCentreY();
-            const juce::Rectangle<float> track(start, centreY - 1.5f, end - start, 3.0f);
-            g.setColour(ink.withMultipliedAlpha(0.14f));
-            g.fillRoundedRectangle(track, 1.5f);
-            if (handleX > start)
-            {
-                g.setColour(strip.owner.ink("colors.console.amber", ink).withMultipliedAlpha(isEnabled() ? 0.85f : 0.25f));
-                g.fillRoundedRectangle(track.withRight(handleX), 1.5f);
-            }
-            const bool highlighted = isMouseOverOrDragging() || JuceSkinAdapter::hasVisibleKeyboardFocus(*this);
-            g.setColour(ink.withMultipliedAlpha(!isEnabled() ? 0.3f : highlighted ? 1.0f : 0.72f));
-            g.fillEllipse(handleX - 2.5f, track.getCentreY() - 2.5f, 5.0f, 5.0f);
+            auto* skin = dynamic_cast<JuceSkinAdapter*>(&getLookAndFeel());
+            if (!skin) return juce::Slider::paint(g);
+            SkinRenderContext ctx;
+            send.strip.setSlotContext(ctx, *this, "sendGain");
+            ctx.state = JuceSkinAdapter::stateFor(*this, isMouseOver(true), isMouseButtonDown());
+            ctx.minimum = getMinimum();
+            ctx.maximum = getMaximum();
+            ctx.normalisedValue = valueToProportionOfLength(getValue());
+            ctx.displayValue = getTextFromValue(getValue());
+            skin->drawCustomSlot(g, send.strip.owner, target, "strip.sendGain", SkinRenderTarget::linearSlider,
+                                 std::move(ctx), send.strip.id + ":" + send.id);
         }
       private:
-        ConsoleStripComponent& strip;
+        SendRow& send;
     };
 
-    SendRow(ConsoleStripComponent& s, juce::String sendId) : strip(s), id(std::move(sendId)), dest(s), gain(s), level(s)
+    SendRow(ConsoleStripComponent& s, juce::String sendId)
+        : strip(s), id(std::move(sendId)), dest(s, "strip.sendSlot", "send", {}, id),
+          tap(s, "strip.sendSlot", "sendTap", {}, id), level(s, "sendLevel", id)
     {
         addAndMakeVisible(dest);
         addAndMakeVisible(tap);
@@ -809,11 +773,7 @@ class ConsoleStripComponent::SendRow final : public juce::Component
         level.setTitle(gain.getTitle());
         level.setTooltip(tip + ". Drag to adjust. Double-click to type.");
         if (auto* skin = dynamic_cast<JuceSkinAdapter*>(&getLookAndFeel()))
-        {
-            skin->applySlotStyle(dest, strip.owner, target, "strip.sendSlot");
-            skin->applySlotStyle(tap, strip.owner, target, "strip.sendSlot");
-            skin->applySlotStyle(level, strip.owner, target, "strip.gain");
-        }
+            skin->applySlotStyle(gain, strip.owner, target, "strip.sendGain");
     }
     void resized() override
     {
@@ -863,22 +823,22 @@ class ConsoleStripComponent::SendRow final : public juce::Component
         strip.owner.changed(strip.owner.controller.updateChannelSend(strip.id, v));
     }
     juce::String destinationName;
-    Action dest;
-    juce::TextButton tap;
-    SendSlider gain;
+    Action dest, tap;
+    SendSlider gain{*this};
     Field level;
 };
 
 ConsoleStripComponent::ConsoleStripComponent(ConsoleMixerComponent& m, ConsoleChannelId key)
     : id(std::move(key)), owner(m), name(std::make_unique<Name>(*this)), fader(std::make_unique<Fader>(*this)),
-      miniEq(std::make_unique<Thumbnail>(*this)), solo(std::make_unique<SoloSwitch>(*this)),
+      miniEq(std::make_unique<Thumbnail>(*this)),
       peak(std::make_unique<PeakReadout>(*this))
 {
     for (auto* child : std::array<juce::Component*, 18>{name.get(), &reference, &pre, &phase, &postRack, &insertSummary, &addEffect, &rack,
                                                         &addSend, &route, &rackActions, fader.get(),
-                                                        peak.get(), &gain, &mute, solo.get(), &dim, &mono})
+                                                        peak.get(), &gain, &mute, &solo, &dim, &mono})
         addAndMakeVisible(*child);
     setRepaintsOnMouseActivity(true);
+    addMouseListener(&hoverListener, true);
     postRack.setViewedComponent(&postContent, false);
     postRack.setScrollBarsShown(true, false);
     postRack.setScrollBarThickness(5);
@@ -903,7 +863,6 @@ ConsoleStripComponent::ConsoleStripComponent(ConsoleMixerComponent& m, ConsoleCh
     rack.setViewedComponent(&rackContent, false);
     rack.setScrollBarsShown(true, false);
     rack.setScrollBarThickness(5);
-    name->setJustificationType(juce::Justification::centred);
     name->onTextChange = [this]
     {
         if (const auto* c = state(); c && c->kind == ConsoleChannelKind::virtualBus)
@@ -943,8 +902,7 @@ ConsoleStripComponent::ConsoleStripComponent(ConsoleMixerComponent& m, ConsoleCh
     insertSummary.setTitle("Show inserts");
     insertSummary.onClick = [this] { select(Section::inserts); };
     addEffect.setTitle("Add insert");
-    JuceSkinAdapter::setButtonMark(addEffect, JuceSkinAdapter::ButtonMark::showSection);
-    addEffect.onClick = [this] { addInsert(); };
+    addEffect.onClick = [this] { addInsert(addEffect); };
     addSend.setTitle("Add send");
     addSend.setButtonText(addSend.getTitle());
     addSend.setTooltip("Add a send");
@@ -960,7 +918,6 @@ ConsoleStripComponent::ConsoleStripComponent(ConsoleMixerComponent& m, ConsoleCh
     gain.value = [this] { return fader->getValue(); };
     gain.change = [this](double v) { fader->setValue(v, juce::sendNotificationSync); };
     gain.setEditable(false, true, false);
-    gain.setJustificationType(juce::Justification::centred);
     gain.setTitle("Fader gain in dB");
     gain.onTextChange = [this]
     {
@@ -975,12 +932,6 @@ ConsoleStripComponent::ConsoleStripComponent(ConsoleMixerComponent& m, ConsoleCh
     peak->setTooltip("Clear peak and overload indicator");
     peak->setTitle("Clear peak");
     peak->onClick = [this] { owner.controller.clearConsoleMeter(id); };
-    mute.onClick = [this]
-    {
-        if (auto* c = state())
-            mix(c->faderDb, !c->muted, c->solo, c->soloSafe);
-    };
-
     dim.onClick = [this]
     {
         owner.controller.setMasterDim(!owner.controller.isMasterDim());
@@ -1001,6 +952,7 @@ ConsoleStripComponent::ConsoleStripComponent(ConsoleMixerComponent& m, ConsoleCh
 
 ConsoleStripComponent::~ConsoleStripComponent()
 {
+    removeMouseListener(&hoverListener);
     rack.setViewedComponent(nullptr, false);
     postRack.setViewedComponent(nullptr, false);
 }
@@ -1019,10 +971,10 @@ void ConsoleStripComponent::mix(float value, bool m, bool s, bool safe)
 {
     owner.changed(owner.controller.setChannelMix(id, value, m, s, safe));
 }
-void ConsoleStripComponent::addInsert(int replace)
+void ConsoleStripComponent::addInsert(juce::Component& anchor, int replace)
 {
-    if (owner.onAddInsert)
-        owner.onAddInsert(id, replace);
+    if (owner.onChooseInsert)
+        owner.onChooseInsert(id, replace, anchor);
 }
 void ConsoleStripComponent::revealInsert(int slotId)
 {
@@ -1076,27 +1028,57 @@ int ConsoleStripComponent::indexOf(int slotId) const
     return -1;
 }
 
+void ConsoleStripComponent::setSlotContext(SkinRenderContext& ctx, const juce::Component& child,
+                                           const char* part, bool editing, const InsertRow* row) const
+{
+    ctx.bounds = ctx.contentBounds = child.getLocalBounds().toFloat();
+    ctx.extraLookup = [this, &child, part, editing, row](std::string_view path) -> std::optional<SkinExpressionValue>
+    {
+        if (path == "strip.mode") return juce::String(!owner.rowLabels.isEmpty() ? "overview" :
+                                                     owner.detailedRacks ? "detailed" : "compact");
+        if (path == "strip.part") return juce::String(part);
+        if (path == "strip.hover") return isMouseOver(true);
+        if (path == "strip.selected") return owner.controller.getConsoleState().selectedChannelId == id;
+        if (path == "strip.empty") return (&child == &addEffect && inserts.empty()) || (&child == &addSend && sends.empty());
+        if (path == "strip.editing") return editing;
+        if (path == "strip.dropTarget")
+        {
+            if (dropPosition < 0) return false;
+            if (&child == this) return std::string_view(part) == "surface" || std::string_view(part) == "dropEdge";
+            if (juce::isPositiveAndBelow(dropPosition, static_cast<int>(inserts.size())))
+            {
+                const auto& before = inserts[static_cast<size_t>(dropPosition)];
+                return before->isVisible() ? before.get() == row : &child == &insertSummary;
+            }
+            return &child == &addEffect;
+        }
+        if (path == "insert.tile") return !owner.rowLabels.isEmpty() && owner.insertTiles;
+        if (row && path.starts_with("insert.")) return row->lookup(path, child);
+        if (path == "strip.kind" || path.starts_with("channel."))
+            if (const auto* channel = state())
+            {
+                if (path == "strip.kind")
+                    return juce::String(channel->kind == ConsoleChannelKind::master ? "master" :
+                                        channel->kind == ConsoleChannelKind::speaker ? "speaker" :
+                                        channel->role == ConsoleBusRole::aux ? "aux" : "group");
+                if (path == "channel.index")
+                    return static_cast<double>(channel - owner.controller.getConsoleState().channels.data());
+                if (path == "channel.sourceLabel") return channel->name;
+                const auto* dest = owner.controller.getConsoleState().findChannel(channel->outputRoute.targetChannelId);
+                if (path == "channel.deviceLabel") return id == "master" ? owner.outputDestination : dest ? dest->name : juce::String();
+                if (path == "channel.connected") return id == "master" ? owner.outputDestination.isNotEmpty() : dest != nullptr;
+            }
+        return std::nullopt;
+    };
+}
+
 void ConsoleStripComponent::skinChildren()
 {
     if (auto* skin = dynamic_cast<JuceSkinAdapter*>(&getLookAndFeel()))
     {
-        const auto apply = [&](juce::Component& c, const char* slot)
-        { skin->applySlotStyle(c, owner, target, slot); };
-        apply(reference, "strip.route");
-        apply(*name, "strip.name");
-        apply(gain, "strip.gain");
-        apply(mute, "strip.mute");
-        apply(*solo, "strip.solo");
-        apply(pre, "strip.gain");
-        apply(phase, "strip.route");
-        apply(route, "strip.route");
-        apply(insertSummary, "strip.insertSlot");
-        apply(addEffect, owner.rowLabels.isEmpty() ? "strip.action" : "strip.insertSlot");
-        apply(addSend, "strip.sendSlot");
-        apply(rackActions, "strip.route");
-        apply(dim, "strip.action");
-        apply(mono, "strip.action");
-        apply(*fader, "strip.fader");
+        skin->applySlotStyle(addEffect, owner, target, owner.rowLabels.isEmpty() ? "strip.action" : "strip.insertSlot");
+        skin->applySlotStyle(addSend, owner, target, "strip.sendSlot");
+        skin->applySlotStyle(*fader, owner, target, "strip.fader");
     }
 }
 
@@ -1123,10 +1105,10 @@ void ConsoleStripComponent::refresh()
     fader->setValue(juce::jlimit(-60.0, 6.0, static_cast<double>(c->faderDb)), juce::dontSendNotification);
     mute.setToggleState(c->muted, juce::dontSendNotification);
     mute.setTitle("Mute " + c->name);
-    solo->setToggleState(c->solo, juce::dontSendNotification);
-    solo->setButtonText(c->soloSafe ? "S*" : "S");
-    solo->setTitle("Solo " + c->name);
-    solo->setTooltip(c->soloSafe ? "Solo-safe. Command-click to disable."
+    solo.setToggleState(c->solo, juce::dontSendNotification);
+    solo.setButtonText(c->soloSafe ? "S*" : "S");
+    solo.setTitle("Solo " + c->name);
+    solo.setTooltip(c->soloSafe ? "Solo-safe. Command-click to disable."
                                  : "Solo. Command-click a bus for solo-safe.");
     dim.setToggleState(owner.controller.isMasterDim(), juce::dontSendNotification);
     mono.setToggleState(owner.controller.isMasterMonoCheck(), juce::dontSendNotification);
@@ -1192,7 +1174,8 @@ void ConsoleStripComponent::refreshMeter()
         peak->setDescription(meter.clipped ? "Overload above 0 dBFS" : "");
         peak->repaint();
     }
-    fader->setAlpha(mute.getToggleState() || meter.soloSuppressed ? 0.45f : 1.0f);
+    fader->setAlpha(mute.getToggleState() || meter.soloSuppressed
+                        ? ConsoleLayout::StripMetrics(owner).opacity("mutedOpacity", 0.45f) : 1.0f);
     if (wasSuppressed != meter.soloSuppressed)
     {
         setDescription(meter.soloSuppressed ? "Silenced by solo on another channel" : "");
@@ -1212,8 +1195,10 @@ void ConsoleStripComponent::layoutSlots(juce::Rectangle<int> bounds, bool showIn
     const int eqHeight = inlineEq ? (populated ? 24 : bounds.getHeight()) : 0;
     rack.setVisible(populated || inlineEq);
     rack.setBounds(bounds);
-    const int sendHeight = 40;
-    const auto insertHeightFor = [](int width) { return width < InsertRow::compactWidth ? 38 : InsertRow::rowHeight; };
+    const ConsoleLayout::StripMetrics metrics(owner);
+    const int sendHeight = metrics.pixels("sendHeight", 40, 40, 60);
+    const int insertHeight = metrics.pixels("insertHeight", InsertRow::rowHeight, 20, 26);
+    const auto insertHeightFor = [insertHeight](int width) { return width < InsertRow::compactWidth ? 38 : insertHeight; };
     const auto heightFor = [&](int width) { return insertCount * insertHeightFor(width) + eqHeight + sendCount * sendHeight; };
     int width = bounds.getWidth();
     if (heightFor(width) > bounds.getHeight())
@@ -1344,8 +1329,9 @@ void ConsoleStripComponent::layoutOverview()
     const auto& config = owner.controller.getConsoleState();
     const bool master = id == "master";
     const int inset = master ? 8 : getWidth() < 66 ? 4 : 6;
-    const ConsoleLayout::StripRows rows(getLocalBounds(), config, owner.loudness,
-                                        owner.insertTiles, owner.stripWidth, owner.masterWidth, owner.layout);
+    const ConsoleLayout::StripMetrics metrics(owner);
+    const ConsoleLayout::StripRows rows(getLocalBounds(), config, owner.loudness, owner.insertTiles,
+                                        owner.stripWidth, owner.masterWidth, owner.layout, metrics);
     namePlate = rows.header;
     auto header = namePlate.withTrimmedTop(4).withHeight(19);
     const int margin = master ? 25 : getWidth() < 90 ? 13 : 18;
@@ -1383,7 +1369,7 @@ void ConsoleStripComponent::layoutOverview()
     const int switchWidth = master ? (switches.getWidth() - 8) / 3 : (switches.getWidth() - 4) / 2;
     mute.setBounds(switches.removeFromLeft(switchWidth));
     switches.removeFromLeft(4);
-    solo->setVisible(!master);
+    solo.setVisible(!master);
     dim.setVisible(master);
     mono.setVisible(master);
     if (master)
@@ -1391,7 +1377,7 @@ void ConsoleStripComponent::layoutOverview()
         mono.setBounds(switches.removeFromRight(switchWidth));
         dim.setBounds(switches.withTrimmedRight(4));
     }
-    else solo->setBounds(switches);
+    else solo.setBounds(switches);
     route.setVisible(config.showRoutingRack);
     if (route.isVisible())
     {
@@ -1404,7 +1390,8 @@ void ConsoleStripComponent::layoutOverview()
     const auto travel = rows.fader;
     const int channels = master ? getChannelCount(owner.layout) : 1;
     const bool multiLane = channels > 2;
-    const int faderWidth = multiLane || getWidth() < 66 ? 30 : 34;
+    const int faderWidth = metrics.pixels("faderWidth", multiLane || getWidth() < 66 ? 30 : 34, 26,
+                                          multiLane || getWidth() < 66 ? 34 : 42);
     const int gap = multiLane ? 4 : showSharedScale() ? 5 : 7;
     const int scaleWidth = showSharedScale() ? 0 : 20;
     const int controlsWidth = faderWidth + gap + (scaleWidth ? scaleWidth + gap : 0);
@@ -1425,6 +1412,7 @@ void ConsoleStripComponent::layoutOverview()
 
 void ConsoleStripComponent::resized()
 {
+    hoverListener.parts.clearQuick();
     const bool overview = !owner.rowLabels.isEmpty();
     auto& eqParent = overview ? static_cast<juce::Component&>(*this) : rackContent;
     if (miniEq->getParentComponent() != &eqParent) eqParent.addChildComponent(*miniEq);
@@ -1481,7 +1469,7 @@ void ConsoleStripComponent::resized()
     const int switchWidth = (switches.getWidth() - gap * (master ? 2 : 1)) / (master ? 3 : 2);
     mute.setBounds(switches.removeFromLeft(switchWidth));
     switches.removeFromLeft(gap);
-    solo->setVisible(!master);
+    solo.setVisible(!master);
     dim.setVisible(master);
     mono.setVisible(master);
     if (master)
@@ -1491,7 +1479,7 @@ void ConsoleStripComponent::resized()
         dim.setBounds(switches);
     }
     else
-        solo->setBounds(switches);
+        solo.setBounds(switches);
 
     // Keep fader travel aligned across the bank and scroll overflow within each rack.
     const int rackHeight = fullRack ? 128 : compact ? (wideDisplay ? 52 : 2 * InsertRow::rowHeight)
@@ -1658,6 +1646,27 @@ void ConsoleStripComponent::drawMeterScale(juce::Graphics& g, juce::Rectangle<in
     }
 }
 
+bool ConsoleStripComponent::drawPart(juce::Graphics& g, JuceSkinAdapter& skin, const char* slot,
+                                     SkinRenderTarget slotTarget, const char* part, juce::Rectangle<int> area,
+                                     const juce::String& text)
+{
+    if (area.isEmpty() || !g.clipRegionIntersects(area)) return true;
+    hoverListener.parts.addIfNotAlreadyThere(area);
+    if (!skin.hasSlotStyle(owner, target, slot)) return false;
+    juce::Graphics::ScopedSaveState local(g);
+    g.reduceClipRegion(area);
+    g.setOrigin(area.getPosition());
+    SkinRenderContext ctx;
+    setSlotContext(ctx, *this, part);
+    ctx.bounds = ctx.contentBounds = area.withZeroOrigin().toFloat();
+    ctx.state.enabled = isEnabled();
+    ctx.state.selected = owner.controller.getConsoleState().selectedChannelId == id;
+    ctx.state.hover = area.contains(hoverListener.position);
+    ctx.primaryText = text;
+    ctx.textAlignment = "center";
+    return skin.drawCustomSlot(g, owner, target, slot, slotTarget, std::move(ctx), id + ":" + part);
+}
+
 void ConsoleStripComponent::paint(juce::Graphics& g)
 {
     auto* skin = dynamic_cast<JuceSkinAdapter*>(&getLookAndFeel());
@@ -1665,37 +1674,27 @@ void ConsoleStripComponent::paint(juce::Graphics& g)
     if (!c || !skin) return;
     const bool selected = owner.controller.getConsoleState().selectedChannelId == id;
     const bool narrow = isNarrow();
-    const auto width = static_cast<float>(getWidth());
     SkinRenderContext ctx;
-    ctx.bounds = ctx.contentBounds = getLocalBounds().toFloat();
+    setSlotContext(ctx, *this, "surface");
+    ctx.state = JuceSkinAdapter::stateFor(*this, isMouseOver(true), isMouseButtonDown(), selected);
+    ctx.state.focused = JuceSkinAdapter::hasVisibleKeyboardFocus(*this);
+    skin->drawCustomSlot(g, owner, target, id == "master" ? "master.surface" : "strip.surface",
+                         SkinRenderTarget::surface, ctx, id);
     const ConsolePalette palette(*this);
-    if (owner.rowLabels.isEmpty())
-    {
-        ctx.state.selected = selected;
-        skin->drawCustomSlot(g, owner, target, id == "master" ? "master.surface" : "strip.surface",
-                             SkinRenderTarget::surface, ctx, id);
-    }
-    const auto style = skin->slotTextStyleFor(owner, target, "strip.name", ctx);
+    const auto style = skin->slotTextStyleFor(owner, target, "strip.name", {});
     const auto ink = style ? style->colour : findColour(juce::Label::textColourId);
     const auto font = style ? style->font : name->getFont();
     const auto caption = skin->fontForTokens(owner, target, "fonts.workspaceControl", "metrics.textCaption", font);
     const bool dark = ink.getPerceivedBrightness() > 0.5f;
-    const auto accent = owner.ink(dark ? "colors.studio.active" : "colors.listening.active", ink);
     if (!owner.rowLabels.isEmpty())
     {
         const bool master = c->kind == ConsoleChannelKind::master;
         const bool bus = c->kind == ConsoleChannelKind::virtualBus;
         const bool aux = bus && c->role == ConsoleBusRole::aux;
-        g.setColour(master ? palette.stripMaster : aux ? palette.stripAux : bus ? palette.stripGroup : palette.strip);
-        g.fillRoundedRectangle(getLocalBounds().toFloat(), 7);
-        if (!palette.dark)
-        {
-            g.setColour(palette.hair);
-            g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(.5f), 7, 1);
-        }
         if (g.clipRegionIntersects(namePlate))
         {
-            if (selected || (isMouseOver(true) && namePlate.contains(getMouseXYRelative())))
+            if (!drawPart(g, *skin, "strip.namePlate", SkinRenderTarget::surface, "namePlate", namePlate)
+                && (selected || namePlate.contains(hoverListener.position)))
             {
                 g.setColour(selected ? palette.accent : palette.hair);
                 g.fillRoundedRectangle(namePlate.toFloat(), 6);
@@ -1709,66 +1708,83 @@ void ConsoleStripComponent::paint(juce::Graphics& g)
                         aux ? palette.aux : bus ? palette.group : palette.ink3);
             const int extent = juce::roundToInt(juce::GlyphArrangement::getStringWidth(caption, role));
             const bool icon = (master || bus) && label.getWidth() >= extent + 16;
+            const auto textArea = label.withTrimmedLeft(icon ? 15 : 0);
+            if (!drawPart(g, *skin, "strip.role", SkinRenderTarget::label, "role", textArea, role))
+                g.drawFittedText(role, textArea, juce::Justification::centred, 1);
             if (icon)
             {
                 const int x = label.getCentreX() - (extent + 15) / 2;
                 const int y = label.getCentreY();
-                if (master)
+                if (!drawPart(g, *skin, "strip.role", SkinRenderTarget::label, "roleIcon", {x, y - 6, 12, 12}))
                 {
-                    for (int i = 0; i < 4; ++i)
+                    if (master)
                     {
-                        const int size = std::array{5, 9, 4, 7}[static_cast<size_t>(i)];
-                        g.fillRect(x + i * 3, y - size / 2, 1, size);
+                        for (int i = 0; i < 4; ++i)
+                        {
+                            const int size = std::array{5, 9, 4, 7}[static_cast<size_t>(i)];
+                            g.fillRect(x + i * 3, y - size / 2, 1, size);
+                        }
+                    }
+                    else if (aux)
+                        g.drawText(juce::String::fromUTF8("↩"), x, y - 7, 12, 14, juce::Justification::centred);
+                    else
+                    {
+                        g.drawRect(x, y - 4, 4, 4);
+                        g.drawRect(x, y + 1, 4, 4);
+                        g.drawRect(x + 7, y - 1, 4, 4);
+                        g.fillRect(x + 4, y, 3, 1);
                     }
                 }
-                else if (aux)
-                    g.drawText(juce::String::fromUTF8("↩"), x, y - 7, 12, 14, juce::Justification::centred);
-                else
-                {
-                    g.drawRect(x, y - 4, 4, 4);
-                    g.drawRect(x, y + 1, 4, 4);
-                    g.drawRect(x + 7, y - 1, 4, 4);
-                    g.fillRect(x + 4, y, 3, 1);
-                }
             }
-            g.drawFittedText(role, label.withTrimmedLeft(icon ? 15 : 0), juce::Justification::centred, 1);
         }
-        if (!insertWell.isEmpty())
+        if (!drawPart(g, *skin, "strip.insertWell", SkinRenderTarget::surface, "insertWell", insertWell))
         {
             g.setColour(palette.well);
             g.fillRoundedRectangle(insertWell.toFloat(), 6);
         }
-        g.setColour(palette.lift);
-        for (const auto* button : std::array<const juce::ToggleButton*, 2>{&mute, solo.get()})
-            if (button->isVisible() && !button->getToggleState()) g.fillRoundedRectangle(button->getBounds().toFloat(), 4);
     }
     else
     {
-        if (selected)
+        const juce::Rectangle<int> mark(getWidth() / 2 - 12, 1, 24, 2);
+        if (!drawPart(g, *skin, "strip.divider", SkinRenderTarget::surface, "selectionMark", mark) && selected)
         {
-            g.setColour(accent);
-            g.fillRoundedRectangle(width * 0.5f - 12.0f, 1.0f, 24.0f, 2.0f, 1.0f);
+            g.setColour(owner.ink(dark ? "colors.studio.active" : "colors.listening.active", ink));
+            g.fillRoundedRectangle(mark.toFloat(), 1.0f);
         }
-        g.setColour(ink.withAlpha(0.10f));
-        g.drawHorizontalLine(stripHeaderHeight(getHeight()), 0.0f, width);
-        g.drawHorizontalLine(juce::jmin(fader->getY(), peak->getY()) - 1, 0.0f, width);
+        const auto divider = [&](const char* part, int y)
+        {
+            const juce::Rectangle<int> line(0, y, getWidth(), 1);
+            if (drawPart(g, *skin, "strip.divider", SkinRenderTarget::surface, part, line)) return;
+            g.setColour(ink.withAlpha(0.10f));
+            g.fillRect(line);
+        };
+        divider("headerDivider", stripHeaderHeight(getHeight()));
+        divider("faderDivider", juce::jmin(fader->getY(), peak->getY()) - 1);
     }
     if (owner.detailedRacks)
     {
-        g.setFont(caption);
-        g.setColour(ink.withAlpha(0.7f));
-        g.drawText("Peak", peak->getX(), peak->getY() - 10, peak->getWidth(), 12, juce::Justification::centred);
-        g.drawText("Gain", gain.getX(), gain.getY() - 10, gain.getWidth(), 12, juce::Justification::centred);
+        const auto readoutCaption = [&](const char* part, const juce::Component& field, const char* text)
+        {
+            const juce::Rectangle<int> area(field.getX(), field.getY() - 10, field.getWidth(), 12);
+            if (drawPart(g, *skin, "strip.caption", SkinRenderTarget::label, part, area, text)) return;
+            g.setFont(caption);
+            g.setColour(ink.withAlpha(0.7f));
+            g.drawText(text, area, juce::Justification::centred);
+        };
+        readoutCaption("peakCaption", *peak, "Peak");
+        readoutCaption("gainCaption", gain, "Gain");
     }
     if (meterBounds.isEmpty()) return;
     const bool meterOverview = !owner.rowLabels.isEmpty();
-    const auto clip = meterOverview ? palette.clip : owner.ink("colors.console.ledClip", ink);
+    const ConsoleLayout::StripMetrics metrics(owner);
+    const auto clip = owner.ink("colors.console.meterClip", meterOverview ? palette.clip : owner.ink("colors.console.ledClip", ink));
     const auto warn = meterOverview ? palette.warn : owner.ink("colors.console.ledWarn", ink);
     const bool outputLevels = id == "master" && owner.verticalMasterMeters;
+    const auto scaleColour = owner.ink("colors.console.meterScale", meterOverview ? palette.ink : ink);
     if (meterOverview)
-        drawOverviewScale(g, scaleBounds, caption, palette.ink, false);
+        drawOverviewScale(g, scaleBounds, caption, scaleColour, false);
     else
-        drawMeterScale(g, meterBounds, scaleBounds, caption, ink, narrow, owner.detailedRacks);
+        drawMeterScale(g, meterBounds, scaleBounds, caption, scaleColour, narrow, owner.detailedRacks);
 
     // A solo cut is independent of the channel's own mute switch.
     if (meter.soloSuppressed && !c->muted)
@@ -1786,8 +1802,14 @@ void ConsoleStripComponent::paint(juce::Graphics& g)
         const auto db = juce::Decibels::gainToDecibels(static_cast<double>(value), range.start);
         return range.convertTo0to1(juce::jmin(db, range.end));
     };
+    setSlotContext(ctx, *this, "meter");
+    ctx.state = {};
+    ctx.state.enabled = isEnabled();
     const bool dimmed = c->muted || meter.soloSuppressed;
-    if (dimmed) g.beginTransparencyLayer(0.45f);
+    if (dimmed) g.beginTransparencyLayer(metrics.opacity("mutedOpacity", 0.45f));
+    const int markerHeight = metrics.pixels("meterHoldHeight", 2, 0, 6);
+    const auto hold = owner.ink("colors.console.meterHold", meterOverview ? palette.ink2 : owner.ink("colors.console.ledHold", warn));
+    const auto fade = owner.ink("colors.console.meterCrest", palette.sink.withAlpha(0.58f));
     const auto drawRail = [&](juce::Rectangle<int> rail, float level, float crest, float marker,
                               bool clipped, const juce::String& key)
     {
@@ -1795,7 +1817,6 @@ void ConsoleStripComponent::paint(juce::Graphics& g)
         g.reduceClipRegion(rail);
         g.setOrigin(rail.getPosition());
         ctx.bounds = ctx.contentBounds = rail.withZeroOrigin().toFloat();
-        ctx.state.selected = false;
         ctx.normalisedValue = levelPosition(meterOverview ? juce::jmax(level, crest) : level);
         skin->drawCustomSlot(g, owner, target, "strip.meter", SkinRenderTarget::progressBar, ctx, key);
         if (meterOverview && crest > level)
@@ -1803,21 +1824,23 @@ void ConsoleStripComponent::paint(juce::Graphics& g)
             // Fade just the peak extension, keeping the renderer's colour boundaries at -6 and 0 dB.
             const auto top = juce::roundToInt((1.0 - ctx.normalisedValue) * rail.getHeight());
             const auto bottom = juce::roundToInt((1.0 - levelPosition(level)) * rail.getHeight());
-            g.setColour(palette.sink.withAlpha(0.58f));
+            g.setColour(fade);
             g.fillRect(0, top, rail.getWidth(), bottom - top);
         }
         else if (owner.detailedRacks)
         {
             const auto ledWell = owner.ink(dark ? "colors.console.ledWell" : "colors.listening.strip.well", ink.withAlpha(0.1f));
-            g.setColour(ledWell.withAlpha(.58f));
-            for (int y = rail.getHeight() - 4; y >= 0; y -= 4)
+            g.setColour(owner.ink("colors.console.meterSegment", ledWell.withAlpha(.58f)));
+            const int pitch = metrics.pixels("meterSegmentPitch", 4, 2, 20);
+            for (int y = rail.getHeight() - pitch; y >= 0; y -= pitch)
                 g.fillRect(0, y, rail.getWidth(), 1);
         }
         if (marker > 0)
         {
-            g.setColour(clipped ? clip : meterOverview ? palette.ink2 : owner.ink("colors.console.ledHold", warn));
+            g.setColour(clipped ? clip : hold);
             const auto top = juce::roundToInt((1.0 - levelPosition(marker)) * rail.getHeight());
-            g.fillRect(0, juce::jlimit(0, juce::jmax(0, rail.getHeight() - 2), top - 1), rail.getWidth(), 2);
+            g.fillRect(0, juce::jlimit(0, juce::jmax(0, rail.getHeight() - markerHeight), top - markerHeight / 2),
+                       rail.getWidth(), markerHeight);
         }
     };
     if (outputLevels)
@@ -1880,18 +1903,35 @@ void ConsoleStripComponent::paint(juce::Graphics& g)
 void ConsoleStripComponent::paintOverChildren(juce::Graphics& g)
 {
     if (!owner.rowLabels.isEmpty()) return;
+    auto* adapter = dynamic_cast<JuceSkinAdapter*>(&getLookAndFeel());
+    if (rack.isVisible() && juce::isPositiveAndBelow(dropPosition, static_cast<int>(inserts.size())))
+    {
+        auto visible = rack.getViewArea();
+        const auto row = inserts[static_cast<size_t>(dropPosition)]->getBounds();
+        if (!visible.intersects(row))
+        {
+            const auto edge = row.getY() >= visible.getBottom() ? visible.removeFromBottom(2) : visible.removeFromTop(2);
+            const auto area = getLocalArea(&rackContent, edge);
+            if (!adapter || !drawPart(g, *adapter, "strip.divider", SkinRenderTarget::surface, "dropEdge", area))
+            {
+                g.setColour(owner.ink("colors.focus", findColour(juce::Label::textColourId)));
+                g.fillRect(area);
+            }
+        }
+    }
     if (const auto* c = state(); c && c->kind == ConsoleChannelKind::virtualBus
         && getWidth() >= 116)
     {
+        const juce::Rectangle<int> area(name->getX() - 24, name->getY(), 24, name->getHeight());
+        const auto* text = c->role == ConsoleBusRole::aux ? "AUX" : "GRP";
+        if (adapter && drawPart(g, *adapter, "strip.role", SkinRenderTarget::label, "busBadge", area, text)) return;
         SkinRenderContext context;
         context.bounds = context.contentBounds = name->getBounds().toFloat();
-        const auto* adapter = dynamic_cast<const JuceSkinAdapter*>(&getLookAndFeel());
         const auto style = adapter ? adapter->slotTextStyleFor(owner, target, "strip.name", context) : std::nullopt;
         if (adapter) g.setFont(adapter->fontForTokens(owner, target, "fonts.workspaceControl", "metrics.textCaption", name->getFont()));
         const auto ink = style ? style->colour : findColour(juce::Label::textColourId);
         g.setColour(ink.withMultipliedAlpha(0.75f));
-        g.drawFittedText(c->role == ConsoleBusRole::aux ? "AUX" : "GRP", name->getX() - 24, name->getY(), 24, name->getHeight(),
-                         juce::Justification::centred, 1);
+        g.drawFittedText(text, area, juce::Justification::centred, 1);
     }
 }
 void ConsoleStripComponent::mouseDown(const juce::MouseEvent& e)
@@ -1907,20 +1947,10 @@ bool ConsoleStripComponent::isInterestedInDragSource(const SourceDetails& drag)
 {
     return drag.description.isObject() && drag.description["type"].toString() == "consoleInsert" && drag.description.hasProperty("slot");
 }
-void ConsoleStripComponent::itemDropped(const SourceDetails& drag)
+int ConsoleStripComponent::insertPosition(juce::Point<int> localPosition) const
 {
-    const auto source = drag.description["channel"].toString();
-    const auto* channel = owner.controller.getConsoleState().findChannel(source);
-    if (!channel || !state())
-        return;
-    int from = -1;
-    for (int i = 0; i < channel->inserts.size(); ++i)
-        if (channel->inserts.getSlot(i)->id == static_cast<int>(drag.description["slot"]))
-            from = i;
-    if (from < 0)
-        return;
     const bool overview = !owner.rowLabels.isEmpty();
-    const auto point = overview ? drag.localPosition : rackContent.getLocalPoint(this, drag.localPosition);
+    const auto point = overview ? localPosition : rackContent.getLocalPoint(this, localPosition);
     const auto destination = std::find_if(inserts.begin(), inserts.end(), [&](const auto& row)
     {
         if (!row->isVisible() || point.y >= row->getBottom()) return false;
@@ -1928,13 +1958,52 @@ void ConsoleStripComponent::itemDropped(const SourceDetails& drag)
             return point.y < row->getY() || point.x < row->getRight();
         return true;
     });
-    const int to = static_cast<int>(std::distance(inserts.begin(), destination));
+    return static_cast<int>(std::distance(inserts.begin(), destination));
+}
+
+void ConsoleStripComponent::setDropPosition(int position)
+{
+    if (dropPosition == position) return;
+    dropPosition = position;
+    repaint();
+}
+
+void ConsoleStripComponent::itemDragEnter(const SourceDetails& drag) { itemDragMove(drag); }
+void ConsoleStripComponent::itemDragMove(const SourceDetails& drag)
+{
+    const auto drop = resolveDrop(drag);
+    setDropPosition(drop ? drop->beforeRow : -1);
+}
+void ConsoleStripComponent::itemDragExit(const SourceDetails&) { setDropPosition(-1); }
+
+std::optional<ConsoleStripComponent::InsertDrop> ConsoleStripComponent::resolveDrop(const SourceDetails& drag) const
+{
+    const auto source = drag.description["channel"].toString();
+    const auto* channel = owner.controller.getConsoleState().findChannel(source);
+    if (!channel || !state())
+        return std::nullopt;
+    int from = -1;
+    for (int i = 0; i < channel->inserts.size(); ++i)
+        if (channel->inserts.getSlot(i)->id == static_cast<int>(drag.description["slot"]))
+            from = i;
+    if (from < 0)
+        return std::nullopt;
+    const int to = insertPosition(drag.localPosition);
     const bool copy = drag.description.getProperty("copy", false) || juce::ModifierKeys::getCurrentModifiers().isAltDown();
     const bool reorder = !copy && source == id;
-    const int position = reorder ? juce::jmin(to, state()->inserts.size() - 1) : to;
-    if (reorder && from == position) return;
-    InsertRow::transfer(*this, source, from, position,
-                        copy ? PlayerController::InsertTransfer::copy : PlayerController::InsertTransfer::move);
+    const int position = reorder ? juce::jmin(to, channel->inserts.size() - 1) : to;
+    if (reorder && from == position) return std::nullopt;
+    // moveSlot removes the source before inserting. The preview still shows the original rows.
+    const int beforeRow = reorder && from < position ? position + 1 : position;
+    return InsertDrop{source, from, position, beforeRow,
+                      copy ? PlayerController::InsertTransfer::copy : PlayerController::InsertTransfer::move};
+}
+
+void ConsoleStripComponent::itemDropped(const SourceDetails& drag)
+{
+    setDropPosition(-1);
+    if (const auto drop = resolveDrop(drag))
+        InsertRow::transfer(*this, drop->source, drop->from, drop->to, drop->transfer);
 }
 void ConsoleStripComponent::channelMenu()
 {

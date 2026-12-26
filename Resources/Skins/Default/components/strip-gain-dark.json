@@ -1,0 +1,110 @@
+{
+  "apiVersion": 1,
+  "target": "label",
+  "layers": [
+    {
+      "id": "well",
+      "type": "group",
+      "visible": {"$expr": "strip.mode == 'overview'"},
+      "children": [
+        {
+          "id": "gain",
+          "type": "roundedRect",
+          "visible": {"$expr": "strip.part == 'gain'"},
+          "frame": {"anchor": "bounds"},
+          "radius": 4,
+          "fill": {"$ref": "colors.console.dark.well"}
+        },
+        {
+          "id": "active",
+          "type": "roundedRect",
+          "visible": {"$expr": "state.hover or state.focused or state.pressed or strip.editing"},
+          "frame": {"anchor": "bounds"},
+          "radius": 4,
+          "fill": {"$ref": "colors.console.dark.lift2"}
+        }
+      ]
+    },
+    {
+      "id": "standard",
+      "type": "group",
+      "visible": {"$expr": "strip.mode != 'overview' or strip.editing"},
+      "children": [
+        {
+          "id": "label",
+          "type": "text",
+          "frame": {"anchor": "bounds", "inset": 0},
+          "text": {"$context": "text.primary"},
+          "font": {"$ref": "fonts.workspaceControl"},
+          "fontSize": {"$ref": "metrics.textBody"},
+          "color": {"$ref": "colors.studio.text"},
+          "align": "center",
+          "maxLines": 1,
+          "overflow": "ellipsis"
+        }
+      ]
+    },
+    {
+      "id": "values",
+      "type": "group",
+      "visible": {"$expr": "strip.mode == 'overview' and not strip.editing"},
+      "children": [
+        {
+          "id": "readout",
+          "type": "text",
+          "visible": {"$expr": "strip.part == 'gain' or (strip.part == 'trim' and text.primary != '0.0')"},
+          "frame": {"anchor": "contentBounds", "inset": {"left": 1, "right": 1}},
+          "text": {"$context": "text.primary"},
+          "font": {"$ref": "fonts.workspaceSemibold"},
+          "fontSize": {"$expr": "lerp(token.metrics.textCaption,token.metrics.textSecondary,clamp(bounds.width - 31,0,1))"},
+          "color": {"$ref": "colors.console.dark.ink"},
+          "align": {"$context": "text.align"},
+          "maxLines": 1,
+          "overflow": "shrink"
+        },
+        {
+          "id": "trim",
+          "type": "text",
+          "visible": {"$expr": "strip.part == 'trim' and text.primary == '0.0'"},
+          "frame": {"anchor": "contentBounds", "inset": {"left": 1, "right": 1}},
+          "text": {"$context": "text.primary"},
+          "font": {"$ref": "fonts.workspaceControl"},
+          "fontSize": {"$expr": "lerp(token.metrics.textCaption,token.metrics.textSecondary,clamp(bounds.width - 31,0,1))"},
+          "color": {"$ref": "colors.console.dark.ink2"},
+          "align": "left",
+          "maxLines": 1,
+          "overflow": "shrink"
+        },
+        {
+          "id": "send",
+          "type": "text",
+          "visible": {"$expr": "strip.part == 'sendLevel'"},
+          "frame": {"anchor": "contentBounds", "inset": {"left": 1, "right": 1}},
+          "text": {"$context": "text.primary"},
+          "font": {"$ref": "fonts.workspaceControl"},
+          "fontSize": {"$expr": "lerp(token.metrics.textCaption,token.metrics.textSecondary,clamp(bounds.width - 31,0,1))"},
+          "color": {"$ref": "colors.console.dark.ink"},
+          "align": "center",
+          "maxLines": 1,
+          "overflow": "shrink"
+        }
+      ]
+    },
+    {
+      "id": "ring",
+      "type": "roundedRect",
+      "visible": {"$expr": "state.focused"},
+      "frame": {"anchor": "bounds"},
+      "radius": 4,
+      "fill": "#00000000",
+      "stroke": {"color": {"$ref": "colors.console.dark.accentInk"}, "width": 1, "placement": "inside"}
+    }
+  ],
+  "variants": {
+    "disabled": {
+      "readout.color": {"$ref": "colors.console.dark.ink2"},
+      "send.color": {"$ref": "colors.console.dark.ink2"},
+      "label.opacity": 0.5
+    }
+  }
+}

@@ -1,7 +1,148 @@
 {
-  "apiVersion": 1, "target": "progressBar",
+  "apiVersion": 1,
+  "target": "progressBar",
   "layers": [
-    { "id": "track", "type": "roundedRect", "frame": { "anchor": "bounds" }, "radius": 3, "fill": { "$ref": "colors.track" } },
-    { "id": "value", "type": "roundedRect", "frame": { "x": 0, "y": 0, "width": { "$expr": "bounds.width * value.normalized" }, "height": { "$expr": "bounds.height" } }, "radius": 3, "fill": { "$ref": "colors.controlActive" } }
+    {
+      "id": "linear",
+      "type": "group",
+      "visible": {
+        "$expr": "not progress.circular"
+      },
+      "children": [
+        {
+          "id": "track",
+          "type": "roundedRect",
+          "frame": {
+            "anchor": "bounds"
+          },
+          "radius": 3,
+          "fill": {
+            "$ref": "colors.track"
+          }
+        },
+        {
+          "id": "value",
+          "type": "roundedRect",
+          "frame": {
+            "x": 0,
+            "y": 0,
+            "width": {
+              "$expr": "bounds.width * value.normalized"
+            },
+            "height": {
+              "$expr": "bounds.height"
+            }
+          },
+          "radius": 3,
+          "fill": {
+            "$ref": "colors.controlActive"
+          }
+        }
+      ]
+    },
+    {
+      "id": "circular",
+      "type": "group",
+      "visible": {
+        "$expr": "progress.circular"
+      },
+      "children": [
+        {
+          "id": "ringTrack",
+          "type": "arc",
+          "center": {
+            "x": {
+              "$expr": "bounds.width * 0.5"
+            },
+            "y": {
+              "$expr": "bounds.height * 0.5"
+            }
+          },
+          "radiusX": {
+            "$expr": "max(0, min(bounds.width, bounds.height) * 0.5 - 3)"
+          },
+          "radiusY": {
+            "$expr": "max(0, min(bounds.width, bounds.height) * 0.5 - 3)"
+          },
+          "startAngle": 0,
+          "endAngle": 359.99,
+          "stroke": {
+            "color": {
+              "$ref": "colors.text"
+            },
+            "width": 1.5
+          },
+          "opacity": 0.25
+        },
+        {
+          "id": "ringIndicator",
+          "type": "arc",
+          "center": {
+            "x": {
+              "$expr": "bounds.width * 0.5"
+            },
+            "y": {
+              "$expr": "bounds.height * 0.5"
+            }
+          },
+          "radiusX": {
+            "$expr": "max(0, min(bounds.width, bounds.height) * 0.5 - 3)"
+          },
+          "radiusY": {
+            "$expr": "max(0, min(bounds.width, bounds.height) * 0.5 - 3)"
+          },
+          "startAngle": {
+            "$expr": "progress.phase * 360 - 90"
+          },
+          "endAngle": {
+            "$expr": "progress.phase * 360 - 90 + max(10, value.normalized * 359.99)"
+          },
+          "stroke": {
+            "color": {
+              "$ref": "colors.text"
+            },
+            "width": 1.9
+          },
+          "opacity": 1,
+          "visible": {
+            "$expr": "not progress.indeterminate"
+          }
+        },
+        {
+          "id": "ringWaiting",
+          "type": "arc",
+          "center": {
+            "x": {
+              "$expr": "bounds.width * 0.5"
+            },
+            "y": {
+              "$expr": "bounds.height * 0.5"
+            }
+          },
+          "radiusX": {
+            "$expr": "max(0, min(bounds.width, bounds.height) * 0.5 - 3)"
+          },
+          "radiusY": {
+            "$expr": "max(0, min(bounds.width, bounds.height) * 0.5 - 3)"
+          },
+          "startAngle": {
+            "$expr": "progress.phase * 360 - 90"
+          },
+          "endAngle": {
+            "$expr": "progress.phase * 360 + 160"
+          },
+          "stroke": {
+            "color": {
+              "$ref": "colors.text"
+            },
+            "width": 1.9
+          },
+          "opacity": 1,
+          "visible": {
+            "$expr": "progress.indeterminate"
+          }
+        }
+      ]
+    }
   ]
 }

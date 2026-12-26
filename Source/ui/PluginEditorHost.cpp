@@ -1,14 +1,37 @@
 #include "PluginEditorHost.h"
+#include "JuceSkinAdapter.h"
 
 #if JUCE_MAC
 #include "PluginEditorNativeClip.h"
 #endif
 
+namespace
+{
+struct EditorLayout
+{
+    explicit EditorLayout (const PluginEditorHost& host, int width)
+    {
+        if (const auto* skin = dynamic_cast<const JuceSkinAdapter*> (&host.getLookAndFeel()))
+        {
+            const auto metric = [&] (const char* key, float fallback)
+                { return skin->metricTokenFor (host, SkinRenderTarget::effectChain, key, fallback); };
+            padding = juce::roundToInt (juce::jlimit (0.f, 48.f, metric ("metrics.effects.editorPadding", 0.f)));
+            padding = juce::jmin (padding, juce::jmax (0, (width - 1) / 2));
+            align = juce::jlimit (0.f, 1.f, metric ("metrics.effects.editorAlignment", 0.5f));
+        }
+        available = juce::jmax (0, width - 2 * padding);
+    }
+
+    int padding = 0, available = 0;
+    float align = 0.5f;
+};
+}
+
 class PluginEditorHost::EditorWindow final : public juce::DocumentWindow
 {
 public:
     explicit EditorWindow (PluginEditorHost& host)
-        : DocumentWindow (host.processor.getName(), juce::Colours::black, closeButton), owner (host)
+        : DocumentWindow (host.processor.getName(), host.findColour (juce::ResizableWindow::backgroundColourId), closeButton), owner (host)
     {
         setUsingNativeTitleBar (true);
         setResizable (owner.editor->isResizable(), false);
@@ -42,6 +65,7 @@ private:
 
 PluginEditorHost::PluginEditorHost (juce::AudioProcessor& value, const PluginControlScope&) : processor (value)
 {
+    setColour (juce::ResizableWindow::backgroundColourId, juce::Colours::black);
     editor.reset (processor.createEditorAndMakeActive());
     if (editor == nullptr)
         editor = std::make_unique<juce::GenericAudioProcessorEditor> (processor);
@@ -76,10 +100,20 @@ PluginEditorHost::~PluginEditorHost()
     editor.reset();
 }
 
+void PluginEditorHost::applySkin (const JuceSkinAdapter& skin)
+{
+    const auto background = skin.colourTokenFor (*this, SkinRenderTarget::effectChain,
+                                                  "colors.effects.editorBackground", juce::Colours::black);
+    setColour (juce::ResizableWindow::backgroundColourId, background);
+    if (window) window->setBackgroundColour (background);
+}
+
 void PluginEditorHost::resized()
 {
-    const auto width = juce::jmin (getWidth(), dockedComponent().getWidth());
-    viewport.setBounds ((getWidth() - width) / 2, 0, width, getHeight());
+    const EditorLayout layout (*this, getWidth());
+    const auto width = juce::jmin (layout.available, dockedComponent().getWidth());
+    const auto offset = static_cast<int> (static_cast<float> (layout.available - width) * layout.align);
+    viewport.setBounds (layout.padding + offset, layout.padding, width, juce::jmax (0, getHeight() - 2 * layout.padding));
 }
 
 juce::Component& PluginEditorHost::dockedComponent() const
@@ -93,13 +127,16 @@ juce::Component& PluginEditorHost::dockedComponent() const
 
 int PluginEditorHost::requiredHeight (int width) const
 {
-    return floating ? 0 : dockedComponent().getHeight()
-        + (dockedComponent().getWidth() > width ? viewport.getScrollBarThickness() : 0);
+    if (floating) return 0;
+    const EditorLayout layout (*this, width);
+    return dockedComponent().getHeight() + 2 * layout.padding
+        + (dockedComponent().getWidth() > layout.available ? viewport.getScrollBarThickness() : 0);
 }
 
 void PluginEditorHost::fitToRack (int width)
 {
     if (floating || width <= 0) return;
+    width = EditorLayout (*this, width).available;
     // Negotiate only when the rack width changes. Plug-in resize replies update
     // the displayed size without starting another size request.
     if (requestedRackWidth != width)

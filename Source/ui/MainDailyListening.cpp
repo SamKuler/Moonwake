@@ -3,6 +3,12 @@
 #include "app/ProductIdentity.h"
 #include "app/ProductPaths.h"
 #include "audio/LiveAudioCapture.h"
+#if JUCE_MAC
+ #include "app/MenuBarCaption_mac.h"
+ #if ! MOONWAKE_DISTRIBUTION_APPSTORE
+  #include "PlaylistWebsite_mac.h"
+ #endif
+#endif
 
 void MainComponent::initialiseDailyListening()
 {
@@ -12,7 +18,6 @@ void MainComponent::initialiseDailyListening()
         controller.setDesktopLyricsPreferences (desktopLyrics->preferences());
     };
     desktopLyrics->onOpenSettings = [this] { showLyricsSettings(); };
-    refreshDesktopSkin();
     auto version = juce::String (MoonwakeIdentity::version);
    #if ! MOONWAKE_RELEASE_BUILD
     version += "-dev";
@@ -20,6 +25,7 @@ void MainComponent::initialiseDailyListening()
     desktopIntegration = std::make_unique<DesktopIntegration> (
         ProductPaths::applicationDataRoot().getChildFile ("DesktopPreferences.xml"), version,
         [this] (DesktopAction action) { performDesktopAction (action); });
+    refreshDesktopSkin();
     dailySettings = std::make_unique<DailyListeningSettingsPanel> (controller, *desktopIntegration, *desktopLyrics, skinAdapter);
     dailySettings->onOpenHelp = [this] { showHelp(); };
     dailySettings->onOpenPrivacy = [this] { showHelp (HelpTopics::Id::privacy); };
@@ -46,6 +52,14 @@ void MainComponent::initialiseDailyListening()
 void MainComponent::refreshDesktopSkin()
 {
     if (desktopLyrics) desktopLyrics->refreshSkin();
+   #if JUCE_MAC
+    const auto* tokens = appliedSkinSession ? &appliedSkinSession->compiledSkin()->tokens : nullptr;
+    if (desktopIntegration) desktopIntegration->setMenuBarAppearance (resolveMenuBarAppearance (tokens));
+    if (associatedVideo) associatedVideo->applySkin (tokens, controller.isDarkAppearance());
+    #if ! MOONWAKE_DISTRIBUTION_APPSTORE
+    PlaylistWebsite::refreshSkin (*this, tokens, controller.isDarkAppearance());
+    #endif
+   #endif
 }
 
 void MainComponent::chooseSystemPlayer (const juce::String& player)
@@ -282,6 +296,8 @@ void MainComponent::updateVideo (bool reveal)
     if (! associatedVideo)
     {
         associatedVideo = std::make_unique<AssociatedVideoWindow>();
+        associatedVideo->applySkin (appliedSkinSession ? &appliedSkinSession->compiledSkin()->tokens : nullptr,
+                                    controller.isDarkAppearance());
         associatedVideo->onError = [this] (juce::String error) { showStatus (error, true); };
     }
     associatedVideo->update (key, association, controller.videoPositionSeconds(), controller.isPlaying(),

@@ -5,6 +5,7 @@
 #include "audio/ObjectScene.h"
 
 #include <array>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -25,35 +26,79 @@ inline PlotCamera dragRoom (PlotCamera start, float dx, float dy)
 }
 enum class Mode { speakers, objects, combined, panner };
 
-namespace InspectorLayout
+struct InspectorLayout
 {
-inline constexpr int inset = 12, gutter = 8, vertical = 8, rowHeight = 28, gap = 4;
+    static constexpr int gutter = 8, vertical = 8;
+    int inset = 12, rowHeight = 28, gap = 4, portRowHeight = 36, objectRowHeight = 38;
 
-// The viewport reserves the scrollbar gutter even on pages that fit.
-inline juce::Rectangle<int> content (juce::Rectangle<int> area)
-{
-    return area.withTrimmedLeft (inset).withTrimmedRight (inset - gutter).reduced (0, vertical);
-}
+    int pitch() const { return rowHeight + gap; }
 
-inline juce::Rectangle<int> row (juce::Rectangle<int>& area, int height = rowHeight)
-{
-    auto result = area.removeFromTop (height);
-    area.removeFromTop (gap);
-    return result;
-}
-}
+    // The viewport reserves the scrollbar gutter even on pages that fit.
+    juce::Rectangle<int> content (juce::Rectangle<int> area) const
+    {
+        return area.withTrimmedLeft (inset).withTrimmedRight (inset - gutter).reduced (0, vertical);
+    }
+
+    juce::Rectangle<int> row (juce::Rectangle<int>& area, int height = 0) const
+    {
+        auto result = area.removeFromTop (height > 0 ? height : rowHeight);
+        area.removeFromTop (gap);
+        return result;
+    }
+};
 
 struct Style
 {
     juce::Font font { juce::FontOptions {} };
     juce::Font title { font }, heading { font }, gain { font }, peak { font };
     juce::Colour ink, muted, well, surface, bed, height, bass, hold, clip;
+
+    using Tint = std::optional<juce::Colour>;
+    InspectorLayout panel;
+    struct Frame
+    {
+        int captionHeight = 36, footerHeight = 30, sidebarWidth = 0, meterHeight = 32;
+        float meterThickness = 4;
+        Tint divider, meterTrack, objectList;
+    } frame;
+    struct Grid
+    {
+        Tint floor, overhead, outline, lines, axes, volume, projection;
+        float lineWidth = .85f, outlineWidth = 1.15f;
+        int divisions = 8, overheadDivisions = 4;
+    } grid;
+    struct Speakers
+    {
+        Tint cabinet, energy, selected, badge;
+        float lineWidth = 1.45f, cornerRadius = 3.f, meterThickness = 2.5f;
+    } speakers;
+    struct Objects
+    {
+        Tint marker, fill, trail, selected;
+        float radius = 11.f, lineWidth = 1.7f, trailWidth = 1.8f, trailOpacity = .68f;
+        float selectionRadius() const { return std::max (16.f, radius + 5.f); }
+    } objects;
+    struct Overlay
+    {
+        Tint compass, listener, direction, cone, elevation, path, knot, source, left, right, active, editing;
+        float listenerDiameter = 32, sourceDiameter = 20, knotDiameter = 8;
+        float directionWidth = 2, pathWidth = 1.6f, activeWidth = 2, bypassOpacity = .48f;
+    } overlay;
+
+    float markerRoundness = 1;
+    void fillMarker (juce::Graphics&, juce::Rectangle<float>) const;
+    void outlineMarker (juce::Graphics&, juce::Rectangle<float>, float width) const;
 };
 
 Style mixerStyle (const JuceSkinAdapter&, const juce::Component& mixer, juce::TextButton& action);
+Style spatialStyle (const JuceSkinAdapter&, const juce::Component& mixer, juce::TextButton& action);
+bool drawRegion (juce::Graphics&, const juce::Component& mixer, juce::StringRef slot,
+                 juce::Rectangle<int>, bool selected = false, bool enabled = true,
+                 bool hover = false, const juce::String& instance = {});
 
 inline juce::Colour objectColour (const Style& style, uint64_t id)
 {
+    if (style.objects.marker) return *style.objects.marker;
     const auto hue = style.height.withRotatedHue (.33f + static_cast<float> (id % 256) * .2763932f);
     return style.well.contrasting (hue, .5f);
 }
@@ -76,8 +121,9 @@ class View
 {
 public:
     View (juce::Rectangle<int>, PlotCamera, const juce::Font&, std::span<const Speaker>,
-          Mode = Mode::speakers);
-    bool matches (juce::Rectangle<int>, PlotCamera, const juce::Font&, Mode = Mode::speakers) const;
+          Mode = Mode::speakers, float roundness = 1);
+    bool matches (juce::Rectangle<int>, PlotCamera, const juce::Font&, Mode = Mode::speakers, float roundness = 1) const;
+    bool hitsMarker (juce::Point<float> cursor, juce::Point<float> origin, float radius) const;
     juce::Point<float> project (Position) const;
     Position reference() const { return mode == Mode::panner ? listener : seat; }
     int speakerAt (juce::Point<float>) const;
@@ -143,6 +189,7 @@ private:
     PlotCamera camera;
     juce::Font font;
     Mode mode;
+    float markerRoundness;
     std::vector<PlacedSpeaker> speakers;
     juce::Point<float> centre;
     float scale = 1.0f;

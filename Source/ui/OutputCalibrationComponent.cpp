@@ -54,7 +54,7 @@ OutputCalibrationComponent::OutputCalibrationComponent()
         if (applyEqualizer (eq)) refreshEqBand (eq);
         else eqResponse.setEqualizer (selectedEqualizer(), sampleRate);
     };
-    const auto bindDial = [this] (ConsoleKnob& dial, Editor& editor, int places, bool isEq)
+    const auto bindDial = [this] (ConsoleKnob& dial, juce::TextEditor& editor, int places, bool isEq)
     {
         dial.onChange = [this, &editor, places, isEq] (double value)
         {
@@ -162,28 +162,6 @@ OutputCalibrationComponent::~OutputCalibrationComponent()
         editor->onReturnKey = {}; editor->onFocusLost = {}; editor->onEscapeKey = {};
     }
     viewport.setViewedComponent (nullptr, false);
-}
-
-void OutputCalibrationComponent::Editor::focusGained (FocusChangeType cause)
-{
-    juce::TextEditor::focusGained (cause);
-    owner.reveal (*this);
-}
-void OutputCalibrationComponent::Selector::focusGained (FocusChangeType cause)
-{
-    juce::ComboBox::focusGained (cause);
-    owner.reveal (*this);
-}
-void OutputCalibrationComponent::Button::focusGained (FocusChangeType cause)
-{
-    juce::TextButton::focusGained (cause);
-    owner.reveal (*this);
-}
-void OutputCalibrationComponent::reveal (juce::Component& control)
-{
-    const auto view = viewport.getViewArea();
-    if (control.getY() < view.getY()) viewport.setViewPosition (0, control.getY());
-    else if (control.getBottom() > view.getBottom()) viewport.setViewPosition (0, control.getBottom() - view.getHeight());
 }
 
 juce::AudioChannelSet::ChannelType OutputCalibrationComponent::selectedChannel() const
@@ -448,7 +426,7 @@ void OutputCalibrationComponent::showError (juce::String message)
     status.setText (std::move (message), juce::dontSendNotification);
     status.setTooltip (status.getText());
     status.setTitle ("Calibration error: " + status.getText());
-    reveal (status);
+    SkinScrollViewport::revealInViewports (status);
 }
 
 bool OutputCalibrationComponent::commitCalibration()
@@ -657,13 +635,81 @@ void OutputCalibrationComponent::resized()
         if (! layout) return;
     }
     content.setSize (width, juce::roundToInt (layout->rowHeight));
-    for (const auto& [control, slot] : std::array<std::pair<juce::Component*, const char*>, 25> {{
+    constexpr auto target = SkinRenderTarget::outputCalibration;
+    std::map<juce::String, juce::Rectangle<int>> frames;
+    for (const auto& [slot, area] : layout->slots)
+        frames.emplace (slot, area.getSmallestIntegerContainer());
+
+    // Older layouts share the heading and selector rows with these actions.
+    if (! frames.contains ("calibration.eqMasterBypass"))
+    {
+        auto& label = frames["calibration.eqBandLabel"];
+        auto heading = label;
+        label = heading.removeFromLeft (juce::jlimit (0, 94, heading.getWidth() - 30));
+        frames["calibration.eqMasterBypass"] = heading.removeFromLeft (30);
+    }
+    auto& selector = frames["calibration.eqBand"];
+    if (! frames.contains ("calibration.eqType"))
+    {
+        auto& bypass = frames["calibration.eqBypass"];
+        auto controls = bypass;
+        if (selector.getY() == controls.getY() && selector.getRight() <= controls.getX())
+        {
+            controls.setLeft (selector.getX());
+            const auto typeWidth = juce::jlimit (58, 114, controls.getWidth() / 2 - 24);
+            selector = controls.removeFromLeft (juce::jmax (0, controls.getWidth() - typeWidth - 36));
+            controls.removeFromLeft (4);
+        }
+        bypass = controls.removeFromRight (28);
+        frames["calibration.eqType"] = controls.withTrimmedRight (4);
+    }
+
+    const auto neutral = adapter->colourTokenFor (*this, target, "colors.console.bevel",
+                                                  findColour (juce::Label::textColourId).withMultipliedAlpha (0.6f));
+    const auto accent = eqResponse.bandColour (selectedEqBand);
+    struct DialPlacement { ConsoleKnob& dial; const char* slot; const char* field; };
+    for (const auto& [dial, slot, field] : std::array<DialPlacement, 5> {{
+        { trimDial, "calibration.trimDial", "calibration.trim" },
+        { delayDial, "calibration.delayDial", "calibration.delay" },
+        { freqDial, "calibration.eqFrequencyDial", "calibration.eqFrequency" },
+        { gainDial, "calibration.eqGainDial", "calibration.eqGain" },
+        { qDial, "calibration.eqQDial", "calibration.eqQ" }
+    }})
+    {
+        const auto placed = frames.find (slot);
+        juce::Rectangle<int> area;
+        if (placed != frames.end())
+            area = placed->second;
+        else
+        {
+            auto& fieldArea = frames[field];
+            auto& labelArea = frames[juce::String (field) + "Label"];
+            const int diameter = juce::jmin (fieldArea.getHeight(), fieldArea.getWidth() - 62);
+            if (diameter >= 20)
+            {
+                area = fieldArea.removeFromLeft (diameter);
+                fieldArea.removeFromLeft (6);
+            }
+            else if (labelArea.getWidth() >= 60 && labelArea.getHeight() >= 16)
+                area = labelArea.removeFromRight (juce::jmin (22, labelArea.getHeight()));
+        }
+        const bool acoustic = &dial == &trimDial || &dial == &delayDial;
+        dial.setBounds (area);
+        dial.setVisible (! area.isEmpty() && (! headphoneEq || ! acoustic));
+        dial.applySkin (*this, target, adapter->hasSlotStyle (*this, target, slot) ? slot : "", {}, {}, placed != frames.end());
+        dial.setAccent (acoustic ? neutral : accent);
+    }
+
+    struct Placement { juce::Component* control; const char* slot; const char* fallback = ""; };
+    for (const auto& [control, slot, fallback] : std::array<Placement, 27> {{
         { &channelLabel, "calibration.channelLabel" }, { &channel, "calibration.channel" },
         { &trimLabel, "calibration.trimLabel" }, { &trim, "calibration.trim" },
         { &delayLabel, "calibration.delayLabel" }, { &delay, "calibration.delay" },
         { &polarity, "calibration.polarity" },
         { &eqBandLabel, "calibration.eqBandLabel" }, { &eqBand, "calibration.eqBand" },
         { &eqBandBypass, "calibration.eqBypass" },
+        { &eqBypass, "calibration.eqMasterBypass", "calibration.eqBypass" },
+        { &eqType, "calibration.eqType", "calibration.polarity" },
         { &eqFrequencyLabel, "calibration.eqFrequencyLabel" }, { &eqFrequency, "calibration.eqFrequency" },
         { &eqGainLabel, "calibration.eqGainLabel" }, { &eqGain, "calibration.eqGain" },
         { &eqQLabel, "calibration.eqQLabel" }, { &eqQ, "calibration.eqQ" },
@@ -674,60 +720,13 @@ void OutputCalibrationComponent::resized()
         { &frequency, "calibration.frequency" }, { &startStop, "calibration.startStop" }, { &status, "calibration.status" }
     }})
     {
-        adapter->applySlotStyle (*control, *this, SkinRenderTarget::outputCalibration, slot);
-        const auto found = layout->slots.find (slot);
-        control->setBounds (found == layout->slots.end() ? juce::Rectangle<int>{} : found->second.getSmallestIntegerContainer());
+        adapter->applySlotStyle (*control, *this, target, slot, fallback);
+        control->setBounds (frames[slot]);
     }
-    adapter->applySlotStyle (eqBypass, *this, SkinRenderTarget::outputCalibration, "calibration.eqBypass");
-    adapter->applySlotStyle (eqType, *this, SkinRenderTarget::outputCalibration, "calibration.polarity");
-    auto heading = eqBandLabel.getBounds();
-    eqBandLabel.setBounds (heading.removeFromLeft (juce::jmin (94, heading.getWidth() - 30)));
-    eqBypass.setBounds (heading.removeFromLeft (30));
-
-    auto selector = eqBand.getBounds();
-    auto controls = eqBandBypass.getBounds();
-    if (selector.getY() == controls.getY() && selector.getRight() <= controls.getX())
-    {
-        controls.setLeft (selector.getX());
-        const auto typeWidth = juce::jlimit (58, 114, controls.getWidth() / 2 - 24);
-        selector = controls.removeFromLeft (juce::jmax (0, controls.getWidth() - typeWidth - 36));
-        controls.removeFromLeft (4);
-    }
-    eqBandBypass.setBounds (controls.removeFromRight (28));
-    eqType.setBounds (controls.withTrimmedRight (4));
-    eqBand.setBounds (selector);
     for (int i = 1; i <= eqBand.getNumItems(); ++i)
         eqBand.changeItemText (i, (selector.getWidth() < 88 ? "#" : "Band ") + juce::String (i));
     eqBand.setSelectedItemIndex (selectedEqBand, juce::dontSendNotification);
     updateEqTypeButton (selectedEqualizer().bands[static_cast<size_t> (selectedEqBand)].type);
-
-    struct DialPlacement { ConsoleKnob& dial; Editor& field; juce::Label& label; };
-    for (auto placement : std::array<DialPlacement, 5> {{
-        { trimDial, trim, trimLabel }, { delayDial, delay, delayLabel },
-        { freqDial, eqFrequency, eqFrequencyLabel }, { gainDial, eqGain, eqGainLabel }, { qDial, eqQ, eqQLabel } }})
-    {
-        auto& [dial, field, label] = placement;
-        auto fieldArea = field.getBounds();
-        const int diameter = juce::jmin (fieldArea.getHeight(), fieldArea.getWidth() - 62);
-        auto labelArea = label.getBounds();
-        if (diameter >= 20)
-        {
-            dial.setBounds (fieldArea.removeFromLeft (diameter));
-            field.setBounds (fieldArea.withTrimmedLeft (6));
-        }
-        else if (labelArea.getWidth() >= 60 && labelArea.getHeight() >= 16)
-        {
-            dial.setBounds (labelArea.removeFromRight (juce::jmin (22, labelArea.getHeight())));
-            label.setBounds (labelArea);
-        }
-        else dial.setBounds ({});
-        const bool acoustic = &dial == &trimDial || &dial == &delayDial;
-        dial.setVisible (! dial.getBounds().isEmpty() && (! headphoneEq || ! acoustic));
-        dial.applySkin (*this, SkinRenderTarget::outputCalibration, {}, {}, {});
-        const auto neutral = adapter->colourTokenFor (*this, SkinRenderTarget::outputCalibration, "colors.console.bevel",
-                                                      findColour (juce::Label::textColourId).withMultipliedAlpha (0.6f));
-        dial.setAccent (acoustic ? neutral : eqResponse.bandColour (selectedEqBand));
-    }
     for (auto* editor : { &trim, &delay, &level, &frequency, &eqFrequency, &eqGain, &eqQ })
         adapter->configureTextEditor (*editor);
 }

@@ -1,5 +1,6 @@
 #include "SpatialRoomView.h"
 #include "JuceSkinAdapter.h"
+#include "skin/SkinTokenStore.h"
 
 #include <algorithm>
 #include <cmath>
@@ -37,11 +38,153 @@ Style mixerStyle (const JuceSkinAdapter& skin, const juce::Component& mixer, juc
     return style;
 }
 
+Style spatialStyle (const JuceSkinAdapter& skin, const juce::Component& mixer, juce::TextButton& action)
+{
+    auto style = mixerStyle (skin, mixer, action);
+    constexpr auto target = SkinRenderTarget::channelMixer;
+    if (skin.hasSlotStyle (mixer, target, "spatial.title"))
+        if (const auto title = skin.slotTextStyleFor (mixer, target, "spatial.title", {}))
+        {
+            style.title = title->font;
+            style.ink = title->colour;
+        }
+    if (skin.hasSlotStyle (mixer, target, "spatial.status"))
+        if (const auto status = skin.slotTextStyleFor (mixer, target, "spatial.status", {}))
+        {
+            style.font = status->font;
+            style.muted = status->colour;
+        }
+    const auto* tokens = skin.tokensFor (mixer, target);
+    if (! tokens) return style;
+    const auto tint = [&] (const char* key) -> Style::Tint
+    {
+        if (const auto* colour = tokens->find<juce::Colour> ("colors.spatial." + juce::String (key)))
+            return *colour;
+        return {};
+    };
+    const auto metric = [&] (const char* key, float fallback, float low, float high)
+    {
+        const auto* value = tokens->find<double> ("metrics.spatial." + juce::String (key));
+        return value ? std::clamp (static_cast<float> (*value), low, high) : fallback;
+    };
+    const auto pixels = [&] (const char* key, int fallback, int low, int high)
+    {
+        return juce::roundToInt (metric (key, static_cast<float> (fallback),
+                                        static_cast<float> (low), static_cast<float> (high)));
+    };
+    style.well = tint ("scene").value_or (style.well);
+    style.surface = tint ("surface").value_or (style.surface);
+    style.bed = tint ("bed").value_or (style.bed);
+    style.height = tint ("height").value_or (style.height);
+    style.bass = tint ("bass").value_or (style.bass);
+    style.hold = tint ("hold").value_or (style.hold);
+    style.clip = tint ("clip").value_or (style.clip);
+
+    auto& frame = style.frame;
+    frame.divider = tint ("divider");
+    frame.meterTrack = tint ("meterTrack");
+    frame.objectList = tint ("objectList");
+    frame.captionHeight = pixels ("headerHeight", frame.captionHeight, 32, 48);
+    frame.footerHeight = pixels ("footerHeight", frame.footerHeight, 24, 44);
+    frame.sidebarWidth = pixels ("sidebarWidth", frame.sidebarWidth, 324, 440);
+    frame.meterHeight = pixels ("meterHeight", frame.meterHeight, 30, 48);
+    frame.meterThickness = metric ("meterThickness", frame.meterThickness, 1, 8);
+    auto& panel = style.panel;
+    panel.inset = pixels ("panelInset", panel.inset, InspectorLayout::gutter, 16);
+    panel.rowHeight = pixels ("rowHeight", panel.rowHeight, 26, 40);
+    panel.gap = pixels ("rowGap", panel.gap, 3, 8);
+    panel.portRowHeight = pixels ("portRowHeight", panel.portRowHeight, 32, 52);
+    panel.objectRowHeight = pixels ("objectRowHeight", panel.objectRowHeight, 36, 60);
+
+    auto& grid = style.grid;
+    grid.floor = tint ("floor");
+    grid.overhead = tint ("overhead");
+    grid.outline = tint ("outline");
+    grid.lines = tint ("grid");
+    grid.axes = tint ("axes");
+    grid.volume = tint ("volume");
+    grid.projection = tint ("projection");
+    grid.lineWidth = metric ("gridWidth", grid.lineWidth, .25f, 4);
+    grid.outlineWidth = metric ("outlineWidth", grid.outlineWidth, .25f, 5);
+    // An even number of intervals keeps both central axes on the listener.
+    grid.divisions = 2 * ((pixels ("gridDivisions", grid.divisions, 2, 32) + 1) / 2);
+    grid.overheadDivisions = 2 * ((pixels ("overheadDivisions", grid.overheadDivisions, 2, 32) + 1) / 2);
+
+    auto& speakers = style.speakers;
+    speakers.cabinet = tint ("cabinet");
+    speakers.energy = tint ("energy");
+    speakers.selected = tint ("speakerSelected");
+    speakers.badge = tint ("speakerBadge");
+    speakers.lineWidth = metric ("speakerWidth", speakers.lineWidth, .5f, 4);
+    speakers.cornerRadius = metric ("speakerRadius", speakers.cornerRadius, 0, 8);
+    speakers.meterThickness = metric ("speakerMeterThickness", speakers.meterThickness, 1, 5);
+
+    style.markerRoundness = metric ("markerRoundness", style.markerRoundness, 0, 1);
+    auto& objects = style.objects;
+    objects.marker = tint ("object");
+    objects.fill = tint ("objectFill");
+    objects.trail = tint ("objectTrail");
+    objects.selected = tint ("objectSelected");
+    objects.radius = metric ("objectRadius", objects.radius, 8, 14);
+    objects.lineWidth = metric ("objectWidth", objects.lineWidth, .5f, 4);
+    objects.trailWidth = metric ("trailWidth", objects.trailWidth, .5f, 6);
+    objects.trailOpacity = metric ("trailOpacity", objects.trailOpacity, 0, 1);
+
+    auto& overlay = style.overlay;
+    overlay.compass = tint ("compass");
+    overlay.listener = tint ("listener");
+    overlay.direction = tint ("direction");
+    overlay.cone = tint ("cone");
+    overlay.elevation = tint ("elevation");
+    overlay.path = tint ("path");
+    overlay.knot = tint ("knot");
+    overlay.source = tint ("source");
+    overlay.left = tint ("left");
+    overlay.right = tint ("right");
+    overlay.active = tint ("active");
+    overlay.editing = tint ("editing");
+    overlay.listenerDiameter = metric ("listenerDiameter", overlay.listenerDiameter, 26, 36);
+    overlay.sourceDiameter = metric ("sourceDiameter", overlay.sourceDiameter, 16, 22);
+    overlay.knotDiameter = metric ("knotDiameter", overlay.knotDiameter, 6, 12);
+    overlay.directionWidth = metric ("directionWidth", overlay.directionWidth, 1, 4);
+    overlay.pathWidth = metric ("pathWidth", overlay.pathWidth, .5f, 5);
+    overlay.activeWidth = metric ("activeWidth", overlay.activeWidth, 1, 4);
+    overlay.bypassOpacity = metric ("bypassOpacity", overlay.bypassOpacity, .15f, 1);
+    return style;
+}
+
+bool drawRegion (juce::Graphics& g, const juce::Component& mixer, juce::StringRef slot,
+                 juce::Rectangle<int> area, bool selected, bool enabled, bool hover, const juce::String& instance)
+{
+    constexpr auto target = SkinRenderTarget::channelMixer;
+    auto* skin = dynamic_cast<JuceSkinAdapter*> (&mixer.getLookAndFeel());
+    if (! skin || ! g.clipRegionIntersects (area) || ! skin->hasSlotStyle (mixer, target, slot)) return false;
+    juce::Graphics::ScopedSaveState state (g);
+    g.reduceClipRegion (area);
+    SkinRenderContext context;
+    context.bounds = area.toFloat();
+    context.state.selected = selected;
+    context.state.enabled = enabled && mixer.isEnabled();
+    context.state.hover = hover;
+    return skin->drawCustomSlot (g, mixer, target, slot, SkinRenderTarget::surface, context, instance);
+}
+
+void Style::fillMarker (juce::Graphics& g, juce::Rectangle<float> area) const
+{
+    if (markerRoundness >= 1) g.fillEllipse (area);
+    else g.fillRoundedRectangle (area, area.getHeight() * .5f * markerRoundness);
+}
+
+void Style::outlineMarker (juce::Graphics& g, juce::Rectangle<float> area, float width) const
+{
+    if (markerRoundness >= 1) g.drawEllipse (area, width);
+    else g.drawRoundedRectangle (area, area.getHeight() * .5f * markerRoundness, width);
+}
+
 namespace
 {
 using Point = juce::Point<float>;
 using Rect = juce::Rectangle<float>;
-constexpr float listenerDiameter = 32.f;
 
 juce::Path polygon (const View& view, std::initializer_list<Position> vertices)
 {
@@ -77,25 +220,28 @@ juce::Path outline (const View& view, Deck deck)
                           {x-cut,y,z}, {-x+cut,y,z}, {-x,y,z-cut}, {-x,y,-z+cut}});
 }
 
-void drawDeck (juce::Graphics& g, const View& view, Deck deck, juce::Colour colour)
+void drawDeck (juce::Graphics& g, const View& view, Deck deck, const Style& style)
 {
     const bool upper = deck.y > 0;
+    const auto colour = upper ? style.height : style.bed;
+    const auto& grid = style.grid;
     const auto edge = outline (view, deck);
     const auto x = deck.x, y = deck.y, z = deck.z;
-    g.setColour (colour.withAlpha (upper ? 0.068f : 0.045f));
+    g.setColour ((upper ? grid.overhead : grid.floor).value_or (colour.withMultipliedAlpha (upper ? .068f : .045f)));
     g.fillPath (edge);
-    g.setColour (colour.withAlpha (upper ? 0.49f : 0.34f));
-    g.strokePath (edge, juce::PathStrokeType (1.15f));
+    g.setColour (grid.outline.value_or (colour.withMultipliedAlpha (upper ? .49f : .34f)));
+    g.strokePath (edge, juce::PathStrokeType (grid.outlineWidth));
     {
-        juce::Graphics::ScopedSaveState grid (g);
+        juce::Graphics::ScopedSaveState state (g);
         g.reduceClipRegion (edge);
-        const auto divisions = upper ? 4 : 8;
+        const auto divisions = upper ? grid.overheadDivisions : grid.divisions;
         for (int i = 1; i < divisions; ++i)
         {
             const float t = 2.0f * static_cast<float> (i) / static_cast<float> (divisions) - 1.0f;
-            g.setColour (colour.withAlpha (i == divisions / 2 ? 0.23f : 0.13f));
-            g.drawLine ({ view.project ({ x*t, y, -z }), view.project ({ x*t, y, z }) }, 0.85f);
-            g.drawLine ({ view.project ({ -x, y, z*t }), view.project ({ x, y, z*t }) }, 0.85f);
+            g.setColour (i == divisions / 2 ? grid.axes.value_or (colour.withMultipliedAlpha (.23f))
+                                             : grid.lines.value_or (colour.withMultipliedAlpha (.13f)));
+            g.drawLine ({ view.project ({ x*t, y, -z }), view.project ({ x*t, y, z }) }, grid.lineWidth);
+            g.drawLine ({ view.project ({ -x, y, z*t }), view.project ({ x, y, z*t }) }, grid.lineWidth);
         }
     }
 }
@@ -103,7 +249,7 @@ void drawDeck (juce::Graphics& g, const View& view, Deck deck, juce::Colour colo
 void drawListener (juce::Graphics& g, const View& view, const Style& style, bool interactive)
 {
     const auto basePoint = view.reference();
-    g.setColour (style.bed.withAlpha (0.17f));
+    g.setColour (style.overlay.compass.value_or (style.bed.withMultipliedAlpha (.17f)));
     for (float radius : { compassRadius, 0.86f })
         g.strokePath (ring (view, basePoint, radius), juce::PathStrokeType (1.0f));
     if (interactive)
@@ -127,9 +273,9 @@ void drawListener (juce::Graphics& g, const View& view, const Style& style, bool
     const auto base = ring (view, basePoint, 0.16f);
     g.setColour (style.well);
     g.fillPath (base);
-    g.setColour (style.ink.withAlpha (0.6f));
+    g.setColour (style.overlay.listener.value_or (style.ink.withMultipliedAlpha (.6f)));
     g.strokePath (base, juce::PathStrokeType (1.4f));
-    g.setColour (style.ink);
+    g.setColour (style.overlay.direction.value_or (style.ink));
     const auto y = basePoint.y;
     g.fillPath (polygon (view, {{0,y,-.12f}, {.075f,y,.083f}, {0,y,.047f}, {-.075f,y,.083f}}));
 }
@@ -137,10 +283,11 @@ void drawListener (juce::Graphics& g, const View& view, const Style& style, bool
 void drawHeadphones (juce::Graphics& g, const View& view, const Style& style)
 {
     const auto head = view.project (view.reference());
-    const auto disc = Rect (listenerDiameter, listenerDiameter).withCentre (head);
+    const auto diameter = style.overlay.listenerDiameter;
+    const auto disc = Rect (diameter, diameter).withCentre (head);
     g.setColour (style.well.interpolatedWith (style.bed, .08f));
     g.fillEllipse (disc);
-    g.setColour (style.bed.interpolatedWith (style.ink, .35f));
+    g.setColour (style.overlay.listener.value_or (style.bed.interpolatedWith (style.ink, .35f)));
     g.drawEllipse (disc, 1.6f);
     juce::Path band;
     band.addCentredArc (head.x, head.y, 7.5f, 7.5f, 0, -juce::MathConstants<float>::halfPi,
@@ -157,9 +304,9 @@ constexpr Deck pannerPlane { floorDeck.x, listener.y, floorDeck.z, 0 };
 
 void drawVolume (juce::Graphics& g, const View& view, const Style& style)
 {
-    g.setColour (style.height.withAlpha (.20f));
+    g.setColour (style.grid.volume.value_or (style.height.withMultipliedAlpha (.20f)));
     g.strokePath (outline (view, roomCeiling), juce::PathStrokeType (1.0f));
-    g.setColour (style.height.withAlpha (.15f));
+    g.setColour (style.grid.volume.value_or (style.height.withMultipliedAlpha (.15f)));
     for (float x : { 0.f, 1.f })
         for (float y : { 0.f, 1.f })
             g.drawLine ({ view.project (objectPosition (x, y, 1)), view.project (objectPosition (x, y, -1)) });
@@ -191,7 +338,7 @@ Rect cornerBounds (const std::array<Point, 8>& corners)
 
 juce::Colour View::PlacedSpeaker::tint (const Style& style) const
 {
-    if (speaker.selected) return style.hold;
+    if (speaker.selected) return style.speakers.selected.value_or (style.hold);
     const auto kind = speaker.cabinet.kind;
     return kind == Cabinet::Kind::height ? style.height : kind == Cabinet::Kind::sub ? style.bass : style.bed;
 }
@@ -212,8 +359,11 @@ void View::PlacedSpeaker::drawCabinet (juce::Graphics& g, const View& view, cons
     const bool sub = boxShape.kind == Cabinet::Kind::sub;
     const auto colour = reading.signal (tint (style), style);
     const float level = normalise (reading.db);
-    const auto line = colour.withAlpha (.48f + .52f * level);
-    const auto edge = colour.withAlpha (.39f + .22f * level);
+    const auto& material = style.speakers;
+    const auto signal = material.energy && reading.peakDb <= 0 ? colour.interpolatedWith (*material.energy, level) : colour;
+    const auto line = signal.withMultipliedAlpha (.48f + .52f * level);
+    const auto edge = signal.withMultipliedAlpha (.39f + .22f * level);
+    const float strokeScale = material.lineWidth / 1.45f;
     const auto& [a, b, c, d, e, f, j, k] = corners;
 
     // A side starts with its front edge. Only visible sides carry a bright rim.
@@ -228,15 +378,16 @@ void View::PlacedSpeaker::drawCabinet (juce::Graphics& g, const View& view, cons
         path.lineTo (t);
         path.closeSubPath();
         const bool front = face == Face::front;
-        const auto rounded = path.createPathWithRoundedCorners (front ? 3.0f : 1.6f);
-        g.setColour (style.well.interpolatedWith (colour, front ? .10f + .14f * level : .045f + .06f * level));
+        const auto rounded = path.createPathWithRoundedCorners (material.cornerRadius * (front ? 1.f : 1.6f / 3.f));
+        g.setColour (material.cabinet.value_or (style.well).interpolatedWith (
+            signal, front ? .10f + .14f * level : .045f + .06f * level));
         g.fillPath (rounded);
         g.setColour (front ? line : edge);
-        g.strokePath (rounded, juce::PathStrokeType (front ? 1.45f : 1.05f, juce::PathStrokeType::curved));
+        g.strokePath (rounded, juce::PathStrokeType (front ? material.lineWidth : 1.05f * strokeScale, juce::PathStrokeType::curved));
         if (face == Face::side)
         {
             g.setColour (line);
-            g.drawLine ({ p, q }, 1.6f);
+            g.drawLine ({ p, q }, 1.6f * strokeScale);
         }
         return true;
     };
@@ -250,7 +401,7 @@ void View::PlacedSpeaker::drawCabinet (juce::Graphics& g, const View& view, cons
     const float radius = size.x * (sub ? .60f : .55f);
     const auto ringCentre = boxShape.point (0, sub ? 0.0f : -.27f * size.y, size.z);
     g.setColour (line);
-    g.strokePath (ring (view, ringCentre, radius, boxShape.right, boxShape.up), juce::PathStrokeType (1.35f));
+    g.strokePath (ring (view, ringCentre, radius, boxShape.right, boxShape.up), juce::PathStrokeType (1.35f * strokeScale));
     if (! sub)
         g.fillEllipse (Rect (3, 3).withCentre (view.project (boxShape.point (0, .46f * size.y, size.z))));
 }
@@ -258,6 +409,7 @@ void View::PlacedSpeaker::drawCabinet (juce::Graphics& g, const View& view, cons
 void View::placeLabels()
 {
     const auto area = bounds.toFloat().reduced (10);
+    if (area.isEmpty()) return;
     if (speakers.size() == 2)
     {
         // Anchor by channel even as the cabinets exchange depth during an orbit.
@@ -276,11 +428,13 @@ void View::placeLabels()
                     const auto t = std::clamp (1.f - gap / 64.f, 0.f, 1.f);
                     y = std::min (y, std::lerp (baseline, cabinet.box.getY() - 36.f, t * t * (3 - 2 * t)));
                 }
-                s.tag = Rect (x, std::clamp (y, area.getY(), area.getBottom() - 29.f), width, 29);
+                const float height = std::min (29.f, area.getHeight());
+                s.tag = Rect (x, std::clamp (y, area.getY(), area.getBottom() - height), width, height);
             }
             return;
         }
-        const auto width = juce::GlyphArrangement::getStringWidth (font, juce::String::fromUTF8 ("R  +180.0°")) + 64.f;
+        const auto width = std::min (area.getWidth(), juce::GlyphArrangement::getStringWidth (
+            font, juce::String::fromUTF8 ("R  +180.0°")) + 64.f);
         const auto centreX = [&] (const PlacedSpeaker& s)
         {
             return std::clamp (s.box.getCentreX(), area.getX() + width * .5f, area.getRight() - width * .5f);
@@ -303,9 +457,13 @@ void View::placeLabels()
     for (auto& s : speakers)
         if (bounds.toFloat().intersects (s.box)) visible.push_back (&s);
 
-    constexpr float height = 29.f, gap = 6.f;
     const int count = static_cast<int> (visible.size());
-    const int capacity = std::max ((count + 1) / 2, static_cast<int> ((area.getHeight() + gap) / (height + gap)));
+    if (count == 0) return;
+    const auto minimumRows = (count + 1) / 2;
+    const float height = std::min (29.f, area.getHeight() / static_cast<float> (minimumRows));
+    const float gap = std::clamp ((area.getHeight() - height * static_cast<float> (minimumRows))
+                                / static_cast<float> (std::max (1, minimumRows - 1)), 0.f, 6.f);
+    const int capacity = std::max (minimumRows, static_cast<int> ((area.getHeight() + gap) / (height + gap)));
     const auto byX = [] (const PlacedSpeaker* s) { return s->box.getCentreX(); };
     std::ranges::sort (visible, {}, byX);
     const int onLeft = static_cast<int> (std::ranges::lower_bound (visible, area.getCentreX(), {}, byX) - visible.begin());
@@ -365,8 +523,9 @@ float View::listenerYaw (Point cursor) const
     return juce::radiansToDegrees (Point().getAngleToPoint (offset.transformedBy (rotation.yaw.inverted())));
 }
 
-View::View (juce::Rectangle<int> area, PlotCamera pose, const juce::Font& face, std::span<const Speaker> inputs, Mode next)
-    : bounds (area), overlay (area), rotation (pose), camera (pose), font (face), mode (next)
+View::View (juce::Rectangle<int> area, PlotCamera pose, const juce::Font& face, std::span<const Speaker> inputs,
+            Mode next, float roundness)
+    : bounds (area), overlay (area), rotation (pose), camera (pose), font (face), mode (next), markerRoundness (roundness)
 {
     auto extent = outline (*this, mode == Mode::panner ? pannerPlane : floorDeck).getBounds();
     for (const auto& input : inputs)
@@ -425,9 +584,19 @@ View::View (juce::Rectangle<int> area, PlotCamera pose, const juce::Font& face, 
         if (! s.tag.isEmpty()) overlay.subtract (s.tag.getSmallestIntegerContainer());
 }
 
-bool View::matches (juce::Rectangle<int> area, PlotCamera pose, const juce::Font& face, Mode next) const
+bool View::matches (juce::Rectangle<int> area, PlotCamera pose, const juce::Font& face, Mode next, float roundness) const
 {
-    return bounds == area && camera == pose && font == face && mode == next;
+    return bounds == area && camera == pose && font == face && mode == next && juce::exactlyEqual (markerRoundness, roundness);
+}
+
+bool View::hitsMarker (Point cursor, Point origin, float radius) const
+{
+    // The inner square and four rounded corners share the marker's visual radius ratio.
+    const auto corner = radius * markerRoundness;
+    const auto delta = cursor - origin;
+    const auto dx = std::abs (delta.x) - (radius - corner);
+    const auto dy = std::abs (delta.y) - (radius - corner);
+    return std::max (dx, dy) < corner && (std::min (dx, dy) <= 0 || dx * dx + dy * dy < corner * corner);
 }
 
 void View::drawObjects (juce::Graphics& g, const Style& style, std::span<const ObjectAudio::Point> objects) const
@@ -450,16 +619,16 @@ void View::drawObjects (juce::Graphics& g, const Style& style, std::span<const O
         const auto location = objectPosition (object.x, object.y, object.z);
         const auto current = project (location);
         const Position foot { location.x, floorY, location.z };
-        g.setColour (colour.withAlpha (.36f * density));
+        g.setColour (style.grid.projection.value_or (colour.withMultipliedAlpha (.36f)).withMultipliedAlpha (density));
         g.drawLine ({ current, project (foot) });
         g.strokePath (ring (*this, foot, .037f), juce::PathStrokeType (1.1f));
         auto end = current;
-        float opacity = .68f * density;
+        float opacity = style.objects.trailOpacity * density;
         for (auto it = object.trail.rbegin(); it != object.trail.rend(); ++it)
         {
             const auto start = project (objectPosition (it->x, it->y, it->z));
-            g.setColour (colour.withAlpha (opacity));
-            g.drawLine ({ start, end }, 1.8f);
+            g.setColour (style.objects.trail.value_or (colour).withMultipliedAlpha (opacity));
+            g.drawLine ({ start, end }, style.objects.trailWidth);
             g.fillEllipse (Rect (3.5f, 3.5f).withCentre (start));
             end = start;
             opacity *= .72f;
@@ -489,13 +658,14 @@ void View::drawObjects (juce::Graphics& g, const Style& style, std::span<const O
     {
         const bool group = marker.count > 1;
         const bool numbered = (objects.size() <= 16 || group) && marker.space >= 12.f;
-        const auto size = numbered ? (marker.number >= 100 || group ? 14.f : 11.f) : 3.5f + 5.f * density;
+        const auto size = numbered ? (marker.number >= 100 || group ? 14.f : style.objects.radius)
+                                   : (3.5f + 5.f * density) * style.objects.radius / 11.f;
         const float radius = std::min (size, marker.space - 1);
         const auto circle = Rect (radius * 2, radius * 2).withCentre (marker.origin);
-        g.setColour (style.well.withAlpha (.91f));
-        g.fillEllipse (circle.expanded (2));
+        g.setColour (style.objects.fill.value_or (style.well.withMultipliedAlpha (.91f)));
+        style.fillMarker (g, circle.expanded (2));
         g.setColour (group ? style.ink : marker.colour);
-        g.drawEllipse (circle, 1.7f);
+        style.outlineMarker (g, circle, style.objects.lineWidth);
         if (numbered)
         {
             g.setColour (style.ink);
@@ -503,7 +673,7 @@ void View::drawObjects (juce::Graphics& g, const Style& style, std::span<const O
                         circle, juce::Justification::centred);
         }
         else
-            g.fillEllipse (circle.reduced (radius * .55f));
+            style.fillMarker (g, circle.reduced (radius * .55f));
     }
 }
 
@@ -516,7 +686,7 @@ void View::draw (juce::Graphics& g, const Style& style, std::span<const Level> l
     g.setColour (style.well);
     g.fillRect (bounds);
     if (mode == Mode::objects || mode == Mode::combined) drawVolume (g, *this, style);
-    drawDeck (g, *this, mode == Mode::panner ? pannerPlane : mode == Mode::speakers ? floorDeck : roomFloor, style.bed);
+    drawDeck (g, *this, mode == Mode::panner ? pannerPlane : mode == Mode::speakers ? floorDeck : roomFloor, style);
     drawListener (g, *this, style, interactiveListener);
 
     if (heights && mode != Mode::objects)
@@ -526,11 +696,11 @@ void View::draw (juce::Graphics& g, const Style& style, std::span<const Level> l
             const auto& cabinet = s.speaker.cabinet;
             if (cabinet.kind != Cabinet::Kind::height) continue;
             const Position foot { cabinet.centre.x, reference().y, cabinet.centre.z };
-            g.setColour (style.height.withAlpha (.35f));
+            g.setColour (style.grid.projection.value_or (style.height.withMultipliedAlpha (.35f)));
             g.drawLine ({ project (cabinet.centre), project (foot) }, 1.0f);
             g.fillPath (ring (*this, foot, .033f));
         }
-        drawDeck (g, *this, overhead, style.height);
+        drawDeck (g, *this, overhead, style);
     }
     if (interactiveListener && mode == Mode::speakers && speakers.size() == 2)
     {
@@ -538,7 +708,7 @@ void View::draw (juce::Graphics& g, const Style& style, std::span<const Level> l
         {
             const auto point = s.speaker.cabinet.centre;
             const auto foot = project ({ point.x, floorY, point.z });
-            g.setColour ((s.channel == 0 ? style.height : style.bed).withAlpha (.55f));
+            g.setColour ((s.channel == 0 ? style.height : style.bed).withMultipliedAlpha (.55f));
             g.drawLine ({ project (seat), foot }, 1.4f);
         }
     }
@@ -546,7 +716,7 @@ void View::draw (juce::Graphics& g, const Style& style, std::span<const Level> l
     {
         if (s.tag.isEmpty()) continue;
         const auto middle = s.box.getCentre();
-        g.setColour (s.tint (style).withAlpha (usesSideColumns (mode, speakers.size()) ? .35f : .55f));
+        g.setColour (s.tint (style).withMultipliedAlpha (usesSideColumns (mode, speakers.size()) ? .35f : .55f));
         g.drawLine ({ middle, s.tag.getConstrainedPoint (middle) }, 1.0f);
     }
     for (const auto& s : speakers)
@@ -558,19 +728,20 @@ void View::draw (juce::Graphics& g, const Style& style, std::span<const Level> l
         const auto reading = levels[s.channel];
         auto label = s.tag;
         if (label.isEmpty()) continue;
-        g.setColour (s.speaker.selected ? style.surface.interpolatedWith (style.hold, .12f) : style.surface);
+        const auto badge = style.speakers.badge.value_or (style.surface);
+        g.setColour (s.speaker.selected ? badge.interpolatedWith (s.tint (style), .12f) : badge);
         g.fillRoundedRectangle (label, 3);
         label.reduce (7, 0);
-        auto track = label.removeFromBottom (7).withHeight (2.5f);
-        g.setColour (style.ink.withAlpha (0.15f));
-        g.fillRoundedRectangle (track, 1.25f);
-        g.setColour (reading.signal (s.tint (style), style));
-        g.fillRoundedRectangle (track.withWidth (track.getWidth() * normalise (reading.db)), 1.25f);
+        const auto track = label.removeFromBottom (7).withHeight (style.speakers.meterThickness);
+        g.setColour (style.frame.meterTrack.value_or (style.ink.withAlpha (.15f)));
+        g.fillRoundedRectangle (track, track.getHeight() * .5f);
+        g.setColour (reading.signal (style.speakers.energy.value_or (s.tint (style)), style));
+        g.fillRoundedRectangle (track.withWidth (track.getWidth() * normalise (reading.db)), track.getHeight() * .5f);
         if (showTruePeak && reading.peakDb > -60.0f)
         {
             const auto x = track.getX() + track.getWidth() * normalise (reading.peakDb);
             g.setColour (reading.peakDb > 0 ? style.clip : style.hold);
-            g.fillRect (x - .75f, track.getY() - 1.0f, 1.5f, 4.5f);
+            g.fillRect (x - .75f, track.getY() - 1.0f, 1.5f, track.getHeight() + 2.f);
         }
         g.setColour (s.tint (style));
         g.setFont (font);

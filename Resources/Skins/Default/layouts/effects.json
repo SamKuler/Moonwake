@@ -659,49 +659,55 @@
                     "id": "room-effects-8",
                     "type": "component",
                     "component": "effects.browser.list",
+                    "presentation": "popover",
                     "style": "pluginList.listeningChooser",
                     "grow": 1,
                     "focusOrder": 31,
                     "shrink": 1
                   },
                   {
-                    "id": "room-effects-9",
-                    "type": "component",
-                    "component": "effects.scope",
-                    "style": "comboBox.listening",
-                    "focusOrder": 32,
+                    "id": "room-effects-12-actions",
+                    "type": "row",
                     "height": 32,
-                    "shrink": 0
-                  },
-                  {
-                    "id": "room-effects-10",
-                    "type": "component",
-                    "component": "effects.add",
-                    "style": "textButton.listeningNeutral",
-                    "focusOrder": 33,
-                    "width": 136,
-                    "height": 32,
-                    "shrink": 0
+                    "gap": 8,
+                    "shrink": 0,
+                    "children": [
+                      {
+                        "id": "room-effects-9",
+                        "type": "component",
+                        "component": "effects.scope",
+                        "style": "comboBox.listening",
+                        "focusOrder": 32,
+                        "height": 32,
+                        "shrink": 0,
+                        "grow": 1
+                      },
+                      {
+                        "id": "room-effects-10",
+                        "type": "component",
+                        "component": "effects.add",
+                        "style": "textButton.listeningNeutral",
+                        "focusOrder": 33,
+                        "width": 136,
+                        "height": 32,
+                        "shrink": 0
+                      }
+                    ]
                   }
                 ],
-                "gap": 12,
+                "gap": 6,
                 "visibleWhen": "view.effectsBrowserOpen",
                 "shrink": 0,
                 "style": "surface.listeningEffectDrawer",
-                "padding": {
-                  "left": 40,
-                  "right": 20,
-                  "top": 20,
-                  "bottom": 20
-                },
+                "padding": 12,
                 "anchors": {
-                  "left": 0,
                   "right": 0,
-                  "top": 0,
-                  "bottom": 0
+                  "top": 0
                 },
                 "zIndex": 20,
-                "pointerEvents": "block"
+                "pointerEvents": "block",
+                "width": 328,
+                "height": 417
               }
             ],
             "anchors": {
@@ -1641,49 +1647,55 @@
                         "id": "system-live-branch-00--room-effects-99",
                         "type": "component",
                         "component": "effects.browser.list",
+                        "presentation": "popover",
                         "style": "pluginList.listeningChooser",
                         "grow": 1,
                         "focusOrder": 31,
                         "shrink": 1
                       },
                       {
-                        "id": "system-live-branch-00--room-effects-100",
-                        "type": "component",
-                        "component": "effects.scope",
-                        "style": "comboBox.listening",
-                        "focusOrder": 32,
+                        "id": "system-live-branch-00--room-effects-103-actions",
+                        "type": "row",
                         "height": 32,
-                        "shrink": 0
-                      },
-                      {
-                        "id": "system-live-branch-00--room-effects-101",
-                        "type": "component",
-                        "component": "effects.add",
-                        "style": "textButton.listeningNeutral",
-                        "focusOrder": 33,
-                        "width": 136,
-                        "height": 32,
-                        "shrink": 0
+                        "gap": 8,
+                        "shrink": 0,
+                        "children": [
+                          {
+                            "id": "system-live-branch-00--room-effects-100",
+                            "type": "component",
+                            "component": "effects.scope",
+                            "style": "comboBox.listening",
+                            "focusOrder": 32,
+                            "height": 32,
+                            "shrink": 0,
+                            "grow": 1
+                          },
+                          {
+                            "id": "system-live-branch-00--room-effects-101",
+                            "type": "component",
+                            "component": "effects.add",
+                            "style": "textButton.listeningNeutral",
+                            "focusOrder": 33,
+                            "width": 136,
+                            "height": 32,
+                            "shrink": 0
+                          }
+                        ]
                       }
                     ],
-                    "gap": 12,
+                    "gap": 6,
                     "visibleWhen": "view.effectsBrowserOpen",
                     "shrink": 0,
                     "style": "surface.listeningEffectDrawer",
-                    "padding": {
-                      "left": 40,
-                      "right": 20,
-                      "top": 20,
-                      "bottom": 20
-                    },
+                    "padding": 12,
                     "anchors": {
-                      "left": 0,
                       "right": 0,
-                      "top": 0,
-                      "bottom": 0
+                      "top": 0
                     },
                     "zIndex": 20,
-                    "pointerEvents": "block"
+                    "pointerEvents": "block",
+                    "width": 328,
+                    "height": 417
                   }
                 ],
                 "anchors": {
@@ -2630,49 +2642,55 @@
                         "id": "live-branch-00--room-effects-99",
                         "type": "component",
                         "component": "effects.browser.list",
+                        "presentation": "popover",
                         "style": "pluginList.listeningChooser",
                         "grow": 1,
                         "focusOrder": 31,
                         "shrink": 1
                       },
                       {
-                        "id": "live-branch-00--room-effects-100",
-                        "type": "component",
-                        "component": "effects.scope",
-                        "style": "comboBox.listening",
-                        "focusOrder": 32,
+                        "id": "live-branch-00--room-effects-103-actions",
+                        "type": "row",
                         "height": 32,
-                        "shrink": 0
-                      },
-                      {
-                        "id": "live-branch-00--room-effects-101",
-                        "type": "component",
-                        "component": "effects.add",
-                        "style": "textButton.listeningNeutral",
-                        "focusOrder": 33,
-                        "width": 136,
-                        "height": 32,
-                        "shrink": 0
+                        "gap": 8,
+                        "shrink": 0,
+                        "children": [
+                          {
+                            "id": "live-branch-00--room-effects-100",
+                            "type": "component",
+                            "component": "effects.scope",
+                            "style": "comboBox.listening",
+                            "focusOrder": 32,
+                            "height": 32,
+                            "shrink": 0,
+                            "grow": 1
+                          },
+                          {
+                            "id": "live-branch-00--room-effects-101",
+                            "type": "component",
+                            "component": "effects.add",
+                            "style": "textButton.listeningNeutral",
+                            "focusOrder": 33,
+                            "width": 136,
+                            "height": 32,
+                            "shrink": 0
+                          }
+                        ]
                       }
                     ],
-                    "gap": 12,
+                    "gap": 6,
                     "visibleWhen": "view.effectsBrowserOpen",
                     "shrink": 0,
                     "style": "surface.listeningEffectDrawer",
-                    "padding": {
-                      "left": 40,
-                      "right": 20,
-                      "top": 20,
-                      "bottom": 20
-                    },
+                    "padding": 12,
                     "anchors": {
-                      "left": 0,
                       "right": 0,
-                      "top": 0,
-                      "bottom": 0
+                      "top": 0
                     },
                     "zIndex": 20,
-                    "pointerEvents": "block"
+                    "pointerEvents": "block",
+                    "width": 328,
+                    "height": 417
                   }
                 ],
                 "anchors": {
@@ -3468,49 +3486,55 @@
                         "id": "room-effects-99",
                         "type": "component",
                         "component": "effects.browser.list",
+                        "presentation": "popover",
                         "style": "pluginList.listeningChooser",
                         "grow": 1,
                         "focusOrder": 31,
                         "shrink": 1
                       },
                       {
-                        "id": "room-effects-100",
-                        "type": "component",
-                        "component": "effects.scope",
-                        "style": "comboBox.listening",
-                        "focusOrder": 32,
+                        "id": "room-effects-103-actions",
+                        "type": "row",
                         "height": 32,
-                        "shrink": 0
-                      },
-                      {
-                        "id": "room-effects-101",
-                        "type": "component",
-                        "component": "effects.add",
-                        "style": "textButton.listeningNeutral",
-                        "focusOrder": 33,
-                        "width": 136,
-                        "height": 32,
-                        "shrink": 0
+                        "gap": 8,
+                        "shrink": 0,
+                        "children": [
+                          {
+                            "id": "room-effects-100",
+                            "type": "component",
+                            "component": "effects.scope",
+                            "style": "comboBox.listening",
+                            "focusOrder": 32,
+                            "height": 32,
+                            "shrink": 0,
+                            "grow": 1
+                          },
+                          {
+                            "id": "room-effects-101",
+                            "type": "component",
+                            "component": "effects.add",
+                            "style": "textButton.listeningNeutral",
+                            "focusOrder": 33,
+                            "width": 136,
+                            "height": 32,
+                            "shrink": 0
+                          }
+                        ]
                       }
                     ],
-                    "gap": 12,
+                    "gap": 6,
                     "visibleWhen": "view.effectsBrowserOpen",
                     "shrink": 0,
                     "style": "surface.listeningEffectDrawer",
-                    "padding": {
-                      "left": 40,
-                      "right": 20,
-                      "top": 20,
-                      "bottom": 20
-                    },
+                    "padding": 12,
                     "anchors": {
-                      "left": 0,
                       "right": 0,
-                      "top": 0,
-                      "bottom": 0
+                      "top": 0
                     },
                     "zIndex": 20,
-                    "pointerEvents": "block"
+                    "pointerEvents": "block",
+                    "width": 328,
+                    "height": 417
                   }
                 ],
                 "anchors": {
@@ -4457,49 +4481,55 @@
                         "id": "system-live-branch-02--room-effects-99-dark",
                         "type": "component",
                         "component": "effects.browser.list",
+                        "presentation": "popover",
                         "style": "pluginList.studioChooser",
                         "grow": 1,
                         "focusOrder": 31,
                         "shrink": 1
                       },
                       {
-                        "id": "system-live-branch-02--room-effects-100-dark",
-                        "type": "component",
-                        "component": "effects.scope",
-                        "style": "comboBox.studio",
-                        "focusOrder": 32,
+                        "id": "system-live-branch-02--room-effects-103-dark-actions",
+                        "type": "row",
                         "height": 32,
-                        "shrink": 0
-                      },
-                      {
-                        "id": "system-live-branch-02--room-effects-101-dark",
-                        "type": "component",
-                        "component": "effects.add",
-                        "style": "textButton.studioNeutral",
-                        "focusOrder": 33,
-                        "width": 136,
-                        "height": 32,
-                        "shrink": 0
+                        "gap": 8,
+                        "shrink": 0,
+                        "children": [
+                          {
+                            "id": "system-live-branch-02--room-effects-100-dark",
+                            "type": "component",
+                            "component": "effects.scope",
+                            "style": "comboBox.studio",
+                            "focusOrder": 32,
+                            "height": 32,
+                            "shrink": 0,
+                            "grow": 1
+                          },
+                          {
+                            "id": "system-live-branch-02--room-effects-101-dark",
+                            "type": "component",
+                            "component": "effects.add",
+                            "style": "textButton.studioNeutral",
+                            "focusOrder": 33,
+                            "width": 136,
+                            "height": 32,
+                            "shrink": 0
+                          }
+                        ]
                       }
                     ],
-                    "gap": 12,
+                    "gap": 6,
                     "visibleWhen": "view.effectsBrowserOpen",
                     "shrink": 0,
                     "style": "surface.studioEffectDrawer",
-                    "padding": {
-                      "left": 40,
-                      "right": 20,
-                      "top": 20,
-                      "bottom": 20
-                    },
+                    "padding": 12,
                     "anchors": {
-                      "left": 0,
                       "right": 0,
-                      "top": 0,
-                      "bottom": 0
+                      "top": 0
                     },
                     "zIndex": 20,
-                    "pointerEvents": "block"
+                    "pointerEvents": "block",
+                    "width": 328,
+                    "height": 417
                   }
                 ],
                 "anchors": {
@@ -5446,49 +5476,55 @@
                         "id": "live-branch-02--room-effects-99-dark",
                         "type": "component",
                         "component": "effects.browser.list",
+                        "presentation": "popover",
                         "style": "pluginList.studioChooser",
                         "grow": 1,
                         "focusOrder": 31,
                         "shrink": 1
                       },
                       {
-                        "id": "live-branch-02--room-effects-100-dark",
-                        "type": "component",
-                        "component": "effects.scope",
-                        "style": "comboBox.studio",
-                        "focusOrder": 32,
+                        "id": "live-branch-02--room-effects-103-dark-actions",
+                        "type": "row",
                         "height": 32,
-                        "shrink": 0
-                      },
-                      {
-                        "id": "live-branch-02--room-effects-101-dark",
-                        "type": "component",
-                        "component": "effects.add",
-                        "style": "textButton.studioNeutral",
-                        "focusOrder": 33,
-                        "width": 136,
-                        "height": 32,
-                        "shrink": 0
+                        "gap": 8,
+                        "shrink": 0,
+                        "children": [
+                          {
+                            "id": "live-branch-02--room-effects-100-dark",
+                            "type": "component",
+                            "component": "effects.scope",
+                            "style": "comboBox.studio",
+                            "focusOrder": 32,
+                            "height": 32,
+                            "shrink": 0,
+                            "grow": 1
+                          },
+                          {
+                            "id": "live-branch-02--room-effects-101-dark",
+                            "type": "component",
+                            "component": "effects.add",
+                            "style": "textButton.studioNeutral",
+                            "focusOrder": 33,
+                            "width": 136,
+                            "height": 32,
+                            "shrink": 0
+                          }
+                        ]
                       }
                     ],
-                    "gap": 12,
+                    "gap": 6,
                     "visibleWhen": "view.effectsBrowserOpen",
                     "shrink": 0,
                     "style": "surface.studioEffectDrawer",
-                    "padding": {
-                      "left": 40,
-                      "right": 20,
-                      "top": 20,
-                      "bottom": 20
-                    },
+                    "padding": 12,
                     "anchors": {
-                      "left": 0,
                       "right": 0,
-                      "top": 0,
-                      "bottom": 0
+                      "top": 0
                     },
                     "zIndex": 20,
-                    "pointerEvents": "block"
+                    "pointerEvents": "block",
+                    "width": 328,
+                    "height": 417
                   }
                 ],
                 "anchors": {
@@ -6284,49 +6320,55 @@
                         "id": "room-effects-99-dark",
                         "type": "component",
                         "component": "effects.browser.list",
+                        "presentation": "popover",
                         "style": "pluginList.studioChooser",
                         "grow": 1,
                         "focusOrder": 31,
                         "shrink": 1
                       },
                       {
-                        "id": "room-effects-100-dark",
-                        "type": "component",
-                        "component": "effects.scope",
-                        "style": "comboBox.studio",
-                        "focusOrder": 32,
+                        "id": "room-effects-103-dark-actions",
+                        "type": "row",
                         "height": 32,
-                        "shrink": 0
-                      },
-                      {
-                        "id": "room-effects-101-dark",
-                        "type": "component",
-                        "component": "effects.add",
-                        "style": "textButton.studioNeutral",
-                        "focusOrder": 33,
-                        "width": 136,
-                        "height": 32,
-                        "shrink": 0
+                        "gap": 8,
+                        "shrink": 0,
+                        "children": [
+                          {
+                            "id": "room-effects-100-dark",
+                            "type": "component",
+                            "component": "effects.scope",
+                            "style": "comboBox.studio",
+                            "focusOrder": 32,
+                            "height": 32,
+                            "shrink": 0,
+                            "grow": 1
+                          },
+                          {
+                            "id": "room-effects-101-dark",
+                            "type": "component",
+                            "component": "effects.add",
+                            "style": "textButton.studioNeutral",
+                            "focusOrder": 33,
+                            "width": 136,
+                            "height": 32,
+                            "shrink": 0
+                          }
+                        ]
                       }
                     ],
-                    "gap": 12,
+                    "gap": 6,
                     "visibleWhen": "view.effectsBrowserOpen",
                     "shrink": 0,
                     "style": "surface.studioEffectDrawer",
-                    "padding": {
-                      "left": 40,
-                      "right": 20,
-                      "top": 20,
-                      "bottom": 20
-                    },
+                    "padding": 12,
                     "anchors": {
-                      "left": 0,
                       "right": 0,
-                      "top": 0,
-                      "bottom": 0
+                      "top": 0
                     },
                     "zIndex": 20,
-                    "pointerEvents": "block"
+                    "pointerEvents": "block",
+                    "width": 328,
+                    "height": 417
                   }
                 ],
                 "anchors": {
@@ -7272,49 +7314,55 @@
                         "id": "system-live-branch-04--room-effects-8-dark",
                         "type": "component",
                         "component": "effects.browser.list",
+                        "presentation": "popover",
                         "style": "pluginList.studioChooser",
                         "grow": 1,
                         "focusOrder": 31,
                         "shrink": 1
                       },
                       {
-                        "id": "system-live-branch-04--room-effects-9-dark",
-                        "type": "component",
-                        "component": "effects.scope",
-                        "style": "comboBox.studio",
-                        "focusOrder": 32,
+                        "id": "system-live-branch-04--room-effects-12-dark-actions",
+                        "type": "row",
                         "height": 32,
-                        "shrink": 0
-                      },
-                      {
-                        "id": "system-live-branch-04--room-effects-10-dark",
-                        "type": "component",
-                        "component": "effects.add",
-                        "style": "textButton.studioNeutral",
-                        "focusOrder": 33,
-                        "width": 136,
-                        "height": 32,
-                        "shrink": 0
+                        "gap": 8,
+                        "shrink": 0,
+                        "children": [
+                          {
+                            "id": "system-live-branch-04--room-effects-9-dark",
+                            "type": "component",
+                            "component": "effects.scope",
+                            "style": "comboBox.studio",
+                            "focusOrder": 32,
+                            "height": 32,
+                            "shrink": 0,
+                            "grow": 1
+                          },
+                          {
+                            "id": "system-live-branch-04--room-effects-10-dark",
+                            "type": "component",
+                            "component": "effects.add",
+                            "style": "textButton.studioNeutral",
+                            "focusOrder": 33,
+                            "width": 136,
+                            "height": 32,
+                            "shrink": 0
+                          }
+                        ]
                       }
                     ],
-                    "gap": 12,
+                    "gap": 6,
                     "visibleWhen": "view.effectsBrowserOpen",
                     "shrink": 0,
                     "style": "surface.studioEffectDrawer",
-                    "padding": {
-                      "left": 40,
-                      "right": 20,
-                      "top": 20,
-                      "bottom": 20
-                    },
+                    "padding": 12,
                     "anchors": {
-                      "left": 0,
                       "right": 0,
-                      "top": 0,
-                      "bottom": 0
+                      "top": 0
                     },
                     "zIndex": 20,
-                    "pointerEvents": "block"
+                    "pointerEvents": "block",
+                    "width": 328,
+                    "height": 417
                   }
                 ],
                 "anchors": {
@@ -8260,49 +8308,55 @@
                         "id": "live-branch-04--room-effects-8-dark",
                         "type": "component",
                         "component": "effects.browser.list",
+                        "presentation": "popover",
                         "style": "pluginList.studioChooser",
                         "grow": 1,
                         "focusOrder": 31,
                         "shrink": 1
                       },
                       {
-                        "id": "live-branch-04--room-effects-9-dark",
-                        "type": "component",
-                        "component": "effects.scope",
-                        "style": "comboBox.studio",
-                        "focusOrder": 32,
+                        "id": "live-branch-04--room-effects-12-dark-actions",
+                        "type": "row",
                         "height": 32,
-                        "shrink": 0
-                      },
-                      {
-                        "id": "live-branch-04--room-effects-10-dark",
-                        "type": "component",
-                        "component": "effects.add",
-                        "style": "textButton.studioNeutral",
-                        "focusOrder": 33,
-                        "width": 136,
-                        "height": 32,
-                        "shrink": 0
+                        "gap": 8,
+                        "shrink": 0,
+                        "children": [
+                          {
+                            "id": "live-branch-04--room-effects-9-dark",
+                            "type": "component",
+                            "component": "effects.scope",
+                            "style": "comboBox.studio",
+                            "focusOrder": 32,
+                            "height": 32,
+                            "shrink": 0,
+                            "grow": 1
+                          },
+                          {
+                            "id": "live-branch-04--room-effects-10-dark",
+                            "type": "component",
+                            "component": "effects.add",
+                            "style": "textButton.studioNeutral",
+                            "focusOrder": 33,
+                            "width": 136,
+                            "height": 32,
+                            "shrink": 0
+                          }
+                        ]
                       }
                     ],
-                    "gap": 12,
+                    "gap": 6,
                     "visibleWhen": "view.effectsBrowserOpen",
                     "shrink": 0,
                     "style": "surface.studioEffectDrawer",
-                    "padding": {
-                      "left": 40,
-                      "right": 20,
-                      "top": 20,
-                      "bottom": 20
-                    },
+                    "padding": 12,
                     "anchors": {
-                      "left": 0,
                       "right": 0,
-                      "top": 0,
-                      "bottom": 0
+                      "top": 0
                     },
                     "zIndex": 20,
-                    "pointerEvents": "block"
+                    "pointerEvents": "block",
+                    "width": 328,
+                    "height": 417
                   }
                 ],
                 "anchors": {
@@ -9097,49 +9151,55 @@
                         "id": "room-effects-8-dark",
                         "type": "component",
                         "component": "effects.browser.list",
+                        "presentation": "popover",
                         "style": "pluginList.studioChooser",
                         "grow": 1,
                         "focusOrder": 31,
                         "shrink": 1
                       },
                       {
-                        "id": "room-effects-9-dark",
-                        "type": "component",
-                        "component": "effects.scope",
-                        "style": "comboBox.studio",
-                        "focusOrder": 32,
+                        "id": "room-effects-12-dark-actions",
+                        "type": "row",
                         "height": 32,
-                        "shrink": 0
-                      },
-                      {
-                        "id": "room-effects-10-dark",
-                        "type": "component",
-                        "component": "effects.add",
-                        "style": "textButton.studioNeutral",
-                        "focusOrder": 33,
-                        "width": 136,
-                        "height": 32,
-                        "shrink": 0
+                        "gap": 8,
+                        "shrink": 0,
+                        "children": [
+                          {
+                            "id": "room-effects-9-dark",
+                            "type": "component",
+                            "component": "effects.scope",
+                            "style": "comboBox.studio",
+                            "focusOrder": 32,
+                            "height": 32,
+                            "shrink": 0,
+                            "grow": 1
+                          },
+                          {
+                            "id": "room-effects-10-dark",
+                            "type": "component",
+                            "component": "effects.add",
+                            "style": "textButton.studioNeutral",
+                            "focusOrder": 33,
+                            "width": 136,
+                            "height": 32,
+                            "shrink": 0
+                          }
+                        ]
                       }
                     ],
-                    "gap": 12,
+                    "gap": 6,
                     "visibleWhen": "view.effectsBrowserOpen",
                     "shrink": 0,
                     "style": "surface.studioEffectDrawer",
-                    "padding": {
-                      "left": 40,
-                      "right": 20,
-                      "top": 20,
-                      "bottom": 20
-                    },
+                    "padding": 12,
                     "anchors": {
-                      "left": 0,
                       "right": 0,
-                      "top": 0,
-                      "bottom": 0
+                      "top": 0
                     },
                     "zIndex": 20,
-                    "pointerEvents": "block"
+                    "pointerEvents": "block",
+                    "width": 328,
+                    "height": 417
                   }
                 ],
                 "anchors": {
@@ -10085,49 +10145,55 @@
                         "id": "system-live-branch-06--room-effects-8",
                         "type": "component",
                         "component": "effects.browser.list",
+                        "presentation": "popover",
                         "style": "pluginList.listeningChooser",
                         "grow": 1,
                         "focusOrder": 31,
                         "shrink": 1
                       },
                       {
-                        "id": "system-live-branch-06--room-effects-9",
-                        "type": "component",
-                        "component": "effects.scope",
-                        "style": "comboBox.listening",
-                        "focusOrder": 32,
+                        "id": "system-live-branch-06--room-effects-12-actions",
+                        "type": "row",
                         "height": 32,
-                        "shrink": 0
-                      },
-                      {
-                        "id": "system-live-branch-06--room-effects-10",
-                        "type": "component",
-                        "component": "effects.add",
-                        "style": "textButton.listeningNeutral",
-                        "focusOrder": 33,
-                        "width": 136,
-                        "height": 32,
-                        "shrink": 0
+                        "gap": 8,
+                        "shrink": 0,
+                        "children": [
+                          {
+                            "id": "system-live-branch-06--room-effects-9",
+                            "type": "component",
+                            "component": "effects.scope",
+                            "style": "comboBox.listening",
+                            "focusOrder": 32,
+                            "height": 32,
+                            "shrink": 0,
+                            "grow": 1
+                          },
+                          {
+                            "id": "system-live-branch-06--room-effects-10",
+                            "type": "component",
+                            "component": "effects.add",
+                            "style": "textButton.listeningNeutral",
+                            "focusOrder": 33,
+                            "width": 136,
+                            "height": 32,
+                            "shrink": 0
+                          }
+                        ]
                       }
                     ],
-                    "gap": 12,
+                    "gap": 6,
                     "visibleWhen": "view.effectsBrowserOpen",
                     "shrink": 0,
                     "style": "surface.listeningEffectDrawer",
-                    "padding": {
-                      "left": 40,
-                      "right": 20,
-                      "top": 20,
-                      "bottom": 20
-                    },
+                    "padding": 12,
                     "anchors": {
-                      "left": 0,
                       "right": 0,
-                      "top": 0,
-                      "bottom": 0
+                      "top": 0
                     },
                     "zIndex": 20,
-                    "pointerEvents": "block"
+                    "pointerEvents": "block",
+                    "width": 328,
+                    "height": 417
                   }
                 ],
                 "anchors": {
@@ -11066,49 +11132,55 @@
                         "id": "live-branch-06--room-effects-8",
                         "type": "component",
                         "component": "effects.browser.list",
+                        "presentation": "popover",
                         "style": "pluginList.listeningChooser",
                         "grow": 1,
                         "focusOrder": 31,
                         "shrink": 1
                       },
                       {
-                        "id": "live-branch-06--room-effects-9",
-                        "type": "component",
-                        "component": "effects.scope",
-                        "style": "comboBox.listening",
-                        "focusOrder": 32,
+                        "id": "live-branch-06--room-effects-12-actions",
+                        "type": "row",
                         "height": 32,
-                        "shrink": 0
-                      },
-                      {
-                        "id": "live-branch-06--room-effects-10",
-                        "type": "component",
-                        "component": "effects.add",
-                        "style": "textButton.listeningNeutral",
-                        "focusOrder": 33,
-                        "width": 136,
-                        "height": 32,
-                        "shrink": 0
+                        "gap": 8,
+                        "shrink": 0,
+                        "children": [
+                          {
+                            "id": "live-branch-06--room-effects-9",
+                            "type": "component",
+                            "component": "effects.scope",
+                            "style": "comboBox.listening",
+                            "focusOrder": 32,
+                            "height": 32,
+                            "shrink": 0,
+                            "grow": 1
+                          },
+                          {
+                            "id": "live-branch-06--room-effects-10",
+                            "type": "component",
+                            "component": "effects.add",
+                            "style": "textButton.listeningNeutral",
+                            "focusOrder": 33,
+                            "width": 136,
+                            "height": 32,
+                            "shrink": 0
+                          }
+                        ]
                       }
                     ],
-                    "gap": 12,
+                    "gap": 6,
                     "visibleWhen": "view.effectsBrowserOpen",
                     "shrink": 0,
                     "style": "surface.listeningEffectDrawer",
-                    "padding": {
-                      "left": 40,
-                      "right": 20,
-                      "top": 20,
-                      "bottom": 20
-                    },
+                    "padding": 12,
                     "anchors": {
-                      "left": 0,
                       "right": 0,
-                      "top": 0,
-                      "bottom": 0
+                      "top": 0
                     },
                     "zIndex": 20,
-                    "pointerEvents": "block"
+                    "pointerEvents": "block",
+                    "width": 328,
+                    "height": 417
                   }
                 ],
                 "anchors": {

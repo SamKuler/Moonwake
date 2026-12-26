@@ -210,5 +210,5 @@ void OutputStageComponent::paint (juce::Graphics& graphics)
         return std::nullopt;
     };
     static_cast<void> (adapter->drawCustomComponent (
-        graphics, *this, SkinRenderTarget::outputStage, std::move (context), "stage"));
+        graphics, *this, SkinRenderTarget::outputStage, std::move (context)));
 }

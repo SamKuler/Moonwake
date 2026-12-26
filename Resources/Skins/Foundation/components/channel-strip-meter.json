@@ -37,6 +37,10 @@
     }
   ],
   "variants": {
+    "selected": {
+      "track.opacity": 0.45,
+      "level.opacity": 0.45
+    },
     "disabled": {
       "track.opacity": 0.45,
       "level.opacity": 0.45

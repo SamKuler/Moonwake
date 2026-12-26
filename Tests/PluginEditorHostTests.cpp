@@ -1,4 +1,6 @@
 #include "ui/PluginEditorHost.h"
+#include "ui/JuceSkinAdapter.h"
+#include "skin/SkinManager.h"
 
 #if JUCE_MAC
  #import <AppKit/AppKit.h>
@@ -78,6 +80,67 @@ private:
     bool nativeEditor;
     bool cocoaEditor;
 };
+
+class SkinDockedEditorTests final : public juce::UnitTest
+{
+public:
+    SkinDockedEditorTests() : UnitTest ("Skin docked editor", "ui") {}
+    void runTest() override
+    {
+        beginTest ("Rack padding changes the viewport and keeps the processor editor at its native size");
+        juce::TemporaryFile storage;
+        SkinManager manager;
+        SkinValidationReport report;
+        if (! manager.initialise (storage.getFile(), report)) { expect (false, report.toText()); return; }
+        auto skin = std::make_shared<CompiledSkin> (*manager.activeSession()->compiledSkin());
+        auto tokens = juce::JSON::parse (R"({"metrics":{"effects.editorPadding":12,"effects.editorAlignment":1},"colors":{"effects.editorBackground":"#876543FF"}})");
+        auto doc = SkinSchemaValidator::validate (SkinSchemaDocument::tokens, tokens, "tokens.json", report);
+        auto compiled = doc ? SkinTokenStore::compile (*doc, &skin->tokens, report) : std::nullopt;
+        if (! compiled) { expect (false, report.toText()); return; }
+        skin->tokens = *compiled;
+        SkinSession session (skin, false);
+        SkinRenderer renderer;
+        JuceSkinAdapter adapter ([&] (const juce::Component&, SkinRenderTarget target, const juce::String& style)
+        {
+            return JuceSkinAdapter::RuntimeBinding { skin->resolveStyle (target, style), nullptr, &session, false, &session };
+        }, renderer);
+        EditorProbe processor;
+        PluginEditorHost host (processor);
+        host.setLookAndFeel (&adapter);
+        host.fitToRack (800);
+        host.setSize (800, host.requiredHeight (800));
+        expectEquals (host.getHeight(), 344);
+        auto* viewport = dynamic_cast<juce::Viewport*> (host.getChildComponent (0));
+        if (! viewport) { expect (false, "Missing editor viewport"); return; }
+        expect (viewport->getBounds() == juce::Rectangle<int> (148, 12, 640, 320));
+        host.fitToRack (650);
+        host.setSize (650, host.requiredHeight (650));
+        expectEquals (host.getHeight(), 344 + viewport->getScrollBarThickness());
+        expectEquals (viewport->getWidth(), 626);
+        expectEquals (processor.creations, 1);
+        expectEquals (processor.getActiveEditor()->getWidth(), 640);
+        host.setLookAndFeel (nullptr);
+        expectEquals (host.requiredHeight (650), 320);
+
+        beginTest ("A detached row keeps the same processor while a skin preview is applied and cancelled");
+        auto* const editor = processor.getActiveEditor();
+        JuceSkinAdapter original ([&] (const juce::Component&, SkinRenderTarget target, const juce::String& style)
+        {
+            const auto active = manager.activeSession();
+            return JuceSkinAdapter::RuntimeBinding { active->compiledSkin()->resolveStyle (target, style),
+                                                    nullptr, active.get(), false, active.get() };
+        }, renderer);
+        const auto colour = juce::ResizableWindow::backgroundColourId;
+        host.applySkin (original);
+        const auto previous = host.findColour (colour);
+        host.applySkin (adapter);
+        expect (host.findColour (colour) == juce::Colour (0xff876543));
+        host.applySkin (original);
+        expect (host.findColour (colour) == previous);
+        expect (processor.getActiveEditor() == editor && processor.creations == 1);
+    }
+};
+SkinDockedEditorTests skinDockedEditorTests;
 
 class PluginEditorHostTests final : public juce::UnitTest
 {

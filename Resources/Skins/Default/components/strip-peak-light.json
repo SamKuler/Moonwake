@@ -1,0 +1,89 @@
+{
+  "apiVersion": 1,
+  "target": "label",
+  "layers": [
+    {
+      "id": "standard",
+      "type": "group",
+      "visible": {"$expr": "strip.mode != 'overview'"},
+      "children": [
+        {
+          "id": "label",
+          "type": "text",
+          "frame": {"anchor": "bounds", "inset": 0},
+          "text": {"$context": "text.primary"},
+          "font": {"$ref": "fonts.workspaceControl"},
+          "fontSize": {"$ref": "metrics.textCompact"},
+          "color": {"$ref": "colors.listening.muted"},
+          "align": "center",
+          "maxLines": 1,
+          "overflow": "ellipsis"
+        }
+      ]
+    },
+    {
+      "id": "overview",
+      "type": "group",
+      "visible": {"$expr": "strip.mode == 'overview'"},
+      "children": [
+        {
+          "id": "hover",
+          "type": "roundedRect",
+          "visible": {"$expr": "(state.hover or state.focused or state.pressed) and not state.selected"},
+          "frame": {"anchor": "bounds"},
+          "radius": 4,
+          "fill": {"$ref": "colors.console.light.lift2"}
+        },
+        {
+          "id": "clipped",
+          "type": "roundedRect",
+          "visible": {"$expr": "state.selected"},
+          "frame": {"anchor": "bounds"},
+          "radius": 4,
+          "fill": {"$ref": "colors.console.light.clip"}
+        },
+        {
+          "id": "peak",
+          "type": "text",
+          "visible": {"$expr": "not state.selected"},
+          "frame": {"anchor": "contentBounds", "inset": {"left": 0, "right": 0}},
+          "text": {"$context": "text.primary"},
+          "font": {"$ref": "fonts.workspaceControl"},
+          "fontSize": {"$expr": "lerp(token.metrics.textCaption,token.metrics.textSecondary,clamp(bounds.width - 31,0,1))"},
+          "color": {"$ref": "colors.console.light.ink3"},
+          "align": "center",
+          "maxLines": 1,
+          "overflow": "shrink"
+        },
+        {
+          "id": "overload",
+          "type": "text",
+          "visible": {"$expr": "state.selected"},
+          "frame": {"anchor": "contentBounds", "inset": {"left": 0, "right": 0}},
+          "text": {"$context": "text.primary"},
+          "font": {"$ref": "fonts.workspaceSemibold"},
+          "fontSize": {"$expr": "lerp(token.metrics.textCaption,token.metrics.textSecondary,clamp(bounds.width - 31,0,1))"},
+          "color": {"$ref": "colors.console.light.onFlag"},
+          "align": "center",
+          "maxLines": 1,
+          "overflow": "shrink"
+        }
+      ]
+    },
+    {
+      "id": "ring",
+      "type": "roundedRect",
+      "visible": {"$expr": "state.focused"},
+      "frame": {"anchor": "bounds"},
+      "radius": 4,
+      "fill": "#00000000",
+      "stroke": {"color": {"$ref": "colors.console.light.accentInk"}, "width": 1, "placement": "inside"}
+    }
+  ],
+  "variants": {
+    "selected": {"label.color": {"$ref": "colors.listening.mixer.mute"}},
+    "hover": {"peak.color": {"$ref": "colors.console.light.ink"}},
+    "focused": {"peak.color": {"$ref": "colors.console.light.ink"}},
+    "disabled": {"overview.opacity": 0.5, "standard.opacity": 0.5}
+  }
+}

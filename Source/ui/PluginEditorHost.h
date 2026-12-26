@@ -4,6 +4,8 @@
 #include "plugins/PluginControlScope.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 
+class JuceSkinAdapter;
+
 // Owns one editor while its viewport and floating window borrow the component.
 class PluginEditorHost final : public juce::Component,
                                private juce::ComponentListener,
@@ -14,6 +16,7 @@ public:
     explicit PluginEditorHost (juce::AudioProcessor&, const PluginControlScope& = {});
     ~PluginEditorHost() override;
     void resized() override;
+    void applySkin (const JuceSkinAdapter&);
     void dock();
     void fitToRack (int width);
     // Page overlay regions clip the docked native editor without resizing it.

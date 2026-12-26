@@ -23,19 +23,19 @@ public:
     }
     void useInlineReadout();
     void applySkin (const juce::Component& owner, SkinRenderTarget target,
-                    juce::StringRef knobSlot, juce::StringRef fieldSlot, juce::StringRef labelSlot);
+                    juce::StringRef knobSlot, juce::StringRef fieldSlot, juce::StringRef labelSlot,
+                    bool fillSlot = false);
     void resized() override;
     std::function<void (double)> onChange;
     juce::Slider& slider() noexcept { return dial; }
 
 private:
-    class Dial final : public juce::Slider
+    struct Dial final : juce::Slider
     {
-    public:
         void paint (juce::Graphics&) override;
-        bool bipolar = false, inspector = false;
-        juce::Colour accent;
     } dial;
+    bool inspector = false;
+    bool explicitDialFrame = false;
     juce::TextEditor readout;
     juce::Label caption;
     juce::String suffix, renderedText;

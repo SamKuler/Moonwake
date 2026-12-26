@@ -92,34 +92,61 @@ public:
     void resized() override
     {
         const int count = static_cast<int> (controls.size());
-        auto area = getLocalBounds().reduced (4, 0);
+        if (count == 0) return;
+        const auto minimumWidth = count * minimumColumnWidth;
+        auto area = getLocalBounds().reduced (juce::jlimit (0, inset, (getWidth() - minimumWidth) / 2), 0);
+        const int spacing = count > 1 ? juce::jlimit (0, gap, (area.getWidth() - minimumWidth) / (count - 1)) : 0;
+        if (columnWidth > 0)
+            area = area.withSizeKeepingCentre (juce::jmin (area.getWidth(), columnWidth * count + spacing * (count - 1)),
+                                               area.getHeight());
         for (int i = 0; i < count; ++i)
         {
-            const int width = area.getWidth() / (count - i);
+            const auto remaining = count - i;
+            const int width = (area.getWidth() - spacing * (remaining - 1)) / remaining;
             controls[static_cast<size_t> (i)]->knob.setBounds (area.removeFromLeft (width));
+            area.removeFromLeft (spacing);
         }
     }
 
     void lookAndFeelChanged() override
     {
+        auto* skin = dynamic_cast<JuceSkinAdapter*> (&owner.getLookAndFeel());
+        const auto metric = [&] (const char* key, float fallback, float maximum)
+        {
+            const auto value = skin ? skin->metricTokenFor (owner, SkinRenderTarget::surface, key, fallback) : fallback;
+            return juce::roundToInt (juce::jlimit (0.f, maximum, value));
+        };
+        inset = metric ("metrics.inspector.parameterInset", 4, 12);
+        gap = metric ("metrics.inspector.parameterGap", 0, 48);
+        columnWidth = metric ("metrics.inspector.parameterWidth", 0, 480);
+        if (columnWidth > 0) columnWidth = juce::jmax (minimumColumnWidth, columnWidth);
         const ConsolePalette palette (owner);
         for (auto& control : controls)
         {
             control->knob.applySkin (owner, SkinRenderTarget::surface, "inspector.knob", "inspector.field", "inspector.label");
             control->knob.setAccent (palette.plugin (pluginIdentifier));
         }
+        resized();
     }
 
     void paint (juce::Graphics& g) override
     {
         if (! controls.empty()) return;
-        const ConsolePalette palette (owner);
-        if (const auto* skin = dynamic_cast<JuceSkinAdapter*> (&getLookAndFeel()))
-            g.setFont (skin->fontForTokens (owner, SkinRenderTarget::surface,
-                                             "fonts.workspaceControl", "metrics.textSecondary", g.getCurrentFont()));
-        g.setColour (palette.ink2);
-        g.drawText (node ? "No automatable parameters" : "Plug-in unavailable",
-                    getLocalBounds(), juce::Justification::centred);
+        const auto* message = node ? "No automatable parameters" : "Plug-in unavailable";
+        if (auto* skin = dynamic_cast<JuceSkinAdapter*> (&owner.getLookAndFeel()))
+        {
+            SkinRenderContext context;
+            context.bounds = getLocalBounds().toFloat();
+            context.primaryText = message;
+            context.textAlignment = "center";
+            context.state.enabled = isEnabled() && node != nullptr;
+            const auto* slot = skin->hasSlotStyle (owner, SkinRenderTarget::surface, "inspector.empty")
+                             ? "inspector.empty" : "inspector.label";
+            if (skin->drawCustomSlot (g, owner, SkinRenderTarget::surface, slot, SkinRenderTarget::label,
+                                      context, "empty:" + channelId + ":" + juce::String (slotId))) return;
+        }
+        g.setColour (findColour (juce::Label::textColourId));
+        g.drawText (message, getLocalBounds(), juce::Justification::centred);
     }
 
 private:
@@ -171,7 +198,6 @@ private:
             }
         }
         lookAndFeelChanged();
-        resized();
         repaint();
     }
 
@@ -181,6 +207,8 @@ private:
     const int slotId;
     juce::AudioProcessorGraph::Node::Ptr node;
     juce::String pluginIdentifier;
+    static constexpr int minimumColumnWidth = 40;
+    int inset = 4, gap = 0, columnWidth = 0;
     std::vector<std::unique_ptr<ParameterControl>> controls;
 };
 }

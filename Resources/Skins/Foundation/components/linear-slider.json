@@ -57,6 +57,11 @@
     }
   ],
   "variants": {
+    "selected": {
+      "track.opacity": 0.42,
+      "value.opacity": 0.42,
+      "thumb.opacity": 0.42
+    },
     "disabled": {
       "track.opacity": 0.4,
       "value.opacity": 0.4,

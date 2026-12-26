@@ -28,6 +28,7 @@ public:
 
 private:
     void showPage (Page);
+    void applyChannelStyles (JuceSkinAdapter&);
     void update();
     void publish (Spatial::Settings);
     void turn (bool horizontal, double);

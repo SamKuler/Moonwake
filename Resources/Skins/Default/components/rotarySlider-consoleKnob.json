@@ -1,6 +1,7 @@
 {
   "apiVersion": 1,
   "target": "rotarySlider",
+  "ownsRotaryIndicator": true,
   "layers": [
     {
       "id": "dial",
@@ -25,6 +26,168 @@
         "width": 0.95,
         "placement": "inside"
       }
+    },
+    {
+      "id": "compact",
+      "type": "group",
+      "visible": {"$expr": "not rotary.inspector and min(bounds.width, bounds.height) * 0.37 >= 4"},
+      "children": [
+        {
+          "id": "compactTrack",
+          "type": "arc",
+          "center": {
+            "x": {"$expr": "bounds.width * 0.5"},
+            "y": {"$expr": "bounds.height * 0.5"}
+          },
+          "radiusX": {"$expr": "min(bounds.width, bounds.height) * 0.37"},
+          "radiusY": {"$expr": "min(bounds.width, bounds.height) * 0.37"},
+          "visible": {"$expr": "min(bounds.width, bounds.height) * 0.37 >= 12"},
+          "opacity": 0.28,
+          "startAngle": {"$context": "rotary.startAngle"},
+          "endAngle": {"$context": "rotary.endAngle"},
+          "stroke": {
+            "color": {"$ref": "colors.console.dialTick"},
+            "width": {"$expr": "clamp(min(bounds.width, bounds.height) * 0.37 * 0.09, 1.5, 2.5)"},
+            "cap": "round"
+          }
+        },
+        {
+          "id": "compactValue",
+          "type": "arc",
+          "center": {
+            "x": {"$expr": "bounds.width * 0.5"},
+            "y": {"$expr": "bounds.height * 0.5"}
+          },
+          "radiusX": {"$expr": "min(bounds.width, bounds.height) * 0.37"},
+          "radiusY": {"$expr": "min(bounds.width, bounds.height) * 0.37"},
+          "visible": {"$expr": "abs(value.normalized - rotary.zero) >= 0.000001"},
+          "startAngle": {"$expr": "lerp(rotary.startAngle, rotary.endAngle, min(rotary.zero, value.normalized))"},
+          "endAngle": {"$expr": "lerp(rotary.startAngle, rotary.endAngle, max(rotary.zero, value.normalized))"},
+          "stroke": {
+            "color": {"$context": "rotary.accent"},
+            "width": {"$expr": "clamp(min(bounds.width, bounds.height) * 0.37 * 0.09, 1.5, 2.5)"},
+            "cap": "round"
+          }
+        },
+        {
+          "id": "compactOrigin",
+          "type": "ellipse",
+          "visible": {"$expr": "abs(value.normalized - rotary.zero) < 0.000001"},
+          "frame": {
+            "x": {"$expr": "bounds.width * 0.5 - clamp(min(bounds.width, bounds.height) * 0.37 * 0.09, 1.5, 2.5) * 0.5"},
+            "y": {"$expr": "bounds.height * 0.5 - min(bounds.width, bounds.height) * 0.37 - clamp(min(bounds.width, bounds.height) * 0.37 * 0.09, 1.5, 2.5) * 0.5"},
+            "width": {"$expr": "clamp(min(bounds.width, bounds.height) * 0.37 * 0.09, 1.5, 2.5)"},
+            "height": {"$expr": "clamp(min(bounds.width, bounds.height) * 0.37 * 0.09, 1.5, 2.5)"}
+          },
+          "fill": {"$context": "rotary.accent"},
+          "transform": {
+            "rotation": {"$expr": "lerp(rotary.startAngle, rotary.endAngle, rotary.zero) + 90"},
+            "pivotX": {"$expr": "bounds.width * 0.5"},
+            "pivotY": {"$expr": "bounds.height * 0.5"}
+          }
+        },
+        {
+          "id": "compactPointer",
+          "type": "line",
+          "start": {
+            "x": {"$expr": "bounds.width * 0.5"},
+            "y": {"$expr": "bounds.height * 0.5 - min(bounds.width, bounds.height) * 0.37 * 0.30"}
+          },
+          "end": {
+            "x": {"$expr": "bounds.width * 0.5"},
+            "y": {"$expr": "bounds.height * 0.5 - min(bounds.width, bounds.height) * 0.37 * 0.72"}
+          },
+          "color": {"$ref": "colors.console.dialPointer"},
+          "width": {"$expr": "clamp(min(bounds.width, bounds.height) * 0.37 * 0.10, 1.25, 2.5)"},
+          "cap": "round",
+          "transform": {
+            "rotation": {"$expr": "lerp(rotary.startAngle, rotary.endAngle, value.normalized) + 90"},
+            "pivotX": {"$expr": "bounds.width * 0.5"},
+            "pivotY": {"$expr": "bounds.height * 0.5"}
+          }
+        }
+      ]
+    },
+    {
+      "id": "inspector",
+      "type": "group",
+      "visible": {"$expr": "rotary.inspector and min(bounds.width, bounds.height) * 0.405 >= 4"},
+      "children": [
+        {
+          "id": "inspectorTrack",
+          "type": "arc",
+          "center": {
+            "x": {"$expr": "bounds.width * 0.5"},
+            "y": {"$expr": "bounds.height * 0.5"}
+          },
+          "radiusX": {"$expr": "min(bounds.width, bounds.height) * 0.405"},
+          "radiusY": {"$expr": "min(bounds.width, bounds.height) * 0.405"},
+          "visible": {"$expr": "min(bounds.width, bounds.height) * 0.405 >= 12"},
+          "opacity": 1,
+          "startAngle": {"$context": "rotary.startAngle"},
+          "endAngle": {"$context": "rotary.endAngle"},
+          "stroke": {
+            "color": {"$ref": "colors.console.dark.tick"},
+            "width": {"$expr": "clamp(min(bounds.width, bounds.height) * 0.405 * 0.14, 1.5, 2.5)"},
+            "cap": "round"
+          }
+        },
+        {
+          "id": "inspectorValue",
+          "type": "arc",
+          "center": {
+            "x": {"$expr": "bounds.width * 0.5"},
+            "y": {"$expr": "bounds.height * 0.5"}
+          },
+          "radiusX": {"$expr": "min(bounds.width, bounds.height) * 0.405"},
+          "radiusY": {"$expr": "min(bounds.width, bounds.height) * 0.405"},
+          "visible": {"$expr": "abs(value.normalized - rotary.zero) >= 0.000001"},
+          "startAngle": {"$expr": "lerp(rotary.startAngle, rotary.endAngle, min(rotary.zero, value.normalized))"},
+          "endAngle": {"$expr": "lerp(rotary.startAngle, rotary.endAngle, max(rotary.zero, value.normalized))"},
+          "stroke": {
+            "color": {"$context": "rotary.accent"},
+            "width": {"$expr": "clamp(min(bounds.width, bounds.height) * 0.405 * 0.14, 1.5, 2.5)"},
+            "cap": "round"
+          }
+        },
+        {
+          "id": "inspectorOrigin",
+          "type": "ellipse",
+          "visible": {"$expr": "abs(value.normalized - rotary.zero) < 0.000001"},
+          "frame": {
+            "x": {"$expr": "bounds.width * 0.5 - clamp(min(bounds.width, bounds.height) * 0.405 * 0.14, 1.5, 2.5) * 0.5"},
+            "y": {"$expr": "bounds.height * 0.5 - min(bounds.width, bounds.height) * 0.405 - clamp(min(bounds.width, bounds.height) * 0.405 * 0.14, 1.5, 2.5) * 0.5"},
+            "width": {"$expr": "clamp(min(bounds.width, bounds.height) * 0.405 * 0.14, 1.5, 2.5)"},
+            "height": {"$expr": "clamp(min(bounds.width, bounds.height) * 0.405 * 0.14, 1.5, 2.5)"}
+          },
+          "fill": {"$context": "rotary.accent"},
+          "transform": {
+            "rotation": {"$expr": "lerp(rotary.startAngle, rotary.endAngle, rotary.zero) + 90"},
+            "pivotX": {"$expr": "bounds.width * 0.5"},
+            "pivotY": {"$expr": "bounds.height * 0.5"}
+          }
+        },
+        {
+          "id": "inspectorPointer",
+          "type": "line",
+          "start": {
+            "x": {"$expr": "bounds.width * 0.5"},
+            "y": {"$expr": "bounds.height * 0.5 - min(bounds.width, bounds.height) * 0.405 * 0.30"}
+          },
+          "end": {
+            "x": {"$expr": "bounds.width * 0.5"},
+            "y": {"$expr": "bounds.height * 0.5 - min(bounds.width, bounds.height) * 0.405 * 0.72"}
+          },
+          "color": {"$ref": "colors.console.dark.ink"},
+          "width": {"$expr": "clamp(min(bounds.width, bounds.height) * 0.405 * 0.14, 1.25, 2.5)"},
+          "cap": "round",
+          "transform": {
+            "rotation": {"$expr": "lerp(rotary.startAngle, rotary.endAngle, value.normalized) + 90"},
+            "pivotX": {"$expr": "bounds.width * 0.5"},
+            "pivotY": {"$expr": "bounds.height * 0.5"}
+          }
+        }
+      ]
     }
   ],
   "variants": {
@@ -42,7 +205,9 @@
       "dial.stroke.width": 1.5
     },
     "disabled": {
-      "dial.opacity": 0.45
+      "dial.opacity": 0.45,
+      "compact.opacity": 0.4,
+      "inspector.opacity": 0.4
     }
   },
   "controlStyle": {

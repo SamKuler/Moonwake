@@ -1,0 +1,107 @@
+{
+  "apiVersion": 1,
+  "target": "label",
+  "layers": [
+    {
+      "id": "badge",
+      "type": "text",
+      "visible": {"$expr": "strip.part == 'busBadge'"},
+      "frame": {"anchor": "bounds"},
+      "text": {"$context": "text.primary"},
+      "font": {"$ref": "fonts.workspaceControl"},
+      "fontSize": {"$ref": "metrics.textCaption"},
+      "color": {"$ref": "colors.listening.text"},
+      "opacity": 0.75,
+      "align": "center",
+      "maxLines": 1,
+      "overflow": "shrink"
+    },
+    {
+      "id": "speaker",
+      "type": "text",
+      "visible": {"$expr": "strip.part == 'role' and strip.kind == 'speaker'"},
+      "frame": {"anchor": "bounds"},
+      "text": {"$context": "text.primary"},
+      "font": {"$ref": "fonts.workspaceControl"},
+      "fontSize": {"$ref": "metrics.textCaption"},
+      "color": {"$ref": "colors.console.light.ink3"},
+      "align": "center",
+      "maxLines": 1,
+      "overflow": "shrink"
+    },
+    {
+      "id": "master",
+      "type": "text",
+      "visible": {"$expr": "strip.part == 'role' and strip.kind == 'master'"},
+      "frame": {"anchor": "bounds"},
+      "text": {"$context": "text.primary"},
+      "font": {"$ref": "fonts.workspaceControl"},
+      "fontSize": {"$ref": "metrics.textCaption"},
+      "color": {"$ref": "colors.console.light.accentInk"},
+      "align": "center",
+      "maxLines": 1,
+      "overflow": "shrink"
+    },
+    {
+      "id": "masterIcon",
+      "type": "path",
+      "visible": {"$expr": "strip.part == 'roleIcon' and strip.kind == 'master'"},
+      "data": "M0.5 4 V9 M3.5 2 V11 M6.5 4 V8 M9.5 3 V10",
+      "fill": "#00000000",
+      "stroke": {"color": {"$ref": "colors.console.light.accentInk"}, "width": 1}
+    },
+    {
+      "id": "group",
+      "type": "text",
+      "visible": {"$expr": "strip.part == 'role' and strip.kind == 'group'"},
+      "frame": {"anchor": "bounds"},
+      "text": {"$context": "text.primary"},
+      "font": {"$ref": "fonts.workspaceControl"},
+      "fontSize": {"$ref": "metrics.textCaption"},
+      "color": {"$ref": "colors.console.light.group"},
+      "align": "center",
+      "maxLines": 1,
+      "overflow": "shrink"
+    },
+    {
+      "id": "groupIcon",
+      "type": "path",
+      "visible": {"$expr": "strip.part == 'roleIcon' and strip.kind == 'group'"},
+      "data": "M0.5 2.5 H3.5 V5.5 H0.5 Z M0.5 7.5 H3.5 V10.5 H0.5 Z M7.5 5.5 H10.5 V8.5 H7.5 Z M4 6.5 H7",
+      "fill": "#00000000",
+      "stroke": {"color": {"$ref": "colors.console.light.group"}, "width": 1}
+    },
+    {
+      "id": "aux",
+      "type": "text",
+      "visible": {"$expr": "strip.part == 'role' and strip.kind == 'aux'"},
+      "frame": {"anchor": "bounds"},
+      "text": {"$context": "text.primary"},
+      "font": {"$ref": "fonts.workspaceControl"},
+      "fontSize": {"$ref": "metrics.textCaption"},
+      "color": {"$ref": "colors.console.light.aux"},
+      "align": "center",
+      "maxLines": 1,
+      "overflow": "shrink"
+    },
+    {
+      "id": "auxIcon",
+      "type": "path",
+      "visible": {"$expr": "strip.part == 'roleIcon' and strip.kind == 'aux'"},
+      "data": "M1 6 L4.5 2.5 M1 6 L4.5 9.5 M1 6 H8 Q10.5 6 10.5 3.5 V2",
+      "fill": "#00000000",
+      "stroke": {"color": {"$ref": "colors.console.light.aux"}, "width": 1}
+    }
+  ],
+  "variants": {
+    "selected": {
+      "speaker.color": {"$ref": "colors.console.light.onAccent"},
+      "master.color": {"$ref": "colors.console.light.onAccent"},
+      "masterIcon.stroke.color": {"$ref": "colors.console.light.onAccent"},
+      "group.color": {"$ref": "colors.console.light.onAccent"},
+      "groupIcon.stroke.color": {"$ref": "colors.console.light.onAccent"},
+      "aux.color": {"$ref": "colors.console.light.onAccent"},
+      "auxIcon.stroke.color": {"$ref": "colors.console.light.onAccent"}
+    }
+  }
+}

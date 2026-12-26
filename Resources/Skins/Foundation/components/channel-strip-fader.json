@@ -70,6 +70,11 @@
     }
   ],
   "variants": {
+    "selected": {
+      "track.opacity": 0.42,
+      "handle.opacity": 0.42,
+      "mark.opacity": 0.42
+    },
     "focused": {
       "handle.stroke.color": {
         "$context": "appearance.accentDark"

@@ -1,0 +1,13 @@
+{
+  "apiVersion": 1,
+  "target": "surface",
+  "layers": [
+    {
+      "id": "well",
+      "type": "roundedRect",
+      "frame": {"anchor": "bounds"},
+      "radius": 6,
+      "fill": {"$ref": "colors.console.dark.well"}
+    }
+  ]
+}

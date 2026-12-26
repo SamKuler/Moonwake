@@ -6,7 +6,7 @@
       "id": "selection",
       "type": "roundedRect",
       "visible": {
-        "$context": "state.selected"
+        "$expr": "state.selected or state.hover"
       },
       "frame": {
         "anchor": "bounds",
@@ -24,7 +24,7 @@
       "id": "divider",
       "type": "rect",
       "visible": {
-        "$expr": "not state.selected"
+        "$expr": "not state.selected and not state.hover"
       },
       "frame": {
         "x": 12,
@@ -42,6 +42,11 @@
     }
   ],
   "variants": {
+    "hover": {
+      "selection.fill": {
+        "$expr": "alpha(appearance.accentLight,0.13)"
+      }
+    },
     "focused": {
       "selection.fill": {
         "$expr": "alpha(appearance.accentLight,0.17)"

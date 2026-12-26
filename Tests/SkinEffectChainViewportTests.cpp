@@ -147,7 +147,7 @@ public:
         if (footer)
         {
             int opens = 0;
-            viewport.onAddEffect = [&] { ++opens; };
+            viewport.onAddEffect = [&] (juce::Component& anchor) { expect (&anchor == footer); ++opens; };
             footer->onClick();
             expectEquals (opens, 1);
             viewport.layoutFooter (layout, 60);

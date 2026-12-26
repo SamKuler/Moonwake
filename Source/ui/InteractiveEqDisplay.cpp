@@ -2,6 +2,7 @@
 #include "JuceSkinAdapter.h"
 #include "ConsolePalette.h"
 #include "EqControls.h"
+#include "skin/SkinTokenStore.h"
 
 #include <cmath>
 
@@ -13,6 +14,88 @@ constexpr std::array<const char*, 5> bandTokens {
 constexpr std::array<const char*, 5> lightBandTokens {
     "colors.console.eqLightLowShelf", "colors.console.eqLightPeak1", "colors.console.eqLightPeak2",
     "colors.console.eqLightPeak3", "colors.console.eqLightHighShelf" };
+
+float xForHz (juce::Rectangle<float> plot, double hz)
+{
+    const auto pos = std::log (juce::jlimit (20.0, 20000.0, hz) / 20.0) / std::log (1000.0);
+    return plot.getX() + static_cast<float> (pos) * plot.getWidth();
+}
+
+float yForDb (juce::Rectangle<float> plot, double db)
+{
+    return plot.getCentreY() - static_cast<float> (juce::jlimit (-18.0, 18.0, db) / 36.0) * plot.getHeight();
+}
+
+struct HandleGeometry
+{
+    HandleGeometry (const EqPlotStyle& style, bool inspector)
+        : radius (style.metric ("handleRadius", inspector ? 6.5f : 3.8f)),
+          selectedRadius (style.metric ("selectedRadius", inspector ? 6.5f : 5.f)),
+          ringGap (style.metric ("ringGap", inspector ? 3.25f : 1.5f)),
+          ringWidth (style.metric ("ringWidth", 1.4f))
+    {}
+
+    float radius, selectedRadius, ringGap, ringWidth;
+};
+}
+
+EqPlotStyle::EqPlotStyle (const juce::Component& owner, SkinRenderTarget target)
+{
+    if (auto* adapter = dynamic_cast<JuceSkinAdapter*> (&owner.getLookAndFeel()))
+        tokens = adapter->tokensFor (owner, target);
+}
+
+juce::Colour EqPlotStyle::colour (juce::StringRef name, juce::Colour fallback) const
+{
+    if (tokens)
+        if (auto* value = tokens->find<juce::Colour> ("colors.eq." + juce::String (name))) return *value;
+    return fallback;
+}
+
+float EqPlotStyle::metric (juce::StringRef name, float fallback) const
+{
+    if (tokens)
+        if (auto* value = tokens->find<double> ("metrics.eq." + juce::String (name)))
+            return static_cast<float> (juce::jlimit (0., 100000., *value));
+    return fallback;
+}
+
+void EqPlotStyle::drawSurface (juce::Graphics& g, JuceSkinAdapter& adapter, const juce::Component& owner,
+                               SkinRenderTarget target, juce::StringRef slot, const SkinRenderContext& context)
+{
+    adapter.drawCustomSlot (g, owner, target, slot, SkinRenderTarget::surface, context);
+    if (! context.state.focused || adapter.slotUsesContext (owner, target, slot, SkinRenderTarget::surface, "state.focused"))
+        return;
+
+    const auto radius = adapter.metricTokenFor (owner, target, "metrics.panelRadius", 5.f);
+    g.setColour (adapter.colourTokenFor (owner, target, "colors.focus", owner.findColour (juce::Label::textColourId)));
+    g.drawRoundedRectangle (context.bounds.reduced (1.25f), radius, 1.5f);
+}
+
+juce::Path EqPlotStyle::responsePath (juce::Rectangle<float> plot, const OutputEqualizerResponse& response)
+{
+    juce::Path result;
+    bool first = true;
+    for (const auto& point : response.points)
+    {
+        const auto x = xForHz (plot, point.frequencyHz);
+        const auto y = yForDb (plot, point.gainDb);
+        if (first) result.startNewSubPath (x, y);
+        else result.lineTo (x, y);
+        first = false;
+        if (point.frequencyHz >= maximumOutputEqFrequencyHz) break;
+    }
+    return result;
+}
+
+void EqPlotStyle::drawHorizontalLine (juce::Graphics& g, float y, float left, float right, float thickness)
+{
+    g.fillRect (left, std::round (y) + (1.f - thickness) * .5f, right - left, thickness);
+}
+
+void EqPlotStyle::drawVerticalLine (juce::Graphics& g, float x, float top, float bottom, float thickness)
+{
+    g.fillRect (std::round (x) + (1.f - thickness) * .5f, top, thickness, bottom - top);
 }
 
 InteractiveEqDisplay::InteractiveEqDisplay()
@@ -20,6 +103,7 @@ InteractiveEqDisplay::InteractiveEqDisplay()
     setTitle ("Equalizer response");
     setDescription (juce::String::fromUTF8 ("Keys 1–5 select bands. Drag to change frequency and gain, or resonance for a pass filter. Option-drag or scroll to adjust Q. Shift for fine adjustment."));
     setWantsKeyboardFocus (true);
+    setRepaintsOnMouseActivity (true);
     setEqualizer ({}, 48000.0);
 }
 
@@ -68,29 +152,25 @@ void InteractiveEqDisplay::setSelectedBand (int i)
 
 juce::Rectangle<float> InteractiveEqDisplay::plot() const
 {
-    const auto inset = ownerTarget == SkinRenderTarget::surface ? 12.f : 23.f;
-    return getLocalBounds().toFloat().withTrimmedLeft (29).withTrimmedRight (12)
-                                     .withTrimmedTop (inset).withTrimmedBottom (21);
-}
-
-float InteractiveEqDisplay::xForHz (double hz) const
-{
-    const auto p = plot();
-    const auto pos = std::log (juce::jlimit (20.0, 20000.0, hz) / 20.0) / std::log (1000.0);
-    return p.getX() + static_cast<float> (pos) * p.getWidth();
-}
-
-float InteractiveEqDisplay::yForDb (double db) const
-{
-    const auto p = plot();
-    return p.getCentreY() - static_cast<float> (juce::jlimit (-18.0, 18.0, db) / 36.0) * p.getHeight();
+    const EqPlotStyle style (skinOwner ? *skinOwner : *this, ownerTarget);
+    const auto top = style.metric ("insetTop", ownerTarget == SkinRenderTarget::surface ? 12.f : 23.f);
+    const auto area = getLocalBounds().toFloat().withTrimmedLeft (style.metric ("insetLeft", 29))
+                                                .withTrimmedRight (style.metric ("insetRight", 12))
+                                                .withTrimmedTop (top).withTrimmedBottom (style.metric ("insetBottom", 21));
+    if (area.getWidth() < 25 || area.getHeight() < 4) return {};
+    return area;
 }
 
 juce::Point<float> InteractiveEqDisplay::bandPosition (int index) const
 {
+    return bandPosition (index, plot());
+}
+
+juce::Point<float> InteractiveEqDisplay::bandPosition (int index, juce::Rectangle<float> p) const
+{
     const auto& band = eq.bands[static_cast<size_t> (juce::jlimit (0, 4, index))];
     // A second-order pass filter has magnitude Q at its cutoff.
-    return { xForHz (band.frequencyHz), yForDb (band.usesGain() ? band.gainDb : juce::Decibels::gainToDecibels (band.q)) };
+    return { xForHz (p, band.frequencyHz), yForDb (p, band.usesGain() ? band.gainDb : juce::Decibels::gainToDecibels (band.q)) };
 }
 
 const char* InteractiveEqDisplay::labelSlot() const
@@ -117,165 +197,177 @@ void InteractiveEqDisplay::paint (juce::Graphics& g)
 {
     SkinRenderContext context;
     context.bounds = getLocalBounds().toFloat();
-    context.state.enabled = isEnabled();
-    context.state.focused = JuceSkinAdapter::hasVisibleKeyboardFocus (*this);
+    context.state = JuceSkinAdapter::stateFor (*this, isMouseOver(), isMouseButtonDown(), eq.bypassed);
     const bool inspector = ownerTarget == SkinRenderTarget::surface;
     const ConsolePalette colours (*this);
+    const EqPlotStyle style (skinOwner ? *skinOwner : *this, ownerTarget);
+    auto* adapter = skinOwner ? dynamic_cast<JuceSkinAdapter*> (&skinOwner->getLookAndFeel()) : nullptr;
     auto ink = findColour (juce::Label::textColourId);
     auto grid = ink.withAlpha (0.24f);
     juce::Font font { juce::FontOptions {} };
-    if (skinOwner)
-        if (auto* adapter = dynamic_cast<JuceSkinAdapter*> (&skinOwner->getLookAndFeel()))
+    if (adapter)
+    {
+        EqPlotStyle::drawSurface (g, *adapter, *skinOwner, ownerTarget, surfaceSlot, context);
+        if (auto text = adapter->slotTextStyleFor (*skinOwner, ownerTarget, labelSlot(), context))
         {
-            adapter->drawCustomSlot (g, *skinOwner, ownerTarget, surfaceSlot, SkinRenderTarget::surface, context, "eq-display");
-            if (auto style = adapter->slotTextStyleFor (*skinOwner, ownerTarget, labelSlot(), context))
-            {
-                font = style->font;
-                if (!style->colour.isTransparent()) ink = style->colour;
-            }
-            font = adapter->fontForTokens (*skinOwner, ownerTarget, "fonts.workspaceControl", "metrics.textCaption", font);
-            grid = ink.withMultipliedAlpha (0.11f);
+            font = text->font;
+            if (!text->colour.isTransparent()) ink = text->colour;
         }
+        font = adapter->fontForTokens (*skinOwner, ownerTarget, "fonts.workspaceControl", "metrics.textCaption", font);
+        grid = ink.withMultipliedAlpha (0.11f);
+    }
     const auto p = plot();
-    if (p.getWidth() < 25 || p.getHeight() < 4) return;
+    if (p.isEmpty()) return;
     if (inspector && !colours.ink.isTransparent())
     {
         ink = colours.ink;
         grid = colours.grid;
     }
-    g.setFont (font);
+    const auto plotFont = [&] (const char* face, const char* size, juce::Font fallback)
+    {
+        if (adapter) fallback = adapter->fontForTokens (*skinOwner, ownerTarget, face, "metrics.textCaption", fallback);
+        return fallback.withHeight (juce::jlimit (1.f, 256.f, style.metric (size, fallback.getHeight())));
+    };
+    const auto labelFont = plotFont ("fonts.eq.label", "labelSize", font);
+    const auto labelHeight = juce::jmax (12.f, labelFont.getHeight());
+    const auto labelColour = style.colour ("label", ink.withMultipliedAlpha (.68f));
+    const auto axis = style.colour ("axis", ink.withMultipliedAlpha (.30f));
+    const auto axisWidth = style.metric ("axisWidth", 1.f);
+    const auto gridWidth = style.metric ("gridWidth", 1.f);
+    grid = style.colour ("grid", grid);
+    g.setFont (labelFont);
     for (const int db : { -18, -12, -6, 0, 6, 12, 18 })
     {
-        const auto y = yForDb (db);
-        g.setColour (db == 0 ? ink.withMultipliedAlpha (0.30f) : grid);
-        g.drawHorizontalLine (juce::roundToInt (y), p.getX(), p.getRight());
+        const auto y = yForDb (p, db);
+        g.setColour (db == 0 ? axis : grid);
+        EqPlotStyle::drawHorizontalLine (g, y, p.getX(), p.getRight(), db == 0 ? axisWidth : gridWidth);
         if (db == 0 || std::abs (db) == 18 || p.getHeight() >= 120.0f)
         {
-            g.setColour (ink.withMultipliedAlpha (0.68f));
-            g.drawText ((db > 0 ? "+" : "") + juce::String (db), juce::Rectangle<float> (0, y - 6.0f, p.getX() - 7.0f, 12.0f),
-                        juce::Justification::centredRight);
+            g.setColour (labelColour);
+            g.drawText ((db > 0 ? "+" : "") + juce::String (db),
+                        juce::Rectangle<float> (0, y - labelHeight * .5f, p.getX() - 7.f, labelHeight), juce::Justification::centredRight);
         }
     }
     for (const int hz : { 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000 })
     {
-        const auto x = xForHz (hz);
+        const auto x = xForHz (p, hz);
         g.setColour (grid);
-        g.drawVerticalLine (juce::roundToInt (x), p.getY(), p.getBottom());
+        EqPlotStyle::drawVerticalLine (g, x, p.getY(), p.getBottom(), gridWidth);
         if (hz == 20 || hz == 100 || hz == 1000 || hz == 10000 || (hz == 20000 && p.getWidth() >= 300))
         {
             const auto label = hz >= 1000 ? juce::String (hz / 1000) + "k" : juce::String (hz);
-            g.setColour (ink.withMultipliedAlpha (0.68f));
-            const auto labelX = juce::jmin (x - 12.5f, p.getRight() - 18.0f);
-            g.drawText (label, juce::Rectangle<float> (labelX, p.getBottom() + 6.0f, 25.0f, 12.0f),
+            g.setColour (labelColour);
+            const auto labelWidth = juce::jmax (25.f, juce::GlyphArrangement::getStringWidth (labelFont, label) + 2.f);
+            const auto labelX = juce::jmin (x - labelWidth * .5f, p.getRight() + 7.f - labelWidth);
+            g.drawText (label, juce::Rectangle<float> (labelX, p.getBottom() + 6.0f, labelWidth, labelHeight),
                         juce::Justification::centred);
         }
     }
-    const auto pathFor = [&] (const OutputEqualizerResponse& response)
-    {
-        juce::Path result;
-        bool first = true;
-        for (const auto& point : response.points)
-        {
-            const auto x = xForHz (point.frequencyHz);
-            const auto y = yForDb (point.gainDb);
-            if (first) result.startNewSubPath (x, y);
-            else result.lineTo (x, y);
-            first = false;
-            if (point.frequencyHz >= maximumOutputEqFrequencyHz) break;
-        }
-        return result;
-    };
     std::array<juce::Colour, bandTokens.size()> palette;
     for (size_t i = 0; i < palette.size(); ++i)
         palette[i] = bandColour (static_cast<int> (i), ink);
     // Paint the active band last so coincident nodes retain their selection ring.
     const auto paintOrder = [this] (int i) { return (selected + 1 + i) % static_cast<int> (bandTokens.size()); };
+    const auto opacity = [&] (const char* key, float fallback) { return juce::jmin (1.f, style.metric (key, fallback)); };
+    const auto bandOpacity = opacity ("bandOpacity", .14f);
+    const auto selectionOpacity = opacity ("selectedBandOpacity", .24f);
+    const auto bypassOpacity = opacity ("bypassBandOpacity", .05f);
     for (int i = 0; i < 5; ++i)
     {
         const auto index = paintOrder (i);
         const auto& response = bandResponses[static_cast<size_t> (index)];
         if (response.points.empty()) continue;
-        auto tint = pathFor (response);
-        tint.lineTo (xForHz (response.nyquistHz), p.getCentreY());
+        auto tint = EqPlotStyle::responsePath (p, response);
+        tint.lineTo (xForHz (p, response.nyquistHz), p.getCentreY());
         tint.lineTo (p.getX(), p.getCentreY());
         tint.closeSubPath();
-        const auto opacity = eq.bypassed ? 0.05f : (index == selected ? 0.24f : 0.14f);
-        g.setColour (palette[static_cast<size_t> (index)].withMultipliedAlpha (opacity));
+        const auto alpha = eq.bypassed ? bypassOpacity : (index == selected ? selectionOpacity : bandOpacity);
+        g.setColour (palette[static_cast<size_t> (index)].withMultipliedAlpha (alpha));
         g.fillPath (tint);
     }
-    const auto curve = pathFor (composite);
+    const auto curve = EqPlotStyle::responsePath (p, composite);
     if (eq.bypassed)
     {
         constexpr float lengths[] = { 4, 3 };
         juce::Path dashed;
-        juce::PathStrokeType (1.4f).createDashedStroke (dashed, curve, lengths, 2);
-        g.setColour (ink.withMultipliedAlpha (0.40f));
+        juce::PathStrokeType (style.metric ("bypassWidth", 1.4f)).createDashedStroke (dashed, curve, lengths, 2);
+        g.setColour (style.colour ("bypassTrace", ink.withMultipliedAlpha (.40f)));
         g.fillPath (dashed);
     }
     else
     {
-        g.setColour (inspector && !colours.accentInk.isTransparent() ? colours.accentInk : ink);
-        g.strokePath (curve, juce::PathStrokeType (inspector ? 1.9f : 1.65f, juce::PathStrokeType::curved));
+        g.setColour (style.colour ("trace", inspector && !colours.accentInk.isTransparent() ? colours.accentInk : ink));
+        g.strokePath (curve, juce::PathStrokeType (style.metric ("traceWidth", inspector ? 1.9f : 1.65f),
+                                                  juce::PathStrokeType::curved));
     }
-    if (inspector && skinOwner)
-        if (auto* adapter = dynamic_cast<JuceSkinAdapter*> (&skinOwner->getLookAndFeel()))
-            g.setFont (adapter->fontForTokens (*skinOwner, ownerTarget, "fonts.workspaceSemibold", "metrics.textCaption", font));
+    const HandleGeometry handles (style, inspector);
+    const auto bypassHandleOpacity = opacity ("bypassHandleOpacity", .46f);
+    const auto bypassHandle = style.colour ("bypassHandle", inspector ? colours.sink : juce::Colours::transparentBlack);
+    const auto outline = style.metric ("handleOutline", 1.4f);
+    if (inspector)
+    {
+        if (adapter) font = adapter->fontForTokens (*skinOwner, ownerTarget, "fonts.workspaceSemibold", "metrics.textCaption", font);
+        g.setFont (plotFont ("fonts.eq.handle", "handleSize", font));
+    }
     for (int i = 0; i < 5; ++i)
     {
         const auto index = paintOrder (i);
         const bool isSelected = index == selected;
-        const float radius = inspector ? 6.5f : isSelected ? 5.0f : 3.8f;
-        const auto dot = juce::Rectangle<float> (radius * 2, radius * 2).withCentre (bandPosition (index));
-        const auto colour = palette[static_cast<size_t> (index)].withMultipliedAlpha (eq.bypassed ? 0.46f : 1.0f);
+        const float radius = isSelected ? handles.selectedRadius : handles.radius;
+        const auto dot = juce::Rectangle<float> (radius * 2, radius * 2).withCentre (bandPosition (index, p));
+        const auto colour = palette[static_cast<size_t> (index)].withMultipliedAlpha (eq.bypassed ? bypassHandleOpacity : 1.0f);
         if (isSelected)
         {
-            g.setColour (ink.withMultipliedAlpha (eq.bypassed ? 0.4f : 0.9f));
-            g.drawEllipse (dot.expanded (inspector ? 3.25f : 1.5f), 1.4f);
+            g.setColour (style.colour (eq.bypassed ? "bypassRing" : "ring", ink.withMultipliedAlpha (eq.bypassed ? .4f : .9f)));
+            g.drawEllipse (dot.expanded (handles.ringGap), handles.ringWidth);
         }
         g.setColour (colour);
         const bool bypassed = eq.bands[static_cast<size_t> (index)].bypassed;
         if (bypassed)
         {
-            if (inspector)
+            if (! bypassHandle.isTransparent())
             {
-                g.setColour (colours.sink);
+                g.setColour (bypassHandle);
                 g.fillEllipse (dot);
                 g.setColour (colour);
             }
-            g.drawEllipse (dot.reduced (0.7f), 1.4f);
+            g.drawEllipse (dot.reduced (outline * .5f), outline);
         }
         else g.fillEllipse (dot);
         if (inspector)
         {
-            g.setColour ((bypassed ? ink : colour.contrasting()).withMultipliedAlpha (eq.bypassed ? .6f : 1.f));
+            g.setColour (style.colour ("handleText", (bypassed ? ink : colour.contrasting()).withMultipliedAlpha (eq.bypassed ? .6f : 1.f)));
             g.drawText (juce::String (index + 1), dot, juce::Justification::centred, false);
         }
     }
     if (inspector) return;
+    auto header = getLocalBounds().removeFromTop (juce::roundToInt (style.metric ("readoutHeight", 18))).reduced (8, 0);
+    if (header.isEmpty()) return;
+    g.setFont (plotFont ("fonts.eq.readout", "readoutSize", font));
     const auto& band = eq.bands[static_cast<size_t> (selected)];
     const auto hz = band.frequencyHz >= 1000.0 ? juce::String (band.frequencyHz / 1000, 2) + " kHz" : juce::String (band.frequencyHz, 0) + " Hz";
     const auto gain = band.usesGain() ? (band.gainDb > 0 ? "+" : "") + juce::String (band.gainDb, 1) + " dB   " : juce::String();
     const auto text = EqControls::typeName (band.type) + "   " + hz + "   " + gain + "Q " + juce::String (band.q, 2);
-    auto header = getLocalBounds().removeFromTop (18).reduced (8, 0);
     if (eq.bypassed || band.bypassed)
     {
-        g.setColour (ink.withMultipliedAlpha (0.65f));
-        g.drawFittedText (eq.bypassed ? "EQ OFF" : "BAND OFF", header.removeFromRight (48), juce::Justification::centredRight, 1);
+        g.setColour (style.colour ("bypassText", ink.withMultipliedAlpha (.65f)));
+        g.drawFittedText (eq.bypassed ? "EQ OFF" : "BAND OFF", header.removeFromRight (juce::roundToInt (style.metric ("bypassTextWidth", 48))),
+                          juce::Justification::centredRight, 1);
     }
     g.setColour (palette[static_cast<size_t> (selected)]);
     g.fillEllipse (static_cast<float> (header.getX()), static_cast<float> (header.getCentreY()) - 3.0f, 6.0f, 6.0f);
     header.removeFromLeft (11);
-    g.setColour (ink.withMultipliedAlpha (0.88f));
+    g.setColour (style.colour ("readout", ink.withMultipliedAlpha (.88f)));
     g.drawFittedText (text, header, juce::Justification::centredLeft, 1);
 }
 
-int InteractiveEqDisplay::nearestBand (juce::Point<float> point) const
+int InteractiveEqDisplay::nearestBand (juce::Point<float> point, juce::Rectangle<float> p) const
 {
     int result = selected;
-    auto distance = point.getDistanceSquaredFrom (bandPosition (selected));
+    auto distance = point.getDistanceSquaredFrom (bandPosition (selected, p));
     for (int i = 0; i < 5; ++i)
     {
-        const auto candidate = point.getDistanceSquaredFrom (bandPosition (i));
+        const auto candidate = point.getDistanceSquaredFrom (bandPosition (i, p));
         if (candidate < distance) { distance = candidate; result = i; }
     }
     return result;
@@ -300,7 +392,9 @@ void InteractiveEqDisplay::edit (OutputEqBand band)
 
 void InteractiveEqDisplay::mouseDown (const juce::MouseEvent& e)
 {
-    const auto target = nearestBand (e.position);
+    const auto p = plot();
+    if (p.isEmpty()) return cancelGesture();
+    const auto target = nearestBand (e.position, p);
     pickBand (target);
     dragging = selected == target;
     originalBand = eq.bands[static_cast<size_t> (selected)];
@@ -309,8 +403,9 @@ void InteractiveEqDisplay::mouseDown (const juce::MouseEvent& e)
 
 void InteractiveEqDisplay::mouseDrag (const juce::MouseEvent& e)
 {
+    if (!dragging) return;
     const auto p = plot();
-    if (!dragging || p.isEmpty()) return;
+    if (p.isEmpty()) return cancelGesture();
     const auto delta = (e.position - dragStart) * (e.mods.isShiftDown() ? 0.12f : 1.0f);
     auto band = originalBand;
     if (e.mods.isAltDown()) band.q *= std::exp ((delta.x - delta.y) * 0.022);
@@ -326,7 +421,9 @@ void InteractiveEqDisplay::mouseDrag (const juce::MouseEvent& e)
 
 void InteractiveEqDisplay::mouseDoubleClick (const juce::MouseEvent& e)
 {
-    const auto target = nearestBand (e.position);
+    const auto p = plot();
+    if (p.isEmpty()) return;
+    const auto target = nearestBand (e.position, p);
     pickBand (target);
     if (selected != target) return;
     auto band = eq.bands[static_cast<size_t> (selected)];
@@ -337,15 +434,20 @@ void InteractiveEqDisplay::mouseDoubleClick (const juce::MouseEvent& e)
 
 void InteractiveEqDisplay::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel)
 {
-    if (wheel.isInertial)
+    const auto p = plot();
+    if (wheel.isInertial || p.isEmpty())
     {
         juce::Component::mouseWheelMove (e, wheel);
         return;
     }
-    const auto target = nearestBand (e.position);
+    const auto target = nearestBand (e.position, p);
     const bool inViewport = findParentComponentOfClass<juce::Viewport>() != nullptr;
-    const float hitRadius = inViewport ? 10.0f : 14.0f;
-    const bool directNodeHit = e.position.getDistanceFrom (bandPosition (target)) <= hitRadius;
+    const EqPlotStyle style (skinOwner ? *skinOwner : *this, ownerTarget);
+    const HandleGeometry handles (style, ownerTarget == SkinRenderTarget::surface);
+    const auto ring = handles.ringWidth > 0.f ? handles.ringGap + handles.ringWidth * .5f : 0.f;
+    const auto visibleRadius = target == selected ? handles.selectedRadius + ring : handles.radius;
+    const auto hitRadius = juce::jmax (visibleRadius, style.metric ("hitRadius", inViewport ? 10.f : 14.f));
+    const bool directNodeHit = e.position.getDistanceFrom (bandPosition (target, p)) <= hitRadius;
     if (! e.mods.isAltDown() && ! directNodeHit)
     {
         juce::Component::mouseWheelMove (e, wheel);
@@ -360,6 +462,7 @@ void InteractiveEqDisplay::mouseWheelMove (const juce::MouseEvent& e, const juce
 
 bool InteractiveEqDisplay::keyPressed (const juce::KeyPress& key)
 {
+    if (plot().isEmpty()) return false;
     const auto code = key.getKeyCode();
     if (code >= '1' && code <= '5' && !key.getModifiers().isAnyModifierKeyDown())
     {

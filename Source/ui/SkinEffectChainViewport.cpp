@@ -5,7 +5,7 @@
 SkinEffectChainViewport::SkinEffectChainViewport()
 {
     addButton.setTooltip ("Choose an effect to add to the rack");
-    addButton.onClick = [this] { if (onAddEffect) onAddEffect(); };
+    addButton.onClick = [this] { if (onAddEffect) onAddEffect (addButton); };
 }
 
 int SkinEffectChainViewport::footerExtent (const SkinResolvedRowLayout& layout) const
@@ -29,13 +29,6 @@ void SkinEffectChainViewport::layoutFooter (const SkinResolvedRowLayout& layout,
         addButton.setVisible (false);
         if (auto* parent = addButton.getParentComponent()) parent->removeChildComponent (&addButton);
     }
-}
-
-void SkinEffectChainViewport::focusAddButton()
-{
-    if (! addButton.isShowing()) return;
-    reveal (addButton);
-    addButton.grabKeyboardFocus();
 }
 
 void SkinEffectChainViewport::AddButton::paintButton (juce::Graphics& graphics, bool over, bool down)
@@ -99,5 +92,5 @@ void SkinEffectChainViewport::paint (juce::Graphics& graphics)
     };
     static_cast<void> (adapter->drawCustomComponent (
         graphics, *this, SkinRenderTarget::effectChain,
-        std::move (context), "chain"));
+        std::move (context)));
 }

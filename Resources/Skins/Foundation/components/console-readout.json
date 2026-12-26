@@ -44,6 +44,15 @@
       "align": "center",
       "maxLines": 1,
       "overflow": "ellipsis"
+    },
+    {
+      "id": "focus",
+      "type": "roundedRect",
+      "visible": {"$expr": "state.focused or strip.editing"},
+      "frame": {"anchor": "bounds", "inset": 1},
+      "radius": 2,
+      "fill": "#00000000",
+      "stroke": {"color": {"$ref": "colors.console.focus"}, "width": 1, "placement": "inside"}
     }
   ]
 }

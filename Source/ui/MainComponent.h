@@ -118,6 +118,7 @@ public:
     [[nodiscard]] PlayerPresentation getPlayerPresentation() const noexcept { return playerPresentation; }
     void setMiniPinned (bool);
     [[nodiscard]] int panelTransitionDuration (bool entering) const;
+    [[nodiscard]] juce::String panelTransitionEasing (bool entering) const;
     std::function<void (PlayerPresentation)> onPresentationRequested;
     std::function<PlayerPresentation()> presentationIntent;
     std::function<void (bool)> onPinRequested;
@@ -131,7 +132,7 @@ private:
     class EffectSlotRow;
     void refreshConsole();
     void selectConsoleStrip (const ConsoleChannelId&, ConsoleMixerComponent::Section = ConsoleMixerComponent::Section::none);
-    void openConsoleBrowser (const ConsoleChannelId&, int replaceSlot);
+    void openConsoleBrowser (const ConsoleChannelId&, int replaceSlot, juce::Component& anchor);
     void insertSelectedEffect (bool keepBrowserOpen);
     void updateInsertAction();
 
@@ -348,6 +349,7 @@ private:
     std::unique_ptr<juce::FileChooser> fileChooser;
     std::vector<std::unique_ptr<EffectSlotRow>> effectRows, floatingRows;
     ConsoleChannelId displayedEffectChannel, browserChannel;
+    juce::Component::SafePointer<juce::Component> browserAnchor;
     int browserReplaceSlot = 0;
     std::vector<ConsoleChannelId> selectableChannels;
     juce::StringArray selectableChannelLabels;
@@ -413,7 +415,14 @@ private:
     juce::TextButton repeatButton { "Repeat off" };
     juce::ComboBox outputLayoutBox, monitoringBox;
     juce::Label mixLabel { {}, "Mix" }, monitorLabel { {}, "Speakers" };
-    juce::Component consoleViews;
+    struct ConsoleViews final : juce::Component
+    {
+        void paint (juce::Graphics& g) override
+        {
+            if (auto* skin = dynamic_cast<JuceSkinAdapter*> (&getLookAndFeel()))
+                skin->drawCustomComponent (g, *this, SkinRenderTarget::surface, {});
+        }
+    } consoleViews;
     std::optional<MonitorMode> lastMonitorMode;
     int lastMonitorCapacity = -1;
     bool lastMonitorBypass = false, lastHardwareInput = false;

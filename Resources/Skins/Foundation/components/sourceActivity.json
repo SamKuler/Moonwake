@@ -1,0 +1,101 @@
+{
+  "apiVersion": 1,
+  "target": "progressBar",
+  "layers": [
+    {
+      "id": "track",
+      "type": "arc",
+      "center": {
+        "x": {
+          "$expr": "bounds.width * 0.5"
+        },
+        "y": {
+          "$expr": "bounds.height * 0.5"
+        }
+      },
+      "radiusX": {
+        "$expr": "max(0, min(bounds.width, bounds.height) * 0.5 - 3)"
+      },
+      "radiusY": {
+        "$expr": "max(0, min(bounds.width, bounds.height) * 0.5 - 3)"
+      },
+      "startAngle": 0,
+      "endAngle": 359.99,
+      "stroke": {
+        "color": {
+          "$ref": "colors.text"
+        },
+        "width": 1.5
+      },
+      "opacity": 0.25
+    },
+    {
+      "id": "indicator",
+      "type": "arc",
+      "center": {
+        "x": {
+          "$expr": "bounds.width * 0.5"
+        },
+        "y": {
+          "$expr": "bounds.height * 0.5"
+        }
+      },
+      "radiusX": {
+        "$expr": "max(0, min(bounds.width, bounds.height) * 0.5 - 3)"
+      },
+      "radiusY": {
+        "$expr": "max(0, min(bounds.width, bounds.height) * 0.5 - 3)"
+      },
+      "startAngle": {
+        "$expr": "progress.phase * 360 - 90"
+      },
+      "endAngle": {
+        "$expr": "progress.phase * 360 - 90 + max(10, value.normalized * 359.99)"
+      },
+      "stroke": {
+        "color": {
+          "$ref": "colors.text"
+        },
+        "width": 1.9
+      },
+      "opacity": 1,
+      "visible": {
+        "$expr": "not progress.indeterminate"
+      }
+    },
+    {
+      "id": "waiting",
+      "type": "arc",
+      "center": {
+        "x": {
+          "$expr": "bounds.width * 0.5"
+        },
+        "y": {
+          "$expr": "bounds.height * 0.5"
+        }
+      },
+      "radiusX": {
+        "$expr": "max(0, min(bounds.width, bounds.height) * 0.5 - 3)"
+      },
+      "radiusY": {
+        "$expr": "max(0, min(bounds.width, bounds.height) * 0.5 - 3)"
+      },
+      "startAngle": {
+        "$expr": "progress.phase * 360 - 90"
+      },
+      "endAngle": {
+        "$expr": "progress.phase * 360 + 160"
+      },
+      "stroke": {
+        "color": {
+          "$ref": "colors.text"
+        },
+        "width": 1.9
+      },
+      "opacity": 1,
+      "visible": {
+        "$expr": "progress.indeterminate"
+      }
+    }
+  ]
+}

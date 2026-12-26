@@ -1,0 +1,57 @@
+{
+  "apiVersion": 1,
+  "target": "linearSlider",
+  "layers": [
+    {
+      "id": "track",
+      "type": "roundedRect",
+      "frame": {"x": 3, "y": {"$expr": "bounds.height*0.5 - 1.5"}, "width": {"$expr": "bounds.width - 6"}, "height": 3},
+      "radius": 1.5,
+      "fill": {"$expr": "alpha(token.colors.console.light.ink,0.14)"}
+    },
+    {
+      "id": "level",
+      "type": "roundedRect",
+      "frame": {
+        "x": 3,
+        "y": {"$expr": "bounds.height*0.5 - 1.5"},
+        "width": {"$expr": "(bounds.width - 6)*value.normalized"},
+        "height": 3
+      },
+      "radius": 1.5,
+      "fill": {"$ref": "colors.console.amber"},
+      "opacity": 0.85
+    },
+    {
+      "id": "handle",
+      "type": "ellipse",
+      "frame": {
+        "x": {"$expr": "0.5 + (bounds.width - 6)*value.normalized"},
+        "y": {"$expr": "bounds.height*0.5 - 2.5"},
+        "width": 5,
+        "height": 5
+      },
+      "fill": {"$ref": "colors.console.light.ink"},
+      "opacity": 0.72
+    },
+    {
+      "id": "ring",
+      "type": "roundedRect",
+      "visible": {"$expr": "state.focused"},
+      "frame": {"anchor": "bounds"},
+      "radius": 4,
+      "fill": "#00000000",
+      "stroke": {"color": {"$ref": "colors.console.light.accentInk"}, "width": 1, "placement": "inside"}
+    }
+  ],
+  "variants": {
+    "hover": {"handle.opacity": 1},
+    "pressed": {"handle.opacity": 1},
+    "focused": {"handle.opacity": 1},
+    "disabled": {"handle.opacity": 0.3, "level.opacity": 0.25}
+  },
+  "controlStyle": {
+    "trackBounds": {"x": 3, "y": {"$expr": "bounds.height*0.5 - 1.5"}, "width": {"$expr": "max(0,bounds.width - 6)"}, "height": 3},
+    "thumbRadius": 3
+  }
+}

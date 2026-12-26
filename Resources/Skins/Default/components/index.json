@@ -1,5 +1,9 @@
 {
   "label": {
+    "stripCaptionDark": "components/strip-caption-dark.json",
+    "stripRoleDark": "components/strip-role-dark.json",
+    "stripCaptionLight": "components/strip-caption-light.json",
+    "stripRoleLight": "components/strip-role-light.json",
     "desktopOriginal": "components/desktopOriginal.json",
     "desktopDetail": "components/desktopDetail.json",
     "studio": "components/studio-label.json",
@@ -160,6 +164,12 @@
     "listeningStripGain": "components/listening-strip-gain.json",
     "studioStripPeak": "components/studio-strip-peak.json",
     "listeningStripPeak": "components/listening-strip-peak.json",
+    "stripNameDark": "components/strip-name-dark.json",
+    "stripNameLight": "components/strip-name-light.json",
+    "stripGainDark": "components/strip-gain-dark.json",
+    "stripGainLight": "components/strip-gain-light.json",
+    "stripPeakDark": "components/strip-peak-dark.json",
+    "stripPeakLight": "components/strip-peak-light.json",
     "consoleToolbarDark": "components/label-console-toolbar-dark.json",
     "consoleToolbarLight": "components/label-console-toolbar-light.json",
     "consoleLeftDark": "components/label-console-left-dark.json",
@@ -169,7 +179,9 @@
     "studioCollectionIndex": "components/studio-collection-index.json",
     "listeningCompactCollectionHeading": "components/listening-compact-collection-heading.json",
     "listeningLibraryTrack": "components/listening-library-track.json",
-    "listeningCollectionIndex": "components/listening-collection-index.json"
+    "listeningCollectionIndex": "components/listening-collection-index.json",
+    "inspectorReadoutDark": "components/inspectorReadoutDark.json",
+    "inspectorReadoutLight": "components/inspectorReadoutLight.json"
   },
   "textButton": {
     "studio": "components/studio-button.json",
@@ -199,6 +211,12 @@
     "consoleTabLight": "components/console-tab-light.json",
     "consoleSwitchDark": "components/console-switch-dark.json",
     "consoleSwitchLight": "components/console-switch-light.json",
+    "stripSwitchDark": "components/strip-switch-dark.json",
+    "stripSwitchLight": "components/strip-switch-light.json",
+    "stripRouteDark": "components/strip-route-dark.json",
+    "stripRouteLight": "components/strip-route-light.json",
+    "stripInsertDark": "components/strip-insert-dark.json",
+    "stripInsertLight": "components/strip-insert-light.json",
     "studioIconNeutral": {
       "renderer": "components/studio-icon-button.json",
       "slots": {
@@ -789,6 +807,10 @@
     "studio": "components/studio-toggle-button.json",
     "studioMixerMute": "components/studio-mixer-mute.json",
     "studioMixerSolo": "components/studio-mixer-solo.json",
+    "stripMuteDark": "components/strip-mute-dark.json",
+    "stripMuteLight": "components/strip-mute-light.json",
+    "stripSoloDark": "components/strip-solo-dark.json",
+    "stripSoloLight": "components/strip-solo-light.json",
     "studioShuffle": "components/studio-shuffle-button.json",
     "listeningShuffle": "components/listening-shuffle-button.json",
     "listeningActionHeart": "components/listeningActionHeart.json",
@@ -844,6 +866,8 @@
     "tapeVuReference": "components/tape-vu-reference.json",
     "studioStripGain": "components/studio-strip-fader.json",
     "listeningStripGain": "components/listening-strip-fader.json",
+    "stripSendDark": "components/strip-send-dark.json",
+    "stripSendLight": "components/strip-send-light.json",
     "consoleFaderDark": "components/console-fader-dark.json",
     "consoleFaderLight": "components/console-fader-light.json"
   },
@@ -863,7 +887,9 @@
     "consoleLedLight": "components/console-led-light.json",
     "studioStripMeter": "components/studio-strip-meter.json",
     "listeningStripMeter": "components/listening-strip-meter.json",
-    "consoleLedDark": "components/console-led-dark.json"
+    "consoleLedDark": "components/console-led-dark.json",
+    "sourceActivityListening": "components/sourceActivityListening.json",
+    "sourceActivityStudio": "components/sourceActivityStudio.json"
   },
   "scrollBar": {
     "default": "components/listening-scroll-bar.json",
@@ -997,6 +1023,12 @@
     }
   },
   "surface": {
+    "stripDividerDark": "components/strip-divider-dark.json",
+    "stripInsertWellDark": "components/strip-insertWell-dark.json",
+    "stripNamePlateDark": "components/strip-namePlate-dark.json",
+    "stripDividerLight": "components/strip-divider-light.json",
+    "stripInsertWellLight": "components/strip-insertWell-light.json",
+    "stripNamePlateLight": "components/strip-namePlate-light.json",
     "studio": "components/studio-surface.json",
     "studioCanvas": "components/studio-canvas.json",
     "studioListRow": "components/studio-list-row.json",
@@ -1018,6 +1050,8 @@
     "studioReadOnlyRow": "components/studio-read-only-row.json",
     "studioStripCard": "components/studio-strip-surface.json",
     "listeningStripCard": "components/listening-strip-surface.json",
+    "stripSurfaceDark": "components/strip-surface-dark.json",
+    "stripSurfaceLight": "components/strip-surface-light.json",
     "studioEqPlot": "components/studio-eq-plot.json",
     "listeningEqPlot": "components/listening-eq-plot.json",
     "studioRepeatIcon": "components/studio-repeat-icon.json",
@@ -1056,9 +1090,9 @@
     "studioRoomDrawer": "components/studioRoomDrawer.json",
     "listeningRoomRule": "components/listeningRoomRule.json",
     "studioRoomRule": "components/studioRoomRule.json",
-    "listeningEffectDrawer": "components/listeningRoomDrawer.json",
+    "listeningEffectDrawer": "components/listeningEffectPopover.json",
     "listeningChooserRow": "components/listeningChooserRow.json",
-    "studioEffectDrawer": "components/studioRoomDrawer.json",
+    "studioEffectDrawer": "components/studioEffectPopover.json",
     "studioChooserRow": "components/studioChooserRow.json",
     "listeningRoomFocusCanvas": "components/listeningRoomFocusCanvas.json",
     "listeningRoomSignalFlow": "components/listeningRoomSignalFlow.json",
@@ -1101,7 +1135,8 @@
         "inspector.plot": "surface.consolePlotLight",
         "inspector.button": "textButton.consoleGhostLight",
         "inspector.field": "textEditor.consoleReadoutLight",
-        "inspector.label": "label.consoleLeftLight"
+        "inspector.label": "label.consoleLeftLight",
+        "inspector.readout": "label.inspectorReadoutLight"
       }
     },
     "consoleDarkInspector": {
@@ -1112,7 +1147,8 @@
         "inspector.plot": "surface.consolePlotDark",
         "inspector.button": "textButton.consoleGhostDark",
         "inspector.field": "textEditor.consoleReadoutDark",
-        "inspector.label": "label.consoleLeftDark"
+        "inspector.label": "label.consoleLeftDark",
+        "inspector.readout": "label.inspectorReadoutDark"
       }
     },
     "listeningQueueRow": "components/listening-queue-row.json",
@@ -1426,14 +1462,19 @@
     "consoleLight": {
       "renderer": "components/channelMixer-consoleLight.json",
       "slots": {
-        "strip.surface": "surface.listeningStripCard",
-        "strip.name": "label.listeningStripName",
-        "strip.gain": "label.listeningStripGain",
-        "strip.peak": "label.listeningStripPeak",
+        "strip.surface": "surface.stripSurfaceLight",
+        "strip.caption": "label.stripCaptionLight",
+        "strip.divider": "surface.stripDividerLight",
+        "strip.insertWell": "surface.stripInsertWellLight",
+        "strip.role": "label.stripRoleLight",
+        "strip.namePlate": "surface.stripNamePlateLight",
+        "strip.name": "label.stripNameLight",
+        "strip.gain": "label.stripGainLight",
+        "strip.peak": "label.stripPeakLight",
         "strip.fader": "linearSlider.consoleFaderLight",
         "strip.meter": "progressBar.consoleLedLight",
-        "strip.mute": "toggleButton.lightStudioMixerMute",
-        "strip.solo": "toggleButton.lightStudioMixerSolo",
+        "strip.mute": "toggleButton.stripMuteLight",
+        "strip.solo": "toggleButton.stripSoloLight",
         "master.vu": "outputStage.consoleMaster",
         "master.levels": "outputStage.consoleLevels",
         "master.surround": "outputStage.consoleSurround",
@@ -1443,25 +1484,32 @@
         "master.objects": "textButton.consoleGhostLight",
         "master.combined": "textButton.consoleGhostLight",
         "master.resetView": "textButton.consoleLeadingLight",
-        "master.surface": "surface.listeningStripCard",
+        "master.surface": "surface.stripSurfaceLight",
         "view.tab": "textButton.consoleTabLight",
-        "strip.action": "textButton.consoleSwitchLight",
-        "strip.route": "textButton.consoleGhostLight",
-        "strip.insertSlot": "textButton.consoleGhostLight",
-        "strip.sendSlot": "textButton.consoleGhostLight"
+        "strip.action": "textButton.stripSwitchLight",
+        "strip.route": "textButton.stripRouteLight",
+        "strip.insertSlot": "textButton.stripInsertLight",
+        "strip.sendGain": "linearSlider.stripSendLight",
+        "strip.sendSlot": "textButton.stripRouteLight",
+        "view.icon": "textButton.listeningIconNeutral"
       }
     },
     "consoleDark": {
       "renderer": "components/channelMixer-consoleDark.json",
       "slots": {
-        "strip.surface": "surface.studioStripCard",
-        "strip.name": "label.studioStripName",
-        "strip.gain": "label.studioStripGain",
-        "strip.peak": "label.studioStripPeak",
+        "strip.surface": "surface.stripSurfaceDark",
+        "strip.caption": "label.stripCaptionDark",
+        "strip.divider": "surface.stripDividerDark",
+        "strip.insertWell": "surface.stripInsertWellDark",
+        "strip.role": "label.stripRoleDark",
+        "strip.namePlate": "surface.stripNamePlateDark",
+        "strip.name": "label.stripNameDark",
+        "strip.gain": "label.stripGainDark",
+        "strip.peak": "label.stripPeakDark",
         "strip.fader": "linearSlider.consoleFaderDark",
         "strip.meter": "progressBar.consoleLedDark",
-        "strip.mute": "toggleButton.studioMixerMute",
-        "strip.solo": "toggleButton.studioMixerSolo",
+        "strip.mute": "toggleButton.stripMuteDark",
+        "strip.solo": "toggleButton.stripSoloDark",
         "master.vu": "outputStage.consoleMaster",
         "master.levels": "outputStage.consoleLevels",
         "master.surround": "outputStage.consoleSurround",
@@ -1471,12 +1519,14 @@
         "master.objects": "textButton.consoleGhostDark",
         "master.combined": "textButton.consoleGhostDark",
         "master.resetView": "textButton.consoleLeadingDark",
-        "master.surface": "surface.studioStripCard",
+        "master.surface": "surface.stripSurfaceDark",
         "view.tab": "textButton.consoleTabDark",
-        "strip.action": "textButton.consoleSwitchDark",
-        "strip.route": "textButton.consoleGhostDark",
-        "strip.insertSlot": "textButton.consoleGhostDark",
-        "strip.sendSlot": "textButton.consoleGhostDark"
+        "strip.action": "textButton.stripSwitchDark",
+        "strip.route": "textButton.stripRouteDark",
+        "strip.insertSlot": "textButton.stripInsertDark",
+        "strip.sendGain": "linearSlider.stripSendDark",
+        "strip.sendSlot": "textButton.stripRouteDark",
+        "view.icon": "textButton.studioIconNeutral"
       }
     }
   },
@@ -1886,7 +1936,7 @@
         "action": "textButton.listeningNeutral",
         "enabled": "toggleButton.listening",
         "items": "table.listeningSourceItems",
-        "progress": "progressBar.listening",
+        "progress": "progressBar.sourceActivityListening",
         "status": "label.listeningMuted",
         "action.icon": "textButton.listeningTaskIcon",
         "navigation": "textButton.listeningPage",
@@ -1910,7 +1960,7 @@
         "action": "textButton.studioNeutral",
         "enabled": "toggleButton.studio",
         "items": "table.studioSourceItems",
-        "progress": "progressBar.studio",
+        "progress": "progressBar.sourceActivityStudio",
         "status": "label.studioMuted",
         "action.icon": "textButton.studioTaskIcon",
         "navigation": "textButton.studioPage",

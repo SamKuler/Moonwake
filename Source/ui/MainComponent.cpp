@@ -337,15 +337,18 @@ public:
         if (ensureEditor (control)) editorHost->showWindow();
     }
 
+    void applyEditorSkin()
+    {
+        if (editorHost) editorHost->applySkin (owner.skinAdapter);
+    }
+
     void prepareEditorWidth (int width, const PluginControlScope& control)
     {
         if (expanded && editorHost == nullptr && ensureEditor (control)) reveal = 1.0f;
         if (! hasDockedEditor()) return;
-        if (measuredRackWidth != width)
-        {
-            editorHost->fitToRack (width);
-            measuredRackWidth = width;
-        }
+        // The host negotiates size only if the available width including skin padding changed.
+        editorHost->fitToRack (width);
+        measuredRackWidth = width;
         fullEditorHeight = editorHost->requiredHeight (width);
     }
 
@@ -371,11 +374,10 @@ public:
         expanded = value;
         const auto animate = isRevealVisible()
             && ! owner.skinAdapter.reduceMotionFor (owner.effectRackViewport, SkinRenderTarget::effectChain);
-        auto durationMs = expanded ? 220 : 140;
-        if (const auto session = owner.skinManager.activeSession())
-            if (const auto* duration = session->compiledSkin()->tokens.find<int64_t> (
-                    expanded ? "durations.panelEnter" : "durations.panelExit"))
-                durationMs = static_cast<int> (*duration);
+        auto durationMs = owner.skinAdapter.durationFor (owner.effectRackViewport, SkinRenderTarget::effectChain,
+            expanded ? "durations.panelEnter" : "durations.panelExit", expanded ? 220 : 140);
+        if (const auto& session = owner.appliedSkinSession)
+            revealAnimation.setEasing (session->motionSetting (expanded ? "panelEnterEasing" : "panelExitEasing"));
         durationMs = juce::roundToInt (static_cast<float> (durationMs) * std::abs ((expanded ? 1.0f : 0.0f) - reveal));
         owner.layoutEffects();
         const juce::Component::SafePointer<EffectSlotRow> safe (this);
@@ -454,6 +456,14 @@ public:
             static_cast<void> (drawSlot (g, *this, "slot.surface", SkinRenderTarget::surface,
                 {}, {}, isMouseOver (false), isMouseButtonDown(), false, bounds));
 
+        if (hasDockedEditor() && owner.skinAdapter.hasSlotStyle (owner.effectRackViewport,
+                                                                SkinRenderTarget::effectChain, "editor.background"))
+        {
+            const auto editorArea = getLocalBounds().withTrimmedTop (owner.effectRowHeight).toFloat();
+            if (! editorArea.isEmpty())
+                drawSlot (g, *this, "editor.background", SkinRenderTarget::surface,
+                          {}, {}, false, false, false, editorArea);
+        }
         const auto indicator = frame ("slot.dragIndicator");
         if (! indicator.isEmpty()) static_cast<void> (drawSlot (
             g, *this, "slot.dragIndicator", SkinRenderTarget::surface,
@@ -505,6 +515,7 @@ private:
         if (retainedNode == nullptr) return false;
         editorHost = std::make_unique<PluginEditorHost> (*retainedNode->getProcessor(), control);
         addChildComponent (*editorHost);
+        applyEditorSkin();
         editorHost->onSizeChanged = [this]
         {
             measuredRackWidth = 0;
@@ -969,7 +980,10 @@ MainComponent::MainComponent (std::unique_ptr<IAudioDeviceBackend> device, std::
     }
     refreshEffectScopes();
     effectRackViewport.setViewedComponent (&effectRackContent, false);
-    effectRackViewport.onAddEffect = [this] { openConsoleBrowser (controller.getConsoleState().selectedChannelId, 0); };
+    effectRackViewport.onAddEffect = [this] (juce::Component& anchor)
+    {
+        openConsoleBrowser (controller.getConsoleState().selectedChannelId, 0, anchor);
+    };
     effectRackViewport.setScrollBarsShown (true, false);
 
     volumeSlider.setRange (0.0, 1.0, 0.01);
@@ -1318,6 +1332,7 @@ MainComponent::MainComponent (std::unique_ptr<IAudioDeviceBackend> device, std::
             chooseFiles();
         }
     };
+    speakerRoom.setInspectorStyleSource (consoleInspector);
     consoleMixer.attachRoom (speakerRoom);
     consoleMixer.onOpenCalibration = [this] { showSettings (SettingsSection::calibration); };
     consoleMixer.onChooseMonitor = [this] (MonitorMode mode)
@@ -1332,14 +1347,16 @@ MainComponent::MainComponent (std::unique_ptr<IAudioDeviceBackend> device, std::
     consoleMixer.onSignalPath = [this] (juce::Component& link) { showSignalPath (link); };
     consoleMixer.onViewChanged = [this] { if (consoleMixer.isVisible()) resized(); };
     consoleMixer.onSelect = [this] (const auto& id, auto section) { selectConsoleStrip (id, section); };
-    consoleMixer.onAddInsert = [this] (const auto& id, int slot) { openConsoleBrowser (id, slot); };
-    consoleInspector.onAddInsert = [this] (const auto& id) { openConsoleBrowser (id, 0); };
+    consoleMixer.onChooseInsert = [this] (const auto& id, int slot, juce::Component& anchor)
+    {
+        openConsoleBrowser (id, slot, anchor);
+    };
+    consoleInspector.onChooseInsert = consoleMixer.onChooseInsert;
     consoleInspector.onInsertSelectionChanged = [this] { consoleMixer.repaint(); };
     consoleMixer.isEditingInsert = [this] (const auto& id, int slot)
     {
         return consoleInspector.isEditingInsert (id, slot);
     };
-    consoleInspector.onReplaceInsert = consoleMixer.onAddInsert;
     consoleInspector.onCreateInsertEditor = [this] (const auto& id, int slot)
     {
         return makeConsoleInsertParameters (controller, consoleInspector, id, slot);
@@ -2023,27 +2040,11 @@ void MainComponent::resized()
         && (requestedEntry == SkinLayoutEntry::listening || requestedEntry == SkinLayoutEntry::studio))
         requestedEntry = SkinLayoutEntry::immersive;
     if (playerPresentation == PlayerPresentation::mini) requestedEntry = SkinLayoutEntry::mini;
-    auto effectiveState = layoutState();
-    auto session = workspaceMode == WorkspaceMode::listening
-        ? skinManager.sessionForListeningView (requestedEntry, listeningView) : skinManager.activeSession();
-    session = skinManager.sessionForSourcePage (requestedEntry, settingsSection, session);
-    session = skinManager.sessionForCalibrationPage (requestedEntry, getLocalBounds().toFloat(),
-                                                      workspaceMode, effectiveState, session);
-    if (controller.supportsSystemPlayback())
-        session = skinManager.sessionForSystemPlayback (requestedEntry, getLocalBounds().toFloat(),
-                                                        workspaceMode, effectiveState, session);
+    const auto page = skinManager.resolvePage (requestedEntry, getLocalBounds().toFloat(), workspaceMode,
+                                               layoutState(), controller.supportsSystemPlayback());
+    const auto& session = page.session;
+    const auto& effectiveState = page.state;
     session->setAccentColour (controller.getThemeAccentColour());
-    const auto& actualLayouts = session->compiledSkin()->layouts;
-    if (const auto layout = actualLayouts.find (requestedEntry); layout != actualLayouts.end())
-    {
-        effectiveState = layout->second.projectState (effectiveState);
-        if ((requestedEntry == SkinLayoutEntry::listening || requestedEntry == SkinLayoutEntry::immersive)
-            && std::find (layout->second.listeningViews.begin(), layout->second.listeningViews.end(), listeningView)
-                == layout->second.listeningViews.end()) effectiveState.listeningView = ListeningView::deck;
-        if (! layout->second.settingsSections.empty()
-            && std::find (layout->second.settingsSections.begin(), layout->second.settingsSections.end(), settingsSection)
-                == layout->second.settingsSections.end()) effectiveState.settingsSection = SettingsSection::audio;
-    }
     if (requestedEntry != activeSkinLayoutEntry)
     {
         controller.stopCalibrationTestSignal();
@@ -2068,6 +2069,7 @@ void MainComponent::resized()
     if (skinLayoutHost.apply (requestedEntry, getLocalBounds(),
                               1.0f, report, workspaceMode, effectiveState, session))
     {
+        skinManager.pageApplied (page);
         const auto sessionChanged = previousSession != session;
         const auto themeChanged = sessionChanged || activeSkinLayoutEntry != requestedEntry
             || activeLayoutState.darkAppearance != effectiveState.darkAppearance
@@ -2086,11 +2088,16 @@ void MainComponent::resized()
                     skinAdapter.configureTextEditor (*editor);
         if (themeChanged)
         {
+            refreshDesktopSkin();
+            // Editors can stay open when their channel is no longer in the component tree.
+            for (const auto& row : effectRows) row->applyEditorSkin();
+            for (const auto& row : floatingRows) row->applyEditorSkin();
             tooltipWindow.hideTip();
             for (const auto& id : skinBindings.ids())
                 if (auto* component = skinBindings.find (id); component != nullptr && component->isVisible())
                     component->sendLookAndFeelChange();
         }
+        pluginChooser.setRowSelectedOnMouseDown (! pluginChooser.isPopover());
         if (pluginCombo.isVisible() || pluginChooser.isVisible()) pluginFilters.clearHiddenFilters();
         if (requestedEntry == SkinLayoutEntry::settings)
         {
@@ -2151,6 +2158,8 @@ void MainComponent::resized()
     onlineMusicPanel.syncToolbar (skinBindings.find ("library.forward")->isVisible());
     musicLibraryPanel.updateNavigation (libraryPages, ! settingsDrawerOpen && ! effectsDrawerOpen);
     layoutEffects();
+    if (effectsBrowserOpen && browserAnchor != nullptr)
+        skinLayoutHost.positionEffectPopover (getLocalArea (browserAnchor, browserAnchor->getLocalBounds()));
     updateLyricsPlayback();
     updateLyricsControls();
     updateSourceEffects();
@@ -2546,8 +2555,8 @@ void MainComponent::updateStatusVisibility()
     {
         return control.getParentComponent() != nullptr && control.getParentComponent() != this;
     };
-    statusLabel.setAlpha (statusOpacity);
-    statusActions.setAlpha (statusOpacity);
+    skinLayoutHost.setTransientOpacity (statusLabel, statusOpacity);
+    skinLayoutHost.setTransientOpacity (statusActions, statusOpacity);
     statusLabel.setVisible (placed (statusLabel) && (statusShowing || statusFade.isRunning()));
     statusActions.setVisible (placed (statusActions) && statusLabel.isVisible());
     if (statusShowing && statusLabel.isVisible())
@@ -2571,20 +2580,26 @@ void MainComponent::updateStatus()
         return;
     }
 
-    const auto duration = skinAdapter.pageFadeDurationFor (statusLabel, SkinRenderTarget::label);
+    const auto duration = skinAdapter.durationFor (statusLabel, SkinRenderTarget::label, "durations.notice.fade",
+                                                  skinAdapter.pageFadeDurationFor (statusLabel, SkinRenderTarget::label));
+    if (appliedSkinSession) statusFade.setEasing (appliedSkinSession->motionSetting ("noticeEasing"));
     statusFade.start (statusOpacity, showing ? 1.0f : 0.0f, duration, [this] (float opacity)
     {
         statusOpacity = opacity;
-        statusLabel.setAlpha (opacity);
-        statusActions.setAlpha (opacity);
+        skinLayoutHost.setTransientOpacity (statusLabel, opacity);
+        skinLayoutHost.setTransientOpacity (statusActions, opacity);
     }, [this, showing]
     {
-        if (showing) return;
+        if (showing)
+        {
+            statusFeedback.startReading();
+            return;
+        }
         updateStatusVisibility();
         statusLabel.setText ({}, juce::dontSendNotification);
         statusLabel.setDescription ({});
         statusLabel.setTooltip ({});
-    });
+    }, [this] { return skinAdapter.reduceMotionFor (statusLabel, SkinRenderTarget::label); });
     updateStatusVisibility();
 }
 
@@ -2682,7 +2697,7 @@ void MainComponent::timerCallback (int timerID)
         repaint();
 
     if (statusShowing && ! statusLabel.isMouseOver() && ! statusActions.isMouseOver()
-        && statusFeedback.expire (StatusFeedback::currentTime(), statusLabel.lineCount()))
+        && statusFeedback.expire (StatusFeedback::currentTime(), statusLabel.lineCount(), statusFade.isRunning()))
         updateStatus();
 
     if (restoreStatus == RestoreStatus::loading)
@@ -3665,13 +3680,17 @@ void MainComponent::selectConsoleStrip (const ConsoleChannelId& id, ConsoleMixer
     refreshConsole(); refreshChangedEffects(); refreshPresetControls();
 }
 
-void MainComponent::openConsoleBrowser (const ConsoleChannelId& id, int replaceSlot)
+void MainComponent::openConsoleBrowser (const ConsoleChannelId& id, int replaceSlot, juce::Component& anchor)
 {
     if (! controller.getConsoleState().findChannel (id)) return;
+    if (skinLayoutHost.effectPopover() && browserAnchor == &anchor) return setEffectsBrowserOpen (false);
+    const juce::Component::SafePointer<juce::Component> source (&anchor);
     selectConsoleStrip (id);
+    browserAnchor = source;
     browserChannel = id;
     browserReplaceSlot = replaceSlot;
     if (! effectsBrowserOpen) return setEffectsBrowserOpen (true);
+    resized();
     updateInsertAction();
     pluginFilters.search.focusQuery();
 }

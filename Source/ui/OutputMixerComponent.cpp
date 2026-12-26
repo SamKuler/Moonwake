@@ -1,5 +1,7 @@
 #include "OutputMixerComponent.h"
 #include "JuceSkinAdapter.h"
+#include "SkinFader.h"
+#include "skin/PlayerComponentCatalog.h"
 #include <cmath>
 
 namespace
@@ -22,14 +24,28 @@ class OutputMixerComponent::Row final : public juce::Component
         explicit Fader (Row& ownerToUse) : owner (ownerToUse) {}
         void paint (juce::Graphics& g) override
         {
-            const auto muted = owner.isMuted();
-            if (muted) g.beginTransparencyLayer (0.42f);
-            SkinRenderContext context;
-            context.normalisedValue = valueToProportionOfLength (getValue());
-            context.minimum = getMinimum(); context.maximum = getMaximum();
-            context.displayValue = getTextFromValue (getValue());
-            owner.draw (g, *this, "row.gain", SkinRenderTarget::linearSlider, std::move (context));
-            if (muted) g.endTransparencyLayer();
+            owner.draw (g, *this, "row.gain", SkinRenderTarget::linearSlider, gesture.context (owner.isMuted()));
+        }
+        void mouseDown (const juce::MouseEvent& event) override
+        {
+            gesture.begin();
+            juce::Slider::mouseDown (event);
+        }
+        void mouseDrag (const juce::MouseEvent& event) override
+        {
+            if (! isEnabled()) return;
+            gesture.drag (event);
+            juce::Slider::mouseDrag (event);
+        }
+        void mouseUp (const juce::MouseEvent& event) override
+        {
+            gesture.end();
+            juce::Slider::mouseUp (event);
+        }
+        void enablementChanged() override
+        {
+            if (! isEnabled()) gesture.end();
+            juce::Slider::enablementChanged();
         }
         void focusGained (FocusChangeType cause) override
         {
@@ -37,6 +53,7 @@ class OutputMixerComponent::Row final : public juce::Component
             owner.reveal (*this);
         }
         Row& owner;
+        SkinFaderGesture gesture { *this };
     };
     struct Switch final : juce::ToggleButton
     {
@@ -85,6 +102,10 @@ public:
         name = juce::AudioChannelSet::getAbbreviatedChannelTypeName (speaker);
         setTitle (name + " output channel");
         gain.setRange (floorDb, 6.0, 0.1);
+        gain.textFromValueFunction = [] (double value)
+        {
+            return value <= floorDb ? juce::String ("-inf dB") : juce::String (value, 1) + " dB";
+        };
         gain.setSliderStyle (juce::Slider::LinearHorizontal);
         gain.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
         gain.setDoubleClickReturnValue (true, 0.0);
@@ -212,21 +233,18 @@ public:
             : (peak > 0.0f ? juce::String (juce::Decibels::gainToDecibels (peak), 1) + " dBFS" : juce::String ("-- dBFS"));
         label ("row.source", name, slotBounds ("row.source"));
         label ("row.peak", peakText, slotBounds ("row.peak"));
-        label ("row.destination", gain.getValue() <= floorDb ? "-inf dB" : juce::String (gain.getValue(), 1) + " dB",
-               slotBounds ("row.destination"));
+        label ("row.destination", gain.getTextFromValue (gain.getValue()), slotBounds ("row.destination"));
         SkinRenderContext meter;
         meter.bounds = meter.contentBounds = slotBounds ("row.meter");
         if (! meter.bounds.isEmpty())
         {
-            const auto muted = isMuted();
-            if (muted) graphics.beginTransparencyLayer (0.42f);
+            meter.state.selected = isMuted();
             const auto peakDb = juce::Decibels::gainToDecibels (peak, floorDb);
             meter.minimum = floorDb;
             meter.maximum = 0.0;
             meter.normalisedValue = juce::jlimit (0.0f, 1.0f, (peakDb - floorDb) / -floorDb);
             meter.displayValue = peakText;
             draw (graphics, *this, "row.meter", SkinRenderTarget::progressBar, std::move (meter));
-            if (muted) graphics.endTransparencyLayer();
         }
     }
 
@@ -240,7 +258,7 @@ public:
         context.state.enabled = control.isEnabled();
         context.state.focused = JuceSkinAdapter::hasVisibleKeyboardFocus (control);
         context.state.hover = context.state.hover || control.isMouseOver();
-        context.state.pressed = context.state.pressed || control.isMouseButtonDown();
+        context.state.pressed = context.state.enabled && (context.state.pressed || control.isMouseButtonDown());
         static_cast<void> (adapter->drawCustomSlot (graphics, owner, mixerTarget, slot, target,
             std::move (context), "mixer:" + name + ":" + juce::String (slot)));
     }
@@ -417,17 +435,31 @@ void OutputMixerComponent::resized()
     bool docked = false;
     if (editing)
     {
-        constexpr int inspectorMinWidth = 320;
-        constexpr int inspectorGap = 12;
-        constexpr int headerHeight = 28;
-        constexpr int closeWidth = 80;
-        const auto inspectorWidth = juce::jmax (inspectorMinWidth, getWidth() / 2);
-        docked = getWidth() - inspectorWidth - inspectorGap >= stripWidth * 2 + gap;
+        const auto metric = [&] (const char* name, float fallback)
+        {
+            return adapter->metricTokenFor (*this, mixerTarget, "metrics.outputMixer." + juce::String (name), fallback);
+        };
+        const auto pixels = [&] (const char* name, float fallback, float minimum = 0.f)
+        {
+            return juce::roundToInt (juce::jlimit (minimum, 100000.f, metric (name, fallback)));
+        };
+        const auto button = PlayerComponentCatalog::dimensionsForTarget ("textButton");
+        const auto editor = PlayerComponentCatalog::dimensionsForTarget ("outputCalibration");
+        const auto inspectorMinWidth = pixels ("stripMinWidth", 320, editor.minimumWidth);
+        const auto inspectorGap = pixels ("stripGap", 12);
+        const auto ratio = juce::jlimit (0.f, 1.f, metric ("stripWidthRatio", .5f));
+        const auto inspectorWidth = juce::jmax (inspectorMinWidth, static_cast<int> (static_cast<float> (getWidth()) * ratio));
+        const auto visibleStrips = juce::roundToInt (juce::jlimit (1.f, static_cast<float> (maximumOutputChannels),
+                                                                    metric ("dockMinStrips", 2)));
+        docked = getWidth() - inspectorWidth - inspectorGap >= stripWidth * visibleStrips + gap * (visibleStrips - 1);
         auto inspectorBounds = docked ? viewportBounds.removeFromRight (inspectorWidth) : viewportBounds;
         if (docked) viewportBounds.removeFromRight (inspectorGap);
-        auto header = inspectorBounds.removeFromTop (headerHeight);
+        const auto headerHeight = pixels ("stripHeaderHeight", 28, button.minimumHeight);
+        auto header = inspectorBounds.removeFromTop (juce::jmin (headerHeight, inspectorBounds.getHeight() / 2));
         closeStrip.setButtonText (docked ? "Close" : "Back");
-        closeStrip.setBounds (header.removeFromRight (closeWidth));
+        closeStrip.setBounds (header.removeFromRight (pixels ("closeStripWidth", 80, button.minimumWidth)));
+        header.removeFromRight (pixels ("stripHeaderGap", 8));
+        stripHeading = header;
         adapter->applySlotStyle (closeStrip, *this, mixerTarget, "panel.closeStrip");
         adapter->applySlotStyle (stripEditor, *this, mixerTarget, "panel.strip");
         const auto sameSize = stripEditor.getWidth() == inspectorBounds.getWidth()
@@ -500,24 +532,17 @@ void OutputMixerComponent::paint (juce::Graphics& graphics)
     if (auto* adapter = dynamic_cast<JuceSkinAdapter*> (&getLookAndFeel()))
     {
         static_cast<void> (adapter->drawCustomComponent (
-            graphics, *this, mixerTarget, {}, "mixer"));
-        if (isStripEditorShowing() && closeStrip.isVisible())
+            graphics, *this, mixerTarget, {}));
+        if (isStripEditorShowing() && ! stripHeading.isEmpty())
         {
-            const auto headerLeft = stripEditor.getX();
-            const auto headerWidth = juce::jmax (0, closeStrip.getX() - headerLeft - 8);
-            if (headerWidth > 24)
-            {
-                SkinRenderContext heading;
-                heading.bounds = { static_cast<float> (headerLeft), static_cast<float> (closeStrip.getY()),
-                                   static_cast<float> (headerWidth), static_cast<float> (closeStrip.getHeight()) };
-                heading.contentBounds = heading.bounds;
-                heading.primaryText = juce::String::fromUTF8 ("Channel Strip \xc2\xb7 ")
-                    + juce::AudioChannelSet::getAbbreviatedChannelTypeName (activeSpeaker);
-                heading.state.enabled = isEnabled();
-                static_cast<void> (adapter->drawCustomSlot (
-                    graphics, *this, mixerTarget, "row.source", SkinRenderTarget::label,
-                    std::move (heading), "mixer:inspector-heading"));
-            }
+            SkinRenderContext heading;
+            heading.bounds = heading.contentBounds = stripHeading.toFloat();
+            heading.primaryText = juce::String::fromUTF8 ("Channel Strip \xc2\xb7 ")
+                + juce::AudioChannelSet::getAbbreviatedChannelTypeName (activeSpeaker);
+            heading.state.enabled = isEnabled();
+            const auto* slot = adapter->hasSlotStyle (*this, mixerTarget, "panel.heading") ? "panel.heading" : "row.source";
+            static_cast<void> (adapter->drawCustomSlot (
+                graphics, *this, mixerTarget, slot, SkinRenderTarget::label, std::move (heading)));
         }
     }
 }

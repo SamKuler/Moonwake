@@ -150,6 +150,8 @@ void SpatialSpeakerSetup::showPage (Page page)
     angles.setVisible (! ears);
     ports.setToggleState (! ears && ! positions, juce::dontSendNotification);
     angles.setToggleState (! ears && positions, juce::dontSendNotification);
+    if (auto* skin = dynamic_cast<JuceSkinAdapter*> (&getLookAndFeel()))
+        applyChannelStyles (*skin);
     routeButton.setVisible (ears);
     defaults.setVisible (ears || positions);
     select (selected);
@@ -319,14 +321,21 @@ void SpatialSpeakerSetup::route (int input)
     if (onChange) onChange();
 }
 
+void SpatialSpeakerSetup::applyChannelStyles (JuceSkinAdapter& skin)
+{
+    constexpr auto target = SkinRenderTarget::channelMixer;
+    const bool patching = ports.getToggleState() && skin.hasSlotStyle (mixer, target, "spatial.port");
+    for (auto& key : buttons)
+        skin.applySlotStyle (key, mixer, target, patching ? "spatial.port" : "master.speakers", "strip.action");
+}
+
 void SpatialSpeakerSetup::applySkin (JuceSkinAdapter& skin)
 {
     constexpr auto target = SkinRenderTarget::channelMixer;
     for (auto* page : { &ports, &angles })
         skin.applySlotStyle (*page, mixer, target, "master.speakers", "strip.action");
-    for (auto& key : buttons)
-        skin.applySlotStyle (key, mixer, target, "master.speakers", "strip.action");
-    skin.applySlotStyle (routeButton, mixer, target, "strip.action");
+    applyChannelStyles (skin);
+    skin.applySlotStyle (routeButton, mixer, target, "spatial.port", "strip.action");
     skin.applySlotStyle (defaults, mixer, target, "strip.route", "strip.action");
     const ConsoleActions::Toolbar actions (skin, mixer, style.ink.getPerceivedBrightness() < .5f);
     actions.apply (reset, "reload", "strip.action", "reset");
@@ -340,18 +349,20 @@ void SpatialSpeakerSetup::applySkin (JuceSkinAdapter& skin)
 
 int SpatialSpeakerSetup::minimumHeight() const
 {
-    if (ports.getToggleState()) return 156 + channels.size() * 36;
-    return 294 + ((channels.size() + 3) / 4) * 30;
+    const auto& panel = style.panel;
+    if (ports.getToggleState()) return 2 * panel.pitch() + 92 + channels.size() * panel.portRowHeight;
+    return 2 * panel.pitch() + 230 + ((channels.size() + 3) / 4) * 30;
 }
 
 void SpatialSpeakerSetup::resized()
 {
     if (channels.isEmpty() || getLocalBounds().isEmpty()) return;
-    auto area = SpatialRoom::InspectorLayout::content (getLocalBounds());
-    heading = SpatialRoom::InspectorLayout::row (area);
+    const auto& panel = style.panel;
+    auto area = panel.content (getLocalBounds());
+    heading = panel.row (area);
     if (! ears)
     {
-        auto pages = SpatialRoom::InspectorLayout::row (area);
+        auto pages = panel.row (area);
         angles.setBounds (pages.removeFromLeft (pages.getWidth() / 2));
         ports.setBounds (pages);
     }
@@ -359,7 +370,8 @@ void SpatialSpeakerSetup::resized()
     {
         area.removeFromTop (10);
         for (int i = 0; i < channels.size(); ++i)
-            buttons[static_cast<size_t> (i)].setBounds (area.removeFromTop (36).withTrimmedLeft (heading.getWidth() / 3).reduced (0, 3));
+            buttons[static_cast<size_t> (i)].setBounds (area.removeFromTop (panel.portRowHeight)
+                                                        .withTrimmedLeft (heading.getWidth() / 3).reduced (0, 3));
         area.removeFromTop (6);
         footer = area.removeFromTop (46);
         return;
@@ -369,11 +381,11 @@ void SpatialSpeakerSetup::resized()
     area.removeFromTop (6);
     for (int i = 0; i < channels.size(); ++i)
     {
-        const int pitch = area.getWidth() + SpatialRoom::InspectorLayout::gap;
+        const int pitch = area.getWidth() + panel.gap;
         const int start = pitch * (i % columns) / columns;
         const int end = pitch * (i % columns + 1) / columns;
         buttons[static_cast<size_t> (i)].setBounds (area.getX() + start, area.getY() + i / columns * height,
-                                                   end - start - SpatialRoom::InspectorLayout::gap, height - 5);
+                                                   end - start - panel.gap, height - 5);
     }
     area.removeFromTop (height * ((channels.size() + columns - 1) / columns) + 8);
     detail = area.removeFromTop (28);
@@ -403,6 +415,7 @@ void SpatialSpeakerSetup::resized()
 
 void SpatialSpeakerSetup::paint (juce::Graphics& g)
 {
+    SpatialRoom::drawRegion (g, mixer, "spatial.setup", getLocalBounds(), ports.getToggleState(), isEnabled());
     if (channels.isEmpty()) return;
     g.setColour (style.ink);
     g.setFont (style.title);
@@ -418,7 +431,7 @@ void SpatialSpeakerSetup::paint (juce::Graphics& g)
         {
             const auto row = buttons[static_cast<size_t> (i)].getBounds();
             const auto name = Channel::getChannelTypeName (channels[i]);
-            const auto label = row.withLeft (heading.getX()).withRight (row.getX() - SpatialRoom::InspectorLayout::gap);
+            const auto label = row.withLeft (heading.getX()).withRight (row.getX() - style.panel.gap);
             g.drawText (juce::GlyphArrangement::getStringWidthInt (style.heading, name) <= label.getWidth() ? name : shortName (channels[i]),
                         label, juce::Justification::centredLeft);
         }

@@ -1,0 +1,19 @@
+{
+  "apiVersion": 1,
+  "target": "label",
+  "layers": [
+    {
+      "id": "label",
+      "type": "text",
+      "frame": {"anchor": "bounds"},
+      "text": {"$context": "text.primary"},
+      "font": {"$ref": "fonts.workspaceControl"},
+      "fontSize": {"$ref": "metrics.textCaption"},
+      "color": {"$ref": "colors.listening.text"},
+      "opacity": 0.7,
+      "align": "center",
+      "maxLines": 1,
+      "overflow": "shrink"
+    }
+  ]
+}

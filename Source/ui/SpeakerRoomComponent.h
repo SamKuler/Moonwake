@@ -14,6 +14,7 @@ class SpeakerRoomComponent final : public juce::Component, public PointerTooltip
 {
 public:
     explicit SpeakerRoomComponent (ConsoleMixerComponent&);
+    void setInspectorStyleSource (juce::Component& source) { inspectorStyleSource = &source; }
     void open (juce::Component& host, juce::Component& trigger);
     void showRenderingControls();
     void showMonitorControls();
@@ -59,6 +60,7 @@ private:
     int speakerAt (juce::Point<float>) const;
     std::unique_ptr<Editor> editor;
     ConsoleMixerComponent& mixer;
+    juce::Component::SafePointer<juce::Component> inspectorStyleSource;
     juce::Component::SafePointer<juce::Component> opener;
     juce::TextButton speakers { "Speakers" }, objects { "Objects" }, combined { "Combined" };
     juce::TextButton spatialTab { "Scene" }, monitorTab { "Monitor" }, panner { "Show" }, objectList { "Object list" };

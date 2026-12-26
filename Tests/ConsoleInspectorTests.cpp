@@ -1,9 +1,15 @@
 #include "ui/ConsoleInspectorComponent.h"
+#include "ui/ConsoleInsertParameters.h"
 #include "ui/ConsoleKnob.h"
 #include "ui/InteractiveEqDisplay.h"
+#include "ui/JuceSkinAdapter.h"
 #include "ui/OutputCalibrationComponent.h"
 #include "app/PlayerController.h"
 #include "fixtures/LibraryAudioBackend.h"
+#include "fixtures/PluginScan.h"
+#include "skin/SkinBuiltInPackages.h"
+#include "skin/SkinCompiler.h"
+#include "skin/SkinSession.h"
 
 namespace
 {
@@ -229,7 +235,7 @@ public:
         checkLayout();
         expect (player.getConsoleState().inspectorExpanded && trim->isVisible() && add->isVisible() && !plot->isVisible());
         ConsoleChannelId destination;
-        inspector.onAddInsert = [&] (const auto& id) { destination = id; };
+        inspector.onChooseInsert = [&] (const auto& id, int, juce::Component&) { destination = id; };
         expect (player.selectConsoleChannel ("speaker.R"));
         inspector.refresh();
         add->onClick();
@@ -319,4 +325,256 @@ public:
         expect (accepted.equalizer.bands[3].frequencyHz < 4000 && accepted.equalizer.bands[3].gainDb > 0);
     }
 } consoleInspectorTests;
+
+std::shared_ptr<const CompiledSkin> inspectorSkin (SkinValidationReport& report)
+{
+    const auto base = SkinBuiltInPackages::create (SkinBuiltInPackages::Package::foundation, report);
+    const auto foundation = base ? SkinCompiler::compile (*base, {}, report) : nullptr;
+    if (!foundation) return {};
+    const auto bytes = [] (const juce::String& json) { return juce::MemoryBlock (json.toRawUTF8(), json.getNumBytesAsUTF8()); };
+    const auto package = SkinPackage::fromEmbedded ("inspector-fixture", {
+        { "manifest.json", bytes (R"({
+          "skinApi":1, "id":"test.inspector", "name":"Inspector", "version":"1.0.0",
+          "author":{"name":"Tests"}, "minAppVersion":"0.14.0", "extends":"builtin.foundation",
+          "capabilities":["renderers","tokens"], "entrypoints":{"components":"components/index.json","tokens":"tokens.json"}
+        })") },
+        { "tokens.json", bytes (R"({"metrics":{
+          "inspector.moduleGap":12, "inspector.moduleInset":14, "inspector.preampHeight":50, "inspector.contentInset":8,
+          "inspector.rowHeight":42, "inspector.rowGap":9, "inspector.editorHeight":98,
+          "inspector.parameterWidth":90, "inspector.bypassEditorOpacity":0.75, "inspector.bypassNameOpacity":1
+        }})") },
+        { "components/index.json", bytes (R"({
+          "surface":{
+            "frame":{"renderer":"components/frame.json","slots":{
+              "inspector.surface":"surface.liner", "inspector.tabs":"surface.tile",
+              "inspector.preamp":"surface.tile", "inspector.inserts":"surface.tile",
+              "inspector.equalizer":"surface.tile", "inspector.insertRow":"surface.tile",
+              "inspector.parameters":"surface.liner", "inspector.empty":"label.chip",
+              "inspector.readout":"label.chip", "inspector.insertNumber":"label.chip",
+              "inspector.title":"label.chip", "inspector.tab":"textButton.square",
+              "inspector.heading":"textButton.square", "inspector.expand":"textButton.square",
+              "inspector.band":"textButton.square", "inspector.insertName":"textButton.square",
+              "inspector.power":"textButton.square", "inspector.zoom":"textButton.square",
+              "inspector.dock":"textButton.square", "inspector.window":"textButton.square",
+              "inspector.options":"textButton.square", "inspector.filter":"textButton.square",
+              "inspector.add":"textButton.square", "inspector.polarity":"textButton.square"
+            }},
+            "partial":{"renderer":"components/frame.json","slots":{
+              "inspector.power":"textButton.partial","inspector.button":"textButton.square"}},
+            "loop":{"renderer":"components/frame.json","slots":{"inspector.surface":"surface.loop"}},
+            "bare":{"renderer":"components/frame.json","slots":{"inspector.button":"textButton.square","inspector.label":"label.chip"}},
+            "liner":"components/liner.json", "tile":"components/tile.json"
+          },
+          "textButton":{"partial":{"renderer":"components/partial.json","slots":{"icon.reload":"surface.tile"}},
+                        "square":{"renderer":"components/button.json","slots":{
+            "icon.sectionExpanded":"surface.liner","icon.sectionCollapsed":"surface.tile"
+          }}}, "label":{"chip":"components/chip.json"}
+        })") },
+        { "components/frame.json", bytes (R"({"apiVersion":1,"target":"surface","layers":[
+          {"id":"face","type":"roundedRect","frame":{"anchor":"bounds"},"radius":12,"fill":"#FF00FF80",
+           "stroke":{"color":"#00FFFFFF","width":3,"placement":"inside"}},
+          {"id":"accent","type":"rect","frame":{"x":160,"y":6,"width":20,"height":14},"fill":"#00FFFFFF",
+           "shadow":{"color":"#000000FF","radius":3,"offsetX":8,"offsetY":0}}]})") },
+        { "components/liner.json", bytes (R"({"apiVersion":1,"target":"surface","layers":[
+          {"id":"mat","type":"rect","frame":{"anchor":"bounds"},"fill":"#FF0000FF"}]})") },
+        { "components/tile.json", bytes (R"({"apiVersion":1,"target":"surface","layers":[
+          {"id":"tile","type":"rect","frame":{"anchor":"bounds"},"fill":"#0000FFFF"}],
+          "variants":{"selected":{"tile.fill":"#FFFF00FF"}}})") },
+        { "components/chip.json", bytes (R"({"apiVersion":1,"target":"label","layers":[
+          {"id":"chip","type":"rect","frame":{"anchor":"bounds"},"fill":"#00FF00FF"}],
+          "variants":{"disabled":{"chip.fill":"#FF8800FF"}}})") },
+        { "components/partial.json", bytes (R"({"apiVersion":1,"target":"textButton",
+          "layers":[{"id":"back","type":"rect","frame":{"anchor":"bounds"},"fill":"#123456FF"}],
+          "variants":{"focused":{"back.fill":"#FFFFFFFF"}}})") },
+        { "components/button.json", bytes (R"({"apiVersion":1,"target":"textButton","layers":[
+          {"id":"face","type":"rect","frame":{"anchor":"bounds"},"fill":"#332244FF"},
+          {"id":"mark","type":"rect","frame":{"anchor":"bounds","inset":3},"fill":"#996633FF",
+           "visible":{"$expr":"icon.name != ''"}}],
+          "variants":{"selected":{"face.fill":"#CC4400FF"},"focused":{"face.fill":"#00FFFFFF"}}})") }
+    }, report);
+    return package ? SkinCompiler::compile (*package, foundation, report) : nullptr;
+}
+
+juce::Image renderInspectorPart (juce::Component& part)
+{
+    juce::Image image (juce::Image::ARGB, part.getWidth(), part.getHeight(), true);
+    juce::Graphics graphics (image);
+    part.paint (graphics);
+    return image;
+}
+
+class ConsoleInspectorSkinTests final : public juce::UnitTest
+{
+public:
+    ConsoleInspectorSkinTests() : UnitTest ("Console inspector skin", "skin") {}
+    void runTest() override
+    {
+        beginTest ("Distinct inner surfaces leave the inspector renderer and tab tray intact");
+        SkinValidationReport report;
+        auto skin = inspectorSkin (report);
+        expect (skin != nullptr, report.toText());
+        if (!skin) return;
+        SkinSession session (skin, false);
+        SkinRenderer renderer;
+        JuceSkinAdapter adapter ([&] (const juce::Component&, SkinRenderTarget target, const juce::String& style)
+        {
+            return JuceSkinAdapter::RuntimeBinding { skin->resolveStyle (target, style), nullptr, &session, true, &session };
+        }, renderer);
+        PlayerController player (std::make_unique<LibraryAudioBackend>());
+        player.selectConsoleChannel ("master");
+        ConsoleInspectorComponent inspector (player);
+        inspector.getProperties().set (JuceSkinAdapter::styleProperty, "surface.frame");
+        inspector.setLookAndFeel (&adapter);
+        inspector.setSize (364, 600);
+        auto* body = control<juce::Viewport> (inspector, "Channel strip modules");
+        auto* channel = control<juce::TextButton> (inspector, "Channel");
+        auto* heading = control<juce::TextButton> (inspector, "Preamp");
+        auto* power = control<juce::TextButton> (inspector, "Bypass band 2");
+        auto* zoom = control<juce::TextButton> (inspector, "Enlarge equalizer");
+        auto* band = control<juce::TextButton> (inspector, "Band 2");
+        expect (body && channel && heading && power && zoom && band);
+        if (!body || !channel || !heading || !power || !zoom || !band) return;
+        const auto frame = renderInspectorPart (inspector);
+        expect (frame.getPixelAt (0, 0).isTransparent());
+        expect (frame.getPixelAt (100, 1) == juce::Colours::cyan);
+        expect (frame.getPixelAt (184, 12).getAlpha() > frame.getPixelAt (196, 12).getAlpha());
+        expectWithinAbsoluteError (int (frame.getPixelAt (100, 300).getAlpha()), 128, 1);
+        expect (frame.getPixelAt (channel->getX(), channel->getY()) == juce::Colours::blue);
+        const auto composite = inspector.createComponentSnapshot (inspector.getLocalBounds());
+        expect (composite.getPixelAt (1, 300) == juce::Colours::cyan);
+        expect (composite.getPixelAt (10, 55) == juce::Colours::yellow);
+        auto& modules = *body->getViewedComponent();
+        const auto panels = renderInspectorPart (modules);
+        expect (panels.getPixelAt (5, 48) == juce::Colours::yellow);
+        expect (panels.getPixelAt (5, 56) == juce::Colours::red);
+        expect (panels.getPixelAt (5, 64) == juce::Colours::yellow);
+        expectEquals (heading->getX(), 14);
+
+        beginTest ("Button slots own the icon and selection states across folds and bypass");
+        const juce::Colour neutral (0xff332244), selected (0xffcc4400), icon (0xff996633);
+        const auto open = renderInspectorPart (*heading);
+        expect (open.getPixelAt (1, 1) == juce::Colours::red);
+        expect (open.getPixelAt (heading->getWidth() - 2, 1) == selected);
+        heading->onClick();
+        const auto closed = renderInspectorPart (*heading);
+        expect (closed.getPixelAt (1, 1) == juce::Colours::blue);
+        expect (closed.getPixelAt (heading->getWidth() - 2, 1) == neutral);
+        expect (renderInspectorPart (modules).getPixelAt (5, 5) == juce::Colours::blue);
+        heading->onClick();
+        for (auto* button : { power, zoom })
+        {
+            const auto image = renderInspectorPart (*button);
+            expect (image.getPixelAt (1, 1) == neutral);
+            expect (image.getPixelAt (button->getWidth() / 2, button->getHeight() / 2) == icon);
+        }
+        inspector.getProperties().set (JuceSkinAdapter::styleProperty, "surface.partial");
+        inspector.resized();
+        auto partialPower = renderInspectorPart (*power);
+        expect (partialPower.getPixelAt (1, 1).isTransparent(), "Partial icon sets retain the host power dot");
+        expect (! partialPower.getPixelAt (power->getWidth() / 2, power->getHeight() / 2).isTransparent());
+        inspector.getProperties().set (JuceSkinAdapter::styleProperty, "surface.frame");
+        inspector.resized();
+        power->onClick();
+        expect (renderInspectorPart (*power).getPixelAt (1, 1) == selected);
+        expectWithinAbsoluteError (band->getAlpha(), .6f, .005f);
+        band->onClick();
+        expect (renderInspectorPart (*band).getPixelAt (1, 1) == selected);
+
+        beginTest ("A self reference paints once and same-size rebinding refreshes inherited control slots");
+        inspector.getProperties().set (JuceSkinAdapter::styleProperty, "surface.loop");
+        inspector.resized();
+        expect (renderInspectorPart (modules).getPixelAt (5, 56).isTransparent());
+        expectWithinAbsoluteError (int (renderInspectorPart (inspector).getPixelAt (100, 300).getAlpha()), 128, 1);
+        inspector.getProperties().set (JuceSkinAdapter::styleProperty, "surface.bare");
+        inspector.resized();
+        expect (renderInspectorPart (modules).getPixelAt (5, 56).isTransparent());
+        expect (renderInspectorPart (*channel).getPixelAt (1, 1) == selected);
+        for (auto* child : inspector.getChildren())
+            if (auto* label = dynamic_cast<juce::Label*> (child))
+                expect (renderInspectorPart (*label).getPixelAt (1, 1) == juce::Colours::lime);
+
+        beginTest ("Missing processors expose the disabled parameter message through its own label slot");
+        inspector.getProperties().set (JuceSkinAdapter::styleProperty, "surface.frame");
+        inspector.resized();
+        auto missing = makeConsoleInsertParameters (player, inspector, "master", 1);
+        missing->setSize (220, 88);
+        expect (renderInspectorPart (*missing).getPixelAt (100, 44) == juce::Colour (0xffff8800));
+
+        beginTest ("Two expanded VST3 inserts share row geometry, independent bypass and parameter columns");
+        juce::String error;
+        const auto descriptions = scanWithHelper ("VST3", MOONWAKE_TEST_VST3_PATH, error);
+        expectEquals (descriptions.size(), 1, error);
+        if (descriptions.isEmpty()) return;
+        juce::KnownPluginList plugins;
+        plugins.addType (descriptions[0]);
+        StateRestoreResult restore;
+        restore.pluginCache = plugins.createXml();
+        auto& state = restore.state.emplace();
+        state.console = player.getConsoleState();
+        auto& inserts = state.console.findChannel ("master")->inserts;
+        const juce::String longName ("Long insert name with multiple words and a trailing version number 2026");
+        const auto identifier = descriptions[0].createIdentifierString();
+        const auto first = inserts.addSlot (longName, identifier, "VST3");
+        const auto second = inserts.addSlot ("Second", identifier, "VST3");
+        expect (player.applyPreparedState (std::move (restore)));
+        const auto deadline = juce::Time::getMillisecondCounterHiRes() + 10000.;
+        while (player.isPresetApplyRunning() && juce::Time::getMillisecondCounterHiRes() < deadline)
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
+        expect (!player.isPresetApplyRunning(), player.getLastStatusMessage());
+        inspector.onCreateInsertEditor = [&] (const ConsoleChannelId& id, int slot)
+        {
+            return makeConsoleInsertParameters (player, inspector, id, slot);
+        };
+        inspector.setVisible (true);
+        inspector.showInserts();
+        inspector.editInsert (first);
+        inspector.editInsert (second);
+        auto* rack = control<juce::Viewport> (inspector, "Channel inserts");
+        auto* firstName = control<juce::TextButton> (inspector, "Open " + longName);
+        auto* secondName = control<juce::TextButton> (inspector, "Open Second");
+        auto* firstPower = control<juce::TextButton> (inspector, "Bypass " + longName);
+        expect (rack && firstName && secondName && firstPower, player.getLastStatusMessage());
+        if (!rack || !firstName || !secondName || !firstPower) return;
+        expect (inspector.isEditingInsert ("master", first) && inspector.isEditingInsert ("master", second));
+        auto& rows = *rack->getViewedComponent();
+        std::vector<juce::Component*> editors;
+        for (auto* child : rows.getChildren())
+            if (child->getTitle() == "Insert parameters") editors.push_back (child);
+        expectEquals (int (editors.size()), 2, player.getLastStatusMessage());
+        if (editors.size() != 2) return;
+        std::sort (editors.begin(), editors.end(), [] (auto* a, auto* b) { return a->getY() < b->getY(); });
+        for (const auto width : { 260, 364, 848 })
+        {
+            inspector.setSize (width, 420);
+            expectEquals (secondName->getY() - firstName->getY(), 42 + 98 + 9);
+            expectEquals (rows.getHeight(), 2 * (42 + 98) + 9);
+            expect (firstName->getWidth() >= 48 && firstPower->getRight() <= firstName->getX());
+            expect (firstName->getBottom() <= editors[0]->getY() && editors[0]->getBottom() <= secondName->getY());
+            for (auto* editor : editors)
+            {
+                expectEquals (editor->getHeight(), 94);
+                auto* mix = control<ConsoleKnob> (*editor, "Mix");
+                expect (mix && mix->getWidth() == 90 && editor->getLocalBounds().contains (mix->getBounds()));
+            }
+        }
+        expect (renderInspectorPart (*firstName).getPixelAt (1, 1) == selected);
+        const auto before = renderInspectorPart (rows);
+        expect (before.getPixelAt (4, 4) == juce::Colours::blue);
+        expect (before.getPixelAt (editors[0]->getX() + 2, editors[0]->getY() + 2) == juce::Colours::red);
+        firstPower->onClick();
+        expect (renderInspectorPart (rows).getPixelAt (4, 4) == juce::Colours::yellow);
+        expectWithinAbsoluteError (editors[0]->getAlpha(), .75f, .005f);
+        expectWithinAbsoluteError (editors[1]->getAlpha(), 1.f, .005f);
+        expectWithinAbsoluteError (firstName->getAlpha(), 1.f, .005f);
+        firstName->onClick();
+        expect (!inspector.isEditingInsert ("master", first) && inspector.isEditingInsert ("master", second));
+        expectEquals (rows.getHeight(), 2 * 42 + 98 + 9);
+        inspector.getProperties().set (JuceSkinAdapter::styleProperty, "surface.bare");
+        inspector.resized();
+        auto* mix = control<ConsoleKnob> (*editors[1], "Mix");
+        auto* caption = mix ? control<juce::Label> (*mix, {}) : nullptr;
+        expect (caption && renderInspectorPart (*caption).getPixelAt (1, 1) == juce::Colours::lime);
+        expect (!session.runtimeReport().hasErrors(), session.runtimeReport().toText());
+    }
+} consoleInspectorSkinTests;
 }

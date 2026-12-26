@@ -17,11 +17,11 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 
 namespace
 {
 constexpr auto mixerTarget = SkinRenderTarget::channelMixer;
-constexpr int captionHeight = 36, footerHeight = 30;
 constexpr int sideBySideMeterWidth = 484, meterInset = 12;
 using SpatialRoom::home;
 using SpatialRoom::Mode;
@@ -499,7 +499,7 @@ void SpeakerRoomComponent::sync()
         for (auto* button : { &speakers, &objects, &combined })
             skin->applySlotStyle (*button, mixer, mixerTarget, button->getComponentID(), "strip.action");
         auto& style = editor->style;
-        style = SpatialRoom::mixerStyle (*skin, mixer, speakers);
+        style = SpatialRoom::spatialStyle (*skin, mixer, speakers);
         const bool light = style.ink.getPerceivedBrightness() < .5f;
         const ConsoleActions::Toolbar actions (*skin, mixer, light);
         actions.apply (reset, "reload", "master.resetView");
@@ -510,17 +510,32 @@ void SpeakerRoomComponent::sync()
         skin->applySlotStyle (bypass, mixer, mixerTarget, "strip.route", "strip.action");
 
         constexpr auto surface = SkinRenderTarget::surface;
+        const bool explicitInspector = skin->hasSlotStyle (mixer, mixerTarget, "spatial.inspector");
+        const auto inherited = inspectorStyleSource
+            ? inspectorStyleSource->getProperties()[JuceSkinAdapter::styleProperty].toString() : juce::String();
         for (auto* panel : std::array<juce::Component*, 3> { &editor->controls, &editor->mapping, &editor->inspector })
         {
-            panel->getProperties().set (JuceSkinAdapter::styleProperty, light ? "surface.consoleLightInspector" : "surface.consoleDarkInspector");
-            if (! skin->hasSlotStyle (*panel, surface, "inspector.knob"))
-                panel->getProperties().set (JuceSkinAdapter::styleProperty, "surface.consoleInspector");
+            if (explicitInspector)
+                skin->applySlotStyle (*panel, mixer, mixerTarget, "spatial.inspector");
+            else if (inherited.isNotEmpty())
+                panel->getProperties().set (JuceSkinAdapter::styleProperty, inherited);
+            else
+            {
+                // Legacy layouts can omit the channel inspector entirely.
+                panel->getProperties().set (JuceSkinAdapter::styleProperty, light ? "surface.consoleLightInspector" : "surface.consoleDarkInspector");
+                if (! skin->hasSlotStyle (*panel, surface, "inspector.knob"))
+                    panel->getProperties().set (JuceSkinAdapter::styleProperty, "surface.consoleInspector");
+            }
         }
         const auto heading = skin->slotTextStyleFor (editor->controls, surface, "inspector.label", {});
         style.heading = heading ? heading->font : style.title;
         editor->controls.applySkin (*skin);
         editor->mapping.applySkin (*skin);
         editor->inspector.applySkin (*skin);
+        // A replacement skin can change row metrics while the viewport stays the same size.
+        editor->controls.resized();
+        editor->mapping.resized();
+        editor->inspector.resized();
         resized();
     }
     syncEditor();
@@ -542,11 +557,15 @@ void SpeakerRoomComponent::layoutSidebar()
 
 void SpeakerRoomComponent::resized()
 {
+    const auto& style = editor->style;
+    const auto& frame = style.frame;
     auto area = getLocalBounds();
-    auto header = area.removeFromTop (captionHeight).reduced (0, 4);
-    const auto sidebarWidth = juce::jlimit (324, 344, area.getWidth() * 31 / 100);
+    auto header = area.removeFromTop (frame.captionHeight).reduced (0, 4);
+    const auto maxSidebar = area.getWidth() - sideBySideMeterWidth - 2 * meterInset;
+    const auto sidebarWidth = frame.sidebarWidth == 0 ? juce::jlimit (324, 344, area.getWidth() * 31 / 100)
+                                                     : std::min (frame.sidebarWidth, std::max (324, maxSidebar));
     // Keep the active editor and camera intact while a drawer occupies the side of the room.
-    const bool docked = area.getWidth() - sidebarWidth - 2 * meterInset >= sideBySideMeterWidth;
+    const bool docked = sidebarWidth <= maxSidebar;
     panner.setVisible (docked);
     objectList.setVisible (docked && showsObjects());
     const bool panelVisible = docked && showControls;
@@ -555,7 +574,7 @@ void SpeakerRoomComponent::resized()
         tab->setVisible (panelVisible);
     if (docked)
     {
-        const int inset = SpatialRoom::InspectorLayout::inset;
+        const int inset = style.panel.inset;
         const int toggleWidth = ConsoleActions::width (panner, 64);
         auto controls = header.removeFromRight (panelVisible ? sidebarWidth : toggleWidth + 2 * inset).reduced (inset, 0);
         panner.setBounds (controls.removeFromRight (toggleWidth));
@@ -580,7 +599,7 @@ void SpeakerRoomComponent::resized()
         for (auto* button : { &speakers, &objects, &combined })
             button->setBounds (header.removeFromLeft (choiceWidth));
     }
-    if (split) header = area.removeFromTop (captionHeight).reduced (2, 4);
+    if (split) header = area.removeFromTop (frame.captionHeight).reduced (2, 4);
     const float scale = header.getWidth() < actions ? static_cast<float> (header.getWidth()) / static_cast<float> (actions) : 1.f;
     for (auto* button : { &reset, &objectList })
         if (button->isVisible())
@@ -591,7 +610,7 @@ void SpeakerRoomComponent::resized()
         editor->viewport.setBounds (area.removeFromRight (sidebarWidth));
         layoutSidebar();
     }
-    scene = area.withTrimmedBottom (footerHeight);
+    scene = area.withTrimmedBottom (frame.footerHeight);
 }
 
 void SpeakerRoomComponent::resetCamera()
@@ -693,11 +712,14 @@ void SpeakerRoomComponent::editObject (const ObjectAudio::ObjectEdit& edit)
 const ObjectAudio::Point* SpeakerRoomComponent::objectAt (juce::Point<float> cursor) const
 {
     if (! room || ! showsObjects() || ! room->containsOverlayPoint (cursor)) return nullptr;
-    float nearest = 17.f;
+    const auto radius = editor->style.objects.selectionRadius() + 1.f;
+    float nearest = std::numeric_limits<float>::max();
     const ObjectAudio::Point* target = nullptr;
     for (const auto& p : editor->displayed.points)
     {
-        const auto distance = cursor.getDistanceFrom (room->project (SpatialRoom::objectPosition (p.x, p.y, p.z)));
+        const auto origin = room->project (SpatialRoom::objectPosition (p.x, p.y, p.z));
+        if (! room->hitsMarker (cursor, origin, radius)) continue;
+        const auto distance = cursor.getDistanceFrom (origin);
         if (distance < nearest)
         {
             target = &p;
@@ -981,8 +1003,8 @@ void drawChannel (juce::Graphics& g, const Style& style, juce::Rectangle<float> 
     g.setColour (db > 0 ? style.clip : style.ink);
     g.setFont (large ? style.gain : style.peak);
     g.drawText (db <= -60 ? juce::String::fromUTF8 ("−∞") : juce::String (db, 1), value, juce::Justification::centredRight);
-    const auto rail = row.withSizeKeepingCentre (row.getWidth(), large ? 10.f : 4.f);
-    g.setColour (style.ink.withAlpha (.12f));
+    const auto rail = row.withSizeKeepingCentre (row.getWidth(), style.frame.meterThickness * (large ? 2.5f : 1.f));
+    g.setColour (style.frame.meterTrack.value_or (style.ink.withAlpha (.12f)));
     g.fillRoundedRectangle (rail, 2);
     g.setColour (colour);
     g.fillRoundedRectangle (rail.withWidth (rail.getWidth() * std::clamp ((db + 60) / 60, 0.f, 1.f)), 2);
@@ -1036,7 +1058,7 @@ void drawOriginal (juce::Graphics& g, const Style& style, juce::Rectangle<int> s
     }
 }
 
-SpatialRoom::View makeRoom (juce::Rectangle<int> scene, PlotCamera camera, const juce::Font& font,
+SpatialRoom::View makeRoom (juce::Rectangle<int> scene, PlotCamera camera, const Style& style,
                             OutputLayout layout, Mode mode, std::optional<float> pairAngle,
                             const Spatial::SpeakerMap& map, int selected)
 {
@@ -1058,7 +1080,7 @@ SpatialRoom::View makeRoom (juce::Rectangle<int> scene, PlotCamera camera, const
         nodes[n] = { cabinet, label, static_cast<int> (n) == selected };
         ++n;
     }
-    return { scene, camera, font, std::span (nodes).first (n), mode };
+    return { scene, camera, style.font, std::span (nodes).first (n), mode, style.markerRoundness };
 }
 }
 
@@ -1088,20 +1110,20 @@ SpeakerRoomComponent::Projection SpeakerRoomComponent::updateProjection (const S
     const auto angle = fixedPair ? std::optional<float> (settings.speakerAngle) : std::nullopt;
     const bool showInput = monitor.input == Spatial::Input::stereo;
     // Meter information can change without resizing the room or its hit-test projection.
-    const int meterHeight = scene.getWidth() < sideBySideMeterWidth ? 48 : 32;
+    const int meterHeight = style.frame.meterHeight + (scene.getWidth() < sideBySideMeterWidth ? 16 : 0);
     const auto field = scene.withTrimmedBottom (showInput || binaural ? meterHeight : 0);
     if (! editor->flatStereo && (! room || roomLayout != display || editor->cachedAngle != angle
         || editor->cachedMap != map || editor->cachedSelection != selected
-        || ! room->matches (field, camera, style.font, mode)))
+        || ! room->matches (field, camera, style.font, mode, style.markerRoundness)))
     {
         roomLayout = display;
         editor->cachedAngle = angle;
         editor->cachedMap = map;
         editor->cachedSelection = selected;
         if (headphonePanner)
-            room.emplace (field, camera, style.font, std::span<const SpatialRoom::Speaker> {}, mode);
+            room.emplace (field, camera, style.font, std::span<const SpatialRoom::Speaker> {}, mode, style.markerRoundness);
         else
-            room = makeRoom (field, camera, style.font, display, mode, angle, map, selected);
+            room = makeRoom (field, camera, style, display, mode, angle, map, selected);
     }
     return { virtualStereo, virtualMap, movingSource, headphonePanner, display, map, selected, mode, showInput, field };
 }
@@ -1125,9 +1147,17 @@ void SpeakerRoomComponent::paint (juce::Graphics& g)
         = updateProjection (settings);
     const bool upmixing = ! settings.bypassed && editor->canUpmix && settings.upmix && settings.upmixAmount > 0 && ! movingSource;
     const auto& source = editor->displayed;
-    const auto bounds = getLocalBounds().toFloat();
     g.setColour (style.surface);
     g.fillRect (getLocalBounds().withTop (bypass.getY() - 4));
+    const auto footerBounds = scene.withY (scene.getBottom()).withHeight (style.frame.footerHeight);
+    SpatialRoom::drawRegion (g, mixer, "spatial.header", getLocalBounds().withHeight (scene.getY()), settings.bypassed);
+    SpatialRoom::drawRegion (g, mixer, "spatial.footer", footerBounds);
+    if (editor->viewport.isVisible())
+    {
+        const auto sidebar = editor->viewport.getBounds();
+        SpatialRoom::drawRegion (g, mixer, "spatial.inspector", sidebar);
+        SpatialRoom::drawRegion (g, mixer, "spatial.sidebar", sidebar, activePanel == Panel::monitoring);
+    }
     auto key = summary;
     g.setFont (style.font);
     const auto separator = juce::String::fromUTF8 ("  ·  ");
@@ -1212,11 +1242,11 @@ void SpeakerRoomComponent::paint (juce::Graphics& g)
         drawOriginal (g, style, scene, stereoPeaks, { meter.samplePeak (0), meter.samplePeak (1) });
         g.setColour (style.muted);
         g.setFont (style.font);
-        g.drawText ("Levels before and after the master chain", scene.withY (scene.getBottom()).withHeight (footerHeight),
+        g.drawText ("Levels before and after the master chain", footerBounds,
                     juce::Justification::centred);
         return;
     }
-    auto footer = bounds.withTop (static_cast<float> (scene.getBottom())).withRight (static_cast<float> (scene.getRight())).reduced (12, 0);
+    auto footer = footerBounds.toFloat().reduced (12, 0);
     const auto legend = [&] (juce::Colour colour, const juce::String& label, float width)
     {
         auto slot = footer.removeFromLeft (width);
@@ -1326,20 +1356,21 @@ void SpeakerRoomComponent::paint (juce::Graphics& g)
             {
                 const auto p = room->project (SpatialRoom::objectPosition (point.x, point.y, point.z));
                 const auto colour = SpatialRoom::objectColour (style, point.id);
-                const auto ring = juce::Rectangle<float> (32, 32).withCentre (p);
+                const auto diameter = 2 * style.objects.selectionRadius();
+                const auto ring = juce::Rectangle<float> (diameter, diameter).withCentre (p);
                 if (point.id == hovered)
                 {
                     g.setColour (colour.withMultipliedAlpha (.17f));
-                    g.fillEllipse (ring);
+                    style.fillMarker (g, ring);
                 }
-                g.setColour (point.id == selectedId ? style.hold : colour);
-                g.drawEllipse (ring, 1.6f);
+                g.setColour (point.id == selectedId ? style.objects.selected.value_or (style.hold) : colour);
+                style.outlineMarker (g, ring, 1.6f);
             }
     }
     if (binaural) editor->listener.draw (g, *room, style, settings);
     if (movingSource || editor->fieldScene (settings))
     {
-        if (settings.bypassed) g.beginTransparencyLayer (.48f);
+        if (settings.bypassed) g.beginTransparencyLayer (style.overlay.bypassOpacity);
         editor->overlay.draw (g, *room, style, settings, time, editor->controls.drawing(), editor->controls.motionTarget());
         if (editor->fieldScene (settings) && monitor.input != Spatial::Input::objects)
         {

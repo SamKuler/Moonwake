@@ -1,0 +1,368 @@
+{
+  "apiVersion": 1,
+  "target": "textButton",
+  "layers": [
+    {
+      "id": "standard",
+      "type": "group",
+      "visible": {"$expr": "strip.mode != 'overview'"},
+      "children": [
+        {
+          "id": "body",
+          "type": "roundedRect",
+          "frame": {"anchor": "bounds", "inset": 0.5},
+          "radius": 3,
+          "fill": {"$ref": "colors.console.light.lift2"},
+          "opacity": 0
+        },
+        {
+          "id": "interaction",
+          "type": "roundedRect",
+          "frame": {"anchor": "bounds", "inset": 0.5},
+          "fill": {"$ref": "colors.console.light.ink"},
+          "opacity": 0,
+          "radius": 3
+        },
+        {
+          "id": "focus",
+          "type": "roundedRect",
+          "frame": {"anchor": "bounds", "inset": 0.5},
+          "radius": 3,
+          "fill": "#00000000",
+          "opacity": 0,
+          "stroke": {"color": {"$ref": "colors.listening.focus"}, "width": 1.25, "placement": "inside"}
+        },
+        {
+          "id": "label",
+          "type": "text",
+          "frame": {"anchor": "contentBounds", "inset": {"left": 3, "right": 3}},
+          "text": {"$context": "text.primary"},
+          "font": {"$ref": "fonts.workspaceMedium"},
+          "fontSize": {"$ref": "metrics.textCompact"},
+          "color": {"$ref": "colors.console.light.ink2"},
+          "align": "center",
+          "maxLines": 1,
+          "overflow": "ellipsis",
+          "visible": {"$expr": "icon.name != 'power'"}
+        },
+        {
+          "id": "power",
+          "type": "path",
+          "data": "M12 3 L12 12 M7 6 C1 10 4 21 12 21 C20 21 23 10 17 6",
+          "fill": "#00000000",
+          "stroke": {"color": {"$ref": "colors.console.eqLightPeak2"}, "width": 2.1, "cap": "round"},
+          "transform": {
+            "pivotX": 0,
+            "pivotY": 0,
+            "scaleX": 0.6666666667,
+            "scaleY": 0.6666666667,
+            "translateX": {"$expr": "(bounds.width - 16) * 0.5"},
+            "translateY": {"$expr": "(bounds.height - 16) * 0.5"}
+          },
+          "visible": {"$expr": "icon.name == 'power'"}
+        }
+      ]
+    },
+    {
+      "id": "overview",
+      "type": "group",
+      "visible": {"$expr": "strip.mode == 'overview'"},
+      "children": [
+        {
+          "id": "slot",
+          "type": "group",
+          "visible": {"$expr": "strip.part != 'addInsert' and strip.part != 'overflow'"},
+          "children": [
+            {
+              "id": "tile",
+              "type": "roundedRect",
+              "visible": {"$expr": "insert.tile and insert.available and not insert.bypassed and not insert.hover"},
+              "frame": {"anchor": "bounds"},
+              "radius": 4,
+              "fill": {"$expr": "mix(token.colors.console.light.lift, insert.color, 0.24)"}
+            },
+            {
+              "id": "hoverTile",
+              "type": "roundedRect",
+              "visible": {"$expr": "insert.tile and insert.hover"},
+              "frame": {"anchor": "bounds"},
+              "radius": 4,
+              "fill": {"$expr": "mix(token.colors.console.light.lift, insert.color, 0.38)"}
+            },
+            {
+              "id": "row",
+              "type": "roundedRect",
+              "visible": {"$expr": "not insert.tile and insert.available and not insert.bypassed and not insert.hover"},
+              "frame": {
+                "x": {"$expr": "-insert.x"},
+                "y": 0,
+                "width": {"$context": "insert.width"},
+                "height": {"$context": "bounds.height"}
+              },
+              "radius": 4,
+              "fill": {"$ref": "colors.console.light.stripMaster"}
+            },
+            {
+              "id": "hot",
+              "type": "roundedRect",
+              "visible": {"$expr": "not insert.tile and insert.hover"},
+              "frame": {
+                "x": {"$expr": "-insert.x"},
+                "y": 0,
+                "width": {"$context": "insert.width"},
+                "height": {"$context": "bounds.height"}
+              },
+              "radius": 4,
+              "fill": {"$ref": "colors.console.light.lift2"}
+            },
+            {
+              "id": "border",
+              "type": "roundedRect",
+              "visible": {"$expr": "not strip.editing and not insert.tile"},
+              "frame": {
+                "x": {"$expr": "-insert.x"},
+                "y": 0,
+                "width": {"$context": "insert.width"},
+                "height": {"$context": "bounds.height"}
+              },
+              "radius": 4,
+              "fill": "#00000000",
+              "stroke": {"color": {"$ref": "colors.console.light.hair"}, "width": 1, "placement": "inside"}
+            },
+            {
+              "id": "tileBorder",
+              "type": "roundedRect",
+              "visible": {"$expr": "insert.tile and not strip.editing and (insert.bypassed or not insert.available)"},
+              "frame": {"anchor": "bounds"},
+              "radius": 4,
+              "fill": "#00000000",
+              "stroke": {"color": {"$ref": "colors.console.light.tick"}, "width": 1, "placement": "inside"}
+            },
+            {
+              "id": "editor",
+              "type": "roundedRect",
+              "visible": {"$expr": "strip.editing"},
+              "frame": {
+                "x": {"$expr": "-insert.x"},
+                "y": 0,
+                "width": {"$context": "insert.width"},
+                "height": {"$context": "bounds.height"}
+              },
+              "radius": 4,
+              "fill": "#00000000",
+              "stroke": {"color": {"$ref": "colors.console.light.ink3"}, "width": 1, "placement": "inside"}
+            },
+            {
+              "id": "initials",
+              "type": "text",
+              "visible": {"$expr": "insert.tile"},
+              "frame": {"anchor": "contentBounds", "inset": {"left": 1, "right": 1}},
+              "text": {"$context": "text.primary"},
+              "font": {"$ref": "fonts.workspaceSemibold"},
+              "fontSize": {"$ref": "metrics.textCaption"},
+              "color": {"$context": "insert.color"},
+              "align": "center",
+              "maxLines": 1,
+              "overflow": "shrink"
+            },
+            {
+              "id": "name",
+              "type": "text",
+              "visible": {"$expr": "strip.part == 'insert' and not insert.tile and insert.available and not insert.bypassed"},
+              "frame": {"anchor": "contentBounds", "inset": {"left": 0, "right": 0}},
+              "text": {"$context": "text.primary"},
+              "font": {"$ref": "fonts.workspaceSemibold"},
+              "fontSize": {"$expr": "lerp(token.metrics.textCaption,token.metrics.textSecondary,clamp(insert.width - 77,0,1))"},
+              "color": {"$ref": "colors.console.light.ink"},
+              "align": "left",
+              "maxLines": 1,
+              "overflow": "ellipsis"
+            },
+            {
+              "id": "bypass",
+              "type": "text",
+              "visible": {"$expr": "strip.part == 'insert' and not insert.tile and (insert.bypassed or not insert.available)"},
+              "frame": {"anchor": "contentBounds", "inset": {"left": 0, "right": 0}},
+              "text": {"$context": "text.primary"},
+              "font": {"$ref": "fonts.workspaceControl"},
+              "fontSize": {"$expr": "lerp(token.metrics.textCaption,token.metrics.textSecondary,clamp(insert.width - 77,0,1))"},
+              "color": {"$ref": "colors.console.light.ink3"},
+              "align": "left",
+              "maxLines": 1,
+              "overflow": "ellipsis"
+            },
+            {
+              "id": "strike",
+              "type": "line",
+              "visible": {"$expr": "strip.part == 'insert' and not insert.tile and (insert.bypassed or not insert.available)"},
+              "start": {"x": 0, "y": {"$expr": "bounds.height*0.5"}},
+              "end": {"x": {"$context": "bounds.width"}, "y": {"$expr": "bounds.height*0.5"}},
+              "width": 1,
+              "color": {"$ref": "colors.console.light.tick"}
+            },
+            {
+              "id": "dot",
+              "type": "ellipse",
+              "frame": {
+                "x": {"$expr": "bounds.width*0.5 - 3"},
+                "y": {"$expr": "bounds.height*0.5 - 3"},
+                "width": 6,
+                "height": 6
+              },
+              "fill": {"$context": "insert.color"},
+              "visible": {
+                "$expr": "strip.part == 'insertPower' and not (state.hover or state.focused or state.pressed) and insert.available and not insert.bypassed"
+              }
+            },
+            {
+              "id": "off",
+              "type": "ellipse",
+              "frame": {
+                "x": {"$expr": "bounds.width*0.5 - 2.5"},
+                "y": {"$expr": "bounds.height*0.5 - 2.5"},
+                "width": 5,
+                "height": 5
+              },
+              "fill": "#00000000",
+              "stroke": {"color": {"$context": "insert.color"}, "width": 1.5},
+              "visible": {
+                "$expr": "strip.part == 'insertPower' and not (state.hover or state.focused or state.pressed) and (insert.bypassed or not insert.available)"
+              }
+            },
+            {
+              "id": "on",
+              "type": "path",
+              "data": "M12 3 L12 12 M7 6 C1 10 4 21 12 21 C20 21 23 10 17 6",
+              "stroke": {"color": {"$context": "insert.color"}, "width": 2.5, "cap": "round"},
+              "transform": {
+                "pivotX": 0,
+                "pivotY": 0,
+                "scaleX": 0.6,
+                "scaleY": 0.6,
+                "translateX": {"$expr": "bounds.width*0.5 - 7.2"},
+                "translateY": {"$expr": "bounds.height*0.5 - 7.2"}
+              },
+              "visible": {"$expr": "strip.part == 'insertPower' and (state.hover or state.focused or state.pressed)"}
+            },
+            {
+              "id": "chevron",
+              "type": "path",
+              "data": "M0 0 L3 3 L6 0",
+              "stroke": {"color": {"$ref": "colors.console.light.ink2"}, "width": 1.3},
+              "transform": {"translateX": {"$expr": "bounds.width*0.5 - 3"}, "translateY": {"$expr": "bounds.height*0.5 - 1"}},
+              "visible": {"$expr": "strip.part == 'insertMenu' and insert.hover"}
+            }
+          ]
+        },
+        {
+          "id": "tools",
+          "type": "group",
+          "visible": {"$expr": "strip.part == 'addInsert' or strip.part == 'overflow'"},
+          "children": [
+            {
+              "id": "tool",
+              "type": "roundedRect",
+              "visible": {"$expr": "state.hover or state.focused or state.pressed"},
+              "frame": {"anchor": "bounds"},
+              "radius": 4,
+              "fill": {"$ref": "colors.console.light.lift2"}
+            },
+            {
+              "id": "empty",
+              "type": "roundedRect",
+              "visible": {"$expr": "strip.empty and not insert.tile and not state.focused"},
+              "frame": {"anchor": "bounds"},
+              "radius": 4,
+              "fill": "#00000000",
+              "stroke": {"color": {"$ref": "colors.console.light.hair"}, "width": 1, "placement": "inside"}
+            },
+            {
+              "id": "add",
+              "type": "text",
+              "visible": {"$expr": "strip.part == 'addInsert'"},
+              "frame": {"anchor": "contentBounds", "inset": {"left": 1, "right": 1}},
+              "text": {"$context": "text.primary"},
+              "font": {"$ref": "fonts.workspaceControl"},
+              "fontSize": {"$expr": "lerp(token.metrics.textCaption,token.metrics.textSecondary,clamp(bounds.width - 39,0,1))"},
+              "color": {"$ref": "colors.console.light.ink3"},
+              "align": "center",
+              "maxLines": 1,
+              "overflow": "shrink"
+            },
+            {
+              "id": "more",
+              "type": "text",
+              "visible": {"$expr": "strip.part == 'overflow'"},
+              "frame": {"anchor": "contentBounds", "inset": {"left": 1, "right": 1}},
+              "text": {"$context": "text.primary"},
+              "font": {"$ref": "fonts.workspaceControl"},
+              "fontSize": {"$expr": "lerp(token.metrics.textCaption,token.metrics.textSecondary,clamp(bounds.width - 39,0,1))"},
+              "color": {"$ref": "colors.console.light.ink2"},
+              "align": "center",
+              "maxLines": 1,
+              "overflow": "shrink"
+            }
+          ]
+        },
+        {
+          "id": "ring",
+          "type": "roundedRect",
+          "visible": {"$expr": "state.focused"},
+          "frame": {"anchor": "bounds"},
+          "radius": 4,
+          "fill": "#00000000",
+          "stroke": {"color": {"$ref": "colors.console.light.accentInk"}, "width": 1, "placement": "inside"}
+        }
+      ]
+    },
+    {
+      "id": "drop",
+      "type": "roundedRect",
+      "visible": {"$expr": "strip.dropTarget"},
+      "frame": {"anchor": "bounds"},
+      "radius": 4,
+      "fill": "#00000000",
+      "stroke": {"color": {"$ref": "colors.console.light.accentInk"}, "width": 1.5, "placement": "inside"}
+    }
+  ],
+  "variants": {
+    "selected": {
+      "body.fill": {"$ref": "colors.console.light.lift"},
+      "body.opacity": 1,
+      "label.color": {"$ref": "colors.console.light.ink"},
+      "power.stroke.color": {"$ref": "colors.console.light.ink2"}
+    },
+    "hover": {
+      "interaction.opacity": {"$ref": "metrics.controlHoverOpacity"},
+      "label.color": {"$ref": "colors.console.light.ink"},
+      "add.color": {"$ref": "colors.console.light.ink"},
+      "more.color": {"$ref": "colors.console.light.ink"}
+    },
+    "pressed": {
+      "interaction.opacity": {"$ref": "metrics.controlPressedOpacity"},
+      "label.color": {"$ref": "colors.console.light.ink"},
+      "add.color": {"$ref": "colors.console.light.ink"},
+      "more.color": {"$ref": "colors.console.light.ink"}
+    },
+    "disabled": {
+      "body.opacity": 0,
+      "label.opacity": {"$ref": "metrics.disabledTextOpacity"},
+      "focus.opacity": 0,
+      "interaction.opacity": 0,
+      "power.opacity": 0.4
+    },
+    "focused": {
+      "focus.opacity": 1,
+      "add.color": {"$ref": "colors.console.light.ink"},
+      "more.color": {"$ref": "colors.console.light.ink"}
+    }
+  },
+  "transitions": {
+    "hover": {
+      "durationMs": {"$ref": "durations.workspaceFast"},
+      "easing": "easeOut",
+      "properties": ["interaction.opacity", "label.color"]
+    },
+    "pressed": {"durationMs": {"$ref": "durations.workspaceFast"}, "easing": "easeOut", "properties": ["interaction.opacity"]}
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "apiVersion": 1,
+  "target": "surface",
+  "layers": [
+    {
+      "id": "divider",
+      "type": "rect",
+      "visible": {"$expr": "strip.part == 'headerDivider' or strip.part == 'faderDivider'"},
+      "frame": {"anchor": "bounds"},
+      "fill": {"$ref": "colors.listening.text"},
+      "opacity": 0.1
+    },
+    {
+      "id": "drop",
+      "type": "rect",
+      "visible": {"$expr": "strip.dropTarget"},
+      "frame": {"anchor": "bounds"},
+      "fill": {"$ref": "colors.console.light.accentInk"}
+    },
+    {
+      "id": "mark",
+      "type": "roundedRect",
+      "visible": {"$expr": "strip.part == 'selectionMark' and state.selected"},
+      "frame": {"anchor": "bounds"},
+      "radius": 1,
+      "fill": {"$ref": "colors.listening.active"}
+    }
+  ]
+}

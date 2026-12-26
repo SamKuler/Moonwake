@@ -3,6 +3,7 @@
 #include "skin/SkinCompiler.h"
 #include "skin/SkinCompatibilityChecker.h"
 #include "skin/SkinComponentBindings.h"
+#include "skin/SkinControlStyle.h"
 #include "skin/SkinLayoutEngine.h"
 #include "skin/SkinRenderer.h"
 #include "ui/JuceSkinAdapter.h"
@@ -16,6 +17,7 @@
 #include <juce_core/juce_core.h>
 
 #include <cmath>
+#include <initializer_list>
 #include <utility>
 
 namespace
@@ -42,6 +44,51 @@ std::optional<SkinPackage> embedded (
 {
     return SkinPackage::fromEmbedded (std::move (id), std::move (files), report);
 }
+
+// Foundation 0.13 used one calibration row for channel settings and test tones.
+constexpr auto calibration013 = R"json({
+    "apiVersion":1,
+    "target":"outputCalibration",
+    "layers":[{"id":"body","type":"rect","frame":{"anchor":"bounds"},"fill":"#00000000"}],
+    "variants":{"focused":{"body.fill":{"$expr":"alpha(token.colors.focus, 0.06)"}}},
+    "rowLayout":{"rowHeight":400,"slots":{
+        "calibration.channelLabel":{"x":0,"y":0,"width":{"$expr":"bounds.width"},"height":20},
+        "calibration.channel":{"x":0,"y":24,"width":{"$expr":"bounds.width"},"height":32},
+        "calibration.trimLabel":{"x":0,"y":68,"width":{"$expr":"(bounds.width - 12) / 2"},"height":20},
+        "calibration.delayLabel":{"x":{"$expr":"(bounds.width + 12) / 2"},"y":68,"width":{"$expr":"(bounds.width - 12) / 2"},"height":20},
+        "calibration.trim":{"x":0,"y":92,"width":{"$expr":"(bounds.width - 12) / 2"},"height":32},
+        "calibration.delay":{"x":{"$expr":"(bounds.width + 12) / 2"},"y":92,"width":{"$expr":"(bounds.width - 12) / 2"},"height":32},
+        "calibration.polarity":{"x":0,"y":132,"width":{"$expr":"bounds.width"},"height":32},
+        "calibration.signalLabel":{"x":0,"y":180,"width":{"$expr":"bounds.width"},"height":20},
+        "calibration.signal":{"x":0,"y":204,"width":{"$expr":"bounds.width"},"height":32},
+        "calibration.levelLabel":{"x":0,"y":248,"width":{"$expr":"(bounds.width - 12) / 2"},"height":20},
+        "calibration.frequencyLabel":{"x":{"$expr":"(bounds.width + 12) / 2"},"y":248,"width":{"$expr":"(bounds.width - 12) / 2"},"height":20},
+        "calibration.level":{"x":0,"y":272,"width":{"$expr":"(bounds.width - 12) / 2"},"height":32},
+        "calibration.frequency":{"x":{"$expr":"(bounds.width + 12) / 2"},"y":272,"width":{"$expr":"(bounds.width - 12) / 2"},"height":32},
+        "calibration.startStop":{"x":0,"y":320,"width":{"$expr":"bounds.width"},"height":32},
+        "calibration.status":{"x":0,"y":360,"width":{"$expr":"bounds.width"},"height":32}
+    }}
+})json";
+
+constexpr auto calibrationIndex013 = R"json({
+    "default":{"renderer":"components/output-calibration.json","slots":{
+        "calibration.channelLabel":"label.muted",
+        "calibration.channel":"comboBox.default",
+        "calibration.trimLabel":"label.muted",
+        "calibration.trim":"textEditor.default",
+        "calibration.delayLabel":"label.muted",
+        "calibration.delay":"textEditor.default",
+        "calibration.polarity":"textButton.default",
+        "calibration.signalLabel":"label.muted",
+        "calibration.signal":"comboBox.default",
+        "calibration.levelLabel":"label.muted",
+        "calibration.level":"textEditor.default",
+        "calibration.frequencyLabel":"label.muted",
+        "calibration.frequency":"textEditor.default",
+        "calibration.startStop":"textButton.primary",
+        "calibration.status":"label.calibrationStatus"
+    }}
+})json";
 
 void useLegacyDeck (juce::var layout, juce::StringRef componentVersion)
 {
@@ -826,16 +873,27 @@ public:
                         for (const auto& style : consoleStyles) styles->removeProperty (style);
                     }
                     index["channelMixer"].getDynamicObject()->removeProperty ("strips");
+                    index.getDynamicObject()->setProperty ("outputCalibration", juce::JSON::parse (calibrationIndex013));
                     index["linearSlider"].getDynamicObject()->removeProperty ("stripGain");
                     index["progressBar"].getDynamicObject()->removeProperty ("stripMeter");
+                    index["progressBar"].getDynamicObject()->removeProperty ("sourceActivity");
                     for (const auto* tableStyle : { "default", "list" })
                         index["table"][tableStyle]["slots"].getDynamicObject()->setProperty ("cell.title", "label.default");
                     files.push_back ({ path, bytes (juce::JSON::toString (index)) });
                 }
+                else if (path == "components/output-calibration.json")
+                    files.push_back ({ path, bytes (calibration013) });
                 else if (path == "components/popup-menu.json")
                 {
                     auto renderer = juce::JSON::parse (foundationPackage.readText (path, legacyReport));
                     renderer.getDynamicObject()->removeProperty ("controlStyle");
+                    files.push_back ({ path, bytes (juce::JSON::toString (renderer)) });
+                }
+                else if (path == "components/progress-bar.json")
+                {
+                    auto renderer = juce::JSON::parse (foundationPackage.readText (path, legacyReport));
+                    const auto linearLayers = renderer["layers"][0]["children"];
+                    renderer.getDynamicObject()->setProperty ("layers", linearLayers);
                     files.push_back ({ path, bytes (juce::JSON::toString (renderer)) });
                 }
                 else if (path.startsWith ("layouts/") && path.endsWith (".json"))
@@ -1163,6 +1221,20 @@ public:
                 { "manifest.json", bytes (manifestFor ("test.console-slots", R"("components":"components/index.json")", 1, version, R"("renderers")")) },
                 { "components/index.json", bytes (R"({"channelMixer":{"custom":{"renderer":"components/panel.json","slots":{"master.vu":"outputStage.default"}}}})") },
                 { "components/panel.json", foundationPackage.readBinary ("components/channelMixer-console.json", report) }
+            }, report);
+            const auto skin = package ? SkinCompiler::compile (*package, foundation, report) : nullptr;
+            expect ((skin != nullptr) == (juce::String (version) == "0.14.0"), report.toText());
+            expect (report.hasCode ("COMPAT005") == (juce::String (version) == "0.13.0"), report.toText());
+        }
+
+        beginTest ("a progress renderer using the activity phase requires 0.14 even without an owner");
+        for (const auto* version : { "0.13.0", "0.14.0" })
+        {
+            SkinValidationReport report;
+            const auto package = embedded ("activity-version", {
+                { "manifest.json", bytes (manifestFor ("test.activity", R"("components":"components/index.json")", 1, version, R"("renderers")")) },
+                { "components/index.json", bytes (R"({"progressBar":{"activity":"components/wait.json"}})") },
+                { "components/wait.json", foundationPackage.readBinary ("components/sourceActivity.json", report) }
             }, report);
             const auto skin = package ? SkinCompiler::compile (*package, foundation, report) : nullptr;
             expect ((skin != nullptr) == (juce::String (version) == "0.14.0"), report.toText());
@@ -2332,6 +2404,27 @@ public:
             }
         }
 
+        beginTest ("An actual console strip exposes routing but a toolbar divider has no channel");
+        for (const auto* slot : { "strip.surface", "view.divider" })
+        {
+            SkinValidationReport report;
+            const auto index = juce::String (R"json({
+              "channelMixer":{"panel":{"renderer":"components/mixer.json","slots":{"SLOT":"surface.route"}}},
+              "surface":{"route":"components/route.json"}
+            })json").replace ("SLOT", slot);
+            const auto package = embedded ("routing-slot", {
+                { "manifest.json", bytes (manifestFor ("test.routing-slot", R"("components":"components/index.json")", 1, "0.14.0", R"("renderers")")) },
+                { "components/index.json", bytes (index) },
+                { "components/mixer.json", foundationPackage.readBinary ("components/channelMixer-console.json", report) },
+                { "components/route.json", bytes (R"json({"apiVersion":1,"target":"surface","layers":[
+                    {"id":"connected","type":"rect","frame":{"anchor":"bounds"},"visible":{"$context":"channel.connected"},"fill":"#00FF00FF"}]})json") }
+            }, report);
+            const auto compiled = package ? SkinCompiler::compile (*package, foundation, report) : nullptr;
+            const bool strip = juce::String (slot) == "strip.surface";
+            expect ((compiled != nullptr) == strip, report.toText());
+            expect (report.hasCode ("RENDER005") == ! strip, report.toText());
+        }
+
         beginTest ("composite contexts are exact to each owner and slot");
         {
             const auto routingContext = skinRenderContextForCompositeSlot (
@@ -2591,6 +2684,148 @@ public:
         }
     }
 };
+
+class SkinDeclarationTests final : public juce::UnitTest
+{
+public:
+    SkinDeclarationTests() : UnitTest ("SkinDeclarations", "skin") {}
+
+    void runTest() override
+    {
+        beginTest ("Only locally declared row slots raise the host version, including inactive breakpoints");
+        SkinValidationReport setup;
+        const auto source = SkinBuiltInPackages::create (SkinBuiltInPackages::Package::foundation, setup);
+        const auto foundation = source ? SkinCompiler::compile (*source, {}, setup) : nullptr;
+        expect (foundation != nullptr, setup.toText());
+        if (! foundation) return;
+
+        const auto compile = [&] (const juce::String& key, const juce::var& renderer,
+                                  const juce::String& version, const juce::String& error = {},
+                                  const juce::String& bindings = {})
+        {
+            SkinValidationReport report;
+            const auto entry = bindings.isEmpty() ? juce::String (R"("renderer.json")")
+                : R"({"renderer":"renderer.json","slots":{)" + bindings + "}}";
+            const auto index = "{\"" + key.upToFirstOccurrenceOf (".", false, false)
+                + "\":{\"" + key.fromFirstOccurrenceOf (".", false, false) + "\":" + entry + "}}";
+            const auto package = embedded ("declarations", {
+                { "manifest.json", bytes (manifestFor ("test.declarations", R"("components":"components/index.json")",
+                                                      1, version, R"("renderers")")) },
+                { "components/index.json", bytes (index) },
+                { "renderer.json", bytes (juce::JSON::toString (renderer)) }
+            }, report);
+            const auto result = package ? SkinCompiler::compile (*package, foundation, report) : nullptr;
+            expect (error.isEmpty() ? result != nullptr : ! result && report.hasCode (error),
+                    key + " " + bindings + " " + version + " " + error + " " + report.toText());
+            return result;
+        };
+
+        const auto panel = juce::JSON::parse (calibration013);
+        compile ("outputCalibration.default", panel, "0.13.0");
+        for (const bool breakpoint : { false, true })
+        {
+            auto renderer = panel.clone();
+            auto row = renderer["rowLayout"];
+            row.getDynamicObject()->setProperty ("rowHeight", 820);
+            if (breakpoint)
+                row.getDynamicObject()->setProperty ("breakpoints", juce::JSON::parse (
+                    R"([{"when":{"minWidth":1800},"slots":{"calibration.trimDial":{"x":0,"y":730,"width":64,"height":64}}}])"));
+            else
+                row["slots"].getDynamicObject()->setProperty ("calibration.eqType",
+                    juce::JSON::parse (R"({"x":0,"y":730,"width":88,"height":32})"));
+            compile ("outputCalibration.default", renderer, "0.13.0", "COMPAT005");
+            compile ("outputCalibration.default", renderer, "0.14.0");
+        }
+
+        beginTest ("0.13 renderer bindings remain usable and each later slot requires a newer host");
+        const auto mixer = juce::JSON::parse (R"({"apiVersion":1,"target":"channelMixer","layers":[]})");
+        const auto online = juce::JSON::parse (R"({"apiVersion":1,"target":"onlineCatalog","layers":[],
+            "controlStyle":{"padding":10,"itemGap":6}})");
+        compile ("channelMixer.legacy", mixer, "0.13.0", {},
+            R"("row.source":"label.data","row.peak":"label.muted","row.gain":"linearSlider.default","row.mute":"toggleButton.default")");
+        compile ("onlineCatalog.legacy", online, "0.13.0", {},
+            R"("provider":"comboBox.default","query":"textEditor.default","action":"textButton.default",
+                "action.icon":"textButton.catalogueIcon","heading":"label.section","action.primary":"textButton.primary",
+                "action.secondary":"textButton.default","results":"table.default","status":"label.default")");
+        compile ("textButton.legacy", juce::JSON::parse (R"({"apiVersion":1,"target":"textButton","layers":[]})"),
+                 "0.13.0", {}, R"("icon.stop":"surface.icon","icon.globe":"surface.icon")");
+
+        const auto checkNewSlots = [&] (const juce::var& renderer, std::initializer_list<const char*> slots)
+        {
+            const auto owner = renderer["target"].toString();
+            for (const auto* slot : slots)
+            {
+                const auto target = skinRenderSlotTarget (*skinRenderTargetFromName (owner), slot);
+                const auto binding = juce::String ("\"") + slot + "\":\"" + target.value_or ("") + ".default\"";
+                compile (owner + ".later", renderer, "0.13.0", "COMPAT005", binding);
+            }
+        };
+        checkNewSlots (mixer, { "view.tab", "strip.surface", "master.surface", "row.meter", "row.editStrip",
+                                "panel.strip", "panel.closeStrip" });
+        checkNewSlots (online, { "query.integrated", "toolbar.title", "play.primary", "entity.heading",
+                                 "view.tab", "section.link", "album.grid" });
+        checkNewSlots (panel, { "calibration.eqResponse", "calibration.eqBandLabel", "calibration.eqBand",
+                                "calibration.eqBypass", "calibration.eqFrequencyLabel", "calibration.eqFrequency",
+                                "calibration.eqGainLabel", "calibration.eqGain", "calibration.eqQLabel", "calibration.eqQ" });
+        checkNewSlots (juce::JSON::parse (R"({"apiVersion":1,"target":"surface","layers":[]})"), { "inspector.plot" });
+
+        beginTest ("A rotary metric can require a newer host independently of painted layers");
+        auto dial = juce::JSON::parse (source->readText ("components/rotary-slider.json", setup));
+        dial["controlStyle"].getDynamicObject()->setProperty ("thumbRadius",
+            juce::JSON::parse (R"({"$expr":"2 + rotary.zero * 8"})"));
+        compile ("rotarySlider.metrics", dial, "0.13.0", "COMPAT005");
+        if (const auto skin = compile ("rotarySlider.metrics", dial, "0.14.0"))
+        {
+            SkinRenderContext context;
+            context.bounds = context.contentBounds = { 0, 0, 64, 64 };
+            context.extraLookup = [] (std::string_view path) -> std::optional<SkinExpressionValue>
+            {
+                if (path == "rotary.zero") return 0.25;
+                return std::nullopt;
+            };
+            const auto controls = resolveSkinControlStyle (skin->renderers.at ("rotarySlider.metrics").renderer, context, setup);
+            expect (controls && controls->thumbRadius == 4.0f, setup.toText());
+        }
+
+        beginTest ("Rotary indicator ownership belongs to the declaring renderer");
+        auto plate = juce::JSON::parse (R"({
+            "apiVersion":1,"target":"rotarySlider",
+            "layers":[{"id":"dial","type":"ellipse","frame":{"anchor":"bounds"},"fill":"#303030FF"}],
+            "variants":{"focused":{"dial.fill":"#FFFFFFFF"}}})");
+        const auto knob = "rotarySlider.consoleKnob";
+        if (const auto legacy = compile (knob, plate, "0.13.0"))
+        {
+            expect (! legacy->renderers.at (knob).renderer.ownsRotaryIndicator);
+            expect (foundation->renderers.at (knob).renderer.ownsRotaryIndicator);
+        }
+        for (bool owns : { false, true })
+        {
+            plate.getDynamicObject()->setProperty ("ownsRotaryIndicator", owns);
+            compile (knob, plate, "0.13.0", "COMPAT005");
+            if (const auto skin = compile (knob, plate, "0.14.0"))
+                expect (skin->renderers.at (knob).renderer.ownsRotaryIndicator == owns);
+        }
+        plate.getDynamicObject()->setProperty ("target", "linearSlider");
+        compile ("linearSlider.invalid", plate, "0.14.0", "RENDER004");
+
+        beginTest ("Help styles are invoked directly and selected topics retain visible keyboard focus");
+        const auto focusStyle = [] (const char* target, const char* condition)
+        {
+            auto style = juce::JSON::parse (R"({
+                "apiVersion":1,"layers":[{"id":"focus","type":"rect","frame":{"anchor":"bounds"},
+                "visible":{"$expr":"true"},"fill":"#FFFFFFFF"}]})");
+            style.getDynamicObject()->setProperty ("target", target);
+            style["layers"][0]["visible"].getDynamicObject()->setProperty ("$expr", condition);
+            return style;
+        };
+        compile ("textButton.helpTopic", focusStyle ("textButton", "state.focused"), "0.14.0");
+        compile ("textButton.helpTopic", focusStyle ("textButton", "state.focused and not state.selected"), "0.14.0", "RENDER004");
+        compile ("textButton.helpPrimary", focusStyle ("textButton", "slot.bypassed"), "0.14.0", "RENDER005");
+        compile ("textEditor.helpSearch", focusStyle ("textEditor", "state.focused or true"), "0.14.0", "RENDER004");
+        compile ("label.helpSection", focusStyle ("label", "row.playing"), "0.14.0", "RENDER005");
+        compile ("textButton.studioSettingsCategory", focusStyle ("textButton", "slot.bypassed"), "0.14.0", "RENDER005");
+    }
+} skinDeclarationTests;
 
 class TapeMachineLayoutTests final : public juce::UnitTest
 {
@@ -3794,7 +4029,14 @@ public:
                         }
                         const auto* table = drawer->component (queue ? "queue.table" : "effects.browser.list");
                         const auto* mixer = drawer->component ("console.mixer");
-                        expect (table && mixer && table->bounds.getX() >= mixer->bounds.getRight());
+                        if (queue)
+                            expect (table && mixer && table->bounds.getX() >= mixer->bounds.getRight());
+                        else
+                        {
+                            const auto* original = studio->component ("console.mixer");
+                            expect (table && mixer && original && mixer->bounds == original->bounds,
+                                    "Choosing a plug-in must keep the bank in place");
+                        }
                     }
                     const auto* monitor = studio->component ("output.mode");
                     const auto* open = studio->component ("effects.open");

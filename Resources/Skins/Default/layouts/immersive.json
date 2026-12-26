@@ -8907,7 +8907,7 @@
                                     "type": "column",
                                     "width": 360,
                                     "shrink": 0,
-                                    "visibleWhen": "view.queueOpen or view.effectsBrowserOpen",
+                                    "visibleWhen": "view.queueOpen",
                                     "children": []
                                   }
                                 ]
@@ -9169,49 +9169,55 @@
                         "id": "system-live-branch-08--room-immersive-155",
                         "type": "component",
                         "component": "effects.browser.list",
+                        "presentation": "popover",
                         "style": "pluginList.listeningChooser",
                         "grow": 1,
                         "focusOrder": 30,
                         "shrink": 1
                       },
                       {
-                        "id": "system-live-branch-08--room-immersive-156",
-                        "type": "component",
-                        "component": "effects.scope",
-                        "style": "comboBox.listening",
-                        "focusOrder": 31,
+                        "id": "system-live-branch-08--room-immersive-159-actions",
+                        "type": "row",
                         "height": 32,
-                        "shrink": 0
-                      },
-                      {
-                        "id": "system-live-branch-08--room-immersive-157",
-                        "type": "component",
-                        "component": "effects.add",
-                        "style": "textButton.listeningNeutral",
-                        "focusOrder": 32,
-                        "width": 136,
-                        "height": 32,
-                        "shrink": 0
+                        "gap": 8,
+                        "shrink": 0,
+                        "children": [
+                          {
+                            "id": "system-live-branch-08--room-immersive-156",
+                            "type": "component",
+                            "component": "effects.scope",
+                            "style": "comboBox.listening",
+                            "focusOrder": 31,
+                            "height": 32,
+                            "shrink": 0,
+                            "grow": 1
+                          },
+                          {
+                            "id": "system-live-branch-08--room-immersive-157",
+                            "type": "component",
+                            "component": "effects.add",
+                            "style": "textButton.listeningNeutral",
+                            "focusOrder": 32,
+                            "width": 136,
+                            "height": 32,
+                            "shrink": 0
+                          }
+                        ]
                       }
                     ],
-                    "gap": 8,
+                    "gap": 6,
                     "visibleWhen": "view.effectsBrowserOpen",
                     "shrink": 0,
                     "style": "surface.listeningEffectDrawer",
-                    "padding": {
-                      "left": 40,
-                      "right": 20,
-                      "top": 12,
-                      "bottom": 12
-                    },
+                    "padding": 12,
                     "anchors": {
-                      "left": 0,
                       "right": 0,
-                      "top": 0,
-                      "bottom": 0
+                      "top": 0
                     },
                     "zIndex": 20,
-                    "pointerEvents": "block"
+                    "pointerEvents": "block",
+                    "width": 328,
+                    "height": 417
                   }
                 ],
                 "anchors": {
@@ -9890,7 +9896,7 @@
                                     "type": "column",
                                     "width": 360,
                                     "shrink": 0,
-                                    "visibleWhen": "view.queueOpen or view.effectsBrowserOpen",
+                                    "visibleWhen": "view.queueOpen",
                                     "children": []
                                   }
                                 ]
@@ -10152,49 +10158,55 @@
                         "id": "live-branch-08--room-immersive-155",
                         "type": "component",
                         "component": "effects.browser.list",
+                        "presentation": "popover",
                         "style": "pluginList.listeningChooser",
                         "grow": 1,
                         "focusOrder": 30,
                         "shrink": 1
                       },
                       {
-                        "id": "live-branch-08--room-immersive-156",
-                        "type": "component",
-                        "component": "effects.scope",
-                        "style": "comboBox.listening",
-                        "focusOrder": 31,
+                        "id": "live-branch-08--room-immersive-159-actions",
+                        "type": "row",
                         "height": 32,
-                        "shrink": 0
-                      },
-                      {
-                        "id": "live-branch-08--room-immersive-157",
-                        "type": "component",
-                        "component": "effects.add",
-                        "style": "textButton.listeningNeutral",
-                        "focusOrder": 32,
-                        "width": 136,
-                        "height": 32,
-                        "shrink": 0
+                        "gap": 8,
+                        "shrink": 0,
+                        "children": [
+                          {
+                            "id": "live-branch-08--room-immersive-156",
+                            "type": "component",
+                            "component": "effects.scope",
+                            "style": "comboBox.listening",
+                            "focusOrder": 31,
+                            "height": 32,
+                            "shrink": 0,
+                            "grow": 1
+                          },
+                          {
+                            "id": "live-branch-08--room-immersive-157",
+                            "type": "component",
+                            "component": "effects.add",
+                            "style": "textButton.listeningNeutral",
+                            "focusOrder": 32,
+                            "width": 136,
+                            "height": 32,
+                            "shrink": 0
+                          }
+                        ]
                       }
                     ],
-                    "gap": 8,
+                    "gap": 6,
                     "visibleWhen": "view.effectsBrowserOpen",
                     "shrink": 0,
                     "style": "surface.listeningEffectDrawer",
-                    "padding": {
-                      "left": 40,
-                      "right": 20,
-                      "top": 12,
-                      "bottom": 12
-                    },
+                    "padding": 12,
                     "anchors": {
-                      "left": 0,
                       "right": 0,
-                      "top": 0,
-                      "bottom": 0
+                      "top": 0
                     },
                     "zIndex": 20,
-                    "pointerEvents": "block"
+                    "pointerEvents": "block",
+                    "width": 328,
+                    "height": 417
                   }
                 ],
                 "anchors": {
@@ -10728,7 +10740,7 @@
                                     "type": "column",
                                     "width": 360,
                                     "shrink": 0,
-                                    "visibleWhen": "view.queueOpen or view.effectsBrowserOpen",
+                                    "visibleWhen": "view.queueOpen",
                                     "children": []
                                   }
                                 ]
@@ -10984,49 +10996,55 @@
                         "id": "room-immersive-155",
                         "type": "component",
                         "component": "effects.browser.list",
+                        "presentation": "popover",
                         "style": "pluginList.listeningChooser",
                         "grow": 1,
                         "focusOrder": 30,
                         "shrink": 1
                       },
                       {
-                        "id": "room-immersive-156",
-                        "type": "component",
-                        "component": "effects.scope",
-                        "style": "comboBox.listening",
-                        "focusOrder": 31,
+                        "id": "room-immersive-159-actions",
+                        "type": "row",
                         "height": 32,
-                        "shrink": 0
-                      },
-                      {
-                        "id": "room-immersive-157",
-                        "type": "component",
-                        "component": "effects.add",
-                        "style": "textButton.listeningNeutral",
-                        "focusOrder": 32,
-                        "width": 136,
-                        "height": 32,
-                        "shrink": 0
+                        "gap": 8,
+                        "shrink": 0,
+                        "children": [
+                          {
+                            "id": "room-immersive-156",
+                            "type": "component",
+                            "component": "effects.scope",
+                            "style": "comboBox.listening",
+                            "focusOrder": 31,
+                            "height": 32,
+                            "shrink": 0,
+                            "grow": 1
+                          },
+                          {
+                            "id": "room-immersive-157",
+                            "type": "component",
+                            "component": "effects.add",
+                            "style": "textButton.listeningNeutral",
+                            "focusOrder": 32,
+                            "width": 136,
+                            "height": 32,
+                            "shrink": 0
+                          }
+                        ]
                       }
                     ],
-                    "gap": 8,
+                    "gap": 6,
                     "visibleWhen": "view.effectsBrowserOpen",
                     "shrink": 0,
                     "style": "surface.listeningEffectDrawer",
-                    "padding": {
-                      "left": 40,
-                      "right": 20,
-                      "top": 12,
-                      "bottom": 12
-                    },
+                    "padding": 12,
                     "anchors": {
-                      "left": 0,
                       "right": 0,
-                      "top": 0,
-                      "bottom": 0
+                      "top": 0
                     },
                     "zIndex": 20,
-                    "pointerEvents": "block"
+                    "pointerEvents": "block",
+                    "width": 328,
+                    "height": 417
                   }
                 ],
                 "anchors": {
@@ -11705,7 +11723,7 @@
                                     "type": "column",
                                     "width": 360,
                                     "shrink": 0,
-                                    "visibleWhen": "view.queueOpen or view.effectsBrowserOpen",
+                                    "visibleWhen": "view.queueOpen",
                                     "children": []
                                   }
                                 ]
@@ -11967,49 +11985,55 @@
                         "id": "system-live-branch-10--room-immersive-155-dark",
                         "type": "component",
                         "component": "effects.browser.list",
+                        "presentation": "popover",
                         "style": "pluginList.studioChooser",
                         "grow": 1,
                         "focusOrder": 30,
                         "shrink": 1
                       },
                       {
-                        "id": "system-live-branch-10--room-immersive-156-dark",
-                        "type": "component",
-                        "component": "effects.scope",
-                        "style": "comboBox.studio",
-                        "focusOrder": 31,
+                        "id": "system-live-branch-10--room-immersive-159-dark-actions",
+                        "type": "row",
                         "height": 32,
-                        "shrink": 0
-                      },
-                      {
-                        "id": "system-live-branch-10--room-immersive-157-dark",
-                        "type": "component",
-                        "component": "effects.add",
-                        "style": "textButton.studioNeutral",
-                        "focusOrder": 32,
-                        "width": 136,
-                        "height": 32,
-                        "shrink": 0
+                        "gap": 8,
+                        "shrink": 0,
+                        "children": [
+                          {
+                            "id": "system-live-branch-10--room-immersive-156-dark",
+                            "type": "component",
+                            "component": "effects.scope",
+                            "style": "comboBox.studio",
+                            "focusOrder": 31,
+                            "height": 32,
+                            "shrink": 0,
+                            "grow": 1
+                          },
+                          {
+                            "id": "system-live-branch-10--room-immersive-157-dark",
+                            "type": "component",
+                            "component": "effects.add",
+                            "style": "textButton.studioNeutral",
+                            "focusOrder": 32,
+                            "width": 136,
+                            "height": 32,
+                            "shrink": 0
+                          }
+                        ]
                       }
                     ],
-                    "gap": 8,
+                    "gap": 6,
                     "visibleWhen": "view.effectsBrowserOpen",
                     "shrink": 0,
                     "style": "surface.studioEffectDrawer",
-                    "padding": {
-                      "left": 40,
-                      "right": 20,
-                      "top": 12,
-                      "bottom": 12
-                    },
+                    "padding": 12,
                     "anchors": {
-                      "left": 0,
                       "right": 0,
-                      "top": 0,
-                      "bottom": 0
+                      "top": 0
                     },
                     "zIndex": 20,
-                    "pointerEvents": "block"
+                    "pointerEvents": "block",
+                    "width": 328,
+                    "height": 417
                   }
                 ],
                 "anchors": {
@@ -12688,7 +12712,7 @@
                                     "type": "column",
                                     "width": 360,
                                     "shrink": 0,
-                                    "visibleWhen": "view.queueOpen or view.effectsBrowserOpen",
+                                    "visibleWhen": "view.queueOpen",
                                     "children": []
                                   }
                                 ]
@@ -12950,49 +12974,55 @@
                         "id": "live-branch-10--room-immersive-155-dark",
                         "type": "component",
                         "component": "effects.browser.list",
+                        "presentation": "popover",
                         "style": "pluginList.studioChooser",
                         "grow": 1,
                         "focusOrder": 30,
                         "shrink": 1
                       },
                       {
-                        "id": "live-branch-10--room-immersive-156-dark",
-                        "type": "component",
-                        "component": "effects.scope",
-                        "style": "comboBox.studio",
-                        "focusOrder": 31,
+                        "id": "live-branch-10--room-immersive-159-dark-actions",
+                        "type": "row",
                         "height": 32,
-                        "shrink": 0
-                      },
-                      {
-                        "id": "live-branch-10--room-immersive-157-dark",
-                        "type": "component",
-                        "component": "effects.add",
-                        "style": "textButton.studioNeutral",
-                        "focusOrder": 32,
-                        "width": 136,
-                        "height": 32,
-                        "shrink": 0
+                        "gap": 8,
+                        "shrink": 0,
+                        "children": [
+                          {
+                            "id": "live-branch-10--room-immersive-156-dark",
+                            "type": "component",
+                            "component": "effects.scope",
+                            "style": "comboBox.studio",
+                            "focusOrder": 31,
+                            "height": 32,
+                            "shrink": 0,
+                            "grow": 1
+                          },
+                          {
+                            "id": "live-branch-10--room-immersive-157-dark",
+                            "type": "component",
+                            "component": "effects.add",
+                            "style": "textButton.studioNeutral",
+                            "focusOrder": 32,
+                            "width": 136,
+                            "height": 32,
+                            "shrink": 0
+                          }
+                        ]
                       }
                     ],
-                    "gap": 8,
+                    "gap": 6,
                     "visibleWhen": "view.effectsBrowserOpen",
                     "shrink": 0,
                     "style": "surface.studioEffectDrawer",
-                    "padding": {
-                      "left": 40,
-                      "right": 20,
-                      "top": 12,
-                      "bottom": 12
-                    },
+                    "padding": 12,
                     "anchors": {
-                      "left": 0,
                       "right": 0,
-                      "top": 0,
-                      "bottom": 0
+                      "top": 0
                     },
                     "zIndex": 20,
-                    "pointerEvents": "block"
+                    "pointerEvents": "block",
+                    "width": 328,
+                    "height": 417
                   }
                 ],
                 "anchors": {
@@ -13526,7 +13556,7 @@
                                     "type": "column",
                                     "width": 360,
                                     "shrink": 0,
-                                    "visibleWhen": "view.queueOpen or view.effectsBrowserOpen",
+                                    "visibleWhen": "view.queueOpen",
                                     "children": []
                                   }
                                 ]
@@ -13782,49 +13812,55 @@
                         "id": "room-immersive-155-dark",
                         "type": "component",
                         "component": "effects.browser.list",
+                        "presentation": "popover",
                         "style": "pluginList.studioChooser",
                         "grow": 1,
                         "focusOrder": 30,
                         "shrink": 1
                       },
                       {
-                        "id": "room-immersive-156-dark",
-                        "type": "component",
-                        "component": "effects.scope",
-                        "style": "comboBox.studio",
-                        "focusOrder": 31,
+                        "id": "room-immersive-159-dark-actions",
+                        "type": "row",
                         "height": 32,
-                        "shrink": 0
-                      },
-                      {
-                        "id": "room-immersive-157-dark",
-                        "type": "component",
-                        "component": "effects.add",
-                        "style": "textButton.studioNeutral",
-                        "focusOrder": 32,
-                        "width": 136,
-                        "height": 32,
-                        "shrink": 0
+                        "gap": 8,
+                        "shrink": 0,
+                        "children": [
+                          {
+                            "id": "room-immersive-156-dark",
+                            "type": "component",
+                            "component": "effects.scope",
+                            "style": "comboBox.studio",
+                            "focusOrder": 31,
+                            "height": 32,
+                            "shrink": 0,
+                            "grow": 1
+                          },
+                          {
+                            "id": "room-immersive-157-dark",
+                            "type": "component",
+                            "component": "effects.add",
+                            "style": "textButton.studioNeutral",
+                            "focusOrder": 32,
+                            "width": 136,
+                            "height": 32,
+                            "shrink": 0
+                          }
+                        ]
                       }
                     ],
-                    "gap": 8,
+                    "gap": 6,
                     "visibleWhen": "view.effectsBrowserOpen",
                     "shrink": 0,
                     "style": "surface.studioEffectDrawer",
-                    "padding": {
-                      "left": 40,
-                      "right": 20,
-                      "top": 12,
-                      "bottom": 12
-                    },
+                    "padding": 12,
                     "anchors": {
-                      "left": 0,
                       "right": 0,
-                      "top": 0,
-                      "bottom": 0
+                      "top": 0
                     },
                     "zIndex": 20,
-                    "pointerEvents": "block"
+                    "pointerEvents": "block",
+                    "width": 328,
+                    "height": 417
                   }
                 ],
                 "anchors": {

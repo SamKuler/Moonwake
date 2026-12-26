@@ -23,6 +23,12 @@
     }
   ],
   "variants": {
+    "focused": {
+      "surface.stroke.color": {
+        "$context": "appearance.accentLight"
+      },
+      "surface.stroke.width": 1.5
+    },
     "disabled": {
       "surface.opacity": 0.5
     }

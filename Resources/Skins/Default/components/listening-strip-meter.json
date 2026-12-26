@@ -89,6 +89,12 @@
     }
   ],
   "variants": {
+    "selected": {
+      "track.opacity": 0.45,
+      "level-nominal.opacity": 0.45,
+      "level-warn.opacity": 0.45,
+      "level-clip.opacity": 0.45
+    },
     "disabled": {
       "track.opacity": 0.45,
       "level-nominal.opacity": 0.4,

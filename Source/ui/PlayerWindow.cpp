@@ -249,7 +249,8 @@ void PlayerWindow::applyWindowedPresentation (PlayerPresentation mode)
     const auto target = getBounds();
     if (animateMini && start != target)
     {
-        const auto duration = content->panelTransitionDuration (target.getHeight() > start.getHeight());
+        const auto entering = target.getHeight() > start.getHeight();
+        const auto duration = content->panelTransitionDuration (entering);
         if (duration > 0)
         {
             miniSnapshot = std::make_unique<juce::ImageComponent>();
@@ -258,10 +259,11 @@ void PlayerWindow::applyWindowedPresentation (PlayerPresentation mode)
             miniSnapshot->setBounds (oldContentBounds);
             addAndMakeVisible (miniSnapshot.get());
             setBounds (start);
-            miniResizeAnimation.start (0.0f, 1.0f, duration, [this, start, target] (float amount)
+            miniResizeAnimation.setEasing (content->panelTransitionEasing (entering));
+            miniResizeAnimation.start (0.0f, 1.0f, duration, [this, start, target, entering] (float amount)
             {
                 const juce::ScopedValueSetter<bool> resizeGuard (changing, true);
-                const auto p = isShowing() && content->panelTransitionDuration (true) > 0 ? amount : 1.0f;
+                const auto p = isShowing() && content->panelTransitionDuration (entering) > 0 ? amount : 1.0f;
                 const auto blend = [p] (int from, int to)
                 { return juce::roundToInt (static_cast<float> (from) + static_cast<float> (to - from) * p); };
                 setBounds ({ blend (start.getX(), target.getX()), blend (start.getY(), target.getY()),

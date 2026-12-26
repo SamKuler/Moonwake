@@ -282,6 +282,20 @@
     }
   ],
   "variants": {
+    "selected": {
+      "tick-top-l.opacity": 0.42,
+      "tick-top-r.opacity": 0.42,
+      "tick-unity-l.opacity": 0.42,
+      "tick-unity-r.opacity": 0.42,
+      "tick-mid-l.opacity": 0.42,
+      "tick-mid-r.opacity": 0.42,
+      "tick-low-l.opacity": 0.42,
+      "tick-low-r.opacity": 0.42,
+      "track.opacity": 0.42,
+      "value.opacity": 0.294,
+      "handle.opacity": 0.42,
+      "mark.opacity": 0.42
+    },
     "focused": {
       "handle.stroke.color": {
         "$context": "appearance.accentDark"

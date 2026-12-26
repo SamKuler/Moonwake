@@ -7,10 +7,9 @@ class SkinEffectChainViewport final : public juce::Viewport
 {
 public:
     SkinEffectChainViewport();
-    std::function<void()> onAddEffect;
+    std::function<void (juce::Component& anchor)> onAddEffect;
     [[nodiscard]] int footerExtent (const SkinResolvedRowLayout&) const;
     void layoutFooter (const SkinResolvedRowLayout&, int rowsHeight);
-    void focusAddButton();
     void setSlotCount (int);
     void reveal (const juce::Component&);
     void reveal (juce::Rectangle<int> contentBounds);

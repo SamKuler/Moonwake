@@ -26,6 +26,21 @@ namespace
 {
 constexpr auto mixerTarget = SkinRenderTarget::channelMixer;
 
+bool drawMixerPart (juce::Graphics& graphics, ConsoleMixerComponent& owner, juce::StringRef slot,
+                    SkinRenderTarget target, juce::Rectangle<float> bounds, juce::String text = {},
+                    SkinControlState state = {}, double value = 0.0, juce::String instance = {})
+{
+    auto* skin = dynamic_cast<JuceSkinAdapter*> (&owner.getLookAndFeel());
+    if (skin == nullptr || ! skin->hasSlotStyle (owner, mixerTarget, slot)) return false;
+    if (bounds.isEmpty()) return true;
+    SkinRenderContext context;
+    context.bounds = context.contentBounds = bounds;
+    context.primaryText = std::move (text);
+    context.state = state;
+    context.normalisedValue = value;
+    return skin->drawCustomSlot (graphics, owner, mixerTarget, slot, target, std::move (context), instance);
+}
+
 juce::String audioTrackName (const ObjectAudio::AudioTrack& track, int number)
 {
     juce::StringArray parts { "Track " + juce::String (number), track.title, track.language, track.codec };
@@ -227,8 +242,14 @@ public:
             if (ch->object)
             {
                 const auto colour = SpatialRoom::objectColour (style, ch->object->id);
-                g.setColour (colour);
-                g.fillEllipse (ch->object->dot.toFloat());
+                if (! drawMixerPart (g, owner, "input.object", SkinRenderTarget::surface,
+                                     ch->object->dot.toFloat(), {}, {}, 0, ch->key))
+                {
+                    g.setColour (colour);
+                    g.fillEllipse (ch->object->dot.toFloat());
+                }
+                if (drawMixerPart (g, owner, "input.meter", SkinRenderTarget::progressBar,
+                                   ch->meter.toFloat(), {}, {}, ctx.normalisedValue, ch->key)) continue;
                 g.setColour (style.ink.withMultipliedAlpha (.12f));
                 g.fillRect (ch->meter);
                 g.setColour (ch->db > 0 ? style.clip : colour);
@@ -236,7 +257,7 @@ public:
                 continue;
             }
             if (ch->meter.isEmpty()) continue;
-            ConsoleStripComponent::drawMeterScale (g, ch->meter, ch->ticks, captionFont, style.ink,
+            ConsoleStripComponent::drawMeterScale (g, ch->meter, ch->ticks, captionFont, owner.ink ("colors.console.meterScale", style.ink),
                                                    ch->rail.getWidth() < 90, false);
             juce::Graphics::ScopedSaveState local (g);
             g.reduceClipRegion (ch->meter);
@@ -378,8 +399,10 @@ private:
         {
             const auto label = [&] (const char* name, Rect column)
             {
-                g.drawText (name, column.withY (ch.heading.getY()).withHeight (ch.heading.getHeight()),
-                            juce::Justification::centred);
+                const auto bounds = column.withY (ch.heading.getY()).withHeight (ch.heading.getHeight());
+                if (! drawMixerPart (g, owner, "input.heading", SkinRenderTarget::label,
+                                     bounds.toFloat(), name, {}, 0, ch.key + name))
+                    g.drawText (name, bounds, juce::Justification::centred);
             };
             label ("Object", ch.name.getBounds().withLeft (ch.object->dot.getX()));
             label ("Peak", ch.meter);
@@ -389,7 +412,10 @@ private:
             return;
         }
         constexpr const char* titles[] { "Front", "Surround", "Height", "LFE" };
-        g.drawFittedText (titles[static_cast<size_t> (ch.role)], ch.heading, juce::Justification::centred, 1);
+        auto* name = titles[static_cast<size_t> (ch.role)];
+        if (! drawMixerPart (g, owner, "input.heading", SkinRenderTarget::label,
+                             ch.heading.toFloat(), name, {}, 0, ch.key))
+            g.drawFittedText (name, ch.heading, juce::Justification::centred, 1);
     }
 
     Channel& addRail (const juce::String& key, const juce::String& name, const juce::String& full)
@@ -852,13 +878,14 @@ public:
         if (! skin || ! last) return;
         SkinRenderContext ctx;
         ctx.bounds = ctx.contentBounds = getLocalBounds().toFloat();
-        skin->drawCustomSlot (g, owner, mixerTarget, "strip.surface", SkinRenderTarget::surface, ctx, "source");
+        skin->drawCustomSlot (g, owner, mixerTarget, "strip.surface", SkinRenderTarget::surface, ctx);
         const auto text = skin->slotTextStyleFor (owner, mixerTarget, "strip.name", ctx);
         const auto ink = text ? text->colour : findColour (juce::Label::textColourId);
         const auto type = text ? text->font : state.getFont();
         g.setFont (type);
         const auto section = [&] (juce::Rectangle<int> title, const char* name)
         {
+            if (drawMixerPart (g, owner, "source.section", SkinRenderTarget::label, title.toFloat(), name, {}, 0, name)) return;
             if (title != trackTitle)
             {
                 g.setColour (ink.withMultipliedAlpha (.1f));
@@ -875,7 +902,8 @@ public:
             const auto square = artworkBounds.toFloat();
             if (cover.isValid())
                 g.drawImage (cover, square, juce::RectanglePlacement::centred | juce::RectanglePlacement::fillDestination);
-            else if (const auto icon = PlayerComponentCatalog::fallbackIconPath ("song"))
+            else if (const auto icon = PlayerComponentCatalog::fallbackIconPath ("song");
+                     icon && ! drawMixerPart (g, owner, "source.placeholder", SkinRenderTarget::surface, square))
             {
                 g.setColour (ink.withMultipliedAlpha (.055f));
                 g.fillRoundedRectangle (square, 4.f);
@@ -886,7 +914,9 @@ public:
             }
             g.setColour (ink);
             g.setFont (skin->fontForTokens (owner, mixerTarget, "fonts.workspaceSection", "metrics.textSection", type));
-            g.drawText (sourceName.isNotEmpty() ? sourceName : "Audio source", trackTitle, juce::Justification::centredLeft);
+            const auto title = sourceName.isNotEmpty() ? sourceName : "Audio source";
+            if (! drawMixerPart (g, owner, "source.title", SkinRenderTarget::label, trackTitle.toFloat(), title))
+                g.drawText (title, trackTitle, juce::Justification::centredLeft);
             g.setFont (type);
         }
         if (automatic.isVisible()) section (decodingTitle, "Decoding");
@@ -897,13 +927,21 @@ public:
         }
         section (effectsTitle, "Playback mode");
         if (! expanded) return;
-        drawSourceDeck (g, drawing, last->selected == SourceDeck::vinyl, ink.withMultipliedAlpha (.82f),
-                        last->enabled && power.isEnabled() ? accent : ink.withMultipliedAlpha (.5f));
+        const bool isVinyl = last->selected == SourceDeck::vinyl;
+        SkinControlState deck;
+        deck.enabled = power.isEnabled();
+        deck.selected = last->enabled;
+        if (! drawMixerPart (g, owner, isVinyl ? "source.vinyl" : "source.tape", SkinRenderTarget::surface, drawing, {}, deck))
+            drawSourceDeck (g, drawing, isVinyl, ink.withMultipliedAlpha (.82f),
+                            last->enabled && power.isEnabled() ? accent : ink.withMultipliedAlpha (.5f));
         g.setFont (skin->fontForTokens (owner, mixerTarget, "fonts.workspaceMedium", "metrics.textLead", type));
         g.setColour (ink);
-        g.drawText (multiplier, ratio, juce::Justification::centred);
+        if (! drawMixerPart (g, owner, "source.value", SkinRenderTarget::label, ratio.toFloat(), multiplier, {}, 0, "ratio"))
+            g.drawText (multiplier, ratio, juce::Justification::centred);
         g.setColour (ink.withMultipliedAlpha (trim.isEnabled() ? 1.f : .6f));
-        g.drawText (amount, amountBounds, juce::Justification::centred);
+        if (! drawMixerPart (g, owner, "source.value", SkinRenderTarget::label, amountBounds.toFloat(), amount,
+                             { trim.isEnabled() }, 0, "amount"))
+            g.drawText (amount, amountBounds, juce::Justification::centred);
     }
 
 private:
@@ -1051,7 +1089,9 @@ void ConsoleMixerComponent::StageButton::paintButton (juce::Graphics& g, bool ov
         return juce::TextButton::paintButton (g, over, down);
     const ConsolePalette p (*header);
     auto box = getLocalBounds();
-    if (over || down || hasKeyboardFocus (false))
+    const auto state = JuceSkinAdapter::stateFor (*this, over, down, getToggleState());
+    if (! drawMixerPart (g, *header, "view.stage", SkinRenderTarget::textButton, box.toFloat(), {}, state, 0, stage)
+        && (over || down || JuceSkinAdapter::hasVisibleKeyboardFocus (*this)))
     {
         g.setColour (p.lift);
         g.fillRoundedRectangle (box.toFloat(), 4.f);
@@ -1065,6 +1105,7 @@ void ConsoleMixerComponent::StageButton::paintButton (juce::Graphics& g, bool ov
     box = box.reduced (2, 0);
     const auto caption = [&] (juce::Rectangle<int> bounds, const juce::String& name)
     {
+        if (drawMixerPart (g, *header, "view.title", SkinRenderTarget::label, bounds.toFloat(), name, state, 0, stage)) return;
         g.setColour (selected ? p.accentInk : p.ink3);
         g.drawFittedText (name, bounds, juce::Justification::centredBottom, 1, .85f);
     };
@@ -1072,7 +1113,8 @@ void ConsoleMixerComponent::StageButton::paintButton (juce::Graphics& g, bool ov
     g.setColour (p.ink);
     const auto& value = shortened.isNotEmpty() && juce::GlyphArrangement::getStringWidthInt (font, getButtonText()) > box.getWidth()
                           ? shortened : getButtonText();
-    g.drawFittedText (value, box, juce::Justification::centredTop, 1, .79f);
+    if (! drawMixerPart (g, *header, "view.value", SkinRenderTarget::label, box.toFloat(), value, state, 0, stage))
+        g.drawFittedText (value, box, juce::Justification::centredTop, 1, .79f);
 }
 
 // The route shares the Studio view bar. Opening a stage navigates without
@@ -1218,6 +1260,13 @@ public:
             if (! step->isVisible()) continue;
             if (right >= 0)
             {
+                const auto gap = getLocalBounds().withLeft (right).withRight (step->getX());
+                if (drawMixerPart (g, owner, "view.divider", SkinRenderTarget::surface, gap.toFloat(), {},
+                                   { .selected = step == &input }, 0, step->getComponentID()))
+                {
+                    right = step->getRight();
+                    continue;
+                }
                 const auto x = static_cast<float> (step->getX() + right) * .5f;
                 if (getHeight() >= ConsoleLayout::sideHeader)
                 {
@@ -1380,14 +1429,18 @@ public:
         if (! skin) return;
         const ConsolePalette p (owner);
         const auto inView = owner.viewport.getViewArea().intersects (strip.getBounds());
-        if (over || down || inView || receiving)
+        auto state = JuceSkinAdapter::stateFor (*this, over, down, inView);
+        state.dragging = receiving;
+        const auto custom = drawMixerPart (g, owner, "bank.channel", SkinRenderTarget::textButton, getLocalBounds().toFloat(),
+                                           getButtonText(), state, 0, strip.id);
+        if (! custom && (over || down || inView || receiving))
             g.fillAll (over || down || receiving ? p.lift : p.strip);
         auto text = getLocalBounds().reduced (1, 2);
         const auto& meter = strip.reading();
         const bool cut = muted || meter.soloSuppressed;
         const auto showName = getWidth() >= 12;
         auto bar = showName ? text.removeFromBottom (3).reduced (2, 0) : text.reduced (1, 3);
-        if (showName)
+        if (showName && ! custom)
         {
             g.setColour (cut || ! inView ? p.ink3 : p.ink);
             g.setFont (skin->fontForTokens (owner, mixerTarget, "fonts.workspaceControl", "metrics.textCaption", g.getCurrentFont()));
@@ -1395,10 +1448,14 @@ public:
             const auto shortName = getWidth() < 22 && label.length() > 3 ? label.substring (0, 2) : label;
             g.drawFittedText (shortName, text, juce::Justification::centred, 1, .54f);
         }
-        g.setColour (p.tick);
-        g.fillRoundedRectangle (bar.toFloat(), 1.f);
         const auto db = juce::Decibels::gainToDecibels (meter.peak, -60.f);
         const auto level = juce::jlimit (0.f, 1.f, (db + 60.f) / 60.f);
+        state.selected = meter.clipped;
+        state.enabled = ! cut;
+        if (drawMixerPart (g, owner, "bank.meter", SkinRenderTarget::progressBar,
+                           bar.toFloat(), {}, state, level, strip.id)) return;
+        g.setColour (p.tick);
+        g.fillRoundedRectangle (bar.toFloat(), 1.f);
         g.setColour (meter.clipped ? p.clip : cut ? p.ink3 : p.go);
         if (showName) g.fillRect (bar.removeFromLeft (juce::roundToInt (static_cast<float> (bar.getWidth()) * level)));
         else g.fillRect (bar.removeFromBottom (juce::roundToInt (static_cast<float> (bar.getHeight()) * level)));
@@ -1459,6 +1516,9 @@ ConsoleMixerComponent::ConsoleMixerComponent (PlayerController& player)
         {
             const ConsolePalette p (*this);
             auto box = button->getLocalBounds().toFloat();
+            if (drawMixerPart (g, *this, "bank.mode", SkinRenderTarget::textButton, box, button->getName(),
+                               JuceSkinAdapter::stateFor (*button, over, down, tiles == insertTiles), 0,
+                               button->getComponentID())) return true;
             const auto active = p.dark ? p.lift : p.stripMaster;
             g.setColour (tiles == insertTiles || down ? active : over ? p.lift2 : p.well);
             g.fillRoundedRectangle (box, 4.f);
@@ -1820,7 +1880,8 @@ void ConsoleMixerComponent::layoutGutter()
     insertIcons.setVisible (visible);
     if (visible)
     {
-        const ConsoleLayout::StripRows rows (rowLabels, state, loudness, insertTiles, stripWidth, masterWidth, layout);
+        const ConsoleLayout::StripRows rows (rowLabels, state, loudness, insertTiles, stripWidth, masterWidth, layout,
+                                             ConsoleLayout::StripMetrics (*this));
         auto buttons = rows.inserts.withTrimmedLeft (9).withTrimmedTop (26).withHeight (21);
         insertNames.setBounds (buttons.removeFromLeft (21));
         insertIcons.setBounds (buttons.removeFromLeft (21));
@@ -1878,12 +1939,15 @@ void ConsoleMixerComponent::resized ()
     auto* adapter = dynamic_cast<JuceSkinAdapter*> (&getLookAndFeel());
     const bool overview = showingMixer() && ! detailedRacks && getWidth() >= 370 && getHeight() >= 460
         && adapter && adapter->hasSlotStyle (*this, mixerTarget, "master.levels");
-    const int gap = overview ? 3 : 1;
-    const int masterGap = overview ? 10 : 8;
-    const int minStrip = overview ? (narrowStrips ? 56 : 70) : 65;
+    const ConsoleLayout::StripMetrics metrics (*this);
+    const int gap = metrics.pixels ("stripGap", overview ? 3 : 1, 0, 12);
+    const int masterGap = metrics.pixels ("masterGap", overview ? 10 : 8, 0, 20);
+    const int minStrip = overview && narrowStrips ? metrics.pixels ("narrowStripWidth", 56, 56, 112)
+        : metrics.pixels ("stripWidth", overview ? 70 : 65, overview ? 56 : 65, 160);
     const auto oldMaster = masterWidth;
-    masterWidth = juce::jmin (getWidth() * 2 / 5, overview ? (small ? 126 : 142)
-                                                          : juce::jlimit (168, 210, windowWidth / 6));
+    const auto preferredMaster = overview ? (small ? 126 : 142) : juce::jlimit (168, 210, windowWidth / 6);
+    masterWidth = juce::jmin (getWidth() * 2 / 5,
+                              metrics.pixels ("masterWidth", preferredMaster, overview ? 126 : 168, 240));
     auto area = getLocalBounds();
     auto header = viewBar ? viewBar->getLocalBounds() : area.removeFromTop (ConsoleLayout::toolbarHeight).reduced (0, 2);
     const bool spatial = room && room->isVisible();
@@ -1919,7 +1983,7 @@ void ConsoleMixerComponent::resized ()
     }
     const bool wasOverview = ! rowLabels.isEmpty();
     const bool modeChanged = overview != wasOverview;
-    rowLabels = overview ? area.removeFromLeft (56).withTrimmedBottom (viewport.getScrollBarThickness())
+    rowLabels = overview ? area.removeFromLeft (metrics.pixels ("gutterWidth", 56, 54, 88)).withTrimmedBottom (viewport.getScrollBarThickness())
                          : juce::Rectangle<int>();
     if (modeChanged) refreshMasterView();
     if (! overview) layoutGutter();
@@ -1940,7 +2004,7 @@ void ConsoleMixerComponent::resized ()
     const int available = area.getWidth();
     // Distribute rounding pixels across a page so first and last columns
     // are never clipped. Separate user buses when the bank fits in one page.
-    const int span = juce::jmax (available, minStrip) + gap;
+    const int span = juce::jmax (available, overview ? 56 : 65) + gap;
     const int columns = juce::jmax (1, juce::jmin (count, span / (minStrip + gap)));
     const int speakerCount = getChannelCount (layout);
     const int cluster = overview && columns == count && count > speakerCount && span >= columns * (minStrip + gap) + 8 ? 8 : 0;
@@ -2000,7 +2064,8 @@ void ConsoleMixerComponent::paint (juce::Graphics& g)
     if (rowLabels.isEmpty()) return;
     const ConsolePalette p (*this);
     const auto& state = controller.getConsoleState();
-    const ConsoleLayout::StripRows rows (rowLabels, state, loudness, insertTiles, stripWidth, masterWidth, layout);
+    const ConsoleLayout::StripRows rows (rowLabels, state, loudness, insertTiles, stripWidth, masterWidth, layout,
+                                         ConsoleLayout::StripMetrics (*this));
     const auto font = skin->fontForTokens (*this, mixerTarget, "fonts.workspaceControl", "metrics.textSecondary", g.getCurrentFont());
     g.setFont (font);
     const float x = static_cast<float> (rowLabels.getX()) + 5.5f;
@@ -2009,6 +2074,7 @@ void ConsoleMixerComponent::paint (juce::Graphics& g)
     {
         if (bounds.isEmpty()) return;
         if (top) bounds = bounds.withHeight (28);
+        if (drawMixerPart (g, *this, "bank.label", SkinRenderTarget::label, bounds.toFloat(), caption, {}, 0, caption)) return;
         const auto y = bounds.getCentreY();
         if (previous > 0)
         {
@@ -2033,7 +2099,7 @@ void ConsoleMixerComponent::paint (juce::Graphics& g)
         const auto meter = strips.front()->overviewMeter();
         const auto column = juce::Rectangle<int> (rowLabels.getRight() - 31, rowLabels.getY() + meter.getY(), 26, meter.getHeight());
         const auto ticks = skin->fontForTokens (*this, mixerTarget, "fonts.workspaceControl", "metrics.textCaption", font);
-        ConsoleStripComponent::drawOverviewScale (g, column, ticks, p.ink, true);
+        ConsoleStripComponent::drawOverviewScale (g, column, ticks, ink ("colors.console.meterScale", p.ink), true);
     }
 }
 

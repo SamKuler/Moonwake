@@ -217,6 +217,7 @@ DailyListeningSettingsPanel::DailyListeningSettingsPanel (PlayerController& c, D
     commitSlider (playbackOverlap, [this] { changeTransition ([this] (auto& p) { p.overlapSeconds = playbackOverlap.getValue(); }); });
     commitSlider (playbackTempo, [this] { changeTransition ([this] (auto& p) { p.maximumTempoChangePercent = playbackTempo.getValue(); }); });
 
+    lyricsAppearance.playbackDefaults = [this] { return lyrics.appearanceDefaults(); };
     lyricsAppearance.onAppearanceChanged = [this] (const LyricsAppearance& appearance)
     {
         changeLyrics ([&appearance] (auto& p) { p.appearance = appearance; });

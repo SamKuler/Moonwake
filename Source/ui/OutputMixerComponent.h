@@ -36,5 +36,6 @@ private:
     SkinResolvedRowLayout rowLayout;
     OutputCalibrationComponent stripEditor;
     juce::TextButton closeStrip { "Close" };
+    juce::Rectangle<int> stripHeading;
     juce::AudioChannelSet::ChannelType activeSpeaker = juce::AudioChannelSet::unknown;
 };

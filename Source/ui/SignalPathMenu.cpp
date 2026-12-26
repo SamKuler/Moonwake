@@ -43,11 +43,19 @@ void Link::paint (juce::Graphics& g)
     juce::Label::paint (g);
     if (! JuceSkinAdapter::hasVisibleKeyboardFocus (*this)) return;
     auto colour = findColour (juce::Label::textColourId);
+    float radius = 4.f, stroke = 1.f;
     if (auto* adapter = dynamic_cast<JuceSkinAdapter*> (&getLookAndFeel()))
-        if (const auto style = adapter->textStyleFor (*this, SkinRenderTarget::label, {}))
+    {
+        constexpr auto target = SkinRenderTarget::label;
+        if (adapter->usesContext (*this, target, "state.focused")) return;
+        if (const auto style = adapter->textStyleFor (*this, target, {}))
             colour = style->colour;
+        colour = adapter->colourTokenFor (*this, target, "colors.signalPath.focus", colour);
+        radius = juce::jlimit (0.f, 24.f, adapter->metricTokenFor (*this, target, "metrics.signalPath.focusRadius", radius));
+        stroke = juce::jlimit (1.f, 4.f, adapter->metricTokenFor (*this, target, "metrics.signalPath.focusWidth", stroke));
+    }
     g.setColour (colour);
-    g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (1.f), 4.f, 1.f);
+    g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (stroke), radius, stroke);
 }
 
 std::unique_ptr<juce::AccessibilityHandler> Link::createAccessibilityHandler()
@@ -145,17 +153,32 @@ public:
     {
         auto& look = anchor.getLookAndFeel();
         ink = look.findColour (juce::PopupMenu::textColourId);
-        accent = ink;
-        if (auto* adapter = dynamic_cast<JuceSkinAdapter*> (&look))
+        auto* adapter = dynamic_cast<JuceSkinAdapter*> (&look);
+        constexpr auto target = SkinRenderTarget::popupMenu;
+        const auto metric = [&] (const char* name, float fallback, float low, float high)
+        {
+            const auto value = adapter ? adapter->metricTokenFor (*this, target, "metrics.signalPath." + juce::String (name), fallback) : fallback;
+            return juce::jlimit (low, high, value);
+        };
+        const auto colour = [&] (const char* name, juce::Colour fallback)
+        {
+            return adapter ? adapter->colourTokenFor (*this, target, "colors.signalPath." + juce::String (name), fallback) : fallback;
+        };
+        if (adapter)
         {
             SkinRenderContext context;
             context.menuPart = "item";
-            if (const auto style = adapter->textStyleFor (*this, SkinRenderTarget::popupMenu, context))
+            if (const auto style = adapter->textStyleFor (*this, target, context))
                 ink = style->colour;
-            accent = adapter->colourTokenFor (*this, SkinRenderTarget::popupMenu,
-                ink.getPerceivedBrightness() > 0.5f ? "colors.studio.signal" : "colors.listening.signal", ink);
+            font = adapter->fontForTokens (*this, target, "fonts.signalPath", "metrics.signalPath.textSize", font);
         }
-        muted = ink.withMultipliedAlpha (0.72f);
+        font = font.withHeight (metric ("textSize", font.getHeight(), 10, 22));
+        ink = colour ("text", ink);
+        accent = colour ("accent", adapter ? adapter->colourTokenFor (*this, target,
+            ink.getPerceivedBrightness() > 0.5f ? "colors.studio.signal" : "colors.listening.signal", ink) : ink);
+        muted = colour ("muted", ink.withMultipliedAlpha (0.72f));
+        connector = colour ("connector", ink.withMultipliedAlpha (0.18f));
+        neutral = colour ("neutral", ink.withMultipliedAlpha (0.36f));
         const auto bypass = std::any_of (snapshot.steps.begin(), snapshot.steps.end(), [] (const auto& step)
         {
             return step.stage == Stage::dop || step.stage == Stage::systemPlayback;
@@ -185,13 +208,15 @@ public:
         setTitle (spoken + "\nBit transparency unverified");
 
         const auto em = font.getHeight();
-        pad = juce::roundToInt (em * 0.85f);
+        pad = juce::roundToInt (metric ("padding", em * 0.85f, 8, 20));
+        iconSize = metric ("iconSize", em * 1.32f, 6, 2.f * static_cast<float> (pad));
+        markerSize = metric ("markerSize", em * 0.37f, 2, static_cast<float> (pad));
         gutter = pad * 2;
-        header = pad * 2;
-        endpoint = pad * 3 + pad / 2;
+        header = juce::jmax (pad * 2, juce::roundToInt (em * 1.2f));
+        endpoint = juce::jmax (pad * 3 + pad / 2, juce::roundToInt (em * 2.4f) + pad / 2);
         const auto fixed = header + pad * 2 + (details ? pad * 2 : endpoint * 3);
         // JUCE caps a custom menu item at 600 logical pixels.
-        row = juce::jmin (juce::roundToInt (em * (details ? 1.35f : 1.45f)),
+        row = juce::jmin (juce::roundToInt (metric ("rowHeight", em * (details ? 1.35f : 1.45f), em, 48)),
                          (600 - fixed) / juce::jmax (1, static_cast<int> (rows.size())));
         height = fixed + row * static_cast<int> (rows.size());
         auto desired = juce::roundToInt (em * (details ? 26.0f : 21.0f));
@@ -234,7 +259,7 @@ public:
             const auto top = area.removeFromTop (endpoint);
             const auto bottom = area.removeFromBottom (endpoint);
             const auto x = area.getX() + pad / 2;
-            g.setColour (ink.withMultipliedAlpha (0.18f));
+            g.setColour (connector);
             auto from = top.getCentreY() + pad;
             for (size_t i = 0; i < rows.size(); ++i)
             {
@@ -281,13 +306,26 @@ private:
         g.drawText (value, bounds, align);
     }
 
+    bool drawSymbol (juce::Graphics& g, const char* slot, juce::Rectangle<float> bounds) const
+    {
+        auto* skin = dynamic_cast<JuceSkinAdapter*> (&getLookAndFeel());
+        constexpr auto target = SkinRenderTarget::popupMenu;
+        if (! skin || ! skin->hasSlotStyle (*this, target, slot)) return false;
+        SkinRenderContext context;
+        context.bounds = context.contentBounds = bounds;
+        return skin->drawCustomSlot (g, *this, target, slot, SkinRenderTarget::surface,
+                                     std::move (context), juce::String (bounds.getY()));
+    }
+
     void drawEndpoint (juce::Graphics& g, juce::Rectangle<int> bounds, const juce::String& name,
                        const juce::String& format, const char* glyph) const
     {
         const auto centre = bounds.removeFromLeft (pad).getCentre().toFloat();
-        if (const auto icon = PlayerComponentCatalog::fallbackIconPath (glyph))
+        const auto size = iconSize;
+        const auto* slot = std::string_view (glyph) == "song" ? "signal.source" : "signal.output";
+        if (const auto icon = PlayerComponentCatalog::fallbackIconPath (glyph);
+            icon && ! drawSymbol (g, slot, juce::Rectangle<float> (size, size).withCentre (centre)))
         {
-            const auto size = font.getHeight() * 1.32f;
             g.setColour (accent);
             g.strokePath (*icon, juce::PathStrokeType (size / 13, juce::PathStrokeType::curved,
                                                        juce::PathStrokeType::rounded),
@@ -306,8 +344,10 @@ private:
     void marker (juce::Graphics& g, juce::Rectangle<int> bounds, Impact impact) const
     {
         const auto centre = bounds.getCentre().toFloat().translated (0.5f, 0.5f);
-        const auto size = font.getHeight() * 0.37f;
-        const auto dot = juce::Rectangle<float> (size, size).withCentre (centre);
+        const auto dot = juce::Rectangle<float> (markerSize, markerSize).withCentre (centre);
+        const auto* slot = impact == Impact::neutral ? "signal.neutral"
+                         : impact == Impact::unverified ? "signal.unverified" : "signal.change";
+        if (drawSymbol (g, slot, dot)) return;
         if (impact == Impact::unverified)
         {
             g.setColour (muted);
@@ -315,14 +355,15 @@ private:
         }
         else
         {
-            g.setColour (impact == Impact::neutral ? ink.withMultipliedAlpha (0.36f) : accent);
+            g.setColour (impact == Impact::neutral ? neutral : accent);
             g.fillEllipse (dot);
         }
     }
 
     const bool details;
     juce::Font font;
-    juce::Colour ink, accent, muted;
+    juce::Colour ink, accent, muted, connector, neutral;
+    float markerSize, iconSize;
     juce::String title, status, source, device, sourceFormat, outputFormat;
     const Guidance check;
     std::vector<Step> rows;

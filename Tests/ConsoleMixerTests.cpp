@@ -5,7 +5,10 @@
 #include "ui/SpatialControls.h"
 #include "ui/SignalPath.h"
 #include "ui/ConsoleStripComponent.h"
+#include "ui/ConsoleActions.h"
 #include "app/ProductPaths.h"
+#include "skin/SkinBuiltInPackages.h"
+#include "skin/SkinCompiler.h"
 #include "audio/AppleSpatialMixer.h"
 #include "plugins/PluginScanProcess.h"
 #include "fixtures/LibraryAudioBackend.h"
@@ -31,6 +34,566 @@ public:
     void publish (const NowPlayingSnapshot&) override {}
     void clear() override {}
 };
+
+std::shared_ptr<const CompiledSkin> stripTestSkin (SkinValidationReport& report, const SkinPackage& base,
+                                                  const std::shared_ptr<const CompiledSkin>& foundation)
+{
+    const auto index = juce::JSON::parse (R"({
+        "channelMixer":{"probe":{"renderer":"components/mixer.json","slots":{"master.levels":"outputStage.consoleLevels"}}},
+        "surface":{},"label":{},"textButton":{},"toggleButton":{},"linearSlider":{},"progressBar":{}
+    })");
+    std::vector<SkinPackage::EmbeddedFile> files;
+    const auto add = [&] (const juce::String& path, const juce::String& text)
+    {
+        files.push_back ({ path, { text.toRawUTF8(), text.getNumBytesAsUTF8() } });
+    };
+    add ("manifest.json", R"({
+        "skinApi":1,"id":"test.strip","name":"Strip","version":"1.0.0","minAppVersion":"0.14.0",
+        "author":{"name":"Tests"},"extends":"builtin.foundation","capabilities":["tokens","renderers"],
+        "entrypoints":{"tokens":"tokens.json","components":"components/index.json"}
+    })");
+    add ("tokens.json", R"({"metrics":{"console.masterWidth":138,"console.stripWidth":82,"console.faderWidth":32,
+        "console.routeHeight":29,"console.insertHeight":24,"console.gutterWidth":60,"console.stripGap":5}})");
+    add ("components/mixer.json", base.readText ("components/channelMixer-console.json", report));
+    const auto slot = [&] (const juce::String& key, std::initializer_list<std::pair<juce::String, juce::String>> colours)
+    {
+        const auto target = *skinRenderSlotTarget (SkinRenderTarget::channelMixer, key);
+        const auto name = key.replaceCharacter ('.', '_');
+        const auto file = "components/" + name + ".json";
+        index[juce::Identifier (target)].getDynamicObject()->setProperty (name, file);
+        index["channelMixer"]["probe"]["slots"].getDynamicObject()->setProperty (key, target + "." + name);
+        juce::String body = "{\"apiVersion\":1,\"target\":\"" + target + "\",\"layers\":[";
+        int n = 0;
+        for (const auto& [condition, colour] : colours)
+            body += "{\"id\":\"pixel" + juce::String (++n) + "\",\"type\":\"rect\",\"frame\":{\"anchor\":\"bounds\"},"
+                    "\"fill\":\"#" + colour + "\",\"visible\":{\"$expr\":\"" + condition + "\"}},";
+        add (file, body + R"({"id":"focus","type":"rect","frame":{"anchor":"bounds","inset":1},
+            "visible":{"$context":"state.focused"},"fill":"#00000000","stroke":{"color":"#FFFFFF","width":2}}]})");
+    };
+    slot ("strip.surface", { { "strip.mode == 'compact'", "EE0000" }, { "strip.mode == 'overview'", "00CC00" },
+                             { "strip.mode == 'detailed'", "0000BB" }, { "strip.kind == 'aux'", "EEDD00" } });
+    slot ("master.surface", { { "strip.kind == 'master' and state.selected", "DD00AA" } });
+    slot ("strip.namePlate", { { "strip.part == 'namePlate' and state.selected", "813172" } });
+    slot ("strip.role", { { "strip.part == 'role' and text.primary != ''", "813173" },
+                            { "strip.part == 'roleIcon' and strip.kind == 'master'", "813174" },
+                            { "strip.part == 'busBadge' and text.primary == 'AUX'", "813175" } });
+    slot ("strip.insertWell", { { "strip.part == 'insertWell'", "813176" } });
+    slot ("strip.divider", { { "strip.part == 'headerDivider'", "813177" },
+                              { "strip.part == 'faderDivider'", "813178" },
+                              { "strip.part == 'selectionMark' and state.selected", "813179" },
+                              { "strip.part == 'dropEdge' and strip.dropTarget", "81317D" } });
+    slot ("strip.caption", { { "strip.part == 'peakCaption' and text.primary == 'Peak'", "81317A" },
+                              { "strip.part == 'gainCaption' and text.primary == 'Gain'", "81317B" },
+                              { "state.hover", "81317C" } });
+    slot ("view.icon", { { "icon.name == 'reload' and icon.path != ''", "164AA0" } });
+    slot ("strip.name", { { "text.primary != ''", "00AACC" }, { "strip.selected", "00EECC" } });
+    slot ("strip.gain", { { "strip.part == 'gain'", "FF7700" }, { "strip.part == 'trim'", "FF8800" },
+                          { "strip.part == 'sendLevel'", "FF9900" }, { "not state.enabled", "777777" } });
+    slot ("strip.peak", { { "text.primary != ''", "BBAAFF" } });
+    slot ("strip.action", { { "strip.part == 'dim'", "6600DD" }, { "strip.part == 'mono'", "7700DD" },
+                            { "strip.part == 'addInsert'", "8800DD" }, { "state.selected", "9900DD" },
+                            { "strip.dropTarget", "00EE44" } });
+    slot ("strip.route", { { "strip.part == 'output' and text.primary != ''", "AABBFF" } });
+    slot ("strip.sendSlot", { { "strip.part == 'addSend' and strip.empty", "FFBBCC" }, { "strip.part == 'send'", "AA4400" } });
+    slot ("strip.insertSlot", { { "strip.empty and strip.part == 'addInsert'", "BB4400" },
+        { "strip.part == 'insert' and insert.name == 'Test Delay' and not insert.available and not state.enabled", "AA6644" },
+        { "strip.part == 'insertPower' and insert.bypassed and state.selected", "8899AA" },
+        { "strip.part == 'insertMenu'", "8844EE" }, { "strip.part == 'overflow'", "BB00AA" },
+        { "insert.tile and strip.part == 'insert' and text.primary == 'TD'", "00AAFF" },
+        { "strip.dropTarget", "00EE44" } });
+    slot ("strip.sendGain", { { "strip.part == 'sendGain' and value.minimum == -60 and value.maximum == 6", "EE9955" } });
+    slot ("strip.solo", { { "strip.part == 'solo'", "CC88EE" } });
+    slot ("strip.mute", { { "strip.part == 'mute'", "EE88CC" } });
+    slot ("strip.meter", { { "strip.part == 'meter' and strip.kind == 'master'", "F0AA99" } });
+    slot ("strip.fader", { { "value.minimum == -60 and value.maximum == 6 and value.display != ''", "223344" },
+        { "state.pressed", "335577" }, { "state.dragging", "AA99EE" }, { "not state.enabled", "777777" } });
+    add ("components/index.json", juce::JSON::toString (index));
+    auto package = SkinPackage::fromEmbedded ("strip", std::move (files), report);
+    return package ? SkinCompiler::compile (*package, foundation, report) : nullptr;
+}
+
+class StripSkinTests final : public juce::UnitTest
+{
+public:
+    StripSkinTests() : UnitTest ("Console strip skin", "skin") {}
+
+    void runTest() override
+    {
+        beginTest ("Independent slot colours survive overview thresholds and selected channels");
+        const auto isolated = ProductPaths::isolatedProfile();
+        SkinValidationReport report;
+        const auto base = SkinBuiltInPackages::create (SkinBuiltInPackages::Package::foundation, report);
+        const auto foundation = base ? SkinCompiler::compile (*base, {}, report) : nullptr;
+        expect (foundation != nullptr, report.toText());
+        if (! foundation) return;
+        const auto skin = stripTestSkin (report, *base, foundation);
+        expect (skin != nullptr, report.toText());
+        if (! skin) return;
+        SkinSession session (skin, false);
+        SkinRenderer renderer;
+        JuceSkinAdapter adapter ([&] (const juce::Component&, SkinRenderTarget target, const juce::String& style)
+        {
+            return JuceSkinAdapter::RuntimeBinding { skin->resolveStyle (target, style), nullptr, &session, true, &session };
+        }, renderer);
+        PlayerController player (std::make_unique<LibraryAudioBackend>());
+        const auto aux = player.createVirtualChannel (ConsoleBusRole::aux, ConsoleBusFormat::stereo, "Plate");
+        expect (aux.isNotEmpty());
+        expect (player.addChannelSend ("speaker.L", { juce::Uuid().toString(), aux, -12.0f, ConsoleSendTap::preFader }).wasOk());
+        ConsoleMixerComponent mixer (player);
+        mixer.getProperties().set (JuceSkinAdapter::styleProperty, "channelMixer.probe");
+        mixer.setLookAndFeel (&adapter);
+        const juce::ScopeGuard clearStyle { [&] { mixer.setLookAndFeel (nullptr); } };
+        mixer.setSize (796, 420);
+        mixer.refresh (OutputLayout::stereo, 48000);
+        const auto find = [] (auto&& self, juce::Component& root, const auto& match) -> juce::Component*
+        {
+            for (auto* child : root.getChildren())
+            {
+                if (match (*child)) return child;
+                if (auto* result = self (self, *child, match)) return result;
+            }
+            return nullptr;
+        };
+        const auto strip = [&] (const juce::String& id)
+        {
+            return dynamic_cast<ConsoleStripComponent*> (find (find, mixer, [&] (juce::Component& c)
+            {
+                auto* s = dynamic_cast<ConsoleStripComponent*> (&c);
+                return s && s->id == id;
+            }));
+        };
+        auto* left = strip ("speaker.L");
+        auto* right = strip ("speaker.R");
+        auto* master = strip ("master");
+        auto* bus = strip (aux);
+        expect (left && right && master && bus);
+        if (!left || !right || !master || !bus) return;
+        const auto item = [&] (juce::Component& root, const juce::String& title)
+        {
+            return find (find, root, [&] (juce::Component& c)
+            {
+                if (! c.isVisible()) return false;
+                if (auto* button = dynamic_cast<juce::Button*> (&c); button && button->getButtonText() == title) return true;
+                return c.getTitle() == title;
+            });
+        };
+        const auto check = [&] (juce::Component* c, juce::uint32 rgb, bool body = false)
+        {
+            if (! c || ! c->isVisible() || c->getLocalBounds().isEmpty())
+            {
+                expect (false, "Missing visible component for " + juce::String::toHexString (rgb));
+                return;
+            }
+            juce::Image image (juce::Image::ARGB, c->getWidth(), c->getHeight(), true, juce::SoftwareImageType());
+            juce::Graphics g (image);
+            if (body) c->paint (g); else c->paintEntireComponent (g, true);
+            const auto actual = image.getPixelAt (body ? 1 : image.getWidth() / 2, image.getHeight() / 2);
+            const juce::Colour expected (0xff000000u | rgb);
+            expect (actual == expected, c->getTitle() + " at " + mixer.getBounds().toString()
+                    + " expected " + expected.toString() + ", got " + actual.toString());
+        };
+        for (const auto size : { juce::Point (796, 420), juce::Point (796, 600), juce::Point (369, 460),
+                                 juce::Point (370, 460), juce::Point (370, 459), juce::Point (796, 600) })
+        {
+            mixer.setSize (size.x, size.y);
+            const bool overview = size.x >= 370 && size.y >= 460;
+            for (auto* channel : { left, right, master, bus })
+            {
+                check (channel, channel == master ? 0xdd00aa : channel == bus ? 0xeedd00 : overview ? 0x00cc00 : 0xee0000, true);
+                check (item (*channel, "Fader gain in dB"), 0xff7700);
+                check (item (*channel, "Clear peak"), 0xbbaaff);
+                check (find (find, *channel, [&] (juce::Component& c)
+                {
+                    auto* label = dynamic_cast<juce::Label*> (&c);
+                    return label && label->getText() == player.getConsoleState().findChannel (channel->id)->name;
+                }), channel == master ? 0x00eecc : 0x00aacc);
+                if (overview) check (item (*channel, "Input trim and polarity"), 0xff8800);
+            }
+            check (item (*right, "Add insert"), overview ? 0xbb4400 : 0x8800dd);
+        }
+        expectEquals (master->getWidth(), 138);
+        expectEquals (right->getX() - left->getRight(), 5);
+        check (item (*right, "Add send"), 0xffbbcc);
+        check (item (*right, "M"), 0xee88cc);
+        check (item (*right, "S"), 0xcc88ee);
+        check (item (*master, "Open audio device settings"), 0xaabbff);
+        check (item (*master, "Dim"), 0x6600dd);
+        check (item (*master, "Mono"), 0x7700dd);
+        player.setMasterDim (true);
+        master->refresh();
+        check (item (*master, "Dim"), 0x9900dd);
+        check (item (*left, "Send level to Plate"), 0xff9900);
+
+        beginTest ("An explicit toolbar renderer draws the semantic icon in its own button body");
+        juce::TextButton action ("Reload");
+        action.setLookAndFeel (&adapter);
+        action.setVisible (true);
+        ConsoleActions::Toolbar (adapter, mixer, false).apply (action, "reload");
+        action.setSize (ConsoleActions::width (action, 90), 32);
+        expectEquals (action.getWidth(), 32);
+        check (&action, 0x164aa0);
+        action.setLookAndFeel (nullptr);
+
+        beginTest ("Strip decoration slots reach the visible regions in each layout");
+        const auto checkParts = [&] (ConsoleStripComponent& channel, std::initializer_list<juce::uint32> expected)
+        {
+            juce::Image image (juce::Image::ARGB, channel.getWidth(), channel.getHeight(), true, juce::SoftwareImageType());
+            juce::Graphics graphics (image);
+            channel.paintEntireComponent (graphics, true);
+            std::map<juce::uint32, int> pixels;
+            for (auto rgb : expected) pixels.emplace (0xff000000u | rgb, 0);
+            for (int y = 0; y < image.getHeight(); ++y)
+                for (int x = 0; x < image.getWidth(); ++x)
+                    if (auto it = pixels.find (image.getPixelAt (x, y).getARGB()); it != pixels.end()) ++it->second;
+            for (auto [colour, count] : pixels)
+                expect (count > 4, channel.id + " missing decoration " + juce::String::toHexString (colour));
+        };
+        checkParts (*master, { 0x813172, 0x813173, 0x813174, 0x813176 });
+        mixer.setDetailedRacks (true);
+        checkParts (*master, { 0x813177, 0x813178, 0x813179, 0x81317a, 0x81317b });
+        checkParts (*bus, { 0x813175 });
+        mixer.setDetailedRacks (false);
+
+        beginTest ("Keyboard focus and pointer movement invalidate the affected strip labels and captions");
+        {
+            TestUiRoot host;
+            host.setSize (mixer.getWidth(), mixer.getHeight());
+            host.addToDesktop (0);
+            host.addAndMakeVisible (mixer);
+            host.setVisible (true);
+            auto* peer = dynamic_cast<TestComponentPeer*> (host.getPeer());
+            expect (peer != nullptr);
+            if (! peer) return;
+            juce::RectangleList<int> dirty;
+            peer->onRepaint = [&] (juce::Rectangle<int> area) { dirty.add (area); };
+            const juce::ScopeGuard stop { [&] { peer->onRepaint = {}; } };
+            for (const auto* title : { "Input trim and polarity", "Fader gain in dB" })
+            {
+                auto* field = item (*master, title);
+                expect (field != nullptr);
+                if (! field) continue;
+                const auto centre = host.getLocalPoint (field, field->getLocalBounds().getCentre());
+                dirty.clear();
+                field->grabKeyboardFocus();
+                expect (field->hasKeyboardFocus (false) && dirty.containsPoint (centre), title);
+                dirty.clear();
+                field->moveKeyboardFocusToSibling (true);
+                expect (! field->hasKeyboardFocus (true) && dirty.containsPoint (centre), title);
+            }
+            mixer.setDetailedRacks (true);
+            auto* peak = item (*master, "Clear peak");
+            auto* gain = item (*master, "Fader gain in dB");
+            expect (peak && gain);
+            if (! peak || ! gain) return;
+            const auto peakPoint = host.getLocalPoint (peak, juce::Point<int> (peak->getWidth() / 2, -5));
+            const auto gainPoint = host.getLocalPoint (gain, juce::Point<int> (gain->getWidth() / 2, -5));
+            auto now = juce::Time::currentTimeMillis();
+            const auto move = [&] (juce::Point<int> position)
+            {
+                dirty.clear();
+                peer->handleMouseEvent (juce::MouseInputSource::InputSourceType::mouse, position.toFloat(), {}, 0, 0, ++now);
+            };
+            move (peakPoint);
+            checkParts (*master, { 0x81317c, 0x81317b });
+            move (gainPoint);
+            expect (dirty.containsPoint (peakPoint) && dirty.containsPoint (gainPoint));
+            expect (! dirty.containsPoint (host.getLocalPoint (master, master->getLocalBounds().getCentre())));
+            checkParts (*master, { 0x81317a, 0x81317c });
+            move (gainPoint.translated (1, 0));
+            expect (! dirty.containsPoint (gainPoint));
+            mixer.setDetailedRacks (false);
+        }
+
+        beginTest ("The fader distinguishes press, movement, release and disabled input");
+        auto* fader = find (find, *right, [&] (juce::Component& c)
+        {
+            return c.getParentComponent() == right && dynamic_cast<juce::Slider*> (&c);
+        });
+        expect (fader != nullptr);
+        if (! fader) return;
+        expectEquals (fader->getWidth(), 32);
+        const auto event = [&] (int delta)
+        {
+            auto start = fader->getLocalBounds().toFloat().getCentre();
+            auto now = juce::Time::getCurrentTime();
+            return juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), start.translated (0, static_cast<float> (delta)),
+                juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier | juce::ModifierKeys::shiftModifier),
+                0, 0, 0, 0, 0, fader, fader, now, start, now, 1, delta != 0);
+        };
+        check (fader, 0x223344);
+        fader->mouseDown (event (0));
+        check (fader, 0x335577);
+        fader->mouseDrag (event (12));
+        check (fader, 0xaa99ee);
+        fader->mouseUp (event (12));
+        check (fader, 0x223344);
+        expectWithinAbsoluteError (player.getConsoleState().findChannel ("speaker.R")->faderDb, -0.4f, 0.001f);
+        right->setEnabled (false);
+        check (fader, 0x777777);
+        check (item (*right, "Fader gain in dB"), 0x777777);
+        right->setEnabled (true);
+
+        beginTest ("Each physical channel retains a separate Master meter at narrow overview width");
+        mixer.setSize (370, 460);
+        for (const auto layout : { OutputLayout::nineOneSix, OutputLayout::sevenOneTwo, OutputLayout::fiveOneTwo,
+                                   OutputLayout::fiveOne, OutputLayout::stereo })
+        {
+            const int outputs = getChannelCount (layout);
+            expect (player.setOutputLayout (layout).isEmpty(), player.getLastStatusMessage());
+            mixer.masterMeter().setState (layout, WorkspaceMode::studio, false, {}, {}, outputs, {});
+            mixer.refresh (layout, 48000);
+            const auto area = master->overviewMeter();
+            expect (area.getHeight() > 0 && master->getLocalBounds().contains (area), toString (layout));
+            juce::Image image (juce::Image::ARGB, master->getWidth(), master->getHeight(), true, juce::SoftwareImageType());
+            juce::Graphics graphics (image);
+            master->paint (graphics);
+            int rails = 0;
+            bool inside = false;
+            for (int x = area.getX(); x < area.getRight(); ++x)
+            {
+                const bool coloured = image.getPixelAt (x, area.getCentreY()) == juce::Colour (0xfff0aa99);
+                if (! inside && coloured) ++rails;
+                inside = coloured;
+            }
+            expectEquals (rails, outputs, toString (layout));
+        }
+        mixer.setSize (796, 600);
+
+        beginTest ("Unavailable inserts expose independent power, menu, overflow, tile and drop states");
+        StateRestoreResult saved;
+        auto& state = saved.state.emplace();
+        state.console = player.getConsoleState();
+        // Master owns an effect graph even when every restored plug-in is unavailable.
+        auto& chain = state.console.findChannel ("master")->inserts;
+        for (int i = 0; i < 12; ++i)
+            chain.setBypassed (chain.addSlot ("Test Delay", "missing-delay"), true);
+        expect (player.applyPreparedState (std::move (saved)));
+        mixer.refresh (OutputLayout::stereo, 48000);
+        auto* first = item (*master, "Insert 1");
+        expect (first != nullptr);
+        if (! first) return;
+        auto* title = item (*first, "Test Delay (bypassed)");
+        check (title, 0xaa6644);
+        check (item (*first, "Enable Test Delay"), 0x8899aa);
+        check (item (*first, "Insert options for Test Delay"), 0x8844ee);
+        check (item (*master, "Show inserts"), 0xbb00aa);
+        auto* tiles = dynamic_cast<juce::Button*> (mixer.findChildWithID ("console.insertTiles"));
+        expect (tiles != nullptr);
+        if (! tiles) return;
+        tiles->onClick();
+        check (title, 0x00aaff);
+        const auto& inserts = player.getConsoleState().findChannel ("master")->inserts;
+        const auto firstId = inserts.getSlot (0)->id;
+        const auto thirdId = inserts.getSlot (2)->id;
+        auto data = juce::JSON::parse (R"({"type":"consoleInsert","channel":"master","copy":true})");
+        data.getDynamicObject()->setProperty ("slot", firstId);
+        juce::DragAndDropTarget::SourceDetails drag (data, first, first->getBounds().getCentre());
+        master->itemDragEnter (drag);
+        check (title, 0x00ee44);
+        master->itemDragExit (drag);
+        check (title, 0x00aaff);
+        mixer.setDetailedRacks (true);
+        check (right, 0x0000bb, true);
+        check (title, 0xaa6644);
+        check (item (*left, "Send level to Plate"), 0xee9955);
+
+        beginTest ("A move previews the row that will follow the insert after removal, a copy keeps the source");
+        mixer.onError = [this] (const juce::String& message) { expect (false, message); };
+        auto* second = item (*master, "Insert 2");
+        auto* third = item (*master, "Insert 3");
+        expect (second && third);
+        if (! second || ! third) return;
+        auto* secondTitle = item (*second, "Test Delay (bypassed)");
+        auto* thirdTitle = item (*third, "Test Delay (bypassed)");
+        drag.localPosition = master->getLocalPoint (second, second->getLocalBounds().getCentre());
+        master->itemDragEnter (drag);
+        check (secondTitle, 0x00ee44);
+        check (thirdTitle, 0xaa6644);
+        data.getDynamicObject()->setProperty ("copy", false);
+        master->itemDragMove (drag);
+        check (secondTitle, 0xaa6644);
+        check (thirdTitle, 0x00ee44);
+        master->itemDropped (drag);
+        expectEquals (inserts.getSlot (1)->id, firstId);
+        expectEquals (inserts.getSlot (2)->id, thirdId);
+        check (thirdTitle, 0xaa6644);
+        master->refresh();
+        drag.localPosition = { master->getWidth() / 2, master->getHeight() - 1 };
+        master->itemDragEnter (drag);
+        check (item (*master, "Add insert"), 0x00ee44);
+        master->itemDropped (drag);
+        expectEquals (inserts.getSlot (inserts.size() - 1)->id, firstId);
+
+        beginTest ("A clipped insert destination stays marked at the visible edge of the scrolling rack");
+        master->refresh();
+        mixer.setSize (796, 380);
+        mixer.setDetailedRacks (false);
+        auto* start = item (*master, "Insert 1");
+        auto* rack = start ? start->findParentComponentOfClass<juce::Viewport>() : nullptr;
+        expect (rack != nullptr);
+        if (! rack) return;
+        auto* content = rack->getViewedComponent();
+        const auto visible = master->getLocalArea (content, rack->getViewArea());
+        const auto bottom = juce::Point<int> (visible.getCentreX(), visible.getBottom() - 1);
+        const auto top = juce::Point<int> (visible.getCentreX(), visible.getY());
+        data.getDynamicObject()->setProperty ("slot", inserts.getSlot (0)->id);
+        juce::DragAndDropTarget::SourceDetails clipped (data, start, bottom);
+        const auto hasEdge = [&] (juce::Point<int> point)
+        {
+            const auto image = master->createComponentSnapshot (master->getLocalBounds());
+            return image.getPixelAt (point.x, point.y) == juce::Colour (0xff81317d);
+        };
+        master->itemDragEnter (clipped);
+        expect (hasEdge (bottom));
+        rack->setViewPosition (0, content->getHeight());
+        expect (hasEdge (top) && ! hasEdge (bottom));
+        master->itemDragExit (clipped);
+        expect (! hasEdge (top));
+        expect (session.health() == SkinSessionHealth::healthy, session.runtimeReport().toText());
+
+        beginTest ("Foundation preserves the overload warning and the gain editor outline");
+        checkBuiltIn (foundation, "channelMixer.console");
+        beginTest ("Dim, Mono and polarity keep their selected colour under pointer and keyboard interaction");
+        const auto package = SkinBuiltInPackages::create (SkinBuiltInPackages::Package::defaultSkin, report);
+        const auto builtIn = package ? SkinCompiler::compile (*package, foundation, report) : nullptr;
+        expect (builtIn != nullptr, report.toText());
+        if (builtIn)
+        {
+            checkBuiltIn (builtIn, "channelMixer.consoleLight", "light");
+            checkBuiltIn (builtIn, "channelMixer.consoleDark", "dark");
+            beginTest ("A partial Source toolbar keeps unmapped actions readable beside its reload icon");
+            checkPartialToolbar (*builtIn, player);
+        }
+    }
+
+private:
+    void checkPartialToolbar (const CompiledSkin& builtIn, PlayerController& player)
+    {
+        auto skin = std::make_shared<CompiledSkin> (builtIn);
+        auto& icons = skin->renderers["textButton.reloadOnly"] = skin->renderers.at ("textButton.studioIconNeutral");
+        std::erase_if (icons.slotStyles, [] (const auto& item) { return item.first != "icon.reload"; });
+        skin->renderers.at ("channelMixer.consoleDark").slotStyles["view.icon"] = "textButton.reloadOnly";
+        SkinSession session (skin, false);
+        SkinRenderer renderer;
+        JuceSkinAdapter adapter ([&] (const juce::Component&, SkinRenderTarget target, const juce::String& name)
+        {
+            return JuceSkinAdapter::RuntimeBinding { skin->resolveStyle (target, name), nullptr, &session, true, &session };
+        }, renderer);
+        ConsoleMixerComponent mixer (player);
+        mixer.getProperties().set (JuceSkinAdapter::styleProperty, "channelMixer.consoleDark");
+        mixer.setLookAndFeel (&adapter);
+        const juce::ScopeGuard clearStyle { [&] { mixer.setLookAndFeel (nullptr); } };
+        mixer.setSize (1040, 630);
+        mixer.setVisible (true);
+        mixer.sourceVideo = [] { return ConsoleMixerComponent::SourceVideo { "video", "Film" }; };
+        mixer.refresh (OutputLayout::stereo, 48000);
+        auto* source = dynamic_cast<juce::Button*> (mixer.findChildWithID ("console.sourceView"));
+        auto* panel = mixer.findChildWithID ("console.source");
+        expect (source && panel);
+        if (! source || ! panel) return;
+        source->onClick();
+        auto* settings = dynamic_cast<juce::Button*> (panel->findChildWithID ("source.effectsDisclosure"));
+        auto* preview = dynamic_cast<juce::Button*> (panel->findChildWithID ("source.videoWindow"));
+        auto* reload = dynamic_cast<juce::Button*> (panel->findChildWithID ("source.reset"));
+        expect (settings && preview && reload);
+        if (! settings || ! preview || ! reload) return;
+        settings->onClick();
+        const auto paint = [] (juce::Button& button)
+        {
+            juce::Image image (juce::Image::ARGB, button.getWidth(), button.getHeight(), true, juce::SoftwareImageType());
+            juce::Graphics g (image);
+            button.paintEntireComponent (g, true);
+            return image;
+        };
+        for (auto* button : { reload, settings, preview })
+        {
+            expect (button->isVisible() && ! button->getBounds().isEmpty(), button->getTitle());
+            if (button->getBounds().isEmpty()) continue;
+            const bool icon = button == reload;
+            expect (icon ? button->getWidth() == 32 : button->getWidth() > 32, button->getTitle());
+            const auto rendered = paint (*button);
+            const auto text = button->getButtonText();
+            button->setButtonText ({});
+            const auto empty = paint (*button);
+            button->setButtonText (text);
+            bool drawn = false, drawsText = false;
+            for (int y = 0; y < rendered.getHeight(); ++y)
+                for (int x = 0; x < rendered.getWidth(); ++x)
+                {
+                    const auto pixel = rendered.getPixelAt (x, y);
+                    drawn |= ! pixel.isTransparent();
+                    drawsText |= pixel != empty.getPixelAt (x, y);
+                }
+            expect (drawn && drawsText != icon, button->getTitle());
+        }
+        expect (session.health() == SkinSessionHealth::healthy, session.runtimeReport().toText());
+    }
+
+    void checkBuiltIn (const std::shared_ptr<const CompiledSkin>& skin, const juce::String& style,
+                       const juce::String& theme = {})
+    {
+        SkinSession session (skin, false);
+        SkinRenderer renderer;
+        JuceSkinAdapter adapter ([&] (const juce::Component&, SkinRenderTarget target, const juce::String& name)
+        {
+            return JuceSkinAdapter::RuntimeBinding { skin->resolveStyle (target, name), nullptr, &session, true, &session };
+        }, renderer);
+        juce::Component owner;
+        owner.getProperties().set (JuceSkinAdapter::styleProperty, style);
+        const auto paint = [&] (const char* slot, const char* part, SkinControlState state, bool editing = false)
+        {
+            juce::Image image (juce::Image::ARGB, 46, 22, true, juce::SoftwareImageType());
+            juce::Graphics g (image);
+            SkinRenderContext ctx;
+            ctx.bounds = ctx.contentBounds = image.getBounds().toFloat();
+            ctx.state = state;
+            ctx.primaryText = editing ? juce::String() : std::string_view (part) == "polarity"
+                ? juce::String::fromUTF8 ("Ø") : juce::String (part);
+            ctx.extraLookup = [part, editing] (std::string_view path) -> std::optional<SkinExpressionValue>
+            {
+                if (path == "strip.mode") return juce::String ("overview");
+                if (path == "strip.part") return juce::String (part);
+                if (path == "strip.editing") return editing;
+                return std::nullopt;
+            };
+            expect (adapter.drawCustomSlot (g, owner, SkinRenderTarget::channelMixer, slot,
+                                           theme.isEmpty() ? SkinRenderTarget::label : SkinRenderTarget::textButton, ctx));
+            return image;
+        };
+        if (theme.isEmpty())
+        {
+            const auto normal = paint ("strip.peak", "peak", {});
+            const auto clipped = paint ("strip.peak", "peak", { .hover = true, .focused = true, .selected = true });
+            expect (clipped.getPixelAt (4, 11) != normal.getPixelAt (4, 11));
+            const auto clip = skin->tokens.find<juce::Colour> ("colors.console.ledClip");
+            expect (clip && clipped.getPixelAt (4, 11) == *clip);
+            const auto idle = paint ("strip.gain", "gain", {});
+            const auto editing = paint ("strip.gain", "gain", {}, true);
+            const auto focused = paint ("strip.gain", "gain", { .focused = true });
+            expect (editing.getPixelAt (1, 11) != idle.getPixelAt (1, 11));
+            expect (editing.getPixelAt (1, 11) == focused.getPixelAt (1, 11));
+        }
+        else
+        {
+            const auto warning = skin->tokens.find<juce::Colour> ("colors.console." + theme + ".warn");
+            for (const auto* part : { "dim", "mono", "polarity" })
+            {
+                const auto* slot = std::string_view (part) == "polarity" ? "strip.route" : "strip.action";
+                for (auto state : { SkinControlState{}, SkinControlState{ .hover = true },
+                                    SkinControlState{ .hover = true, .pressed = true },
+                                    SkinControlState{ .focused = true } })
+                {
+                    const auto off = paint (slot, part, state);
+                    state.selected = true;
+                    const auto on = paint (slot, part, state);
+                    expect (warning && on.getPixelAt (4, 5) == *warning && off.getPixelAt (4, 5) != *warning, style + "/" + part);
+                }
+            }
+        }
+        expect (session.health() == SkinSessionHealth::healthy, session.runtimeReport().toText());
+    }
+};
+static StripSkinTests stripSkinTests;
 }
 
 class ConsoleMixerTests final : public juce::UnitTest
@@ -173,6 +736,17 @@ class ConsoleMixerTests final : public juce::UnitTest
         expect (master && left && placed (main.consoleMixer) && placed (main.consoleInspector), details);
         if (!master || !left)
             return;
+        const auto clickComponent = [&] (juce::Component& target, int modifiers = juce::ModifierKeys::leftButtonModifier)
+        {
+            const auto point = target.getLocalBounds().toFloat().getCentre();
+            const auto time = juce::Time::getCurrentTime();
+            const juce::MouseEvent event (juce::Desktop::getInstance().getMainMouseSource(), point,
+                juce::ModifierKeys (modifiers), 0, 0, 0, 0, 0, &target, &target, time, point, time, 1, false);
+            main.mouseDown (event);
+            target.mouseDown (event);
+            target.mouseUp (event);
+            main.mouseUp (event);
+        };
         beginTest ("Notifications copy full details on primary click and close one at a time");
         {
             const auto prior = main.statusFeedback;
@@ -188,24 +762,14 @@ class ConsoleMixerTests final : public juce::UnitTest
                     && ! copies[0].contains (profile.getFullPathName()));
             expectEquals (audio->callbackAttachments, attachmentsBeforeReport);
             copies.clear();
-            const auto clickNotice = [&] (juce::Component& target, int modifiers)
-            {
-                const auto point = target.getLocalBounds().toFloat().getCentre();
-                const auto time = juce::Time::getCurrentTime();
-                const juce::MouseEvent event (juce::Desktop::getInstance().getMainMouseSource(), point,
-                    juce::ModifierKeys (modifiers), 0, 0, 0, 0, 0, &target, &target, time, point, time, 1, false);
-                target.mouseDown (event);
-                target.mouseUp (event);
-                main.mouseUp (event);
-            };
             main.showStatus ("Export complete");
             expect (placed (main.statusLabel) && placed (main.statusActions));
             const auto compact = main.getLocalArea (&main.statusLabel, main.statusLabel.getLocalBounds());
-            clickNotice (main.statusLabel, juce::ModifierKeys::rightButtonModifier);
+            clickComponent (main.statusLabel, juce::ModifierKeys::rightButtonModifier);
             expect (copies.isEmpty() && main.statusShowing);
-            clickNotice (main.statusLabel, juce::ModifierKeys::leftButtonModifier);
+            clickComponent (main.statusLabel, juce::ModifierKeys::leftButtonModifier);
             expect (main.statusShowing && copies.size() == 1 && copies[0] == main.statusFeedback.message());
-            clickNotice (main.statusActions, juce::ModifierKeys::leftButtonModifier);
+            clickComponent (main.statusActions, juce::ModifierKeys::leftButtonModifier);
             expect (! main.statusShowing && copies.size() == 1);
 
             main.setStatusError (StatusFeedback::ErrorSource::autoSave, "Save failed");
@@ -244,18 +808,18 @@ class ConsoleMixerTests final : public juce::UnitTest
             expect (main.getComponentAt (main.getLocalPoint (&main.statusLabel, textArea.getCentre())) == &main.statusLabel);
             expect (main.getComponentAt (main.getLocalPoint (&main.statusLabel, actionArea.getCentre())) == &main.statusActions);
             expect (! main.statusLabel.getMouseClickGrabsKeyboardFocus() && ! main.statusActions.getMouseClickGrabsKeyboardFocus());
-            clickNotice (main.statusLabel, juce::ModifierKeys::rightButtonModifier);
-            clickNotice (main.statusActions, juce::ModifierKeys::rightButtonModifier);
+            clickComponent (main.statusLabel, juce::ModifierKeys::rightButtonModifier);
+            clickComponent (main.statusActions, juce::ModifierKeys::rightButtonModifier);
            #if JUCE_MAC
             const auto controlClick = juce::ModifierKeys::leftButtonModifier | juce::ModifierKeys::ctrlModifier;
-            clickNotice (main.statusLabel, controlClick);
-            clickNotice (main.statusActions, controlClick);
+            clickComponent (main.statusLabel, controlClick);
+            clickComponent (main.statusActions, controlClick);
            #endif
             expectEquals (juce::Component::getNumCurrentlyModalComponents(), modals);
             expect (copies.size() == 1 && main.statusFeedback.message() == diagnostic);
-            clickNotice (main.statusLabel, juce::ModifierKeys::leftButtonModifier);
+            clickComponent (main.statusLabel, juce::ModifierKeys::leftButtonModifier);
             expect (copies.size() == 2 && copies[1] == diagnostic && main.statusFeedback.message() == diagnostic);
-            clickNotice (main.statusActions, juce::ModifierKeys::leftButtonModifier);
+            clickComponent (main.statusActions, juce::ModifierKeys::leftButtonModifier);
             expect (main.statusFeedback.error() && main.statusFeedback.error()->sequence == first);
             expect (main.getLocalArea (&main.statusLabel, main.statusLabel.getLocalBounds()) == compact);
             expect (main.getLocalArea (&main.statusActions, main.statusActions.getLocalBounds()).getCentreY() == compact.getCentreY());
@@ -302,7 +866,7 @@ class ConsoleMixerTests final : public juce::UnitTest
         };
         auto* input = childOf (*left, "Input trim and polarity");
         auto* menu = childOf (*left, "Channel rack actions");
-        auto* insert = childOf (*left, "Add insert");
+        auto* insert = dynamic_cast<juce::Button*> (childOf (*left, "Add insert"));
         auto* send = childOf (*left, "Add send");
         expect (input && menu && insert && send);
         if (!input || !menu || !insert || !send) return;
@@ -1362,16 +1926,71 @@ class ConsoleMixerTests final : public juce::UnitTest
                 const auto emptyFader = faderArea (*master);
                 expect (emptyMeter.getRight() <= emptyFader.getX() && emptyMeter.getY() == emptyFader.getY()
                         && emptyMeter.getHeight() == emptyFader.getHeight());
+                auto* inspectorModules = dynamic_cast<juce::Viewport*> (childOf (main.consoleInspector, "Channel strip modules"));
+                if (! inspectorModules) { expect (false, "Missing channel modules"); return; }
+                auto& panel = *inspectorModules->getViewedComponent();
+                auto* firstAction = dynamic_cast<juce::Button*> (childOf (panel, "Add the first insert"));
+                auto* addAction = dynamic_cast<juce::Button*> (childOf (panel, "Add insert"));
+                auto* inspectorPlot = childOf (panel, "Equalizer response");
+                if (! firstAction || ! addAction || ! inspectorPlot) { expect (false, "Missing insert actions or EQ"); return; }
+                const auto openPicker = [&] (juce::Button& button)
+                {
+                    const auto anchor = boundsInMain (button);
+                    const auto before = boundsInMain (main.consoleMixer);
+                    expect (hitCentre (button));
+                    button.onClick();
+                    main.finishPresentationAnimations();
+                    expect (boundsInMain (main.consoleMixer) == before && boundsInMain (button) == anchor);
+                    auto* popup = main.skinLayoutHost.effectPopover();
+                    if (! popup) { expect (false, "Missing effect picker"); return; }
+                    const auto bounds = boundsInMain (*popup);
+                    expect (main.getLocalBounds().contains (bounds) && bounds.contains (boundsInMain (main.pluginChooser)));
+                    expect (bounds.getHorizontalRange().intersects (anchor.getHorizontalRange())
+                            && ! bounds.intersects (anchor), "Picker " + bounds.toString() + " at " + anchor.toString());
+                };
+                main.setSize (1240, 800);
+                player.setAppearanceMode (AppearanceMode::dark);
+                main.updateTransportState();
+                main.finishPresentationAnimations();
+                {
+                    TestUiRoot host;
+                    host.setBounds (main.getBounds());
+                    host.addToDesktop (0);
+                    host.setVisible (true);
+                    host.addAndMakeVisible (main);
+                    openPicker (*insert);
+                    saveImage ("insert-left-picker.png");
+                    auto* occlusion = main.skinLayoutHost.occludingOverlay();
+                    expect (occlusion->isVisible() && boundsInMain (*occlusion).contains (boundsInMain (main.pluginChooser)));
+                    main.appliedSkinSession->animations().setReduceMotionEnabled (false);
+                    clickComponent (*inspectorPlot);
+                    expect (!main.effectsBrowserOpen && player.getConsoleState().findChannel ("speaker.L")->inserts.isEmpty());
+                    expect (wait ([&] { return ! occlusion->isVisible(); }), "Closing the picker must uncover native editors");
+                    host.removeChildComponent (&main);
+                }
+                main.selectConsoleStrip ("master");
+                main.finishPresentationAnimations();
+                openPicker (*firstAction);
+                saveImage ("insert-first-picker.png");
+                main.effectsBrowserCloseButton.onClick();
+                main.setSize (1040, 700);
+                main.finishPresentationAnimations();
+                const auto emptyEq = boundsInMain (*inspectorPlot);
+                const auto addPosition = boundsInMain (*addAction);
+                saveImage ("insert-empty.png");
                 for (int count = 1; count <= 3; ++count)
                 {
-                    expect (hitCentre (*masterInsert));
-                    masterInsert->onClick();
-                    main.finishPresentationAnimations();
+                    openPicker (count == 1 ? *masterInsert : *addAction);
                     expect (main.effectsBrowserOpen && placed (main.addEffectButton) && main.addEffectButton.isEnabled());
                     expect (main.browserChannel == master->id && player.getConsoleState().selectedChannelId == master->id);
-                    if (count == 1) saveImage ("insert-picker.png");
                     if (count == 1)
-                        main.addEffectButton.onClick();
+                    {
+                        saveImage ("insert-picker.png");
+                        const auto centre = main.pluginChooser.getRowPosition (0, true).getCentre();
+                        auto* result = main.pluginChooser.getComponentAt (centre);
+                        if (! result) { expect (false, "Missing plug-in result"); return; }
+                        clickComponent (*result);
+                    }
                     else
                         expect (main.pluginFilters.search.keyPressed (juce::KeyPress (juce::KeyPress::returnKey,
                             count == 2 ? juce::ModifierKeys::shiftModifier : 0, 0)));
@@ -1384,6 +2003,12 @@ class ConsoleMixerTests final : public juce::UnitTest
                         main.finishPresentationAnimations();
                     }
                     expect (!main.effectsBrowserOpen && masterChannel()->inserts.size() == count, player.getLastStatusMessage());
+                    if (count == 1)
+                    {
+                        expect (! placed (*firstAction) && boundsInMain (*addAction) == addPosition);
+                        expect (boundsInMain (*inspectorPlot) == emptyEq, "Opening the first editor must keep the EQ in place");
+                        saveImage ("insert-loaded.png");
+                    }
                     auto* row = childOf (*master, "Insert " + juce::String (count));
                     expect (!placed (*rack) && row && hitCentre (*row));
                     if (!row || masterChannel()->inserts.size() != count) return;
@@ -1393,8 +2018,7 @@ class ConsoleMixerTests final : public juce::UnitTest
                     expect (name && power && hitCentre (*name) && hitCentre (*power));
                     expect (boundsInMain (meter) == emptyMeter && faderArea (*master) == emptyFader,
                             "Three insert slots fit before the Master fader needs to move");
-                    auto* modules = dynamic_cast<juce::Viewport*> (childOf (main.consoleInspector, "Channel strip modules"));
-                    auto* slotList = modules ? dynamic_cast<juce::Viewport*> (childOf (*modules->getViewedComponent(), "Channel inserts")) : nullptr;
+                    auto* slotList = dynamic_cast<juce::Viewport*> (childOf (panel, "Channel inserts"));
                     expect (slotList && placed (*slotList));
                     if (!slotList || !name || !power) return;
                     int visibleRows = 0;
@@ -1438,6 +2062,9 @@ class ConsoleMixerTests final : public juce::UnitTest
                     if (count == 1) saveImage ("master-first.png");
                 }
                 expect (player.getConsoleState().findChannel ("speaker.L")->inserts.isEmpty());
+                player.setAppearanceMode (AppearanceMode::light);
+                main.updateTransportState();
+                main.finishPresentationAnimations();
                 saveImage ("master-compact.png");
                 auto* names = dynamic_cast<juce::Button*> (main.consoleMixer.findChildWithID ("console.insertNames"));
                 auto* tiles = dynamic_cast<juce::Button*> (main.consoleMixer.findChildWithID ("console.insertTiles"));

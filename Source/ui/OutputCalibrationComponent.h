@@ -3,6 +3,7 @@
 #include "audio/OutputCalibration.h"
 #include "ConsoleKnob.h"
 #include "InteractiveEqDisplay.h"
+#include "SkinScrollViewport.h"
 #include "skin/SkinRowLayout.h"
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -48,34 +49,9 @@ private:
     void refreshTest();
     void showError (juce::String);
     void escapeEditing();
-    void reveal (juce::Component&);
     [[nodiscard]] juce::AudioChannelSet::ChannelType selectedChannel() const;
 
-    class Editor final : public juce::TextEditor
-    {
-    public:
-        explicit Editor (OutputCalibrationComponent& ownerToUse) : owner (ownerToUse) {}
-        void focusGained (FocusChangeType cause) override;
-    private:
-        OutputCalibrationComponent& owner;
-    };
-    class Selector final : public juce::ComboBox
-    {
-    public:
-        explicit Selector (OutputCalibrationComponent& ownerToUse) : owner (ownerToUse) {}
-        void focusGained (FocusChangeType cause) override;
-    private:
-        OutputCalibrationComponent& owner;
-    };
-    class Button final : public juce::TextButton
-    {
-    public:
-        explicit Button (OutputCalibrationComponent& ownerToUse) : owner (ownerToUse) {}
-        void focusGained (FocusChangeType cause) override;
-    private:
-        OutputCalibrationComponent& owner;
-    };
-    juce::Viewport viewport;
+    SkinScrollViewport viewport { "Calibration" };
     juce::Component content;
     InteractiveEqDisplay eqResponse;
     ConsoleKnob trimDial { "Acoustic trim", -24, 12, 0, ConsoleKnob::Scale::bipolar, "dB", 1, false };
@@ -83,10 +59,9 @@ private:
     ConsoleKnob freqDial { "Band frequency", 20, 20000, 1000, ConsoleKnob::Scale::logarithmic, "Hz", 1, false };
     ConsoleKnob gainDial { "Band gain", -18, 18, 0, ConsoleKnob::Scale::bipolar, "dB", 2, false };
     ConsoleKnob qDial { "Band Q", 0.1, 10, 0.707, ConsoleKnob::Scale::logarithmic, {}, 3, false };
-    Selector channel { *this }, eqBand { *this }, signalKind { *this };
-    Editor trim { *this }, delay { *this }, level { *this }, frequency { *this };
-    Editor eqFrequency { *this }, eqGain { *this }, eqQ { *this };
-    Button polarity { *this }, eqBypass { *this }, eqType { *this }, eqBandBypass { *this }, startStop { *this };
+    juce::ComboBox channel, eqBand, signalKind;
+    juce::TextEditor trim, delay, level, frequency, eqFrequency, eqGain, eqQ;
+    juce::TextButton polarity, eqBypass, eqType, eqBandBypass, startStop;
     juce::Label channelLabel, trimLabel, delayLabel, signalLabel, levelLabel, frequencyLabel, status;
     juce::Label eqBandLabel, eqFrequencyLabel, eqGainLabel, eqQLabel;
     int selectedEqBand = 2;

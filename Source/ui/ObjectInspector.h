@@ -16,7 +16,7 @@ public:
     [[nodiscard]] std::optional<uint64_t> highlightedObject() const { return hovered; }
     void revealSelection (bool focus = false);
     void sync (const ObjectAudio::Scene&, std::optional<uint64_t> selected, const ObjectAudio::ObjectMix&, bool editable);
-    [[nodiscard]] int minimumHeight() const { return 348; }
+    [[nodiscard]] int minimumHeight() const;
     void resized() override;
     void paint (juce::Graphics&) override;
 

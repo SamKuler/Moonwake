@@ -73,6 +73,7 @@ public:
     void resized() override
     {
         auto area = getLocalBounds().reduced (6, 4).removeFromRight (controlsWidth);
+        area = area.withSizeKeepingCentre (area.getWidth(), std::min (38, area.getHeight()));
         mute.setBounds (area.removeFromLeft (28));
         area.removeFromLeft (4);
         solo.setBounds (area.removeFromLeft (28));
@@ -123,7 +124,7 @@ ObjectInspector::ObjectInspector (const SpatialRoom::Style& roomStyle) : style (
         key.setTooltip (tip);
     };
     add (list, "list");
-    list.setRowHeight (38);
+    list.setRowHeight (style.panel.objectRowHeight);
     list.setMultipleSelectionEnabled (false);
     list.setWantsKeyboardFocus (true);
     list.addMouseListener (this, true);
@@ -172,6 +173,11 @@ void ObjectInspector::applySkin (JuceSkinAdapter& skin)
 {
     constexpr auto surface = SkinRenderTarget::surface;
     skin.configureListBox (list);
+    if (list.getRowHeight() != style.panel.objectRowHeight)
+    {
+        list.setRowHeight (style.panel.objectRowHeight);
+        if (current >= 0) list.scrollToEnsureRowIsOnscreen (current);
+    }
     for (auto* button : { &follow, &fixed })
         skin.applySlotStyle (*button, *this, surface, "inspector.button");
     if (auto* mixer = findParentComponentOfClass<ConsoleMixerComponent>())
@@ -385,7 +391,10 @@ void ObjectInspector::paintListBoxItem (int row, juce::Graphics& g, int width, i
     const auto colour = SpatialRoom::objectColour (style, item.state.id);
     auto area = juce::Rectangle<int> (0, 0, width, height).reduced (2, 1);
     const bool over = item.state.id == hovered;
-    if (selected || over)
+    const auto* mixer = findParentComponentOfClass<ConsoleMixerComponent>();
+    const bool drawn = mixer && SpatialRoom::drawRegion (g, *mixer, "spatial.objectRow", area, selected,
+                                                         isEnabled(), over, juce::String (item.state.id));
+    if (! drawn && (selected || over))
     {
         g.setColour (over ? colour.withMultipliedAlpha (selected ? .20f : .12f)
                           : style.ink.withMultipliedAlpha (.10f));
@@ -393,11 +402,11 @@ void ObjectInspector::paintListBoxItem (int row, juce::Graphics& g, int width, i
     }
     area.reduce (7, 0);
     if (showMix) area.removeFromRight (RowControls::controlsWidth + 8);
-    auto label = showMix ? area.removeFromTop (23) : area;
+    auto label = showMix ? area.removeFromTop (area.getHeight() - 13) : area;
     const auto dot = label.removeFromLeft (10).toFloat().withSizeKeepingCentre (7, 7);
     g.setColour (colour);
-    if (item.state.muted) g.drawEllipse (dot, 1.3f);
-    else g.fillEllipse (dot);
+    if (item.state.muted) style.outlineMarker (g, dot, 1.3f);
+    else style.fillMarker (g, dot);
     label.removeFromLeft (6);
     g.setColour (selected || over ? style.ink : style.muted);
     if (item.state.position)
@@ -408,21 +417,28 @@ void ObjectInspector::paintListBoxItem (int row, juce::Graphics& g, int width, i
     g.setFont (selected ? style.heading : style.font);
     g.drawText (item.label(), label, juce::Justification::centredLeft);
     if (! showMix || item.peak < 0) return;
-    const auto rail = area.withTrimmedTop (2).withHeight (3).toFloat();
-    g.setColour (style.ink.withMultipliedAlpha (.12f));
+    const auto rail = area.withTrimmedTop (2).toFloat().withHeight (style.frame.meterThickness * .75f);
+    g.setColour (style.frame.meterTrack.value_or (style.ink.withMultipliedAlpha (.12f)));
     g.fillRoundedRectangle (rail, 1.5f);
     const auto fill = juce::jlimit (0.f, 1.f, 1.f + juce::Decibels::gainToDecibels (item.peak, -60.f) / 60.f);
     g.setColour (item.peak > 1.f ? style.clip : colour);
     g.fillRoundedRectangle (rail.withWidth (rail.getWidth() * fill), 1.5f);
 }
 
+int ObjectInspector::minimumHeight() const
+{
+    return style.panel.pitch() + 2 * style.panel.objectRowHeight + 240;
+}
+
 void ObjectInspector::resized()
 {
-    const int gap = juce::jlimit (4, 10, (getHeight() - 260) / 24);
+    if (getLocalBounds().isEmpty()) return;
+    const auto& panel = style.panel;
+    const int gap = juce::jlimit (panel.gap, 10, (getHeight() - 260) / 24);
     const int key = juce::jlimit (26, 30, getHeight() / 14);
-    auto area = SpatialRoom::InspectorLayout::content (getLocalBounds());
-    heading = SpatialRoom::InspectorLayout::row (area);
-    const int rows = juce::jmax (2, (getHeight() - 204) / list.getRowHeight());
+    auto area = panel.content (getLocalBounds());
+    heading = panel.row (area);
+    const int rows = juce::jmax (2, (getHeight() - 172 - panel.pitch()) / list.getRowHeight());
     list.setBounds (area.removeFromTop (rows * list.getRowHeight()));
     area.removeFromTop (gap * 2);
     position = area.removeFromTop (key);
@@ -463,7 +479,7 @@ void ObjectInspector::paint (juce::Graphics& g)
     }
     else if (! items.empty())
         g.drawText ("Read-only", heading, juce::Justification::centredRight);
-    g.setColour (style.well.withMultipliedAlpha (.65f));
+    g.setColour (style.frame.objectList.value_or (style.well.withMultipliedAlpha (.65f)));
     g.fillRoundedRectangle (list.getBounds().toFloat(), 5.f);
     if (current < 0 || ! hasPosition)
     {
@@ -493,7 +509,7 @@ void ObjectInspector::paint (juce::Graphics& g)
         coordinate (z, source.z);
         return;
     }
-    g.setColour (style.ink.withMultipliedAlpha (.10f));
+    g.setColour (style.frame.divider.value_or (style.ink.withMultipliedAlpha (.10f)));
     g.fillRect (heading.getX(), (list.getBottom() + position.getY()) / 2, getWidth() - 2 * heading.getX(), 1);
     g.setColour (style.ink);
     g.setFont (style.heading);

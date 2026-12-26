@@ -23,7 +23,6 @@ using Spatial::Mode;
 using Spatial::Motion;
 using Spatial::Renderer;
 using Spatial::TrackingState;
-namespace PanelLayout = SpatialRoom::InspectorLayout;
 
 namespace
 {
@@ -49,10 +48,10 @@ void splitRow (juce::Rectangle<int> row, std::initializer_list<juce::Component*>
 
 constexpr int levelHeaderHeight = 26;
 constexpr int levelButtonWidth = 112;
-constexpr int pannerKey = 25, pannerGap = 4, compactKnob = 40;
-int sectionGap (int height)
+constexpr int pannerKey = 25, compactKnob = 40;
+int sectionGap (int height, int minimum)
 {
-    return juce::jlimit (pannerGap, 8, (height - 350) / 20);
+    return juce::jlimit (minimum, 8, (height - 350) / 20);
 }
 }
 
@@ -959,6 +958,7 @@ void SpatialControls::applySkin (JuceSkinAdapter& skin)
 
     constexpr auto surface = SkinRenderTarget::surface;
     pathName.setTextToShowWhenEmpty ("Path name", style.muted);
+    skin.applySlotStyle (pathName, *this, surface, "inspector.field");
     skin.configureTextEditor (pathName);
     for (auto* knob : { &angle, &azimuth, &elevation, &distance, &offsetX, &offsetY, &offsetZ, &width, &rotation, &room, &period, &yaw, &pitch,
                         &upmixAmount, &upmixAmbience, &upmixCenter, &upmixSurround, &upmixHeight })
@@ -977,32 +977,34 @@ int SpatialControls::masterExpansionHeight() const
 
 int SpatialControls::minimumHeight() const
 {
+    const auto& panel = style.panel;
+    const int row = panel.pitch();
     if (monitoring)
     {
-        if (showingPorts()) return 222 + getChannelCount (mixLayout) * 24;
-        constexpr int row = PanelLayout::rowHeight + PanelLayout::gap;
-        constexpr int headerAndFooter = 2 * PanelLayout::vertical + 18 + 2 * row + 32 + PanelLayout::gap;
-        constexpr int listener = 2 * row + 72;
+        const int headerAndFooter = 2 * panel.vertical + 18 + 2 * row + 32 + panel.gap;
+        if (showingPorts()) return headerAndFooter + row + 56 + getChannelCount (mixLayout) * 24;
+        const int listener = 2 * row + 72;
         const int renderer = (automatic.isVisible() ? 1 : 0) + (source.isVisible() ? 1 : 0);
-        const int placement = angle.isVisible() ? 20 + 80 + 2 * PanelLayout::gap : row;
-        return headerAndFooter + listener + placement + renderer * (22 + PanelLayout::gap + row)
-            + (isPostMonitor (monitor) ? 26 + PanelLayout::gap : 0);
+        const int placement = angle.isVisible() ? 20 + 80 + 2 * panel.gap : row;
+        return headerAndFooter + listener + placement + renderer * (22 + panel.gap + row)
+            + (isPostMonitor (monitor) ? 26 + panel.gap : 0);
     }
     if (panning())
     {
-        constexpr int action = pannerKey + pannerGap, dial = compactKnob + pannerGap;
-        constexpr int scene = 2 * PanelLayout::vertical + 3 * (PanelLayout::rowHeight + PanelLayout::gap);
-        constexpr int movement = 2 * pannerGap + 34 + 2 * action + pannerGap;
-        return scene + movement + 3 * dial + 22 + 18 + pannerGap;
+        const int action = pannerKey + panel.gap, dial = compactKnob + panel.gap;
+        const int scene = 2 * panel.vertical + 3 * row;
+        const int movement = 2 * panel.gap + 34 + 2 * action + panel.gap;
+        return scene + movement + 3 * dial + 22 + 18 + panel.gap;
     }
-    if (upmix.getToggleState()) return 276 + masterExpansionHeight();
-    return showsInputLevels() ? 414 : 300;
+    if (upmix.getToggleState()) return 2 * row + 212 + masterExpansionHeight();
+    return 2 * row + (showsInputLevels() ? 350 : 236);
 }
 
 void SpatialControls::layoutMonitor()
 {
-    auto area = PanelLayout::content (getLocalBounds());
-    const auto row = [&area] (int height = PanelLayout::rowHeight) { return PanelLayout::row (area, height); };
+    const auto& panel = style.panel;
+    auto area = panel.content (getLocalBounds());
+    const auto row = [&] (int height = 0) { return panel.row (area, height); };
     const int third = area.getWidth() / 3;
     speakerGroup = row();
     headphoneGroup = row();
@@ -1045,11 +1047,11 @@ void SpatialControls::layoutMonitor()
     }
     // The listener stays at the foot of the panel across engines and input layouts.
     const int dialHeight = juce::jlimit (72, 106, 72 + (getHeight() - 420) / 3);
-    const int listenerHeight = dialHeight + 2 * (PanelLayout::rowHeight + PanelLayout::gap);
+    const int listenerHeight = dialHeight + 2 * panel.pitch();
     if (angle.isVisible())
     {
         sourceHeader = row (20);
-        guide = row (juce::jlimit (80, 100, area.getHeight() - listenerHeight - 4));
+        guide = row (juce::jlimit (80, 100, area.getHeight() - listenerHeight - panel.gap));
         angle.setBounds (guide.removeFromLeft (third));
         auto sides = guide.withTrimmedLeft (10);
         placementRow = sides.removeFromTop (20);
@@ -1081,11 +1083,12 @@ void SpatialControls::resized()
 {
     if (getLocalBounds().isEmpty()) return;
     if (monitoring) return layoutMonitor();
-    const int gap = sectionGap (getHeight());
+    const auto& panel = style.panel;
+    const int gap = sectionGap (getHeight(), panel.gap);
     const int key = juce::jlimit (pannerKey, 28, getHeight() / 18);
-    auto area = PanelLayout::content (getLocalBounds());
+    auto area = panel.content (getLocalBounds());
     const int third = area.getWidth() / 3;
-    header = PanelLayout::row (area);
+    header = panel.row (area);
     footer = area.removeFromBottom (18);
     area.removeFromBottom (gap);
 
@@ -1106,7 +1109,7 @@ void SpatialControls::resized()
         }
     };
     splitRow (header.withTrimmedLeft (third), { &direct, &upmix });
-    positionMode = PanelLayout::row (area);
+    positionMode = panel.row (area);
     auto modes = positionMode.withTrimmedLeft (third);
     if (spatial.isVisible() && fieldButton.isVisible())
         splitRow (modes, { &fixed, &spatial, &fieldButton });
@@ -1155,13 +1158,13 @@ void SpatialControls::resized()
         return;
     }
 
-    shapeRow = PanelLayout::row (area);
+    shapeRow = panel.row (area);
     reset.setBounds (shapeRow.removeFromRight (ConsoleActions::width (reset, 72)));
     shapeRow.removeFromRight (gap);
     auto shape = shapeRow.withTrimmedLeft (third);
     if (fieldTarget.isVisible()) fieldTarget.setBounds (shape);
     else if (point.isVisible()) splitRow (shape, { &point, &pair });
-    area.removeFromTop (2 * gap - PanelLayout::gap);
+    area.removeFromTop (2 * gap - panel.gap);
     motionHeader = area.removeFromTop (34);
     period.setBounds (motionHeader.withWidth (motionHeader.getWidth() / 2).withRightX (area.getRight()));
     area.removeFromTop (gap);
@@ -1292,8 +1295,8 @@ void SpatialControls::drawSpeakerLevels (juce::Graphics& g, juce::Rectangle<int>
         g.setColour (db > 0 ? style.clip : style.ink);
         g.drawText (db <= -60 ? juce::String::fromUTF8 ("−∞") : juce::String (db, 1),
                     row.removeFromRight (split ? 38 : 46), juce::Justification::centredRight);
-        const auto bar = row.withSizeKeepingCentre (row.getWidth(), 4).toFloat();
-        g.setColour (style.ink.withAlpha (.12f));
+        const auto bar = row.toFloat().withSizeKeepingCentre (static_cast<float> (row.getWidth()), style.frame.meterThickness);
+        g.setColour (style.frame.meterTrack.value_or (style.ink.withAlpha (.12f)));
         g.fillRoundedRectangle (bar, 2);
         g.setColour (db > 0 ? style.clip : colour);
         g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * std::clamp ((db + 60) / 60, 0.f, 1.f)), 2);
@@ -1302,7 +1305,8 @@ void SpatialControls::drawSpeakerLevels (juce::Graphics& g, juce::Rectangle<int>
 
 void SpatialControls::paint (juce::Graphics& g)
 {
-    const auto line = style.ink.withMultipliedAlpha (.10f);
+    SpatialRoom::drawRegion (g, mixer, "spatial.controls", getLocalBounds(), monitoring, isEnabled());
+    const auto line = style.frame.divider.value_or (style.ink.withMultipliedAlpha (.10f));
     const auto label = [&] (const juce::String& text, juce::Rectangle<int> bounds, const juce::Font& face,
                             juce::Colour colour, juce::Justification align = juce::Justification::centredLeft)
     {
@@ -1313,7 +1317,7 @@ void SpatialControls::paint (juce::Graphics& g)
     const auto rule = [&] (juce::Rectangle<int> above)
     {
         g.setColour (line);
-        const int gap = monitoring ? 4 : sectionGap (getHeight());
+        const int gap = monitoring ? style.panel.gap : sectionGap (getHeight(), style.panel.gap);
         const auto& span = monitoring ? speakerGroup : header;
         g.fillRect (span.getX(), above.getY() - gap, span.getWidth(), 1);
     };

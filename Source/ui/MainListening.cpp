@@ -29,17 +29,33 @@ constexpr std::array accentPresets {
     AccentPreset { "Rose", 0xffb75b7a }, AccentPreset { "Amber", 0xffa56c2d }
 };
 
+juce::String accentPickerStyle (const juce::TextButton& button, const SkinSession& session,
+                               juce::Rectangle<float> bounds, WorkspaceMode workspace, SkinLayoutState state)
+{
+    if (button.isVisible()) return button.getProperties().getWithDefault (JuceSkinAdapter::styleProperty, "default").toString();
+    // Choosing Custom from a preset opens the picker before its button is mounted.
+    const auto& layouts = session.compiledSkin()->layouts;
+    if (const auto found = layouts.find (SkinLayoutEntry::settings); found != layouts.end())
+    {
+        state.settingsSection = SettingsSection::appearance;
+        state.customAccent = true;
+        const auto selected = found->second.select (bounds, 1.0f, workspace, state);
+        if (const auto* node = selected.root.visibleComponent ("settings.appearance.accentCustom", state))
+            return node->common.style;
+    }
+    return "default";
+}
+
 class ThemeColourPicker final : public juce::Component, private juce::ChangeListener
 {
 public:
-    ThemeColourPicker (juce::Colour initial, juce::Colour background, JuceSkinAdapter& adapter,
+    ThemeColourPicker (juce::Colour initial, juce::Colour background, JuceSkinAdapter& adapter, const juce::String& style,
                        std::function<void (juce::Colour)> onChange, std::function<void()> invalid)
-        : selector (juce::ColourSelector::showColourAtTop | juce::ColourSelector::showColourspace),
-          changed (std::move (onChange)), invalidHex (std::move (invalid)), backdrop (background)
+        : skin (adapter), selector (juce::ColourSelector::showColourspace),
+          changed (std::move (onChange)), invalidHex (std::move (invalid))
     {
         selector.setName ("Theme color picker");
-        selector.setColour (juce::ColourSelector::backgroundColourId, background);
-        selector.setColour (juce::ColourSelector::labelTextColourId, background.contrasting());
+        selector.setColour (juce::ColourSelector::backgroundColourId, juce::Colours::transparentBlack);
         selector.setCurrentColour (initial, juce::dontSendNotification);
         selector.addChangeListener (this);
         addAndMakeVisible (selector);
@@ -52,22 +68,62 @@ public:
         hex.onTextChange = [this] { applyHex (false); };
         hex.onReturnKey = [this] { applyHex (true); };
         hex.onFocusLost = [this] { applyHex (true); };
-        setSize (320, 340);
+        applySkin (background, style);
     }
     ~ThemeColourPicker() override
     {
         selector.removeChangeListener (this);
         hex.setLookAndFeel (nullptr);
     }
+    void applySkin (juce::Colour background, const juce::String& style)
+    {
+        getProperties().set (JuceSkinAdapter::styleProperty, style);
+        backdrop = skin.colourTokenFor (*this, SkinRenderTarget::textButton, "colors.accentPicker.background", background);
+        swatchBorder = skin.colourTokenFor (*this, SkinRenderTarget::textButton, "colors.accentPicker.swatchBorder",
+                                             juce::Colours::transparentBlack);
+        skin.applySlotStyle (hex, *this, SkinRenderTarget::textButton, "picker.input");
+        const auto width = metric ("width", 320, 240, 720);
+        const auto height = metric ("height", 340, 280, 800);
+        if (width != getWidth() || height != getHeight()) setSize (width, height);
+        else resized();
+        repaint();
+    }
     void resized() override
     {
-        auto area = getLocalBounds().reduced (16);
-        hex.setBounds (area.removeFromBottom (32));
-        area.removeFromBottom (12);
+        auto area = getLocalBounds().reduced (metric ("padding", 16, 0, 32));
+        hex.setBounds (area.removeFromBottom (metric ("inputHeight", 32, 28, 56)));
+        skin.configureTextEditor (hex);
+        area.removeFromBottom (metric ("gap", 12, 0, 24));
+        area.removeFromTop (4);
+        swatch = area.removeFromTop (metric ("swatchHeight", 30, 22, 56)).reduced (4, 0);
         selector.setBounds (area);
     }
-    void paint (juce::Graphics& g) override { g.fillAll (backdrop); }
+    void paint (juce::Graphics& g) override
+    {
+        g.fillAll (backdrop);
+        if (skin.hasSlotStyle (*this, SkinRenderTarget::textButton, "picker.surface"))
+        {
+            SkinRenderContext context;
+            context.bounds = context.contentBounds = getLocalBounds().toFloat();
+            skin.drawCustomSlot (g, *this, SkinRenderTarget::textButton, "picker.surface",
+                                 SkinRenderTarget::surface, std::move (context));
+        }
+        const auto current = selector.getCurrentColour();
+        g.setColour (current);
+        g.fillRect (swatch);
+        g.setColour (swatchBorder);
+        g.drawRect (swatch, metric ("swatchBorderWidth", 1, 0, 6));
+        g.setColour (SkinSession::readableTextColour (skin.colourTokenFor (*this, SkinRenderTarget::textButton,
+            "colors.accentPicker.swatchText", current.contrasting()), current));
+        g.setFont (juce::FontOptions (static_cast<float> (metric ("swatchTextSize", 14, 10, 20)), juce::Font::bold));
+        g.drawText (current.toDisplayString (false), swatch, juce::Justification::centred);
+    }
 private:
+    int metric (const char* name, float fallback, float low, float high) const
+    {
+        return juce::roundToInt (juce::jlimit (low, high, skin.metricTokenFor (
+            *this, SkinRenderTarget::textButton, "metrics.accentPicker." + juce::String (name), fallback)));
+    }
     void applyHex (bool reportInvalid)
     {
         auto text = hex.getText().trim();
@@ -87,13 +143,16 @@ private:
     void changeListenerCallback (juce::ChangeBroadcaster*) override
     {
         updateHex();
+        repaint (swatch);
         if (changed) changed (selector.getCurrentColour());
     }
+    JuceSkinAdapter& skin;
     juce::ColourSelector selector;
     juce::TextEditor hex;
     std::function<void (juce::Colour)> changed;
     std::function<void()> invalidHex;
-    juce::Colour backdrop;
+    juce::Colour backdrop, swatchBorder;
+    juce::Rectangle<int> swatch;
 };
 
 class ThemeColourWindow final : public juce::DocumentWindow
@@ -104,7 +163,7 @@ public:
     {
         setUsingNativeTitleBar (true);
         setContentOwned (content.release(), true);
-        centreWithSize (320, 340);
+        centreWithSize (getWidth(), getHeight());
         setVisible (true);
         toFront (true);
     }
@@ -128,6 +187,7 @@ void MainComponent::showThemeColourPicker()
     themeColourWindow.reset();
     const juce::Component::SafePointer<MainComponent> safe (this);
     auto picker = std::make_unique<ThemeColourPicker> (controller.getThemeAccentColour(), windowBackgroundColour(), skinAdapter,
+        accentPickerStyle (themeAccentCustomButton, *appliedSkinSession, getLocalBounds().toFloat(), workspaceMode, activeLayoutState),
         [safe] (juce::Colour colour) { if (safe != nullptr) safe->setThemeAccentColour (colour); },
         [safe] { if (safe != nullptr) safe->showStatus ("Enter a six-digit color such as #60646A.", true); });
     themeColourWindow = std::make_unique<ThemeColourWindow> (std::move (picker), windowBackgroundColour());
@@ -188,6 +248,14 @@ void MainComponent::initialiseListeningControls()
     lyricsService = std::make_unique<LyricsService> (ProductPaths::applicationDataRoot().getChildFile ("Lyrics"));
     lyricsView.setAnnotationsVisible (lyricsService->isTranslationVisible(), lyricsService->isRomanizationVisible());
     lyricsView.setAppearance (lyricsService->getAppearance());
+    lyricsAppearancePanel.playbackDefaults = [this]
+    {
+        return appliedSkinSession
+            ? LyricsAppearancePanel::playerDefaults (lyricsView, skinManager, getLocalBounds().toFloat(),
+                                                      workspaceMode, layoutState(), controller.supportsSystemPlayback(),
+                                                      lyricsPlaybackPosition (lyricsOffsetSeconds).seconds)
+            : std::nullopt;
+    };
     lyricsAppearancePanel.setAppearance (lyricsService->getAppearance());
     lyricsAppearancePanel.setAnnotationsVisible (lyricsService->isTranslationVisible(), lyricsService->isRomanizationVisible());
     lyricsAppearancePanel.onTranslationChanged = [this] (bool enabled)
@@ -305,7 +373,10 @@ void MainComponent::initialiseListeningControls()
     miniExpandButton.setTooltip ("Expand or collapse mini player artwork");
     miniOptionsButton.setTooltip ("Artwork, lyrics, appearance and window options");
     miniOptionsButton.onClick = [this] { showMiniOptions(); };
-    effectsBrowserOpenButton.onClick = [this] { openConsoleBrowser (controller.getConsoleState().selectedChannelId, 0); };
+    effectsBrowserOpenButton.onClick = [this]
+    {
+        openConsoleBrowser (controller.getConsoleState().selectedChannelId, 0, effectsBrowserOpenButton);
+    };
     effectsBrowserCloseButton.onClick = [this] { setEffectsBrowserOpen (false); };
     nowPlayingFavourite.onClick = [this]
     {
@@ -608,8 +679,8 @@ void MainComponent::setEffectsBrowserOpen (bool open)
     if (open) pluginFilters.search.focusQuery();
     else
     {
-        if (effectsBrowserOpenButton.isShowing()) effectsBrowserOpenButton.grabKeyboardFocus();
-        else effectRackViewport.focusAddButton();
+        if (browserAnchor && browserAnchor->isShowing()) browserAnchor->grabKeyboardFocus();
+        browserAnchor = nullptr;
     }
 }
 
@@ -635,6 +706,10 @@ void MainComponent::mouseDown (const juce::MouseEvent& event)
 {
     // Embedded controls can open the queue synchronously during the same mouse-up.
     dismissQueueOnRelease = queueOpen && ! isQueueTarget (event.originalComponent);
+    if (effectsBrowserOpen && event.originalComponent != browserAnchor.getComponent())
+        if (auto* popup = skinLayoutHost.effectPopover(); popup && popup != event.originalComponent
+            && ! popup->isParentOf (event.originalComponent))
+            setEffectsBrowserOpen (false);
     revealPlayerControls();
 }
 
@@ -689,6 +764,10 @@ void MainComponent::updateLyricsControls()
     themeAccentBox.setSelectedId (presetId, juce::dontSendNotification);
     themeAccentBox.setEnabled (ready);
     themeAccentCustomButton.setEnabled (ready);
+    if (themeColourWindow && themeColourWindow->isVisible() && appliedSkinSession)
+        if (auto* picker = dynamic_cast<ThemeColourPicker*> (themeColourWindow->getContentComponent()))
+            picker->applySkin (windowBackgroundColour(), accentPickerStyle (
+                themeAccentCustomButton, *appliedSkinSession, getLocalBounds().toFloat(), workspaceMode, activeLayoutState));
     if (const auto session = skinManager.activeSession()) session->setAccentColour (accent);
     if (appliedSkinSession != nullptr) appliedSkinSession->setAccentColour (accent);
     if (onAppearanceChanged) onAppearanceChanged (controller.isDarkAppearance());
@@ -1070,14 +1149,6 @@ public:
     {
         auto& look = anchor.getLookAndFeel();
         look.getIdealPopupMenuItemSize (label + "       1.0000x", false, 0, idealWidth, idealHeight);
-        ink = look.findColour (juce::PopupMenu::textColourId);
-        if (auto* adapter = dynamic_cast<JuceSkinAdapter*> (&look))
-        {
-            SkinRenderContext context;
-            context.menuPart = "item";
-            if (const auto style = adapter->textStyleFor (*this, SkinRenderTarget::popupMenu, context))
-                ink = style->colour;
-        }
         setRate (ratio);
     }
 
@@ -1093,20 +1164,16 @@ public:
     void paint (juce::Graphics& g) override
     {
         auto& look = getLookAndFeel();
-        const auto border = look.getPopupMenuBorderSize();
-        look.drawPopupMenuItem (g, getLocalBounds().expanded (border, 0), false, true,
-                                isItemHighlighted(), checked, false, label, {}, nullptr, nullptr);
-        const auto font = look.getPopupMenuFont();
-        g.setFont (font);
-        g.setColour (ink.withMultipliedAlpha (checked ? 1.f : 0.72f));
-        g.drawText (rate, getLocalBounds().reduced (juce::roundToInt (font.getHeight()), 0),
-                    juce::Justification::centredRight);
+        if (auto* adapter = dynamic_cast<JuceSkinAdapter*> (&look))
+            adapter->drawPopupMenuValue (g, *this, checked, label, rate);
+        else
+            look.drawPopupMenuItem (g, getLocalBounds().expanded (look.getPopupMenuBorderSize(), 0),
+                                    false, isEnabled(), isItemHighlighted(), checked, false, label, rate, nullptr, nullptr);
     }
 
 private:
     juce::String label, rate;
     bool checked;
-    juce::Colour ink;
     int idealWidth = 0, idealHeight = 0;
 };
 
@@ -1121,8 +1188,12 @@ public:
         addAndMakeVisible (knob);
         knob.applySkin (anchor, SkinRenderTarget::textButton, {}, {}, {});
         if (auto* adapter = dynamic_cast<JuceSkinAdapter*> (&anchor.getLookAndFeel()))
+        {
+            dialWidth = juce::roundToInt (juce::jlimit (32.0f, 96.0f, adapter->metricTokenFor (
+                *this, SkinRenderTarget::popupMenu, "metrics.menu.speedDialWidth", 54.0f)));
             knob.setAccent (adapter->colourTokenFor (anchor, SkinRenderTarget::textButton,
                 "colors.console.ledNominal", anchor.findColour (juce::Slider::rotarySliderFillColourId)));
+        }
         knob.setValue (percent);
         knob.onChange = [this, change = std::move (publish)] (double value)
         {
@@ -1138,12 +1209,17 @@ public:
     void resized() override { knob.setBounds (getLocalBounds().removeFromRight (dialWidth).reduced (2)); }
     void paint (juce::Graphics& g) override
     {
-        getLookAndFeel().drawPopupMenuItem (g, getLocalBounds().expanded (getLookAndFeel().getPopupMenuBorderSize(), 0)
-            .withTrimmedRight (dialWidth), false, true,
-            false, false, false, title + "   " + juce::String (knob.getValue(), 2) + "%", {}, nullptr, nullptr);
+        auto& look = getLookAndFeel();
+        const auto* adapter = dynamic_cast<JuceSkinAdapter*> (&look);
+        const auto separate = adapter && adapter->usesContext (*this, SkinRenderTarget::popupMenu, "text.secondary");
+        const auto value = juce::String (knob.getValue(), 2) + "%";
+        const auto area = getLocalBounds().withTrimmedRight (dialWidth);
+        look.drawPopupMenuItem (g, area.expanded (look.getPopupMenuBorderSize(), 0), false, isEnabled(),
+            isItemHighlighted(), false, false, separate ? title : title + "   " + value,
+            separate ? value : juce::String {}, nullptr, nullptr);
     }
 private:
-    static constexpr int dialWidth = 54;
+    int dialWidth = 54;
     int labelWidth = 0, rowHeight = 0;
     juce::String title;
     ConsoleKnob knob { "Speed trim", -8, 8, 0, ConsoleKnob::Scale::bipolar, "%", 2, false };
@@ -1618,6 +1694,12 @@ int MainComponent::panelTransitionDuration (bool entering) const
     return entering ? 220 : 140;
 }
 
+juce::String MainComponent::panelTransitionEasing (bool entering) const
+{
+    if (const auto session = skinManager.activeSession())
+        return session->motionSetting (entering ? "panelEnterEasing" : "panelExitEasing");
+    return {};
+}
 
 void MainComponent::enableVisualizerWindows()
 {

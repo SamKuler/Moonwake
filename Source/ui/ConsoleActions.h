@@ -19,15 +19,24 @@ public:
     void apply (juce::Button& button, const char* material, const char* fallback = "strip.action",
                 const char* glyph = nullptr) const
     {
-        auto& properties = button.getProperties();
-        const auto slot = "icon." + juce::String (material);
-        properties.set (JuceSkinAdapter::styleProperty, style);
-        if (! adapter.hasSlotStyle (button, SkinRenderTarget::textButton, slot))
-            properties.set (JuceSkinAdapter::styleProperty, "textButton.iconNeutral");
-        const bool icon = adapter.hasSlotStyle (button, SkinRenderTarget::textButton, slot);
-        if (! icon) adapter.applySlotStyle (button, owner, SkinRenderTarget::channelMixer, fallback, "strip.action");
-        properties.set (SkinComponentBindings::iconNameProperty, icon ? material : "");
-        properties.set (SkinComponentBindings::iconPresentationProperty, icon ? "only" : "text");
+        constexpr auto target = SkinRenderTarget::channelMixer;
+        if (adapter.hasSlotStyle (owner, target, "view.icon"))
+        {
+            const auto text = adapter.hasSlotStyle (owner, target, fallback) ? fallback : "strip.action";
+            adapter.applyActionIcon (button, owner, target, "view.icon", text, material);
+        }
+        else
+        {
+            auto& properties = button.getProperties();
+            const auto slot = "icon." + juce::String (material);
+            properties.set (JuceSkinAdapter::styleProperty, style);
+            if (! adapter.hasSlotStyle (button, SkinRenderTarget::textButton, slot))
+                properties.set (JuceSkinAdapter::styleProperty, "textButton.iconNeutral");
+            const bool icon = adapter.hasSlotStyle (button, SkinRenderTarget::textButton, slot);
+            if (! icon) adapter.applySlotStyle (button, owner, target, fallback, "strip.action");
+            properties.set (SkinComponentBindings::iconNameProperty, icon ? material : "");
+            properties.set (SkinComponentBindings::iconPresentationProperty, icon ? "only" : "text");
+        }
         if (glyph) setActionGlyph (button, glyph);
     }
 
