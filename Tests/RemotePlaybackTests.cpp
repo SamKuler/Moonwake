@@ -1079,6 +1079,7 @@ public:
         testInvalidRenewal (directory, imported);
         testRenewalTransport (directory);
         testTransport (directory);
+        testSkippedQueue (directory);
         testContinuous (directory);
         testPublication (directory);
         testPendingEdits (directory);
@@ -2220,6 +2221,45 @@ private:
         expect (juce::Time::getMillisecondCounterHiRes() - start < 1000);
         server.hold = false;
         release.get();
+    }
+
+    void testSkippedQueue (const juce::File& directory)
+    {
+        beginTest ("Each failed queue entry is skipped, with one notice per distinct cause and no error on the playing track");
+        WavServer successor (4096);
+        const auto path = directory.getChildFile ("current.wav");
+        expect (path.replaceWithData (successor.wav.getData(), successor.wav.getDataSize()));
+        OfflinePlayer player (std::make_unique<LibraryAudioBackend>(), {}, directory.getChildFile ("covers"),
+                              directory.getChildFile ("skips"), MusicSourceStore (directory.getChildFile ("skips.xml")));
+        expect (player.musicSources().setAudioCachePolicy (false, 0).wasOk());
+        const juce::String denied = "Access denied.", missing = "Recording missing.";
+        player.setRemotePlaybackResolver ([denied, missing, audio = successor.resource()]
+            (const TrackSource& source, const std::atomic_bool&, ResolvedMusicResource& resource)
+        {
+            if (source.itemId == "denied") return juce::Result::fail (denied);
+            if (source.itemId == "missing") return juce::Result::fail (missing);
+            resource = audio;
+            return juce::Result::ok();
+        });
+        auto a = importedTrack(), b = importedTrack(), next = importedTrack();
+        a.track.source.itemId = "denied";
+        b.track.source.itemId = "missing";
+        player.importPreparedTracks ({ TrackMetadataReader().read (path), a, b, next }, "all");
+        const auto current = player.getLibrary().findTrackByFile (path)->id;
+        expect (player.playLibraryTracks ({ current, a.track.id, a.track.id, b.track.id, next.track.id }));
+        // With preloading off, the successor is requested only after the producer skips all three entries.
+        expect (successor.arrived.wait (2000));
+        bool skipped = false;
+        player.synchronizePlayback (true, &skipped);
+        const auto queue = player.getPlaybackQueue();
+        expect (skipped && queue.size() == 2 && queue.front().track.libraryId == current
+                && queue.back().track.libraryId == next.track.id);
+        const auto notice = player.getLastStatusMessage();
+        for (const auto& cause : { denied, missing })
+            expect (notice.indexOf (cause) >= 0 && notice.indexOf (cause) == notice.lastIndexOf (cause), notice);
+        expect (player.isPlaying() && player.getViewState().remotePlaybackError.isEmpty());
+        player.synchronizePlayback (true, &skipped);
+        expect (! skipped);
     }
 
     void testContinuous (const juce::File& directory)

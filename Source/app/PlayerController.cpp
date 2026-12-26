@@ -725,9 +725,11 @@ bool PlayerController::synchronizePlayback (const AudioPlaybackProgress& progres
         if (const auto found = playbackTracks.find (failure.token); found != playbackTracks.end())
         {
             setLibraryTrackAvailable (found->second.id, false);
-            if (const auto* track = playlist.getTrack (playlist.indexOfId (found->second.id)); track && usesPreparedPlayback (*track))
-                remoteError = failure.error;
-            failures.add (failure.error);
+            // Only a failure of the active occurrence belongs to the transport's read error.
+            if (failure.generation == progress.generation && failure.sequence == progress.sequence)
+                if (const auto* track = playlist.getTrack (playlist.indexOfId (found->second.id)); track && usesPreparedPlayback (*track))
+                    remoteError = failure.error;
+            failures.addIfNotAlreadyThere (failure.error);
         }
         changed = true;
     }
