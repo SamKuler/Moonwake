@@ -383,6 +383,36 @@ public:
             expectEquals (controller.getLoadedTrackId(), occurrence);
         }
 
+        beginTest ("Starting mid-playlist keeps earlier occurrences visible without wrapping at the end");
+        {
+            PlayerController controller (std::make_unique<LibraryAudioBackend>());
+            controller.importPreparedTracks ({ reader.read (a), reader.read (b), reader.read (c) }, "all");
+            const auto aid = idFor (controller, a), bid = idFor (controller, b), cid = idFor (controller, c);
+            expect (controller.playLibraryTracks ({ aid, bid, aid, cid }, 2));
+            const auto entries = controller.getPlaylist().getTracks();
+            const auto checkQueue = [&] (int current)
+            {
+                const auto rows = controller.getPlaybackQueue();
+                expectEquals (static_cast<int> (rows.size()), 4);
+                for (size_t i = 0; i < std::min (rows.size(), entries.size()); ++i)
+                {
+                    expectEquals (rows[i].track.id, entries[i].id);
+                    expect (rows[i].current == (static_cast<int> (i) == current));
+                }
+            };
+            checkQueue (2);
+            expect (controller.previousTrack());
+            checkQueue (1);
+            expect (controller.nextTrack() && controller.nextTrack());
+            checkQueue (3);
+            expect (! controller.nextTrack());
+            controller.setRepeatMode (RepeatMode::one);
+            checkQueue (3);
+            controller.setRepeatMode (RepeatMode::all);
+            expect (controller.nextTrack());
+            checkQueue (0);
+        }
+
         beginTest ("published shuffle order survives natural progress and manual Next");
         {
             auto backend = std::make_unique<LibraryAudioBackend>();

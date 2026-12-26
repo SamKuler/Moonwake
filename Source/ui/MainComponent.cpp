@@ -718,7 +718,7 @@ MainComponent::MainComponent (std::unique_ptr<IAudioDeviceBackend> device, std::
     nowPlayingEyebrowLabel.setText ("Now Playing", juce::dontSendNotification);
     nowPlayingEyebrowLabel.setJustificationType (juce::Justification::centredLeft);
 
-    queueTitleLabel.setText ("Up Next", juce::dontSendNotification);
+    queueTitleLabel.setText ("Play Queue", juce::dontSendNotification);
     queueTitleLabel.setJustificationType (juce::Justification::centredLeft);
     queueCountLabel.setJustificationType (juce::Justification::centredRight);
     emptyQueueLabel.setText ("No matching tracks\nDrop music or folders here, or use + Music",
@@ -1090,7 +1090,7 @@ MainComponent::MainComponent (std::unique_ptr<IAudioDeviceBackend> device, std::
     previousButton.setTooltip ("Previous track");
     playPauseButton.setTooltip ("Play");
     nextButton.setTooltip ("Next track");
-    removeTrackButton.setTooltip ("Remove selected upcoming tracks");
+    removeTrackButton.setTooltip ("Remove selected tracks from the queue");
     moveTrackUpButton.setTooltip ("Move the selected track up");
     moveTrackDownButton.setTooltip ("Move the selected track down");
 
@@ -3413,7 +3413,11 @@ void MainComponent::setQueueOpen (bool open, bool updateLayout)
     queueToggleButton.setTooltip (open ? "Hide play queue" : "Show play queue");
     if (! updateLayout) return;
     resized();
-    if (open && playlistTable.isShowing()) playlistTable.grabKeyboardFocus();
+    if (open && playlistTable.isShowing())
+    {
+        if (currentQueueRow >= 0) playlistTable.scrollToEnsureRowIsOnscreen (currentQueueRow);
+        playlistTable.grabKeyboardFocus();
+    }
     if (restoreQueueFocus)
     {
         if (queueToggleButton.isShowing()) queueToggleButton.grabKeyboardFocus();
@@ -3543,9 +3547,10 @@ void MainComponent::refreshPlaylist()
     if (hasLibraryPages())
         libraryFilter.setQuery ({});
     const auto nextVersion = controller.getPlaybackQueueVersion();
+    const bool currentChanged = std::get<3> (queueViewVersion) != std::get<3> (nextVersion);
     const bool remapEditedOccurrences = (std::get<0> (queueViewVersion) != std::get<0> (nextVersion)
          || std::get<3> (nextVersion).isEmpty())
-        && std::get<3> (queueViewVersion) == std::get<3> (nextVersion);
+        && ! currentChanged;
     std::unordered_map<std::string, juce::String> previousIdentities;
     std::unordered_map<std::string, int> previousCounts;
     if (remapEditedOccurrences)
@@ -3556,18 +3561,14 @@ void MainComponent::refreshPlaylist()
         }
     queueViewVersion = nextVersion;
     visibleQueue = controller.getPlaybackQueue();
-    // Warm only the next published occurrence, from the local artwork cache.
-    if (visibleQueue.size() > 1 && visibleQueue.front().current)
-    {
-        const auto& key = visibleQueue[1].track.artworkCacheKey;
-        if (key.isNotEmpty()) musicLibraryPanel.prepareArtwork (controller.resolveArtworkFile (key));
-    }
+    auto current = visibleQueue.size();
     std::vector<TrackItem> rows;
     std::unordered_map<std::string, int> indexByKey, uniqueIndexByIdentity;
     rows.reserve (visibleQueue.size());
     for (size_t i = 0; i < visibleQueue.size(); ++i)
     {
         const auto& item = visibleQueue[i];
+        if (item.current) current = i;
         rows.push_back (item.track);
         indexByKey.emplace (item.key.toStdString(), static_cast<int> (i));
         if (remapEditedOccurrences)
@@ -3576,10 +3577,18 @@ void MainComponent::refreshPlaylist()
             if (! inserted) identity->second = -1;
         }
     }
+    const auto repeat = controller.getPlaylist().getRepeatMode();
+    if (current < rows.size() && rows.size() > 1 && repeat != RepeatMode::one
+        && (current + 1 < rows.size() || repeat == RepeatMode::all))
+    {
+        const auto& key = rows[(current + 1) % rows.size()].artworkCacheKey;
+        if (key.isNotEmpty()) musicLibraryPanel.prepareArtwork (controller.resolveArtworkFile (key));
+    }
     libraryFilter.rebuild (rows);
     std::vector<int> visibleRowByIndex (visibleQueue.size(), -1);
     for (int row = 0; row < libraryFilter.visibleCount(); ++row)
         visibleRowByIndex[static_cast<size_t> (libraryFilter.playlistIndexForRow (row))] = row;
+    currentQueueRow = current < visibleRowByIndex.size() ? visibleRowByIndex[current] : -1;
     const juce::ScopedValueSetter<bool> guard (refreshingPlaylist, true);
     playlistTable.updateContent();
     juce::SparseSet<int> selection;
@@ -3609,6 +3618,8 @@ void MainComponent::refreshPlaylist()
     if (anchorRow >= 0) selection.removeRange ({ anchorRow, anchorRow + 1 });
     playlistTable.setSelectedRows (selection, juce::dontSendNotification);
     if (anchorRow >= 0) playlistTable.selectRow (anchorRow, true, false);
+    if (currentChanged && currentQueueRow >= 0 && playlistTable.isShowing())
+        playlistTable.scrollToEnsureRowIsOnscreen (currentQueueRow);
     queueCountLabel.setText (
         libraryFilter.query().isEmpty()
             ? workCountText (static_cast<int> (visibleQueue.size()))

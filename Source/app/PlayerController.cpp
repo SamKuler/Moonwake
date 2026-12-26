@@ -505,6 +505,27 @@ PlayerController::PublishedQueue PlayerController::publishedQueueFrom (uint64_t 
 
 std::vector<PlaybackQueueEntry> PlayerController::getPlaybackQueue() const
 {
+    // The decoder only needs the remaining tracks. In playlist order, earlier
+    // occurrences still belong in the queue and can be selected again.
+    if (! playlist.isShuffleEnabled())
+    {
+        const auto currentId = playbackCoordinator.getLoadedTrackId();
+        std::set<juce::String> skipped;
+        for (const auto& failure : failedPlaybackItems)
+            if (const auto it = playbackTracks.find (failure.first); it != playbackTracks.end())
+                skipped.insert (it->second.id);
+
+        std::vector<PlaybackQueueEntry> rows;
+        rows.reserve (playlist.getTracks().size());
+        for (const auto& track : playlist.getTracks())
+        {
+            const bool current = track.id == currentId;
+            if (current || (track.available && ! skipped.contains (track.id)))
+                rows.push_back ({ track, track.id, current });
+        }
+        return rows;
+    }
+
     const bool pending = playbackCoordinator.getLoadedTrackId().isEmpty() || playbackPlan.items.empty();
     const auto published = pending ? PublishedQueue {} : publishedQueueFrom (playbackSequence);
     const auto navigation = pending ? playlist.continuousPlaybackPlan() : published.navigation;

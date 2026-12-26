@@ -301,6 +301,7 @@ private:
     std::vector<RemoteTransportCommand> queuedTransportCommands;
     LibraryFilter libraryFilter;
     std::vector<PlaybackQueueEntry> visibleQueue;
+    int currentQueueRow = -1;
     std::tuple<uint64_t, uint64_t, uint64_t, juce::String> queueViewVersion;
     LibraryImportService libraryImportService;
     MusicDirectoryScanService musicDirectoryScanService;
@@ -411,7 +412,7 @@ private:
     juce::TextButton queueActionsButton { "Actions" };
     juce::TextButton queueBrowseLibraryButton { "Browse library" };
     juce::TextButton queueToggleButton { "Play Queue" };
-    juce::TextButton queueOpenButton { "Up Next" };
+    juce::TextButton queueOpenButton { "Queue" };
     juce::TextButton repeatButton { "Repeat off" };
     juce::ComboBox outputLayoutBox, monitoringBox;
     juce::Label mixLabel { {}, "Mix" }, monitorLabel { {}, "Speakers" };

@@ -3701,14 +3701,31 @@ class ConsoleMixerTests final : public juce::UnitTest
         main.refreshPlaylist();
         if (main.getNumRows() != 2) { expect (false); return; }
         const auto clicked = main.queueEntryAtRow (0)->track.id;
+        const auto firstLibraryId = main.queueEntryAtRow (0)->track.libraryId;
         const auto next = main.queueEntryAtRow (1)->track.id;
         expect (main.controller.selectTrack (1));
         main.playlistTable.selectRow (0);
         const auto selected = main.selectedQueueTracks();
         expect (selected.size() == 1 && selected.front().id == clicked && main.removeTrackButton.isEnabled());
         main.updateTransportState();
-        expect (main.getNumRows() == 1 && main.queueEntryAtRow (0)->track.id == next);
-        expect (main.selectedQueueTracks().empty() && ! main.removeTrackButton.isEnabled());
+        expect (main.getNumRows() == 2 && main.queueEntryAtRow (1)->track.id == next && main.queueEntryAtRow (1)->current);
+        const auto retained = main.selectedQueueTracks();
+        expect (retained.size() == 1 && retained.front().id == clicked && main.removeTrackButton.isEnabled());
+        main.returnKeyPressed (0);
+        expect (main.controller.getLoadedTrackId() == clicked && ! main.removeTrackButton.isEnabled());
+
+        beginTest ("Opening a long queue reveals the playing occurrence and keeps earlier rows reachable");
+        main.setQueueOpen (false);
+        std::vector<juce::String> ids (60, firstLibraryId);
+        expect (main.controller.playLibraryTracks (ids, 45));
+        main.refreshPlaylist();
+        main.setQueueOpen (true);
+        host.finishAnimations();
+        expectEquals (main.getNumRows(), 60);
+        const auto row = main.playlistTable.getRowPosition (45, true);
+        expect (main.playlistTable.getViewport()->getBounds().contains (row.getCentre()));
+        main.returnKeyPressed (0);
+        expect (main.getNumRows() == 60 && main.queueEntryAtRow (0)->current);
         window.removeChildComponent (&main);
     }
 

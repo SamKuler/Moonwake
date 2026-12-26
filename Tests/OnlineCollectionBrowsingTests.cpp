@@ -1252,7 +1252,7 @@ moonwake.register({name:'Queue fixture',version:'1',providers:[
         expectEquals (player.getPlaylist().size(), 6);
         expectEquals (player.getPlaylist().getSelectedIndex(), 1);
         expect (player.getViewState().loading);
-        expectEquals (static_cast<int> (player.getPlaybackQueue().size()), 5);
+        expectEquals (static_cast<int> (player.getPlaybackQueue().size()), 6);
         expect (api.view().page == page && ! api.view().busy, "Playback retains the current bounded catalogue page");
         expectEquals (second.requests.load(), 0);
         expectEquals (last.requests.load(), 0);
@@ -1270,14 +1270,24 @@ moonwake.register({name:'Queue fixture',version:'1',providers:[
         if (! completed()) return;
         panel.refresh();
         expectEquals (player.getPlaylist().size(), 6);
-        expectEquals (static_cast<int> (player.getPlaybackQueue().size()), 5);
+        expectEquals (static_cast<int> (player.getPlaybackQueue().size()), 6);
         first.hold = false;
         expect (awaitCollections ([&] { return ! player.getViewState().loading; }));
         expect (player.getViewState().remotePlaybackError.isEmpty(), player.getViewState().remotePlaybackError);
         expect (player.isPlaying());
         const auto playbackQueue = player.getPlaylist().getTracks();
         expectEquals (player.getLoadedTrackId(), playbackQueue[1].id);
-        expectEquals (static_cast<int> (player.getPlaybackQueue().size()), 5);
+        const auto checkOrderedQueue = [&] (size_t current)
+        {
+            const auto visible = player.getPlaybackQueue();
+            expectEquals (static_cast<int> (visible.size()), 6);
+            for (size_t i = 0; i < std::min (visible.size(), playbackQueue.size()); ++i)
+            {
+                expectEquals (visible[i].track.id, playbackQueue[i].id);
+                expect (visible[i].current == (i == current));
+            }
+        };
+        checkOrderedQueue (1);
         expectEquals (last.requests.load(), 0, "Distant page entries are not resolved eagerly");
 
         beginTest ("Natural completion reads the next remote recording and retains repeated playlist positions");
@@ -1313,6 +1323,7 @@ moonwake.register({name:'Queue fixture',version:'1',providers:[
             renderUntil ([&] { return audible (playbackQueue[static_cast<size_t> (index)].id); },
                          "Expected audio from queue position " + juce::String (index));
             expectEquals (player.getPlaylist().getSelectedIndex(), index);
+            checkOrderedQueue (static_cast<size_t> (index));
         }
         expect (second.requests.load() > 0 && last.requests.load() > 0);
         renderUntil ([&] { return ! player.isPlaying(); }, "Playback reaches the end of the queue");
@@ -1325,15 +1336,16 @@ moonwake.register({name:'Queue fixture',version:'1',providers:[
         expect (table->keyPressed (juce::KeyPress (juce::KeyPress::returnKey)));
         if (! completed()) return;
         panel.refresh();
-        const auto checkCycle = [&]
+        const auto checkCycle = [&] (int copies = 1)
         {
             const auto visible = player.getPlaybackQueue();
-            expectEquals (static_cast<int> (visible.size()), 6);
+            expectEquals (static_cast<int> (visible.size()), 6 * copies);
             std::unordered_set<std::string> occurrenceIds;
             for (const auto& item : visible) occurrenceIds.insert (item.track.id.toStdString());
-            expectEquals (static_cast<int> (occurrenceIds.size()), 6);
+            expectEquals (static_cast<int> (occurrenceIds.size()), 6 * copies);
             expectEquals (static_cast<int> (std::count_if (visible.begin(), visible.end(), [] (const auto& item)
-                { return item.track.source.itemId == "one"; })), 2);
+                { return item.track.source.itemId == "one"; })), 2 * copies);
+            return visible;
         };
         checkCycle();
         expect (awaitCollections ([&] { return ! player.getViewState().loading; }));
@@ -1349,22 +1361,38 @@ moonwake.register({name:'Queue fixture',version:'1',providers:[
         checkCycle();
         expect (player.setPlaying (false));
 
-        beginTest ("A later page starts at its absolute position and explicit enqueue remains additive");
+        beginTest ("Starting on the last playlist row keeps shuffle and includes earlier pages without repeat");
+        player.setRepeatMode (RepeatMode::off);
+        player.setShuffleEnabled (true);
         table->selectRow (5);
         expect (table->keyPressed (juce::KeyPress (juce::KeyPress::returnKey)));
         if (! completed()) return;
         panel.refresh();
+        expect (player.getPlaylist().isShuffleEnabled());
         expectEquals (player.getPlaylist().size(), 6);
         expectEquals (player.getPlaylist().getSelectedIndex(), 5);
         if (player.getPlaylist().size() != 6) return;
         expectEquals (player.getPlaylist().getTrack (5)->source.itemId, juce::String ("later"));
-        expectEquals (static_cast<int> (player.getPlaybackQueue().size()), 6);
+        checkCycle();
+
+        beginTest ("Appending a whole playlist extends the active shuffle cycle and Next follows the displayed queue");
+        const auto selectedId = player.getPlaylist().getTrack (5)->id;
+        table->selectRangeOfRows (0, 5);
         auto* enqueue = collectionControl<juce::Button> (panel, "Add to queue");
         expect (enqueue && enqueue->isEnabled());
         if (enqueue && enqueue->isEnabled()) enqueue->onClick();
-        expectEquals (player.getPlaylist().size(), 7);
-        expect (player.getPlaylist().getTrack (5)->id != player.getPlaylist().getTrack (6)->id);
-        expectEquals (static_cast<int> (player.getPlaybackQueue().size()), 7);
+        expectEquals (player.getPlaylist().size(), 12);
+        expect (awaitCollections ([&] { return ! player.getViewState().loading; }));
+        expectEquals (player.getLoadedTrackId(), selectedId);
+        const auto extended = checkCycle (2);
+        for (size_t i = 1; i < extended.size(); ++i)
+        {
+            expect (player.nextTrack());
+            expect (awaitCollections ([&] { return ! player.getViewState().loading; }));
+            expectEquals (player.getLoadedTrackId(), extended[i].track.id);
+        }
+        expect (! player.nextTrack());
+
         beginTest ("Online modifier selection and select all feed ordered bulk queue actions");
         const auto selectionPage = api.view().page;
         player.clearPlaylist();

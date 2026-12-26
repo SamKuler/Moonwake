@@ -933,7 +933,11 @@ void OnlineMusicPanel::playCollection (bool shuffled, int startRow)
 void OnlineMusicPanel::playFromRow (int row)
 {
     if (! pageIsCurrent() || ! juce::isPositiveAndBelow (row, static_cast<int> (displayedPage->items.size()))) return;
-    if (isCollection()) { playCollection (false, row); return; }
+    if (isCollection())
+    {
+        playCollection (controller.getPlaylist().isShuffleEnabled(), row);
+        return;
+    }
     actionFeedback.clear();
     std::vector<int> rows;
     rows.reserve (displayedPage->items.size());
