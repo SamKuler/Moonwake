@@ -7,7 +7,7 @@
 
 namespace ObjectAudio
 {
-inline constexpr const char* loudnessReference = "OpenObjectAudio/0.2.0/room-v1/stereo";
+inline constexpr const char* loudnessReference = "OpenObjectAudio/0.3.0/room-v1/stereo";
 
 struct Opened
 {

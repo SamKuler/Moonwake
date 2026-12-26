@@ -499,9 +499,9 @@ public:
         {
             const auto loudness = loudnessFromTree (loudnessToTree (measured.front().loudness));
             expect (loudness.trackGainDb.has_value() && loudness.trackPeak.value_or (0) > 0);
-            // FFmpeg ebur128 measured this reference at -31.2 LUFS and -26.2 dBTP.
-            expectWithinAbsoluteError (loudness.trackGainDb.value_or (0), 13.2, 0.1);
-            expectWithinAbsoluteError (juce::Decibels::gainToDecibels (loudness.trackPeak.value_or (0)), -26.2, 0.15);
+            // libooa 0.3.0 CLI, ooa-room-v1 stereo, codec-valid intervals only (30,720 frames).
+            expectWithinAbsoluteError (loudness.trackGainDb.value_or (0), 13.183, 0.01);
+            expectWithinAbsoluteError (juce::Decibels::gainToDecibels (loudness.trackPeak.value_or (0)), -26.369, 0.01);
             expectEquals (loudness.presentation, juce::String (ObjectAudio::loudnessReference));
         }
     }

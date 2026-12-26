@@ -32,17 +32,9 @@ template <class T> T sized()
     result.struct_size = sizeof (T);
     return result;
 }
-const ooa_api_v1& api()
-{
-    static const auto table = []
-    {
-        auto api = sized<ooa_api_v1>();
-        if (ooa_get_api (1, 1, sizeof (api), &api) != OOA_OK || api.written_size < sizeof (api))
-            throw std::runtime_error ("OpenObjectAudio ABI 1.1 is unavailable.");
-        return api;
-    }();
-    return table;
-}
+using ObjectAudio::api;
+using ObjectAudio::channelType;
+
 
 uint32_t layoutId (const Set& layout)
 {
@@ -68,32 +60,6 @@ uint32_t layoutId (const Set& layout)
 #endif
     throw std::runtime_error ("Unsupported object-audio speaker layout (" + layout.getDescription().toStdString()
                               + "). Choose a different mix or select Channels in Source.");
-}
-Set::ChannelType channelType (uint32_t role)
-{
-    switch (role)
-    {
-        case OOA_FRONT_LEFT: return Set::left;
-        case OOA_FRONT_RIGHT: return Set::right;
-        case OOA_CENTRE: return Set::centre;
-        case OOA_LFE: return Set::LFE;
-        case OOA_SURROUND_LEFT: return Set::leftSurround;
-        case OOA_SURROUND_RIGHT: return Set::rightSurround;
-        case OOA_SIDE_LEFT: return Set::leftSurroundSide;
-        case OOA_SIDE_RIGHT: return Set::rightSurroundSide;
-        case OOA_REAR_LEFT: return Set::leftSurroundRear;
-        case OOA_REAR_RIGHT: return Set::rightSurroundRear;
-        case OOA_WIDE_LEFT: return Set::wideLeft;
-        case OOA_WIDE_RIGHT: return Set::wideRight;
-        case OOA_TOP_SIDE_LEFT: return Set::topSideLeft;
-        case OOA_TOP_SIDE_RIGHT: return Set::topSideRight;
-        case OOA_TOP_FRONT_LEFT: return Set::topFrontLeft;
-        case OOA_TOP_FRONT_RIGHT: return Set::topFrontRight;
-        case OOA_TOP_REAR_LEFT: return Set::topRearLeft;
-        case OOA_TOP_REAR_RIGHT: return Set::topRearRight;
-        case OOA_BACK_CENTRE: return Set::centreSurround;
-        default: throw std::runtime_error ("Unmapped object-audio speaker role " + std::to_string (role));
-    }
 }
 
 void retainSamples (juce::AudioBuffer<float>& buffer, int64_t start, int64_t begin, int64_t end, int& written)

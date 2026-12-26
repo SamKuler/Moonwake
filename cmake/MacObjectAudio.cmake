@@ -1,10 +1,3 @@
-# These are the ABI names of the pinned FFmpeg 9.0.2 build. Use exactly the same
-# files for the host and decoder, including avformat's padding extension.
-set(moonwake_avformat_dylib libavformat.63.dylib)
-set(moonwake_avcodec_dylib libavcodec.63.dylib)
-set(moonwake_avutil_dylib libavutil.61.dylib)
-set(moonwake_ffmpeg_dylibs ${moonwake_avformat_dylib} ${moonwake_avcodec_dylib} ${moonwake_avutil_dylib})
-
 function(moonwake_verify_dylib binary)
     execute_process(COMMAND otool -L "${binary}" OUTPUT_VARIABLE commands COMMAND_ERROR_IS_FATAL ANY)
     foreach(dependency IN LISTS ARGN)

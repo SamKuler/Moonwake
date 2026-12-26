@@ -1,12 +1,6 @@
 #include "TrueHDAudioReader.h"
 #include "ObjectAudioInput.h"
 #include "SpatialChannels.h"
-
-extern "C" {
-#include <libavcodec/avcodec.h>
-#include <libavutil/intreadwrite.h>
-}
-
 #include <stdexcept>
 
 namespace ObjectAudio
@@ -14,12 +8,11 @@ namespace ObjectAudio
 namespace
 {
 using Set = juce::AudioChannelSet;
+using Decoder = std::unique_ptr<ooa_truehd_reader, decltype (ooa_api_v1::truehd_destroy)>;
 
-// Matroska stores one TrueHD access unit per lace. Only a major sync can
-// initialise a decoder after a cue seek.
-bool majorSync (const AVPacket& packet)
+bool majorSync (std::span<const uint8_t> unit)
 {
-    return packet.size >= 8 && AV_RB32 (packet.data + 4) == 0xf8726fba;
+    return unit.size() > 20 && juce::ByteOrder::bigEndianInt (unit.data() + 4) == 0xf8726fba;
 }
 
 class TrueHDReader final : public juce::AudioFormatReader
@@ -29,43 +22,39 @@ public:
                   std::function<void (juce::String)> error)
         : AudioFormatReader (stream.release(), source->codecName()), media (std::move (source)), reportError (std::move (error))
     {
-        const auto* decoder = avcodec_find_decoder (AV_CODEC_ID_TRUEHD);
-        if (! decoder) throw std::runtime_error ("This build lacks the FFmpeg TrueHD decoder.");
-        context.reset (avcodec_alloc_context3 (decoder));
-        if (! context || ! frame) throw std::bad_alloc();
-        if (avcodec_open2 (context.get(), decoder, nullptr) < 0)
+        const auto first = media->losslessUnit (0);
+        if (! majorSync (first)) throw std::runtime_error ("Missing TrueHD major sync at the start of the programme.");
+        ooa_truehd_config config {};
+        config.struct_size = sizeof (config);
+        config.layout = OOA_TRUEHD_SIGNALS;
+        config.required_flags = OOA_TRUEHD_NATIVE_RATES;
+        // For four substreams the fourth presentation contains object signals.
+        // Select the channel presentation explicitly, as required by libooa.
+        config.presentation = (first[20] >> 4) == 4 ? OOA_TRUEHD_EIGHT : OOA_TRUEHD_AUTO;
+        config.epoch = epoch;
+        ooa_truehd_reader* reader = nullptr;
+        if (api().truehd_create (&config, &reader) != OOA_OK)
             throw std::runtime_error ("Cannot initialise the TrueHD decoder.");
-
-        const auto* first = nextUnit();
-        if (! first || ! majorSync (*first) || first->pts == AV_NOPTS_VALUE)
-            throw std::runtime_error ("Missing timed TrueHD major sync at the start of the programme.");
-        origin = first->pts;
-        decode (*first);
-        const auto& channels = frame->ch_layout;
-        if (channels.order != AV_CHANNEL_ORDER_NATIVE || frame->format != AV_SAMPLE_FMT_S32)
-            throw std::runtime_error ("Unsupported TrueHD PCM format.");
-        mask = channels.u.mask;
-        // Native FFmpeg order uses the WAVE mask. Canonicalise side and rear
-        // speaker identities before sorting into JUCE's channel order.
-        const auto wave = Set::fromWaveChannelMask (static_cast<int32_t> (mask));
-        if (wave.size() != channels.nb_channels)
-            throw std::runtime_error ("Unsupported TrueHD loudspeaker layout.");
-        for (const auto role : wave.getChannelTypes()) layout.addChannel (Spatial::speakerRole (wave, role));
-        order.resize (static_cast<size_t> (layout.size()));
-        for (int i = 0; i < wave.size(); ++i)
+        decoder.reset (reader);
+        decode (first);
+        frames = block.frames;
+        sampleRate = block.sample_rate;
+        bitsPerSample = 24;
+        usesFloatingPointData = true;
+        numChannels = block.channels;
+        roles.assign (block.speaker_roles, block.speaker_roles + numChannels);
+        Set sourceLayout;
+        for (auto role : roles) sourceLayout.addChannel (channelType (role));
+        for (auto role : roles) layout.addChannel (Spatial::speakerRole (sourceLayout, channelType (role)));
+        if (layout.size() != static_cast<int> (numChannels))
+            throw std::runtime_error ("Invalid TrueHD speaker layout.");
+        order.resize (numChannels);
+        for (size_t i = 0; i < roles.size(); ++i)
         {
-            const auto role = Spatial::speakerRole (wave, wave.getTypeOfChannel (i));
+            const auto role = Spatial::speakerRole (sourceLayout, channelType (roles[i]));
             order[static_cast<size_t> (layout.getChannelIndexForType (role))] = i;
         }
-
-        numChannels = static_cast<unsigned> (layout.size());
-        usesFloatingPointData = true;
-        bitsPerSample = static_cast<unsigned> (context->bits_per_raw_sample);
-        sampleRate = frame->sample_rate;
-        unit = { frame->nb_samples, frame->sample_rate };
-        clock = media->timeBase();
-        lengthInSamples = measure();
-        restart (0);
+        lengthInSamples = media->losslessLength (frames, block.sample_rate);
     }
 
     Set getChannelLayout() override { return layout; }
@@ -78,158 +67,76 @@ public:
             if (count == 0) return true;
             media->checkFile();
             media->checkCancellation();
-            if (start < position || start - position > unit.den / 2) restart (start);
             while (count > 0)
             {
-                if (consumed == unit.num)
+                const auto target = static_cast<size_t> (start / frames);
+                if (! current || target < *current || target - *current > static_cast<size_t> (sampleRate / (2 * frames)))
+                    restart (target);
+                while (*current < target)
                 {
-                    const auto* packet = nextUnit();
-                    if (! packet) throw std::runtime_error ("Unexpected end of TrueHD audio.");
-                    checkTime (*packet, position / unit.num);
-                    decode (*packet);
-                    consumed = 0;
+                    decode (media->losslessUnit (*current + 1));
+                    ++*current;
                 }
-                if (start > position)
-                {
-                    const auto skip = static_cast<int> (std::min<int64_t> (start - position, unit.num - consumed));
-                    consumed += skip;
-                    position += skip;
-                    continue;
-                }
-
-                const int n = std::min (count, unit.num - consumed);
-                const auto* pcm = reinterpret_cast<const int32_t*> (frame->data[0]) + consumed * layout.size();
+                const auto inBlock = static_cast<int> (start % frames);
+                const auto n = std::min (count, static_cast<int> (frames) - inBlock);
                 for (int ch = 0; ch < channels; ++ch)
                 {
                     if (! dest[ch]) continue;
                     auto* samples = reinterpret_cast<float*> (dest[ch]) + offset;
-                    if (ch >= layout.size()) { juce::FloatVectorOperations::clear (samples, n); continue; }
-                    const auto* src = pcm + order[static_cast<size_t> (ch)];
-                    for (int j = 0; j < n; ++j)
-                        samples[j] = static_cast<float> (src[j * layout.size()]) * 0x1p-31f;
+                    if (ch >= layout.size()) juce::FloatVectorOperations::clear (samples, n);
+                    else juce::FloatVectorOperations::copy (samples, block.planes[order[static_cast<size_t> (ch)]] + inBlock, n);
                 }
                 count -= n;
-                consumed += n;
                 offset += n;
-                position += n;
                 start += n;
             }
             return true;
         }
         catch (const std::exception& e)
         {
-            position = INT64_MAX;
+            current.reset();
             if (reportError) reportError (e.what());
             return false;
         }
     }
 
 private:
-    const AVPacket* nextUnit()
+    void decode (std::span<const uint8_t> unit)
     {
-        const auto* packet = media->nextPacket();
-        if (packet && (packet->size < 4 || (AV_RB16 (packet->data) & 0xfff) * 2 != packet->size))
+        if (unit.size() < 4 || (juce::ByteOrder::bigEndianShort (unit.data()) & 0xfffu) * 2 != unit.size())
             throw std::runtime_error ("Expected one complete TrueHD access unit per Matroska lace.");
-        return packet;
-    }
-
-    void decode (const AVPacket& packet)
-    {
-        if (avcodec_send_packet (context.get(), &packet) < 0 || avcodec_receive_frame (context.get(), frame.get()) < 0)
-            throw std::runtime_error ("Cannot decode a TrueHD access unit.");
-        if (unit.num && (frame->nb_samples != unit.num || frame->sample_rate != unit.den
-                          || frame->ch_layout.order != AV_CHANNEL_ORDER_NATIVE || frame->ch_layout.u.mask != mask
-                          || frame->format != AV_SAMPLE_FMT_S32))
+        block = {};
+        block.struct_size = sizeof (block);
+        uint32_t consumed = 0;
+        if (api().truehd_push (decoder.get(), unit.data(), static_cast<uint32_t> (unit.size()), &consumed, &block) != OOA_OK
+            || consumed != unit.size() || ! block.frames || ! block.speaker_roles)
+            throw std::runtime_error ("Cannot decode TrueHD channel audio.");
+        if (frames && (block.frames != frames || block.sample_rate != static_cast<uint32_t> (sampleRate) || block.channels != numChannels
+                       || ! std::equal (roles.begin(), roles.end(), block.speaker_roles)))
             throw std::runtime_error ("The TrueHD presentation changed during playback.");
     }
 
-    void checkTime (const AVPacket& packet, int64_t number) const
+    void restart (size_t target)
     {
-        if (packet.pts == AV_NOPTS_VALUE) return; // Additional laces inherit the Block clock.
-        const auto ticks = av_sat_sub64 (packet.pts, origin);
-        const auto expected = av_rescale_q (number, unit, clock);
-        if (ticks < expected - 1 || ticks > expected + 1)
-            throw std::runtime_error ("Discontinuous TrueHD presentation clock.");
-    }
-
-    // An access unit can be shorter than one timestamp tick. Ignore ambiguous
-    // timestamps until exactly one unit rounds to this tick, then count laces.
-    std::optional<int64_t> locate (int64_t pts)
-    {
-        if (pts <= origin || ! media->seekToPTS (pts)) return {};
-        while (const auto* p = nextUnit())
-        {
-            if (p->pts == AV_NOPTS_VALUE || p->pts < origin) continue;
-            const auto ticks = av_sat_sub64 (p->pts, origin);
-            const auto number = av_rescale_q (ticks, clock, unit);
-            if (number < 0 || number >= INT64_MAX / unit.num) return {};
-            if (av_rescale_q (number, unit, clock) == ticks
-                && av_rescale_q (number + 1, unit, clock) != ticks
-                && av_rescale_q (number - 1, unit, clock) != ticks)
-                return number + 1;
-        }
-        return {};
-    }
-
-    int64_t measure()
-    {
-        // Container duration can include video after the last audio packet.
-        const auto end = media->durationTicks();
-        int64_t number = 0;
-        for (auto lead = std::max<int64_t> (1, av_rescale_q (1, { 1, 1 }, clock));
-             lead < av_sat_sub64 (end, origin); lead = av_sat_add64 (lead, lead))
-        {
-            if (auto next = locate (end - lead)) { number = *next; break; }
-        }
-        if (! number) media->rewind();
-        while (const auto* p = nextUnit())
-        {
-            if (number >= INT64_MAX / unit.num) throw std::runtime_error ("TrueHD duration exceeds the sample clock.");
-            checkTime (*p, number++);
-        }
-        media->checkFile();
-        return number * unit.num;
-    }
-
-    void restart (int64_t target)
-    {
-        avcodec_flush_buffers (context.get());
-        const auto earliest = target - unit.den / 4;
-        if (earliest > 0)
-        {
-            const auto pts = av_sat_add64 (origin, av_rescale_q (earliest, { 1, unit.den }, clock));
-            if (auto next = locate (pts))
-            {
-                while (const auto* p = nextUnit())
-                {
-                    const auto number = (*next)++;
-                    checkTime (*p, number);
-                    if (number > target / unit.num) break;
-                    if (number < earliest / unit.num || ! majorSync (*p)) continue;
-                    decode (*p);
-                    position = number * unit.num;
-                    consumed = 0;
-                    return;
-                }
-            }
-        }
-        media->rewind();
-        position = 0;
-        consumed = unit.num;
+        // The container index counts individual laces, even when multiple units
+        // share a millisecond timestamp. Only a major sync can restart decoding.
+        while (target && ! majorSync (media->losslessUnit (target))) --target;
+        if (api().truehd_reset (decoder.get(), ++epoch) != OOA_OK)
+            throw std::runtime_error ("Cannot reset the TrueHD decoder.");
+        decode (media->losslessUnit (target));
+        current = target;
     }
 
     std::unique_ptr<Input> media;
     std::function<void (juce::String)> reportError;
-    static void freeContext (AVCodecContext* c) { avcodec_free_context (&c); }
-    static void freeFrame (AVFrame* f) { av_frame_free (&f); }
-    std::unique_ptr<AVCodecContext, decltype (&freeContext)> context { nullptr, freeContext };
-    std::unique_ptr<AVFrame, decltype (&freeFrame)> frame { av_frame_alloc(), freeFrame };
+    Decoder decoder { nullptr, api().truehd_destroy };
+    ooa_truehd_block block {};
+    uint64_t epoch = 1;
+    uint32_t frames = 0;
+    std::optional<size_t> current { 0 };
     Set layout;
-    std::vector<int> order;
-    uint64_t mask = 0;
-    AVRational unit {}, clock {};
-    int64_t origin = 0, position = 0;
-    int consumed = 0;
+    std::vector<uint32_t> roles;
+    std::vector<size_t> order;
 };
 }
 

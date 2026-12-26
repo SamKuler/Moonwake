@@ -104,7 +104,7 @@ if (MOONWAKE_IS_APPSTORE_BUILD AND MOONWAKE_OBJECT_AUDIO AND (NOT APPLE OR MOONW
     message(FATAL_ERROR "App Store object decoding is available only for local macOS evaluation. See docs/object-audio-packaging.md for release clearance.")
 endif()
 if (MOONWAKE_OBJECT_AUDIO)
-    find_package(OpenObjectAudio 0.2.0 EXACT CONFIG REQUIRED)
+    find_package(OpenObjectAudio 0.3.0 EXACT CONFIG REQUIRED)
     # Named layouts can be added without changing the SDK version or ABI minor.
     include(CMakePushCheckState)
     include(CheckCXXSourceCompiles)
@@ -120,73 +120,32 @@ if (MOONWAKE_OBJECT_AUDIO)
     set_property(SOURCE Source/audio/ObjectAudioReader.cpp Tests/ObjectAudioPlaybackTests.cpp Tests/NativeHeadphoneTests.cpp Tests/ConsoleMixerTests.cpp Tests/SourceTapTests.cpp
         APPEND PROPERTY COMPILE_DEFINITIONS MOONWAKE_OOA_HAS_916=$<BOOL:${MOONWAKE_OOA_HAS_916}>
         MOONWAKE_OOA_HAS_716_914=$<BOOL:${MOONWAKE_OOA_HAS_716_914}>)
-    set(MOONWAKE_FFMPEG_PREFIX "" CACHE PATH "File-I/O prefix from the OpenObjectAudio FFmpeg 9.0.2 build")
-    if (NOT EXISTS "${MOONWAKE_FFMPEG_PREFIX}/ooa-backend.json")
-        message(FATAL_ERROR "Set MOONWAKE_FFMPEG_PREFIX to the pinned FFmpeg file-I/O SDK.")
+    file(READ "${OpenObjectAudio_NOTICES_DIR}/manifest.json" ooa_manifest)
+    string(JSON backend GET "${ooa_manifest}" EAC3)
+    if(NOT backend STREQUAL "native")
+        message(FATAL_ERROR "Moonwake requires the native OpenObjectAudio decoder")
     endif()
-    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${MOONWAKE_FFMPEG_PREFIX}/ooa-backend.json")
-    file(READ "${MOONWAKE_FFMPEG_PREFIX}/ooa-backend.json" receipt)
-    string(JSON release GET "${receipt}" release)
-    string(JSON observer GET "${receipt}" sha256 "eac3-observer.patch")
-    string(JSON matroska ERROR_VARIABLE matroska_error GET "${receipt}" sha256 "matroska-padding.patch")
-    if (matroska_error OR NOT matroska STREQUAL "3e7ce8f3bfd9ae12e55efa603c4090ec90aa05027419537074c125a7bf7dcae1")
-        message(FATAL_ERROR "The FFmpeg file-I/O SDK requires the pinned Matroska Block padding extension.")
-    endif()
-    string(JSON archive GET "${receipt}" archive_sha256)
-    string(JSON license GET "${receipt}" FFMPEG_LICENSE)
-    string(JSON file_io GET "${receipt}" file_io)
-    if (NOT release STREQUAL "ffmpeg-9.0.2" OR NOT file_io OR NOT license STREQUAL "LGPL version 2.1 or later"
-        OR NOT observer STREQUAL "278fb65e542bca65c88b2a6c8837021eca3c7bf4aa3027683cf106406120dc7e"
-        OR NOT archive STREQUAL "8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e")
-        message(FATAL_ERROR "The FFmpeg SDK does not match the required version, license or file-I/O build.")
-    endif()
-    set(moonwake_av_suffix .a)
-    string(JSON linkage ERROR_VARIABLE missing_linkage GET "${receipt}" linkage)
-    if(NOT missing_linkage)
-        if(NOT APPLE OR NOT linkage STREQUAL "macos-shared")
-            message(FATAL_ERROR "Unknown FFmpeg linkage: ${linkage}")
-        endif()
-        set(moonwake_av_suffix .dylib)
-        string(JSON exports GET "${receipt}" sha256 macos-exports.patch)
-        if(NOT exports STREQUAL "d8f5cd7a5629b03866af716b932586c7fc6d7d277452543229cbbfb17e6da667")
-            message(FATAL_ERROR "FFmpeg observer exports differ from the pinned recipe")
-        endif()
-        set(moonwake_av_shared ON)
-    elseif(MOONWAKE_IS_APPSTORE_BUILD)
-        message(FATAL_ERROR "App Store evaluation requires the shared FFmpeg backend built with --macos-shared --with-file-io.")
-    endif()
-    add_library(MoonwakeAv INTERFACE)
-    target_include_directories(MoonwakeAv SYSTEM INTERFACE "${MOONWAKE_FFMPEG_PREFIX}/include")
-    foreach(lib avformat avcodec avutil)
-        set(name "lib${lib}${moonwake_av_suffix}")
-        set(path "${MOONWAKE_FFMPEG_PREFIX}/lib/${name}")
-        string(JSON expected GET "${receipt}" sha256 "${name}")
-        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${path}")
-        file(SHA256 "${path}" actual)
-        if (NOT actual STREQUAL expected)
-            message(FATAL_ERROR "FFmpeg SDK digest mismatch for ${name}.")
-        endif()
-        if(moonwake_av_shared)
-            string(JSON install_id GET "${receipt}" install_names "${name}")
-            if(NOT install_id STREQUAL "@rpath/${moonwake_${lib}_dylib}")
-                message(FATAL_ERROR "Unexpected install name for ${name}")
-            endif()
-            moonwake_verify_dylib("${path}" "${moonwake_${lib}_dylib}")
-        endif()
-        target_link_libraries(MoonwakeAv INTERFACE "${path}")
-    endforeach()
+    add_library(MoonwakeContainers STATIC
+        ThirdParty/OpenObjectAudio/src/container/iso_audio.cpp
+        ThirdParty/OpenObjectAudio/src/container/iso_fragments.cpp
+        ThirdParty/OpenObjectAudio/src/container/matroska_audio.cpp)
+    target_compile_features(MoonwakeContainers PUBLIC cxx_std_20)
+    target_include_directories(MoonwakeContainers SYSTEM PUBLIC ThirdParty/OpenObjectAudio/src
+        PRIVATE ThirdParty/OpenObjectAudio/include)
     if(APPLE)
         get_target_property(ooa_binary OOA::ooa LOCATION)
         include(cmake/CheckMacOSDeployment.cmake)
-        get_target_property(ffmpeg_inputs MoonwakeAv INTERFACE_LINK_LIBRARIES)
-        moonwake_check_macos_deployment("${ooa_binary}" ${ffmpeg_inputs})
+        moonwake_check_macos_deployment("${ooa_binary}")
+        target_sources(MoonwakeContainers PRIVATE ThirdParty/libwebm/mkvparser/mkvparser.cc
+            ThirdParty/libwebm/mkvparser/mkvreader.cc)
+        target_include_directories(MoonwakeContainers SYSTEM PUBLIC ThirdParty/libwebm)
     endif()
     set(MOONWAKE_DEMUX_SOURCE Source/audio/ObjectAudioInput.cpp Source/audio/TrueHDAudioReader.cpp)
     if (APPLE)
         set(movie_sources Source/app/MovieVideo.mm Source/app/MoviePresentation.mm)
         set_source_files_properties(${movie_sources} PROPERTIES COMPILE_FLAGS "-fobjc-arc")
         list(APPEND MOONWAKE_DESKTOP_PLATFORM_SOURCES ${movie_sources})
-        target_link_libraries(MoonwakeAv INTERFACE "-framework VideoToolbox" "-framework CoreVideo")
+        target_link_libraries(MoonwakeContainers INTERFACE "-framework VideoToolbox" "-framework CoreVideo")
     endif()
 endif()
 
@@ -745,94 +704,37 @@ target_compile_definitions(Moonwake
         MOONWAKE_DISTRIBUTION_APPSTORE=$<BOOL:${MOONWAKE_IS_APPSTORE_BUILD}>
 )
 
-if(APPLE)
-    set(moonwake_frameworks "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Frameworks")
-    foreach(lib IN ITEMS avformat avcodec avutil)
-        set(name "${moonwake_${lib}_dylib}")
-        if(moonwake_av_shared)
-            add_custom_command(TARGET Moonwake POST_BUILD
-                COMMAND ${CMAKE_COMMAND} -E make_directory "${moonwake_frameworks}"
-                COMMAND ${CMAKE_COMMAND} -E copy "${MOONWAKE_FFMPEG_PREFIX}/lib/lib${lib}.dylib" "${moonwake_frameworks}/${name}"
-                VERBATIM)
-        else()
-            add_custom_command(TARGET Moonwake POST_BUILD
-                COMMAND ${CMAKE_COMMAND} -E rm -f "${moonwake_frameworks}/${name}" VERBATIM)
-        endif()
-    endforeach()
-endif()
 if (MOONWAKE_OBJECT_AUDIO)
     target_compile_definitions(Moonwake PRIVATE MOONWAKE_OBJECT_AUDIO=1)
-    target_link_libraries(Moonwake PRIVATE OOA::ooa MoonwakeAv)
+    target_link_libraries(Moonwake PRIVATE OOA::ooa MoonwakeContainers)
     if (APPLE)
-        file(READ "${OpenObjectAudio_NOTICES_DIR}/manifest.json" ooa_manifest)
         string(JSON expected GET "${ooa_manifest}" OpenObjectAudio sha256)
         file(SHA256 "${ooa_binary}" actual)
         if (NOT actual STREQUAL expected)
             message(FATAL_ERROR "Installed OpenObjectAudio library differs from its SDK manifest")
         endif()
         set(core_libraries avcodec avutil)
-        if(moonwake_av_shared)
-            string(JSON sdk_linkage GET "${ooa_manifest}" FFmpeg linkage)
-            if(NOT sdk_linkage STREQUAL linkage OR NOT MOONWAKE_OOA_HAS_916)
-                message(FATAL_ERROR "Expected a shared macOS OpenObjectAudio SDK with 9.1.6 support.")
-            endif()
-            moonwake_verify_dylib("${ooa_binary}" libooa.0.dylib ${moonwake_avcodec_dylib} ${moonwake_avutil_dylib})
-            list(APPEND core_libraries avformat)
-            foreach(input IN ITEMS macos-exports.patch eac3-observer.patch ooa_eac3.h matroska-padding.patch COPYING.LGPLv2.1)
-                string(JSON sdk_digest GET "${ooa_manifest}" FFmpeg sha256 "${input}")
-                string(JSON file_digest GET "${receipt}" sha256 "${input}")
-                if(NOT sdk_digest STREQUAL file_digest)
-                    message(FATAL_ERROR "FFmpeg decoder and host input differ: ${input}")
-                endif()
-            endforeach()
-            foreach(key IN ITEMS etsi libear qmf-kissfft)
-                string(JSON dependency GET "${ooa_manifest}" "${key}")
-            endforeach()
-            set_property(TARGET Moonwake APPEND PROPERTY LINK_DEPENDS
-                "${OpenObjectAudio_NOTICES_DIR}/etsi/NOTICE.md" "${OpenObjectAudio_NOTICES_DIR}/ffmpeg/COPYING.LGPLv2.1")
-        endif()
-        foreach(lib IN LISTS core_libraries)
-            set(name "lib${lib}${moonwake_av_suffix}")
-            string(JSON core_digest GET "${ooa_manifest}" FFmpeg sha256 "${name}")
-            string(JSON host_digest GET "${receipt}" sha256 "${name}")
-            if (NOT core_digest STREQUAL host_digest)
-                message(FATAL_ERROR "OpenObjectAudio and Moonwake use different FFmpeg libraries: ${name}")
-            endif()
-        endforeach()
+        moonwake_verify_dylib("${ooa_binary}" libooa.0.dylib)
         set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
             "${OpenObjectAudio_NOTICES_DIR}/manifest.json" "${ooa_binary}")
         set_property(TARGET Moonwake APPEND PROPERTY LINK_DEPENDS "${OpenObjectAudio_NOTICES_DIR}/manifest.json"
-            "${CMAKE_CURRENT_SOURCE_DIR}/docs/object-audio-packaging.md"
+            "${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty/libwebm/LICENSE.TXT"
+            "${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty/libwebm/PATENTS.TXT"
             "${CMAKE_CURRENT_SOURCE_DIR}/Resources/Licenses/OBJECT_AUDIO_NOTICE.md")
         set_target_properties(Moonwake PROPERTIES BUILD_WITH_INSTALL_RPATH TRUE INSTALL_RPATH "@executable_path/../Frameworks")
-        # Retain the host after LTO, before FFmpeg is linked. LLVM bitcode records
-        # absolute source filenames even when compiler prefix maps are enabled.
-        set(moonwake_lto_outputs)
-        if(NOT moonwake_av_shared AND CMAKE_BUILD_TYPE STREQUAL "Release" AND CMAKE_GENERATOR MATCHES "^(Ninja|Unix Makefiles)$")
-            set(moonwake_lto_outputs BYPRODUCTS)
-            target_link_options(Moonwake PRIVATE -Wl,-S)
-            list(LENGTH CMAKE_OSX_ARCHITECTURES arch_count)
-            if(arch_count GREATER 1)
-                foreach(arch IN LISTS CMAKE_OSX_ARCHITECTURES)
-                    list(APPEND moonwake_lto_outputs "Moonwake-${arch}.lto.o")
-                    target_link_options(Moonwake PRIVATE
-                        "SHELL:-Xarch_${arch} -Wl,-object_path_lto,Moonwake-${arch}.lto.o")
-                endforeach()
-            else()
-                list(APPEND moonwake_lto_outputs Moonwake.lto.o)
-                target_link_options(Moonwake PRIVATE -Wl,-object_path_lto,Moonwake.lto.o)
-            endif()
-        endif()
         add_custom_command(TARGET Moonwake POST_BUILD
-            ${moonwake_lto_outputs}
             COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Frameworks"
             COMMAND ${CMAKE_COMMAND} -E rm -rf
                 "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Resources/licenses/object-audio"
             COMMAND ${CMAKE_COMMAND} -E copy_directory
                 "${OpenObjectAudio_NOTICES_DIR}"
                 "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Resources/licenses/object-audio"
-            COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_CURRENT_SOURCE_DIR}/docs/object-audio-packaging.md"
-                "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Resources/licenses/object-audio/BUILDING.md"
+            COMMAND ${CMAKE_COMMAND} -E make_directory
+                "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Resources/licenses/object-audio/libwebm"
+            COMMAND ${CMAKE_COMMAND} -E copy
+                "${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty/libwebm/LICENSE.TXT"
+                "${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty/libwebm/PATENTS.TXT"
+                "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Resources/licenses/object-audio/libwebm/"
             COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_CURRENT_SOURCE_DIR}/Resources/Licenses/OBJECT_AUDIO_NOTICE.md"
                 "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Resources/licenses/object-audio/NOTICE.md"
             COMMAND ${CMAKE_COMMAND} -E copy "$<TARGET_FILE:OOA::ooa>"
@@ -973,11 +875,9 @@ if (APPLE)
                 COMMAND ${CMAKE_COMMAND} -E copy_directory "$<TARGET_BUNDLE_DIR:MoonwakeHostingFixture_VST3>" "${check_fixture}"
                 COMMAND ${moonwake_codesign} "${check_fixture}" VERBATIM)
         endif()
-        if(moonwake_av_shared)
-            foreach(name IN ITEMS ${moonwake_ffmpeg_dylibs} libooa.0.dylib)
-                add_custom_command(TARGET Moonwake POST_BUILD
-                    COMMAND ${moonwake_codesign} "${moonwake_frameworks}/${name}" VERBATIM)
-            endforeach()
+        if(MOONWAKE_OBJECT_AUDIO)
+            add_custom_command(TARGET Moonwake POST_BUILD
+                COMMAND ${moonwake_codesign} "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Frameworks/libooa.0.dylib" VERBATIM)
         endif()
         if (MOONWAKE_IS_APPSTORE_BUILD)
             get_target_property(scanner_entitlements MoonwakePluginScanner XCODE_ATTRIBUTE_CODE_SIGN_ENTITLEMENTS)
@@ -1428,7 +1328,7 @@ if (MOONWAKE_OBJECT_AUDIO)
         add_test(NAME MoonwakeMovieVideo COMMAND MoonwakeTests --background-filter "Matroska movie video")
     endif()
     target_compile_definitions(MoonwakeTests PRIVATE MOONWAKE_OBJECT_AUDIO=1)
-    target_link_libraries(MoonwakeTests PRIVATE OOA::ooa MoonwakeAv)
+    target_link_libraries(MoonwakeTests PRIVATE OOA::ooa MoonwakeContainers)
 endif()
 target_link_libraries(MoonwakeTests
     PRIVATE
@@ -1528,7 +1428,6 @@ if (APPLE)
             -DCHANNEL=${MOONWAKE_DISTRIBUTION_CHANNEL_UPPER}
             -DVERIFY_APP_CONTENTS=ON
             -DOBJECT_AUDIO=$<BOOL:${MOONWAKE_OBJECT_AUDIO}>
-            -DSHARED_FFMPEG=$<BOOL:${moonwake_av_shared}>
             -DJUCE_SOURCE_DIR=${MOONWAKE_JUCE_DIR}
             -P ${CMAKE_CURRENT_SOURCE_DIR}/Tests/VerifyDistributionBundle.cmake)
     add_test(NAME MoonwakeDistributionNotices

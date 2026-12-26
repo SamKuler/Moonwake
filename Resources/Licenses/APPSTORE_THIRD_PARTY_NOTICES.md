@@ -50,7 +50,7 @@ The full copyright and license text is included alongside this notice in `libebu
 
 ## 3. Optional components
 
-- Local object-audio evaluation builds include OpenObjectAudio (Apache-2.0) and the modified shared FFmpeg 9.0.2 libraries (© the FFmpeg developers, LGPL-2.1-or-later). See `object-audio/manifest.json`, `object-audio/ffmpeg/COPYING.LGPLv2.1`, `object-audio/etsi/NOTICE.md` and `object-audio/NOTICE.md` for exact inputs and notices. The default App Store configuration omits this optional decoder.
+- Local object-audio evaluation builds include OpenObjectAudio 0.3.0 (Apache-2.0) and the libwebm Matroska parser (BSD). See `object-audio/manifest.json`, `object-audio/libwebm/` and `object-audio/NOTICE.md` for inputs and notices. The default App Store configuration omits this optional decoder.
 - **Moonwake Virtual Audio Device** (customized from **BlackHole**, `GPL-3.0`) — distributed and built separately outside this application bundle.
 
 ## CSV Parser

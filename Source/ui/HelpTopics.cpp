@@ -335,8 +335,6 @@ juce::File licenceDirectory()
 
 std::vector<Topic> licenceCatalogue (const juce::File& directory)
 {
-    // Each component owns its reader-facing documents. The bundle also contains
-    // build inputs, source patches and instructions for relinking.
     std::vector<Topic> catalogue;
     const auto add = [&] (const char* name, const char* purpose, std::initializer_list<juce::String> paths)
     {
@@ -387,8 +385,8 @@ std::vector<Topic> licenceCatalogue (const juce::File& directory)
 
     const juce::String audio = "object-audio/";
     const auto adm = audio + "adm/", ear = audio + "libear/", oar = audio + "oar/", iamf = audio + "iamf/libiamf/";
-    add ("OpenObjectAudio", "Object audio playback", { audio + "OpenObjectAudio/LICENSE" });
-    add ("FFmpeg", "Media containers and audio decoding", { audio + "NOTICE.md", audio + "ffmpeg/COPYING.LGPLv2.1" });
+    add ("OpenObjectAudio", "Object audio playback", { audio + "NOTICE.md", audio + "OpenObjectAudio/LICENSE" });
+    add ("libwebm", "Matroska video", { audio + "libwebm/LICENSE.TXT", audio + "libwebm/PATENTS.TXT" });
     add ("ETSI", "Object audio decoding tables", { audio + "etsi/NOTICE.md" });
     add ("Abseil", "Audio renderer utilities", { oar + "abseil/LICENSE" });
     add ("Boost", "Audio metadata and rendering utilities", { adm + "boost/LICENSE_1_0.txt", ear + "boost/LICENSE_1_0.txt" });

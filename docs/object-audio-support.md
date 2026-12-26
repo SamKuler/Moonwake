@@ -10,7 +10,7 @@
 | MP4/MOV（含 M4A）、Matroska（含 MKV/MKA）、WAVE 中的 AC-3/E-AC-3 | 可在 **Studio B → Source** 选择音轨。自动选择优先使用 AC-3/E-AC-3，同类中优先选择容器标记的默认轨，再按文件顺序选择。MOV 使用节目时间轴和编辑裁剪，Matroska 按块处理 DiscardPadding 与 CodecDelay。 |
 | 加密或受保护的节目 | 对象路径接收可读取的明文媒体；识别到所选音轨或数据包的加密信息时报告错误。该路径不提供 DRM 解密。 |
 | 普通 PCM WAVE、多声道 WAVE | 由 JUCE 等已注册读取器按音频声道读取。当前支持 PCM 声道播放，尚未提供 ADM/BW64 对象导入与渲染。 |
-| 本地 Matroska 中的 Dolby TrueHD | 可手动选择 TrueHD 音轨，使用 FFmpeg 解码无损多声道 PCM。缺少 AC-3/E-AC-3 候选时，自动选择可用的 TrueHD 音轨。7.1 保留独立的侧环绕和后环绕，可通过虚拟扬声器进行耳机渲染。需要含 TrueHD 解码器的构建，支持每个 lace 含一个访问单元、无额外裁剪的节目。 |
+| 本地 Matroska 中的 Dolby TrueHD | 可手动选择 TrueHD 音轨，使用 OpenObjectAudio 原生解码无损多声道 PCM。缺少 AC-3/E-AC-3 候选时，自动选择可用的 TrueHD 音轨。7.1 保留独立的侧环绕和后环绕，可通过虚拟扬声器进行耳机渲染。支持每个 lace 含一个访问单元、无额外裁剪的节目。 |
 | TrueHD Atmos 对象、AC-4 对象 | 当前对象解码范围为 E-AC-3 JOC。TrueHD Atmos 使用其声道呈现。 |
 
 选定音轨后，如果其中含有多个独立 E-AC-3 节目，Moonwake 固定解码来源 ID 0（`presentation_source_id = 0`）。裸流使用同一规则。选轨菜单只列出容器内可用的独立音轨。
@@ -35,7 +35,7 @@
 
 macOS 上的本地 MKV、MP4 和 MOV 可在[独立视频窗口](daily-listening.md#电影播放与关联视频)中播放内嵌 H.264 或 HEVC 画面。视频解码使用 VideoToolbox，声音由当前音频输出路径提供。播放位置零点对应选中音轨的第一个有效音频样本。切换音轨后，视频以新音轨的起始时间戳重新选帧。
 
-使用支持访问单元探测的 OpenObjectAudio SDK 时，读取器对片头已识别为 JOC 的电影检查首尾包、采样率和时间间隔。时钟连续且具备可用索引时，通过 Matroska 的关键帧索引或 MOV 的音轨样本表定位，在目标之前恢复滤波器历史、对象位置和增益过渡。首尾检查遇到复杂裁剪或不规则时间间隔时沿用完整索引。快速播放中遇到中段时间戳断裂或源文件变化时会报告读取错误。
+Moonwake 使用 OpenObjectAudio 的原生索引读取音轨。对于时钟连续、无需裁剪的本地 JOC 电影，读取器核对首尾访问单元后按包定位，再从目标位置之前恢复滤波器历史、对象位置和增益过渡。含编辑列表、块裁剪或不规则时间间隔的音轨按完整呈现索引读取。MKV 的视频帧由 libwebm 读取，MP4 和 MOV 的视频帧由 AVFoundation 定位。
 
 ## 从源节目到扬声器
 

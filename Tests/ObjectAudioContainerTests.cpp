@@ -5,9 +5,6 @@
 #if MOONWAKE_OBJECT_AUDIO
 #include "audio/HeadphoneFrame.h"
 #include <ooa/ooa.h>
-extern "C" {
-#include <libavcodec/avcodec.h>
-}
 
 namespace
 {
@@ -211,18 +208,10 @@ private:
         expect (streamed.reader && streamed.presentation.selectedStream == 1 && streamed.presentation.tracks.size() == 2,
                 streamed.error);
         auto lossless = ObjectAudio::open (formats, file, stereo, {}, {}, false, { 0 });
-        if (avcodec_find_decoder (AV_CODEC_ID_TRUEHD))
-        {
-            expect (first.presentation.tracks.size() == 3);
-            expect (lossless.reader && lossless.presentation.selectedStream == 0 && lossless.sourceChannels == 6,
-                    lossless.error);
-            if (lossless.reader) expectEquals (lossless.reader->lengthInSamples, juce::int64 { 77 * 40 });
-        }
-        else
-        {
-            expect (first.presentation.tracks.size() == 2);
-            expect (! lossless.reader && lossless.error.isNotEmpty());
-        }
+        expect (first.presentation.tracks.size() == 3);
+        expect (lossless.reader && lossless.presentation.selectedStream == 0 && lossless.sourceChannels == 6,
+                lossless.error);
+        if (lossless.reader) expectEquals (lossless.reader->lengthInSamples, juce::int64 { 77 * 40 });
     }
 
     void testDecodeModes (juce::AudioFormatManager& formats, const juce::File& file, int stream,
@@ -288,11 +277,6 @@ private:
         juce::String error;
         auto source = ObjectAudio::open (formats, file, stereo, [&] { return cancelled; },
                                         [&] (juce::String e) { error = e; });
-        if (! avcodec_find_decoder (AV_CODEC_ID_TRUEHD))
-        {
-            expect (! source.reader && source.error.isNotEmpty());
-            return;
-        }
         expect (source.reader != nullptr, source.error);
         if (! source.reader) return;
         expect (source.hasVideo && ! source.timeline && ! source.objectScene);

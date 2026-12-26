@@ -24,7 +24,7 @@ function(moonwake_check_macos_deployment)
             if(minimum VERSION_GREATER CMAKE_OSX_DEPLOYMENT_TARGET)
                 message(FATAL_ERROR
                     "${binary} requires macOS ${minimum}, above Moonwake's target ${CMAKE_OSX_DEPLOYMENT_TARGET}. "
-                    "Rebuild the object-audio SDK and FFmpeg with MACOSX_DEPLOYMENT_TARGET=${CMAKE_OSX_DEPLOYMENT_TARGET}. "
+                    "Rebuild the object-audio SDK with MACOSX_DEPLOYMENT_TARGET=${CMAKE_OSX_DEPLOYMENT_TARGET}. "
                     "See docs/object-audio-packaging.md.")
             endif()
         endforeach()

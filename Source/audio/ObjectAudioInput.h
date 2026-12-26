@@ -1,20 +1,15 @@
 #pragma once
 
 #include "audio/AudioPresentation.h"
-#include <juce_core/juce_core.h>
+#include <juce_audio_basics/juce_audio_basics.h>
 #include <ooa/ooa.h>
 #include <span>
 #include <optional>
 
-struct AVPacket;
-struct AVRational;
-struct AVStream;
-
 namespace ObjectAudio
 {
-const char* audioTrackCodec (const AVStream&);
-// Compare eligible audio streams in container order for both audio and video playback.
-bool preferAudioTrack (const AVStream& candidate, const AVStream* current);
+const ooa_api_v1& api();
+juce::AudioChannelSet::ChannelType channelType (uint32_t role);
 
 struct Packet
 {
@@ -36,15 +31,12 @@ public:
     juce::String codecName() const;
     Packet next();
 
-    // The lossless decoder consumes demuxed access units directly. The packet
-    // remains valid until the next read, seek or rewind.
+    uint64_t videoTrackId() const;
+    double audioStart() const;
     bool trueHD() const;
-    const AVPacket* nextPacket();
-    AVRational timeBase() const;
-    int64_t durationTicks() const;
-    bool seekToPTS (int64_t);
+    std::span<const uint8_t> losslessUnit (size_t index);
+    int64_t losslessLength (unsigned frames, unsigned rate) const;
     void checkFile() const;
-
     void checkCancellation() const;
     void rewind();
     bool canProbeMovie() const;

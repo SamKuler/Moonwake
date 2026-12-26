@@ -394,7 +394,7 @@ public:
                 expect (! article->isVisible() && licence->isVisible() && files->isEnabled());
                 expect (panel.getLocalBounds().contains (files->getBounds()));
                 expect (! files->getBounds().intersects (topics->getBounds()));
-                expect ((row ("FFmpeg") != nullptr) == folder.getChildFile ("object-audio/ffmpeg").isDirectory());
+                expect ((row ("libwebm") != nullptr) == folder.getChildFile ("object-audio/libwebm").isDirectory());
                 capture ("catalogue");
                 auto* component = row ("Signalsmith Linear");
                 if (! component) { expect (false); return; }
@@ -416,13 +416,13 @@ public:
                     capture ("juce");
                     filter ({});
                 }
-                if (row ("FFmpeg"))
+                if (row ("libwebm"))
                 {
-                    filter ("FFmpeg");
-                    const auto notice = folder.getChildFile ("object-audio/NOTICE.md").loadFileAsString();
-                    const auto terms = folder.getChildFile ("object-audio/ffmpeg/COPYING.LGPLv2.1").loadFileAsString();
+                    filter ("libwebm");
+                    const auto notice = folder.getChildFile ("object-audio/libwebm/LICENSE.TXT").loadFileAsString();
+                    const auto terms = folder.getChildFile ("object-audio/libwebm/PATENTS.TXT").loadFileAsString();
                     expect (notice.isNotEmpty() && terms.isNotEmpty() && licence->getText() == notice + "\n\n" + terms);
-                    capture ("ffmpeg");
+                    capture ("libwebm");
                 }
             }
         }
