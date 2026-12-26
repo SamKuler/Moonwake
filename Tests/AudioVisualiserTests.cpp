@@ -32,7 +32,7 @@ std::span<const float> peakBands (const Snapshot& frame, AudioVisualiser::PeakTo
 class AudioVisualiserTests final : public juce::UnitTest
 {
 public:
-    AudioVisualiserTests() : UnitTest ("AudioVisualiser", "audio") {}
+    AudioVisualiserTests() : UnitTest ("AudioVisualiser signal analysis", "audio") {}
     void runTest() override
     {
         beginTest ("Real output channels produce independent LR, MS and single-channel subscriptions");
@@ -437,7 +437,7 @@ public:
             }
         }
 
-        beginTest ("Continuous projection retains FFT detail and peak history while Mel keeps its bandwidth");
+        beginTest ("All continuous scales project 1024 bands and retain their peaks after silence");
         for (auto scale : { VisualiserScale::linear, VisualiserScale::logarithmic, VisualiserScale::mel })
         {
             AudioVisualiser source;
@@ -450,7 +450,6 @@ public:
             options.peakHold = true;
             display.setOptions (options);
             display.setVisible (consumer, true);
-            const int bands = scale == VisualiserScale::mel ? 256 : 1024;
             juce::AudioBuffer<float> pcm (2, n * 4);
             pcm.clear();
             for (int i = 0; i < n; ++i)
@@ -461,7 +460,8 @@ public:
             feed.poll();
             display.setFrozen (true);
             display.setFrozen (false);
-            expectEquals (static_cast<int> (display.spectrum().size()), bands);
+            const auto bands = static_cast<int> (display.spectrum().size());
+            expectEquals (bands, 1024);
             VisualiserFilterBank bank;
             bank.prepare (48000, 20000, scale, bands);
             std::vector<float> expected (static_cast<size_t> (bands));
@@ -478,6 +478,43 @@ public:
             display.setFrozen (false);
             expect (display.spectrum()[peak] < 1.e-9f);
             expectWithinAbsoluteError (display.peakSpectrum()[peak], expected[peak], 1.e-6f);
+            display.setVisible (consumer, false);
+        }
+
+        beginTest ("Switching frequency measurements reprojects a frozen spectrum and reconfigures the held peaks");
+        {
+            AudioVisualiser source;
+            source.prepare (48000, juce::AudioChannelSet::stereo());
+            AudioVisualiserFeed feed (source);
+            AudioVisualiserDisplay display (feed);
+            struct Consumer : AudioVisualiserDisplay::Consumer { void displayChanged() override {} } consumer;
+            auto options = display.options();
+            options.spectrum = SpectrumMode::bars;
+            options.bands = 64;
+            options.spectrumFrequency = { VisualiserScale::linear, 0, 90, BandMeasure::peak };
+            options.peakHold = true;
+            display.setOptions (options);
+            display.setVisible (consumer, true);
+            juce::AudioBuffer<float> pcm (2, n * 3);
+            pcm.clear();
+            for (int ch = 0; ch < 2; ++ch) pcm.setSample (ch, n / 2, 1.f);
+            source.push (pcm, 0, n, source.beginBlock());
+            waitFor (source, n / 48000.0);
+            feed.poll();
+            display.setFrozen (true);
+            const auto peak = display.spectrum()[2];
+            expect (peak > 0.f);
+            options.spectrumFrequency.measure = BandMeasure::energy;
+            display.setOptions (options);
+            const auto energy = display.spectrum()[2];
+            expectWithinAbsoluteError (energy / peak, 32.f * (n - 1) / (1.5f * n), 1.e-4f);
+            pcm.clear();
+            source.push (pcm, 0, n * 3, source.beginBlock());
+            waitFor (source, (n + 7 * 1600) / 48000.0);
+            feed.poll();
+            display.setFrozen (false);
+            expectEquals (display.spectrum()[2], 0.f);
+            expectWithinAbsoluteError (display.peakSpectrum()[2], energy, 1.e-10f);
             display.setVisible (consumer, false);
         }
 
@@ -601,11 +638,11 @@ public:
             for (const auto scale : { VisualiserScale::logarithmic, VisualiserScale::mel })
             {
                 const bool mel = scale == VisualiserScale::mel;
-                const int count = mel ? Snapshot::melBands : Snapshot::curveBands;
-                const double limit = mel ? 2000 : 20000;
+                constexpr int count = Snapshot::curveBands;
+                constexpr double limit = 20000;
                 VisualiserFilterBank bank;
                 bank.prepare (rate, limit, scale, count);
-                std::vector<float> bands (static_cast<size_t> (count));
+                std::array<float, count> bands;
                 bank.projectCombined (lr.spectrumPower, lr.spectrumPowerSecondary, bands, lr.inputMode,
                                       lr.bass (0, 0), lr.bass (1, 0));
                 const auto power = [&] (int bin)
@@ -630,14 +667,32 @@ public:
             expect (! clean.empty() && *std::max_element (clean.begin(), clean.end()) < 1.e-10f);
         }
 
+        beginTest ("Peak, RMS and energy measure the same two bins with distinct bandwidth scaling");
+        {
+            VisualiserFilterBank bank;
+            std::array<float, n / 2 + 1> bins {};
+            bins[81] = 0.25f;
+            bins[90] = 1.f;
+            std::array<float, 64> levels;
+            const auto bandPower = [&] (BandMeasure measure)
+            {
+                bank.prepare (48000, 24000, VisualiserScale::linear, 64, measure);
+                bank.project (bins, levels);
+                return levels[2];
+            };
+            expectEquals (bandPower (BandMeasure::peak), 1.f);
+            expectWithinAbsoluteError (bandPower (BandMeasure::rms), 1.25f / 32.f, 1.e-6f);
+            expectWithinAbsoluteError (bandPower (BandMeasure::energy), 1.25f * (n - 1) / (1.5f * n), 1.e-6f);
+        }
+
         beginTest ("Narrow Mel filters resolve broadband power without empty stripes");
         for (const auto rate : { 48000, 192000, 384000 })
         {
-            std::array<float, n / 2 + 1> bins;
-            bins.fill (1.0f);
+            std::array<float, n / 2 + 1> bins {};
+            std::fill_n (bins.begin(), 2000 * n / rate + 1, 1.f);
             VisualiserFilterBank bank;
-            std::array<float, 256> levels;
-            bank.prepare (rate, 2000, VisualiserScale::mel, 256);
+            std::array<float, Snapshot::curveBands> levels;
+            bank.prepare (rate, 2000, VisualiserScale::mel, Snapshot::curveBands);
             bank.project (bins, levels);
             const auto holes = std::ranges::count_if (levels, [] (float v) { return v <= 0.0f; });
             expectEquals (static_cast<int> (holes), 0, "Unmeasured bands at " + juce::String (rate));
@@ -645,6 +700,9 @@ public:
             for (const auto power : levels) sum += power;
             const auto expected = static_cast<float> (2000.0 * n / rate / 1.5);
             expectWithinAbsoluteError (sum, expected, expected * 0.02f);
+            bank.prepare (rate, 2000, VisualiserScale::mel, Snapshot::curveBands, BandMeasure::rms);
+            bank.project (bins, levels);
+            expect (std::ranges::all_of (levels, [] (float v) { return std::abs (v - 1.f) < 1.e-5f; }));
         }
 
         beginTest ("Interpolated bins respect the selected frequency limits");
@@ -993,6 +1051,8 @@ public:
                 expectEquals (row.maximum[0], pcm.getSample (0, end - 1));
                 expectEquals (row.minimum[1], pcm.getSample (1, end - 1));
                 expectEquals (row.maximum[1], pcm.getSample (1, first));
+                for (int channel : { 0, 1 })
+                    expectWithinAbsoluteError (row.rms[static_cast<size_t> (channel)], pcm.getRMSLevel (channel, first, end - first), 1.e-6f);
                 first = end;
             }
         }

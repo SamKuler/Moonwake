@@ -12,6 +12,9 @@ public:
         auto first = makeVisualiserPanel (VisualiserPlot::spectrum);
         first.options.tap = VisualiserTap::input;
         first.options.spectrumFrequency.scale = VisualiserScale::linear;
+        first.options.spectrumFrequency.measure = BandMeasure::rms;
+        first.options.historyFrequency.measure = BandMeasure::energy;
+        first.options.waveformRms = true;
         first.options.palettes[1] = SignalPalette::ice;
         first.options.input = { { 4, 5 }, VisualiserChannelMode::midSide };
         first.options.waterfallCamera = { 0.25f, -0.5f, 2.f };
@@ -25,9 +28,12 @@ public:
         saved.visualiserWorkspace.panels = { first, second };
         auto a = makeVisualiserPanel (VisualiserPlot::stereo), b = makeVisualiserPanel (VisualiserPlot::stereo);
         a.options.stereo = StereoMode::polarSample;
+        a.options.persistenceMs = 900;
+        a.options.fanMeasure = FanMeasure::peak;
         a.options.tap = VisualiserTap::monitor;
         a.options.input.pair = { 6, 7 };
         b.options.stereo = StereoMode::polarLevel;
+        b.options.polarDetection = PolarDetection::envelope;
         b.options.input.pair = { 2, 3 };
         saved.visualiserWorkspace.windows = { { a, { "10 20 640 360", true } }, { b, { "700 40 440 480", false } } };
         const auto document = AppStateStore::toValueTree (saved).createXml();

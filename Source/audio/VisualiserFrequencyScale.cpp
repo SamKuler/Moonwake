@@ -6,12 +6,12 @@ double melCoordinate (double hz) { return 2595.0 * std::log10 (1.0 + hz / 700.0)
 constexpr int fftSize = AudioVisualiserSnapshot::fftSize;
 
 // Integrate the two linear sides of a Mel triangle over a bin's frequency interval.
-double melBinWeight (double low, double centre, double high, int bin)
+double melBinWeight (double low, double centre, double high, double cellLow, double cellHigh)
 {
-    const auto area = [bin] (double a, double b, bool rising)
+    const auto area = [cellLow, cellHigh] (double a, double b, bool rising)
     {
-        const auto left = std::max (a, bin - 0.5);
-        const auto right = std::min (b, bin + 0.5);
+        const auto left = std::max (a, cellLow);
+        const auto right = std::min (b, cellHigh);
         if (right <= left) return 0.0;
         const auto mid = (left + right) * 0.5;
         return (right - left) * (rising ? mid - a : b - mid) / (b - a);
@@ -55,16 +55,19 @@ double visualiserPosition (double hz, double maximum, VisualiserScale scale)
     return hz / maximum;
 }
 
-void VisualiserFilterBank::prepare (double rate, double maximum, VisualiserScale scale, int count)
+void VisualiserFilterBank::prepare (double rate, double maximum, VisualiserScale scale, int count, BandMeasure measure)
 {
     normal.bands.clear();
     bass.bands.clear();
     weights.clear();
-    mel = scale == VisualiserScale::mel;
     if (rate <= 0 || count <= 0) return;
+    const bool mel = scale == VisualiserScale::mel;
+    if (measure == BandMeasure::scaleDefault) measure = mel ? BandMeasure::energy : BandMeasure::peak;
+    peak = measure == BandMeasure::peak;
+    const bool triangles = mel && ! peak;
     maximum = visualiserMaximumFrequency (rate, maximum);
     const VisualiserBandAxis axis { scale, count };
-    const double halfSupport = axis.spacing() * (mel ? 1.0 : 0.5);
+    const double halfSupport = axis.spacing() * (triangles ? 1.0 : 0.5);
     const auto prepareBands = [&] (Projection& projection, int size, double crossover)
     {
         const auto binAt = [=] (double position) { return visualiserFrequency (position, maximum, scale) * size / rate; };
@@ -72,35 +75,51 @@ void VisualiserFilterBank::prepare (double rate, double maximum, VisualiserScale
         projection.high = static_cast<int> (std::floor (maximum * size / rate));
         if (crossover > 0) projection.high = std::min (projection.high, AudioVisualiserSnapshot::bassBins - 1);
         if (projection.low > projection.high) return;
-        // Integrate narrow triangles over the bin cell, including between bin centres.
-        const bool integrate = mel && binAt (axis.spacing()) < 1.0;
-        const double radius = integrate ? 0.5 : 0.0;
+        const bool integrate = ! peak && (! triangles || binAt (axis.spacing()) < 1.0);
         for (int i = 0; i < count; ++i)
         {
             const double position = axis.centre (i);
             const double hz = visualiserFrequency (position, maximum, scale);
             if (crossover > 0 && hz >= crossover) break;
-            const double low = binAt (position - halfSupport), high = binAt (position + halfSupport);
+            const double low = binAt (i == 0 ? 0.0 : position - halfSupport);
+            const double high = binAt (i == count - 1 ? 1.0 : position + halfSupport);
             const double centre = hz * size / rate;
-            const int first = static_cast<int> (std::ceil (low - radius));
-            const int last = i == count - 1 ? projection.high + 1
-                                            : std::min (projection.high + 1, static_cast<int> (std::ceil (high + radius)));
+            int first = static_cast<int> (std::ceil (low));
+            int last = i == count - 1 ? projection.high + 1 : std::min (projection.high + 1, static_cast<int> (std::ceil (high)));
+            if (integrate)
+            {
+                // The first and last in-range bins also cover the fractions up to the axis limits.
+                first = std::clamp (static_cast<int> (std::ceil (low - 0.5)), projection.low, projection.high);
+                last = std::clamp (static_cast<int> (std::ceil (high + 0.5)), projection.low + 1, projection.high + 1);
+            }
             const auto bin = std::clamp (centre, double (projection.low), double (projection.high));
             // Crossfade powers over the upper half of the bass range.
             const auto mix = crossover > 0 ? static_cast<float> (std::min (1., 2. * (1. - hz / crossover))) : 1.f;
             projection.bands.push_back ({ first, last, static_cast<float> (bin), weights.size(), mix });
-            if (mel)
-                for (int k = first; k < last; ++k)
+            if (peak) continue;
+            double total = 0;
+            for (int k = first; k < last; ++k)
+            {
+                double weight;
+                if (integrate)
                 {
-                    const auto weight = integrate ? melBinWeight (low, centre, high, k)
-                        : std::max (0.0, std::min ((k - low) / (centre - low), (high - k) / (high - centre)));
-                    weights.push_back (static_cast<float> (weight * ((size - 1.0) / (1.5 * size))));
+                    const auto left = k == projection.low ? low : std::max (low, k - 0.5);
+                    const auto right = k == projection.high ? high : std::min (high, k + 0.5);
+                    weight = triangles ? melBinWeight (low, centre, high, left, right) : right - left;
                 }
+                else
+                    weight = std::max (0.0, std::min ((k - low) / (centre - low), (high - k) / (high - centre)));
+                total += weight;
+                weights.push_back (static_cast<float> (weight));
+            }
+            // Energy compensates for the Hann window's equivalent noise bandwidth.
+            const auto gain = measure == BandMeasure::rms ? 1.0 / total : (size - 1.0) / (1.5 * size);
+            for (auto index = projection.bands.back().weights; index < weights.size(); ++index)
+                weights[index] *= static_cast<float> (gain);
         }
     };
     prepareBands (normal, fftSize, 0);
-    if ((scale == VisualiserScale::logarithmic && count == AudioVisualiserSnapshot::curveBands)
-        || (mel && count == AudioVisualiserSnapshot::melBands))
+    if (count == AudioVisualiserSnapshot::curveBands && (scale == VisualiserScale::logarithmic || mel))
     {
         constexpr int size = AudioVisualiserSnapshot::bassFftSize;
         prepareBands (bass, size, std::min (300., (AudioVisualiserSnapshot::bassBins - 1) * rate / size * .8));
@@ -116,9 +135,9 @@ template<class Read> void VisualiserFilterBank::projectBins (Read read, std::spa
         const auto& band = projection.bands[i];
         float power = 0;
         for (int k = band.first; k < band.last; ++k)
-            if (mel) power += read (k) * weights[band.weights + static_cast<size_t> (k - band.first)];
-            else power = std::max (power, read (k));
-        if (! mel && band.last == band.first)
+            if (peak) power = std::max (power, read (k));
+            else power += read (k) * weights[band.weights + static_cast<size_t> (k - band.first)];
+        if (peak && band.last == band.first)
         {
             // Shape-preserving Hermite interpolation of magnitude between measured peaks.
             const int k = static_cast<int> (band.fraction);

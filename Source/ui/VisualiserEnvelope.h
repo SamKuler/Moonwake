@@ -25,12 +25,12 @@ struct VisualiserEnvelope
         return { start, { first, rows.end() } };
     }
 
-    float peak() const
+    float peak (bool rms = false) const
     {
         float max = 0.0f;
         for (const auto& row : rows)
             for (size_t c = 0; c < row.maximum.size(); ++c)
-                max = std::max ({ max, std::abs (row.minimum[c]), std::abs (row.maximum[c]) });
+                max = rms ? std::max (max, row.rms[c]) : std::max ({ max, std::abs (row.minimum[c]), std::abs (row.maximum[c]) });
         return max;
     }
 };

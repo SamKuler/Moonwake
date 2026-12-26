@@ -19,12 +19,11 @@ struct VisualiserBandAxis
     double centre (int i) const { return (i + (scale == VisualiserScale::mel ? 1.0 : 0.5)) * spacing(); }
 };
 
-// Linear/log bands retain the strongest FFT bin. Mel bands sum linear power
-// with triangular weights and correct for the Hann window's noise bandwidth.
+// All projections return power. RMS is the weighted mean power before conversion to dB.
 class VisualiserFilterBank
 {
 public:
-    void prepare (double rate, double maximumHz, VisualiserScale, int bandCount);
+    void prepare (double rate, double maximumHz, VisualiserScale, int bandCount, BandMeasure = BandMeasure::scaleDefault);
     void project (std::span<const float>, std::span<float>, std::span<const float> lowBins = {}) const;
     void project (const VisualiserHistoryRow&, std::span<float>, bool secondary = false) const;
     void projectCombined (std::span<const float> first, std::span<const float> second,
@@ -41,5 +40,5 @@ private:
     template<class Read> void projectBins (Read, std::span<float>, bool useBass = false) const;
     Projection normal, bass;
     std::vector<float> weights;
-    bool mel = false;
+    bool peak = true;
 };

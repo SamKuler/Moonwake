@@ -220,14 +220,16 @@ struct AudioVisualiser::Impl
         Snapshot current;
         uint64_t firstSample = 0, latestSpectrumStart = 0, captureNextSample = 0;
         std::array<float, 2> lo {}, hi {};
+        std::array<double, 2> sumSquares {};
         uint32_t measuredSamples = 0;
         std::vector<VisualiserHistoryRow> rows = std::vector<VisualiserHistoryRow> (historyCapacity);
         int written = 0, valid = 0;
 
-        void clearExtrema()
+        void clearWaveform()
         {
             lo.fill (std::numeric_limits<float>::infinity());
             hi.fill (-std::numeric_limits<float>::infinity());
+            sumSquares.fill (0);
             measuredSamples = 0;
         }
     };
@@ -238,6 +240,7 @@ struct AudioVisualiser::Impl
         InputToken input = 0;
         VisualiserFilterBank bank;
         VisualiserScale scale = VisualiserScale::logarithmic;
+        BandMeasure measure = BandMeasure::scaleDefault;
         double maximumHz = 20000;
         int count = 0;
         bool combineChannels = false;
@@ -319,15 +322,16 @@ struct AudioVisualiser::Impl
         stream.current.correlation = 0;
         for (auto& row : stream.rows) row = {};
         stream.valid = stream.written = 0;
-        stream.clearExtrema();
+        stream.clearWaveform();
     }
-    void configurePeak (PeakHold& peak, VisualiserScale scale, double maximumHz, int bands, bool combineChannels)
+    void configurePeak (PeakHold& peak, VisualiserScale scale, double maximumHz, int bands, bool combineChannels, BandMeasure measure)
     {
         peak.scale = scale;
+        peak.measure = measure;
         peak.maximumHz = maximumHz;
         peak.count = std::clamp (bands, 0, Snapshot::curveBands);
         peak.combineChannels = combineChannels;
-        peak.bank.prepare (sampleRate, maximumHz, scale, peak.count);
+        peak.bank.prepare (sampleRate, maximumHz, scale, peak.count, measure);
         peak.powers = {};
         peak.afterCapture = {};
         const auto& stream = streams.at (peak.input);
@@ -349,7 +353,7 @@ struct AudioVisualiser::Impl
             stream.current.spectrumPowerSecondary.fill (0);
             stream.current.bassEndSample = 0;
             stream.current.correlation = 0;
-            stream.clearExtrema();
+            stream.clearWaveform();
         }
         spectra.clear();
         dsp.clear (sampleRate);
@@ -365,7 +369,7 @@ struct AudioVisualiser::Impl
         for (auto& [token, peak] : peakHolds)
         {
             juce::ignoreUnused (token);
-            peak.bank.prepare (sampleRate, peak.maximumHz, peak.scale, peak.count);
+            peak.bank.prepare (sampleRate, peak.maximumHz, peak.scale, peak.count, peak.measure);
             peak.powers = {};
             peak.afterCapture = {};
         }
@@ -477,10 +481,13 @@ struct AudioVisualiser::Impl
             out.spectrumPower = a.accumulated;
             out.spectrumPowerSecondary = b.accumulated;
             auto& row = stream.rows[static_cast<size_t> (stream.written)];
+            std::array<float, 2> rms;
+            for (size_t ch = 0; ch < rms.size(); ++ch)
+                rms[ch] = static_cast<float> (std::sqrt (stream.sumSquares[ch] / stream.measuredSamples));
             row = { a.compressed, isDual (stream.input.mode) ? b.compressed : nullptr,
-                    stream.lo, stream.hi, stream.measuredSamples, static_cast<uint32_t> (end - start),
+                    stream.lo, stream.hi, rms, stream.measuredSamples, static_cast<uint32_t> (end - start),
                     static_cast<double> (end - firstPosition) / sampleRate };
-            stream.clearExtrema();
+            stream.clearWaveform();
             stream.latestSpectrumStart = start;
             stream.written = (stream.written + 1) % historyCapacity;
             stream.valid = std::min (stream.valid + 1, out.historySeconds * Snapshot::framesPerSecond);
@@ -525,6 +532,7 @@ struct AudioVisualiser::Impl
                 {
                     stream.lo[ch] = std::min (stream.lo[ch], projected[ch]);
                     stream.hi[ch] = std::max (stream.hi[ch], projected[ch]);
+                    stream.sumSquares[ch] += static_cast<double> (projected[ch]) * projected[ch];
                 }
                 ++stream.measuredSamples;
             }
@@ -675,21 +683,21 @@ void AudioVisualiser::removeInput (InputToken token)
 }
 
 AudioVisualiser::PeakToken AudioVisualiser::addPeakHold (VisualiserScale scale, double maximumHz, int bands,
-                                                        uint64_t firstSample, InputToken input, bool combineChannels)
+                                                        uint64_t firstSample, InputToken input, bool combineChannels, BandMeasure measure)
 {
     std::lock_guard lock (impl->mutex);
     const auto token = impl->nextPeakToken++;
     auto& peak = impl->peakHolds[token];
     peak.input = input;
     peak.firstSample = firstSample;
-    impl->configurePeak (peak, scale, maximumHz, bands, combineChannels);
+    impl->configurePeak (peak, scale, maximumHz, bands, combineChannels, measure);
     return token;
 }
-uint64_t AudioVisualiser::updatePeakHold (PeakToken token, VisualiserScale scale, double maximumHz, int bands, bool combineChannels)
+uint64_t AudioVisualiser::updatePeakHold (PeakToken token, VisualiserScale scale, double maximumHz, int bands, bool combineChannels, BandMeasure measure)
 {
     std::lock_guard lock (impl->mutex);
     auto& peak = impl->peakHolds.at (token);
-    impl->configurePeak (peak, scale, maximumHz, bands, combineChannels);
+    impl->configurePeak (peak, scale, maximumHz, bands, combineChannels, measure);
     return ++peak.revision;
 }
 uint64_t AudioVisualiser::clearPeakHold (PeakToken token)

@@ -154,7 +154,7 @@ void AudioVisualiserComponent::displayChanged()
         const auto geometry = [] (const VisualiserOptions& o)
         {
             return std::tie (o.spectrogram, o.historyFrequency, o.spectrumFrequency, o.historySeconds, o.waveform,
-                             o.overviewSeconds, o.scopeMs, o.amplitude, o.stereo, o.input, o.overlay,
+                             o.overviewSeconds, o.scopeMs, o.waveformRms, o.polarDetection, o.fanMeasure, o.amplitude, o.stereo, o.input, o.overlay,
                              o.separateSpectrogramChannels, o.separateSpectrumChannels);
         };
         const bool newLayout = onReadoutLayoutChanged && (streamChanged || ! juce::exactlyEqual (cachedRate, data.sampleRate)
@@ -314,7 +314,7 @@ void AudioVisualiserComponent::updateSpectrogram()
         // Mirror the ring so wrapped history is resampled as one continuous image.
         spectrogram = juce::Image (juce::Image::RGB, width * 2, textureBands * plottedSignalCount(), true, juce::SoftwareImageType());
         heights.assign (static_cast<size_t> (width * textureBands * plottedSignalCount()), 0);
-        historyBank.prepare (data.sampleRate, maximumHz (f), f.scale, textureBands);
+        historyBank.prepare (data.sampleRate, maximumHz (f), f.scale, textureBands, f.measure);
         columns = nextColumn = 0;
         lastSeconds = -1;
     }
@@ -411,7 +411,7 @@ float AudioVisualiserComponent::waveformRange() const
         for (const auto& sample : raw.last (count))
             max = std::max ({ max, std::abs (sample[0]), std::abs (sample[1]) });
     }
-    else max = std::max (max, VisualiserEnvelope::visible (shared.history(), data.sampleRate, opts.overviewSeconds).peak());
+    else max = std::max (max, VisualiserEnvelope::visible (shared.history(), data.sampleRate, opts.overviewSeconds).peak (opts.waveformRms));
     return std::exp2 (std::ceil (std::log2 (max)));
 }
 
@@ -923,7 +923,7 @@ void AudioVisualiserComponent::drawWaveform (juce::Graphics& g, juce::Rectangle<
                 do
                 {
                     const auto x = xAt (end->seconds - end->sampleCount / data.sampleRate);
-                    const auto y = amplitudeY (end->maximum[c]);
+                    const auto y = amplitudeY (opts.waveformRms ? end->rms[c] : end->maximum[c]);
                     if (end == first) envelope.startNewSubPath (x, y); else envelope.lineTo (x, y);
                     envelope.lineTo (xAt (end->seconds), y);
                     ++end;
@@ -933,7 +933,7 @@ void AudioVisualiserComponent::drawWaveform (juce::Graphics& g, juce::Rectangle<
                 for (auto it = end; it != first;)
                 {
                     --it;
-                    const auto y = amplitudeY (it->minimum[c]);
+                    const auto y = amplitudeY (opts.waveformRms ? -it->rms[c] : it->minimum[c]);
                     envelope.lineTo (xAt (it->seconds), y);
                     envelope.lineTo (xAt (it->seconds - it->sampleCount / data.sampleRate), y);
                 }

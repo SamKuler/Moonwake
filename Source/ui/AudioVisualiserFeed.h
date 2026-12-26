@@ -40,7 +40,7 @@ public:
     [[nodiscard]] std::shared_ptr<const AudioVisualiserSnapshot> snapshotPtr (const Consumer&) const;
     [[nodiscard]] size_t visibleConsumers() const { return visible.size(); }
     [[nodiscard]] AudioVisualiser::PeakToken peakToken (const Consumer& c) const { return inputs.at (&c).peak; }
-    uint64_t configurePeakHold (const Consumer&, VisualiserScale, double maximumHz, int bands,
+    uint64_t configurePeakHold (const Consumer&, const FrequencyOptions&, int bands,
                                 uint64_t firstSample, bool combineChannels);
     uint64_t clearPeakHold (const Consumer&);
     void removePeakHold (const Consumer&);

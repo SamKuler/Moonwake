@@ -53,11 +53,10 @@ void AudioVisualiserDisplay::updateSpectrum (bool rebuild)
     if (rebuild || ! juce::exactlyEqual (bankSampleRate, frame->sampleRate))
     {
         bankSampleRate = frame->sampleRate;
-        // Mel sums a fixed-width triangular band; retain its analysis bandwidth.
         bandCount = preferences.spectrum == SpectrumMode::bars ? static_cast<size_t> (preferences.bands)
-            : preferences.spectrumFrequency.scale == VisualiserScale::mel ? AudioVisualiserSnapshot::melBands : AudioVisualiserSnapshot::curveBands;
+                                                              : AudioVisualiserSnapshot::curveBands;
         const auto& f = preferences.spectrumFrequency;
-        bank.prepare (frame->sampleRate, f.maximumHz, f.scale, static_cast<int> (bandCount));
+        bank.prepare (frame->sampleRate, f.maximumHz, f.scale, static_cast<int> (bandCount), f.measure);
     }
     if (clearBoundary() != 0 && history().empty())
         for (auto& channel : levels) channel.fill (0);
@@ -109,6 +108,7 @@ void AudioVisualiserDisplay::setOptions (const VisualiserOptions& next)
 {
     if (preferences == next) return;
     const bool rebuild = preferences.spectrum != next.spectrum || preferences.bands != next.bands
+        || preferences.spectrumFrequency.measure != next.spectrumFrequency.measure
         || preferences.spectrumFrequency.scale != next.spectrumFrequency.scale
         || preferences.spectrumFrequency.maximumHz != next.spectrumFrequency.maximumHz;
     const auto previousInput = effectiveInput();
@@ -164,7 +164,7 @@ void AudioVisualiserDisplay::configurePeakHold()
     if (preferences.peakHold)
     {
         const auto& f = preferences.spectrumFrequency;
-        peakRevision = feed.configurePeakHold (*this, f.scale, f.maximumHz, static_cast<int> (bandCount),
+        peakRevision = feed.configurePeakHold (*this, f, static_cast<int> (bandCount),
                                                clearBoundary(), ! preferences.separateSpectrumChannels);
         peaks = levels;
     }

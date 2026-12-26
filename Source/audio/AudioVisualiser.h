@@ -10,6 +10,7 @@
 #include <vector>
 
 enum class VisualiserScale;
+enum class BandMeasure { scaleDefault, peak, rms, energy };
 
 struct VisualiserChannelPair
 {
@@ -34,7 +35,7 @@ struct VisualiserHistoryRow
     using Spectrum = std::array<uint8_t, bands>;
     // Immutable bins are shared by signal projections, live frames and frozen displays.
     std::shared_ptr<const Spectrum> spectrum, spectrumSecondary;
-    std::array<float, 2> minimum {}, maximum {};
+    std::array<float, 2> minimum {}, maximum {}, rms {};
     uint32_t sampleCount = 0;     // New waveform samples since the preceding row.
     uint32_t spectrumSamples = 0; // Full sample span of the overlapping analysis windows.
     double seconds = 0.0;
@@ -74,7 +75,7 @@ struct AudioVisualiserSnapshot
         if (bassEndSample < bassFftSize || bassEndSample - bassFftSize < boundary) return {};
         return bassPower[channel];
     }
-    static constexpr int curveBands = 1024, melBands = 256;
+    static constexpr int curveBands = 1024;
     std::vector<VisualiserPeakSnapshot> peakHolds;
     static constexpr int rawCapacity = 32768, trailCapacity = 16384, trailSlice = 64;
     using StereoSample = std::array<float, 2>;
@@ -108,8 +109,9 @@ public:
     void removeInput (InputToken);
     using PeakToken = VisualiserPeakToken;
     [[nodiscard]] PeakToken addPeakHold (VisualiserScale, double maximumHz, int bands, uint64_t firstSample = 0,
-                                         InputToken input = 0, bool combineChannels = false);
-    [[nodiscard]] uint64_t updatePeakHold (PeakToken, VisualiserScale, double maximumHz, int bands, bool combineChannels = false);
+                                         InputToken input = 0, bool combineChannels = false, BandMeasure = BandMeasure::scaleDefault);
+    [[nodiscard]] uint64_t updatePeakHold (PeakToken, VisualiserScale, double maximumHz, int bands, bool combineChannels = false,
+                                           BandMeasure = BandMeasure::scaleDefault);
     [[nodiscard]] uint64_t clearPeakHold (PeakToken);
     void removePeakHold (PeakToken);
     [[nodiscard]] uint64_t beginBlock() const noexcept;

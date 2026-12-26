@@ -168,13 +168,14 @@ void AudioVisualiserFeed::setTrack (const juce::String& title, const juce::Strin
     track = std::move (caption);
     notify();
 }
-uint64_t AudioVisualiserFeed::configurePeakHold (const Consumer& consumer, VisualiserScale scale, double maximumHz,
+uint64_t AudioVisualiserFeed::configurePeakHold (const Consumer& consumer, const FrequencyOptions& f,
                                                 int bands, uint64_t firstSample, bool combineChannels)
 {
     auto& subscription = inputs.at (&consumer);
     if (subscription.peak != 0)
-        return subscription.stream->analyser.updatePeakHold (subscription.peak, scale, maximumHz, bands, combineChannels);
-    subscription.peak = subscription.stream->analyser.addPeakHold (scale, maximumHz, bands, firstSample, subscription.token, combineChannels);
+        return subscription.stream->analyser.updatePeakHold (subscription.peak, f.scale, f.maximumHz, bands, combineChannels, f.measure);
+    subscription.peak = subscription.stream->analyser.addPeakHold (f.scale, f.maximumHz, bands, firstSample, subscription.token,
+                                                                      combineChannels, f.measure);
     return 1;
 }
 uint64_t AudioVisualiserFeed::clearPeakHold (const Consumer& consumer)

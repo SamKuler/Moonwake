@@ -9,6 +9,8 @@ enum class SignalPalette { theme, monochrome, ice, ember, violet, inferno, virid
 enum class SpectrogramMode { flat, waterfall };
 enum class SpectrumMode { curve, bars };
 enum class WaveformMode { overview, scope };
+enum class PolarDetection { peak, rms, envelope };
+enum class FanMeasure { energy, peak, rms };
 inline juce::String visualiserAmplitudeLabel (float limit)
 {
     return juce::String::fromUTF8 ("±") + juce::String (limit, 6).trimCharactersAtEnd ("0").trimCharactersAtEnd (".");
@@ -34,6 +36,7 @@ struct FrequencyOptions
 {
     VisualiserScale scale = VisualiserScale::logarithmic;
     int maximumHz = 20000, levelRange = 90; // A zero frequency limit selects the full Nyquist range.
+    BandMeasure measure = BandMeasure::scaleDefault;
     bool operator== (const FrequencyOptions&) const = default;
 };
 
@@ -45,6 +48,10 @@ struct VisualiserOptions
     SpectrumMode spectrum = SpectrumMode::curve;
     WaveformMode waveform = WaveformMode::overview;
     StereoMode stereo = StereoMode::midSide;
+    PolarDetection polarDetection = PolarDetection::peak;
+    FanMeasure fanMeasure = FanMeasure::energy;
+    int persistenceMs = 450;
+    bool waveformRms = false;
     FrequencyOptions historyFrequency, spectrumFrequency;
     std::array<SignalPalette, 4> palettes {};
     PlotCamera waterfallCamera, stereoCamera;
@@ -56,6 +63,8 @@ struct VisualiserOptions
     {
         return tap == other.tap && input == other.input && spectrogram == other.spectrogram && spectrum == other.spectrum
             && waveform == other.waveform && stereo == other.stereo
+            && polarDetection == other.polarDetection && fanMeasure == other.fanMeasure
+            && persistenceMs == other.persistenceMs && waveformRms == other.waveformRms
             && historyFrequency == other.historyFrequency && spectrumFrequency == other.spectrumFrequency
             && palettes == other.palettes && waterfallCamera == other.waterfallCamera && stereoCamera == other.stereoCamera
             && historySeconds == other.historySeconds && bands == other.bands && overviewSeconds == other.overviewSeconds

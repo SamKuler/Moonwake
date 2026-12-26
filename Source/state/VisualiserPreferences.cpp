@@ -62,6 +62,10 @@ juce::ValueTree storeVisualiserPreferences (const VisualiserOptions& o)
     write ("spectrum", static_cast<int> (o.spectrum));
     write ("waveform", static_cast<int> (o.waveform));
     write ("stereo", static_cast<int> (o.stereo));
+    write ("polarDetection", static_cast<int> (o.polarDetection));
+    write ("fanMeasure", static_cast<int> (o.fanMeasure));
+    write ("persistenceMs", o.persistenceMs);
+    write ("waveformRms", o.waveformRms);
     write ("history", o.historySeconds);
     write ("bands", o.bands);
     write ("overview", o.overviewSeconds);
@@ -80,6 +84,7 @@ juce::ValueTree storeVisualiserPreferences (const VisualiserOptions& o)
         child.setProperty ("scale", static_cast<int> (f.scale), nullptr);
         child.setProperty ("maximumHz", f.maximumHz, nullptr);
         child.setProperty ("levelRange", f.levelRange, nullptr);
+        child.setProperty ("measure", static_cast<int> (f.measure), nullptr);
         t.appendChild (child, nullptr);
     };
     frequency ("HistoryFrequency", o.historyFrequency);
@@ -110,6 +115,10 @@ VisualiserOptions readVisualiserPreferences (const juce::ValueTree& t)
     o.spectrum = enumChoice (t, "spectrum", o.spectrum, 2);
     o.waveform = enumChoice (t, "waveform", o.waveform, 2);
     o.stereo = enumChoice (t, "stereo", o.stereo, 6);
+    o.polarDetection = enumChoice (t, "polarDetection", o.polarDetection, 3);
+    o.fanMeasure = enumChoice (t, "fanMeasure", o.fanMeasure, 3);
+    o.persistenceMs = choice (t, "persistenceMs", o.persistenceMs, { 100, 250, 450, 900 });
+    o.waveformRms = choice (t, "waveformRms", 0, { 0, 1 }) == 1;
     o.historySeconds = choice (t, "history", o.historySeconds, { 5, 15, 30, 60 });
     o.bands = choice (t, "bands", o.bands, { 32, 64, 128 });
     o.overviewSeconds = choice (t, "overview", o.overviewSeconds, { 1, 5, 15, 30, 60 });
@@ -131,6 +140,7 @@ VisualiserOptions readVisualiserPreferences (const juce::ValueTree& t)
     {
         const auto child = t.getChildWithName (name);
         f.scale = enumChoice (child, "scale", f.scale, 3);
+        f.measure = enumChoice (child, "measure", f.measure, 4);
         f.maximumHz = choice (child, "maximumHz", f.maximumHz, { 0, 2000, 10000, 20000 });
         f.levelRange = choice (child, "levelRange", f.levelRange, { 60, 90, 120 });
     };
