@@ -27,13 +27,7 @@ ditto "$app_bundle" "$staged_app"
 python3 "$repo_root/scripts/verify-macos-audio-permissions.py" "$staged_app"
 load_commands="$(otool -L "$staged_app/Contents/MacOS/Moonwake")"
 if [[ "$load_commands" == *"@rpath/libooa.0.dylib ("* ]]; then
-    if [[ $# -ne 4 ]]; then
-        echo "Usage: $0 MOONWAKE_BUILD OOA_BUILD FFMPEG_SOURCE_ARCHIVE EIGEN_SOURCE_ARCHIVE" >&2
-        exit 1
-    fi
     codesign --verify --strict --verbose=2 "$staged_app/Contents/Frameworks/libooa.0.dylib"
-    python3 "$repo_root/scripts/object-audio-package.py" --host-build "$build_dir" \
-        --app "$staged_app" --core-build "$2" --ffmpeg-archive "$3" --eigen-archive "$4"
 fi
 codesign --verify --deep --strict --verbose=2 "$staged_app"
 ln -s /Applications "$staging_dir/payload/Applications"

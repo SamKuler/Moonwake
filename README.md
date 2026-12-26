@@ -129,7 +129,7 @@ CMake 会在该构建目录保存选择。用 `-DMOONWAKE_SIGNING_IDENTITY=` 清
 <details>
 <summary><strong>构建 Release 与 DMG</strong></summary>
 
-以下示例将最低系统版本设为 macOS 14.0。启用对象音频时，先按[部署目标说明](docs/object-audio-packaging.md#macos-部署目标)构建配套的 OpenObjectAudio 与 FFmpeg，再按该文档的 DMG 命令打包。
+以下示例将最低系统版本设为 macOS 14.0。启用对象音频时，先按[部署目标说明](docs/object-audio-packaging.md#macos-部署目标)准备 OpenObjectAudio 0.3.0 原生 SDK，再按该文档的 DMG 命令打包。
 
 ```sh
 cmake -S . -B build-release -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0
@@ -137,7 +137,7 @@ cmake --build build-release --target Moonwake -j 8
 ./scripts/package-macos.sh build-release
 ```
 
-DMG 安装镜像与 SHA256 校验文件位于 `build-release/packages/`。将镜像中的两个应用一起拖入“应用程序”文件夹。公开分发前还需完成 Developer ID 发行签名和公证。
+DMG 安装镜像与 SHA256 校验文件位于 `build-release/packages/`。将镜像中的 Moonwake 拖入“应用程序”文件夹。公开分发前还需完成 Developer ID 发行签名和公证。
 
 </details>
 
