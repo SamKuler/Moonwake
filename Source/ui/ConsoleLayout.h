@@ -7,6 +7,15 @@
 
 namespace ConsoleLayout
 {
+inline constexpr std::array busFormats { ConsoleBusFormat::mono, ConsoleBusFormat::stereo, ConsoleBusFormat::outputLayout };
+
+inline juce::String busFormatName (ConsoleBusFormat format, OutputLayout layout)
+{
+    if (format == ConsoleBusFormat::mono) return "Mono (1 ch, fixed)";
+    if (format == ConsoleBusFormat::stereo) return "Stereo (2 ch, fixed)";
+    return "Match Layout (" + outputLayoutDisplayName (layout) + ", " + juce::String (getChannelCount (layout)) + " ch)";
+}
+
 constexpr int tabWidth = 288;
 constexpr int toolbarHeight = 32;
 constexpr int sideHeader = 38;

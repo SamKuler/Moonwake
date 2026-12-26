@@ -114,6 +114,21 @@ public:
             expect (player.setChannelMix ("speaker.L", 7.0f, false, false, false).failed());
         }
         player.resetOutputChannelMix();
+        beginTest ("New Aux creates the post-fader send in one edit and tracks the actual mix width");
+        const auto matching = player.createVirtualChannel (ConsoleBusRole::aux, ConsoleBusFormat::outputLayout, {}, "speaker.L");
+        const auto fixed = player.createVirtualChannel (ConsoleBusRole::group, ConsoleBusFormat::stereo);
+        if (matching.isEmpty() || fixed.isEmpty()) { expect (false, player.getLastStatusMessage()); return; }
+        for (auto layout : {OutputLayout::stereo, OutputLayout::fiveOne, OutputLayout::fiveOneTwo,
+                            OutputLayout::sevenOneTwo, OutputLayout::stereo})
+        {
+            expect (player.setOutputLayout (layout).isEmpty());
+            const auto& mix = player.getConsoleState();
+            const auto& routes = mix.findChannel ("speaker.L")->sends;
+            expect (routes.size() == 1 && routes.front().targetChannelId == matching && routes.front().tap == ConsoleSendTap::postFader);
+            expectEquals (consoleChannelWidth (*mix.findChannel (matching), player.getOutputLayout()), getChannelCount (layout));
+            expectEquals (consoleChannelWidth (*mix.findChannel (fixed), player.getOutputLayout()), 2);
+        }
+        expect (player.removeVirtualChannel (matching).wasOk() && player.removeVirtualChannel (fixed).wasOk());
         beginTest ("Channel CRUD validates all edges before publishing and repairs routes on deletion");
         expect (! player.hasActiveConsoleInserts());
         const auto group = player.createVirtualChannel (ConsoleBusRole::group, ConsoleBusFormat::stereo);

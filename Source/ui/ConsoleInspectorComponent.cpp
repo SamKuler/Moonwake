@@ -718,7 +718,9 @@ struct ConsoleInspectorComponent::Controls
                 target += juce::String::fromUTF8 (" → ") + bus->name;
         title.setText (c->name.isNotEmpty() ? c->name : name, juce::dontSendNotification);
         destination.setText (target.isEmpty() ? juce::String() : juce::String::fromUTF8 ("→ ") + target, juce::dontSendNotification);
-        title.setTooltip (role + separator + name + separator + format + " " + destination.getText());
+        title.setTooltip (role + separator + name + separator
+            + (c->kind == ConsoleChannelKind::virtualBus ? ConsoleLayout::busFormatName (c->busFormat, view.outputLayout) : format)
+            + " " + destination.getText());
         for (auto* button : { &add, &firstInsert })
             button->setTooltip ("Add insert to " + name + " after input trim and before EQ");
         preValue.setText (juce::String (c->trimDb, 1) + " dB" + (c->polarityInverted ? separator + "Inverted" : juce::String()),

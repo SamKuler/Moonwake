@@ -1067,7 +1067,8 @@ void PlayerController::setConsoleRackVisibility (bool pre, bool eq, bool inserts
     ++stateRevision;
 }
 
-ConsoleChannelId PlayerController::createVirtualChannel (ConsoleBusRole role, ConsoleBusFormat format, juce::String name)
+ConsoleChannelId PlayerController::createVirtualChannel (ConsoleBusRole role, ConsoleBusFormat format, juce::String name,
+                                                          const ConsoleChannelId& sendFrom)
 {
     auto candidate = console;
     ConsoleChannelState channel;
@@ -1087,6 +1088,12 @@ ConsoleChannelId PlayerController::createVirtualChannel (ConsoleBusRole role, Co
         }
     }
     const auto id = channel.id;
+    if (sendFrom.isNotEmpty())
+    {
+        auto* source = candidate.findChannel (sendFrom);
+        if (! source) return {};
+        source->sends.push_back ({ juce::Uuid().toString(), id, 0.0f });
+    }
     candidate.channels.insert (std::find_if (candidate.channels.begin(), candidate.channels.end(),
         [] (const auto& entry) { return entry.kind == ConsoleChannelKind::master; }), std::move (channel));
     return commitConsole (std::move (candidate)).wasOk() ? id : ConsoleChannelId {};

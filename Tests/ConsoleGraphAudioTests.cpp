@@ -213,6 +213,36 @@ public:
                                    OutputLayout::sevenOneTwo, OutputLayout::nineOneSix })
         {
             const auto channels = getChannelCount (layout);
+            beginTest ("Two sends on one strip follow their own fader taps on " + juce::String (channels) + " channels");
+            {
+                auto mix = makeDefaultConsoleState();
+                ensureConsoleSpeakersForLayout (mix, layout);
+                for (int i = 0; i < 2; ++i)
+                {
+                    ConsoleChannelState bus;
+                    bus.id = bus.name = i == 0 ? "cue" : "reverb";
+                    bus.role = ConsoleBusRole::aux;
+                    bus.busFormat = ConsoleBusFormat::mono;
+                    bus.outputRoute = { "master", i };
+                    mix.channels.push_back (bus);
+                }
+                auto& channel = *mix.findChannel ("speaker.L");
+                channel.outputRoute = { "none" };
+                channel.sends = { { "one", "cue", 0, ConsoleSendTap::preFader },
+                                  { "two", "reverb", 0, ConsoleSendTap::postFader } };
+                ConsoleGraph graph (mix, layout, 48000, block, {});
+                juce::AudioBuffer<float> signal (channels, block), result (channels, block);
+                signal.clear();
+                signal.setSample (0, 0, .25f);
+                graph.render (signal, result, false, 0, true);
+                expectWithinAbsoluteError (result.getSample (0, 0), .25f, .0001f);
+                expectWithinAbsoluteError (result.getSample (1, 0), .25f, .0001f);
+                channel.faderDb = juce::Decibels::gainToDecibels (.5f);
+                expect (graph.updateParameters (mix));
+                for (int i = 0; i < 8; ++i) graph.render (signal, result, false, 0, true);
+                expectWithinAbsoluteError (result.getSample (0, 0), .25f, .0001f);
+                expectWithinAbsoluteError (result.getSample (1, 0), .125f, .0001f);
+            }
             beginTest ("Live VU taps isolate trim, inserts, EQ and fader without changing the " + juce::String (channels) + "-channel mix");
             for (const bool onMaster : { false, true })
             {

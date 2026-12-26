@@ -2136,8 +2136,8 @@ void ConsoleMixerComponent::showAddMenu (juce::Component& anchor)
     for (const auto* label : {"Group", "Aux"})
     {
         juce::PopupMenu formats;
-        for (const auto* format : {"Mono", "Stereo", "Follow mix layout"})
-            formats.addItem (n++, format);
+        for (const auto format : ConsoleLayout::busFormats)
+            formats.addItem (n++, ConsoleLayout::busFormatName (format, layout));
         menu.addSubMenu (label, formats);
     }
     SkinMenu::show (std::move (menu), juce::PopupMenu::Options ().withTargetComponent (&anchor),
@@ -2146,8 +2146,7 @@ void ConsoleMixerComponent::showAddMenu (juce::Component& anchor)
                             if (!safe || choice < 1 || choice > 6)
                                 return;
                             const auto format =
-                                std::array{ConsoleBusFormat::mono, ConsoleBusFormat::stereo,
-                                           ConsoleBusFormat::outputLayout}[static_cast<size_t> ((choice - 1) % 3)];
+                                ConsoleLayout::busFormats[static_cast<size_t> ((choice - 1) % 3)];
                             const auto id = safe->controller.createVirtualChannel (
                                 choice > 3 ? ConsoleBusRole::aux : ConsoleBusRole::group, format);
                             if (id.isEmpty ())

@@ -65,7 +65,8 @@ public:
     bool selectConsoleChannel (const ConsoleChannelId&);
     void setConsoleInspectorExpanded (bool);
     void setConsoleRackVisibility (bool pre, bool eq, bool inserts, bool sends, bool routing);
-    ConsoleChannelId createVirtualChannel (ConsoleBusRole, ConsoleBusFormat, juce::String name = {});
+    ConsoleChannelId createVirtualChannel (ConsoleBusRole, ConsoleBusFormat, juce::String name = {},
+                                           const ConsoleChannelId& sendFrom = {});
     ConsoleChannelId duplicateVirtualChannel (const ConsoleChannelId&);
     juce::Result removeVirtualChannel (const ConsoleChannelId&);
     juce::Result renameVirtualChannel (const ConsoleChannelId&, juce::String);
