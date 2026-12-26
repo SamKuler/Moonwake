@@ -35,5 +35,7 @@ class PreparedSystemMedia
 public:
     virtual ~PreparedSystemMedia() = default;
     virtual PreparedSystemMediaStatus poll() const = 0;
+    // A replacement gets a fresh native session, never a range in the old asset.
+    virtual bool retry (const juce::String&) { return false; }
 };
 using SystemMediaFactory = std::function<std::shared_ptr<PreparedSystemMedia>()>;

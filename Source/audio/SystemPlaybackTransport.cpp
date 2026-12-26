@@ -140,7 +140,7 @@ void SystemPlaybackTransport::poll()
             return;
 
         openCurrent (status.media);
-        if (currentProgress.readError)
+        if (! nativeSessionOpen)
             return;
     }
 
@@ -234,7 +234,15 @@ void SystemPlaybackTransport::advance()
 
 void SystemPlaybackTransport::fail (juce::String reason)
 {
+    const bool hadSession = nativeSessionOpen;
+    auto media = std::move (preparedMedia);
     closeCurrent();
+    if (hadSession && media && media->retry (reason))
+    {
+        preparedMedia = std::move (media);
+        currentProgress.buffering = true;
+        return;
+    }
     playbackError = std::move (reason);
     currentProgress.readError = true;
     currentProgress.buffering = false;

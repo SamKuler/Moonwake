@@ -207,7 +207,7 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
     preloadCount.setTooltip ("Preload upcoming recordings in playback order, including shuffle and Play Next.");
     provider.setTooltip ("Pair extensions that use the same track IDs.");
     catalogue.setTooltip ("Find music and read playlists, album credits and track details.");
-    playback.setTooltip ("If this source returns non-audio content, Moonwake tries other enabled playback sources for this provider.\n"
+    playback.setTooltip ("If this source fails to provide a playback link or returns non-audio content, Moonwake tries other enabled sources for this provider.\n"
                          "LX playback requires catalogue details.");
     lyrics.setComponentID ("musicSources.lyricsSource");
     lyrics.setTooltip ("Use an extension for this provider, or match recordings in LRCLIB.");
@@ -717,8 +717,11 @@ void MusicSourcesPanel::updatePreferences()
     }
     const auto* cat = OnlineMusicCatalog::selected (config, providerId, false);
     const auto* play = OnlineMusicCatalog::selected (config, providerId, true);
+    const auto candidates = OnlineMusicCatalog::playbackSources (config, providerId);
     juce::String pairing = "Online Sources";
-    if (cat && ! play) pairing += juce::String::fromUTF8 (" · Playback requires a source with Resolve.");
+    if (! candidates.empty() && candidates.front() != play)
+        pairing += juce::String::fromUTF8 (" · Using ") + candidates.front()->name;
+    else if (cat && ! play) pairing += juce::String::fromUTF8 (" · Playback requires a source with Resolve.");
     else if (play && ! cat) pairing += juce::String::fromUTF8 (" · Browsing requires a catalogue for this provider.");
     else if (play && cat && play->protocol == MusicSourceProtocol::lxDesktop
              && ! OnlineMusicCatalog::supports (*cat, providerId, "details"))
@@ -727,7 +730,7 @@ void MusicSourcesPanel::updatePreferences()
     populate (catalogue, names, cat ? catalogIds.indexOf (cat->id) : -1);
     catalogue.setTextWhenNothingSelected (names.isEmpty() ? "No catalogue extension" : "Choose catalogue");
     populate (playback, players, play ? playbackIds.indexOf (play->id) : -1);
-    playback.setTextWhenNothingSelected (players.isEmpty() ? "No playback extension" : "Choose playback source");
+    playback.setTextWhenNothingSelected (players.isEmpty() ? "No playback extension" : candidates.empty() ? "Choose playback source" : "Automatic");
     auto qualities = play ? play->providers.at (providerId).qualities : juce::StringArray {};
     qualities.insert (0, "Source default");
     const auto pref = config.preferences.find (providerId);

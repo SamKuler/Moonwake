@@ -733,9 +733,9 @@ struct PlayerMusicSources::Impl
         return [config = std::make_shared<const MusicSourceConfiguration> (state.configuration), service = catalog, info = publicInfo]
             (const juce::String& provider)
         {
-            std::vector<RemotePlaybackService::Resolver> resolvers;
+            std::vector<RemotePlaybackService::PlaybackSource> resolvers;
             for (const auto* source : OnlineMusicCatalog::playbackSources (*config, provider))
-                resolvers.emplace_back ([config, service, info, source]
+                resolvers.emplace_back (source->name, [config, service, info, source]
                     (const TrackSource& track, const std::atomic_bool& cancelled, ResolvedMusicResource& out)
                     {
                         return service.resolve (*config, track, info->get (*config, track), cancelled, out, source);

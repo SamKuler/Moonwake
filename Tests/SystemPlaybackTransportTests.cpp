@@ -1,4 +1,9 @@
 #include "audio/SystemPlaybackTransport.h"
+#if JUCE_MAC
+ #include "app/RemotePlaybackService.h"
+ #include "fixtures/WavServer.h"
+ #include "fixtures/TemporaryDirectoryCleanup.h"
+#endif
 
 #include <limits>
 
@@ -118,6 +123,9 @@ public:
         beginsPausedAndKeepsIntentDuringPreparation();
         advancesAndEditsQueue();
         relaysFailuresAndReleasesMedia();
+       #if JUCE_MAC
+        triesNextMediaSource();
+       #endif
         cancelsMediaPreparation();
     }
 
@@ -347,6 +355,58 @@ private:
         transport.poll();
         expectEquals (backend.opens.size(), size_t { 2 });
     }
+
+   #if JUCE_MAC
+    void triesNextMediaSource()
+    {
+        beginTest ("Native playback errors reopen a fresh asset at the current time and preserve playing intent");
+        const auto directory = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile (juce::Uuid().toString());
+        const juce::ScopeGuard cleanup ([&] { deleteTestDirectory (directory); });
+        WavServer one, two (720000);
+        TrackSource track;
+        track.kind = TrackSource::Kind::catalog;
+        track.provider = "test";
+        track.itemId = "one";
+        RemotePlaybackService service (directory);
+        service.setPlaybackSources ([&] (const juce::String&)
+        {
+            return std::vector<RemotePlaybackService::PlaybackSource> {
+                { "First",  [&] (const auto&, const auto&, auto& out) { out = one.resource(); return juce::Result::ok(); } },
+                { "Second", [&] (const auto&, const auto&, auto& out) { out = two.resource(); return juce::Result::ok(); } }
+            };
+        });
+        BackendProbe backend;
+        SystemPlaybackTransport transport (makeBackend (backend));
+        AudioPlaybackItem item (juce::File {}, 15);
+        item.openSystemMedia = service.systemReference (track);
+        expect (transport.loadPlan ({ { item }, -1 }, {}, 0.7));
+        transport.play();
+        const auto pollUntil = [&] (const auto& done)
+        {
+            const auto end = juce::Time::getMillisecondCounterHiRes() + 4000;
+            do
+            {
+                transport.poll();
+                if (done()) return true;
+                juce::Thread::sleep (2);
+            } while (juce::Time::getMillisecondCounterHiRes() < end);
+            return false;
+        };
+        if (! pollUntil ([&] { return backend.opens.size() == 1; })) { expect (false, transport.error()); return; }
+        backend.publishPosition (3.5, 16);
+        transport.poll();
+        backend.status.error = "Media interrupted";
+        expect (pollUntil ([&] { return backend.opens.size() == 2; }), transport.error());
+        expect (two.requests > 0 && transport.error().isEmpty() && transport.isPlaying() && backend.playingRequests.back());
+        expectWithinAbsoluteError (backend.opens.back().startSeconds, 3.5, 0.00001);
+        backend.status.error = "Invalid container";
+        expect (pollUntil ([&] { return transport.progress().readError; }));
+        const auto errors = juce::StringArray::fromLines (transport.error());
+        expect (backend.opens.size() == 2 && errors.size() == 2 && errors[0].contains ("First")
+                && errors[0].contains ("Media interrupted") && errors[1].contains ("Second")
+                && errors[1].contains ("Invalid container"), transport.error());
+    }
+   #endif
 
     void cancelsMediaPreparation()
     {

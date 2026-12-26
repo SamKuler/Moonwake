@@ -567,14 +567,15 @@ public:
         track.kind = TrackSource::Kind::catalog;
         track.provider = "fixture";
         track.itemId = "song";
-        const auto candidate = [] (ResolvedMusicResource resource, std::atomic_int& calls) -> RemotePlaybackService::Resolver
+        using Choice = RemotePlaybackService::PlaybackSource;
+        const auto candidate = [] (ResolvedMusicResource resource, std::atomic_int& calls, juce::String name = {}) -> Choice
         {
-            return [resource, &calls] (const TrackSource&, const std::atomic_bool&, ResolvedMusicResource& out)
+            return { name, [resource, &calls] (const TrackSource&, const std::atomic_bool&, ResolvedMusicResource& out)
             {
                 ++calls;
                 out = resource;
                 return juce::Result::ok();
-            };
+            } };
         };
         {
             LoopbackHttp error (LoopbackHttp::reply ("200 OK", "{}", "Content-Type: application/json\r\n"));
@@ -597,6 +598,51 @@ public:
             expect (primary == 1 && backup == 1 && server.requests == requests);
         }
 
+        beginTest ("HTTP failures and undecodable binary data advance to a playable source without notifying the listener");
+        {
+            LoopbackHttp missing (LoopbackHttp::reply ("404 Not Found", "missing"));
+            LoopbackHttp busy (LoopbackHttp::reply ("503 Service Unavailable", "busy"));
+            LoopbackHttp invalid (LoopbackHttp::reply ("200 OK", juce::String::charToString (1) + "broken", "Content-Type: audio/wav\r\n"));
+            WavServer backup (8192);
+            std::atomic_int a {}, b {}, c {}, d {};
+            const auto resource = [] (LoopbackHttp& host)
+            {
+                ResolvedMusicResource r;
+                r.url = juce::URL (host.address());
+                return r;
+            };
+            RemotePlaybackService playback (root.getChildFile ("unavailable"));
+            playback.setPlaybackSources ([choices = std::vector { candidate (resource (missing), a), candidate (resource (busy), b),
+                candidate (resource (invalid), c), candidate (backup.resource(), d) }] (const juce::String&) { return choices; });
+            std::vector<RemotePlaybackService::Update> finished;
+            auto reader = playback.prepare (track, 0, false, [&] (auto update) { if (update.finished) finished.push_back (update); });
+            expect (pumpUntil ([&] { return ! finished.empty(); }));
+            expect (finished.size() == 1 && finished.front().error.isEmpty(), reader->error());
+            expect (a == 1 && b == 1 && c == 1 && d == 1 && reader->format().frames == 8192);
+        }
+
+        for (const int rate : { 48000, 32000 })
+        {
+            beginTest (rate == 48000 ? "A failed range switches decoders and continues at the requested PCM frame"
+                                     : "A replacement with a different sample rate resumes at the same playback time");
+            WavServer first, backup (static_cast<int> (std::ceil (WavServer::frames * (rate / 48000.0))), rate, 123);
+            std::atomic_int a {}, b {};
+            RemotePlaybackService playback (root.getChildFile ("late-failure-" + juce::String (rate)));
+            playback.setPlaybackSources ([choices = std::vector { candidate (first.resource(), a), candidate (backup.resource(), b) }]
+                                         (const juce::String&) { return choices; });
+            auto reader = playback.reference (track) (juce::AudioChannelSet::stereo());
+            juce::AudioBuffer<float> pcm (1, 1);
+            expect (pumpUntil ([&] { return reader->read (pcm, 10, 1) == PreparedRead::ready; }));
+            first.failFar = 502;
+            constexpr int frame = 691200;
+            PreparedRead state = PreparedRead::pending;
+            expect (pumpUntil ([&] { state = reader->read (pcm, frame, 1); return state != PreparedRead::pending; }));
+            expect (state == PreparedRead::ready && a == 1 && b == 1, reader->error());
+            const auto expected = (WavServer::sample (juce::roundToInt (frame * (rate / 48000.0))) + 123) / 32768.0f;
+            expectWithinAbsoluteError (pcm.getSample (0, 0), expected, rate == 48000 ? 0.00001f : 0.001f);
+            expect (reader->format().frames == WavServer::frames);
+        }
+
         beginTest ("Exhausted sources stop once and a fresh play can resolve the preferred source again");
         {
             LoopbackHttp page (LoopbackHttp::reply ("200 OK", "<html>missing</html>", "Content-Type: text/html\r\n"));
@@ -612,7 +658,7 @@ public:
                 else out = recovered.resource();
                 return juce::Result::ok();
             };
-            playback.setPlaybackSources ([choices = std::vector { preferred, candidate (bad, backup) }]
+            playback.setPlaybackSources ([choices = std::vector { Choice { "Station A", preferred }, candidate (bad, backup, "Station B") }]
                                          (const juce::String&) { return choices; });
             auto failed = playback.reference (track) (juce::AudioChannelSet::stereo());
             expect (pumpUntil ([&] { return failed->error().isNotEmpty(); }));
@@ -637,7 +683,7 @@ public:
                 return juce::Result::ok();
             };
             RemotePlaybackService playback (root.getChildFile ("renew"));
-            playback.setPlaybackSources ([choices = std::vector { candidate (first, primary), alternate }]
+            playback.setPlaybackSources ([choices = std::vector { candidate (first, primary), Choice { "Backup", alternate } }]
                                          (const juce::String&) { return choices; });
             auto lease = playback.systemReference (track)();
             expect (pumpUntil ([&] { return lease->poll().ready || lease->poll().error.isNotEmpty(); }));
@@ -647,6 +693,69 @@ public:
             expect (media && media->readAt (900000, bytes.data(), 128, nullptr) == 128
                     && std::memcmp (bytes.data(), static_cast<const char*> (server.wav.getData()) + 900000, bytes.size()) == 0);
             expect (primary == 1 && backup == 2);
+        }
+
+        beginTest ("A failed preloaded range falls through and keeps the earlier cause if the chosen file cannot decode");
+        {
+            WavServer partial;
+            partial.failFar = 500;
+            LoopbackHttp garbage (LoopbackHttp::reply ("200 OK", juce::String::charToString (1) + "broken",
+                                                       "Content-Type: audio/wav\r\n"));
+            ResolvedMusicResource invalid;
+            invalid.url = juce::URL (garbage.address());
+            std::atomic_int a {}, b {};
+            RemotePlaybackService playback (root.getChildFile ("preload-failure"));
+            playback.setPlaybackSources ([choices = std::vector { candidate (partial.resource(), a, "Partial"),
+                                                                   candidate (invalid, b, "Invalid") }]
+                                         (const juce::String&) { return choices; });
+            playback.setPreloadTargets ({ track });
+            expect (pumpUntil ([&] { return playback.preloadStatus().completed == 1; }), playback.preloadStatus().error);
+            auto reader = playback.reference (track) (juce::AudioChannelSet::stereo());
+            expect (pumpUntil ([&] { return reader->error().isNotEmpty(); }));
+            const auto errors = juce::StringArray::fromLines (reader->error());
+            expect (a == 1 && b == 1 && errors.size() == 2 && errors[0].contains ("Partial") && errors[0].contains ("500")
+                    && errors[1].contains ("Invalid"), reader->error());
+        }
+
+        beginTest ("Cancelling during a source request stops the chain before the next source");
+        {
+            juce::WaitableEvent entered, left;
+            WavServer server;
+            std::atomic_int backup {};
+            RemotePlaybackService playback (root.getChildFile ("cancel-chain"));
+            Choice blocked { "Waiting", [&] (const TrackSource&, const std::atomic_bool& cancelled, ResolvedMusicResource&)
+            {
+                entered.signal();
+                while (! cancelled) juce::Thread::sleep (2);
+                left.signal();
+                return juce::Result::fail ("Cancelled");
+            } };
+            playback.setPlaybackSources ([choices = std::vector { blocked, candidate (server.resource(), backup) }]
+                                         (const juce::String&) { return choices; });
+            auto reader = playback.reference (track) (juce::AudioChannelSet::stereo());
+            expect (entered.wait (2000));
+            reader.reset();
+            expect (left.wait (2000));
+            expect (backup == 0 && server.requests == 0);
+        }
+
+        beginTest ("An undecodable preloaded file releases its cache space before the next source opens");
+        {
+            LoopbackHttp garbage (LoopbackHttp::reply ("200 OK", juce::String::charToString (1) + "not a recording",
+                                                       "Content-Type: audio/wav\r\n"));
+            ResolvedMusicResource invalid;
+            invalid.url = juce::URL (garbage.address());
+            WavServer backup (8192);
+            std::atomic_int a {}, b {};
+            RemotePlaybackService playback (root.getChildFile ("preload-pressure"));
+            playback.cacheForMaintenance().setBudget (backup.resource().sizeBytes);
+            playback.setPlaybackSources ([choices = std::vector { candidate (invalid, a), candidate (backup.resource(), b) }]
+                                         (const juce::String&) { return choices; });
+            playback.setPreloadTargets ({ track });
+            expect (pumpUntil ([&] { return playback.preloadStatus().completed == 1; }));
+            auto reader = playback.reference (track) (juce::AudioChannelSet::stereo());
+            expect (pumpUntil ([&] { return reader->format().frames > 0 || reader->error().isNotEmpty(); }));
+            expect (a == 1 && b == 1 && reader->format().frames == 8192 && reader->error().isEmpty(), reader->error());
         }
     }
 } remoteResponseTests;

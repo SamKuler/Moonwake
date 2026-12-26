@@ -539,25 +539,24 @@ const ImportedMusicSource* OnlineMusicCatalog::selected (const MusicSourceConfig
 std::vector<const ImportedMusicSource*> OnlineMusicCatalog::playbackSources (const MusicSourceConfiguration& config,
                                                                             const juce::String& provider)
 {
-    const auto* preferred = selected (config, provider, true);
-    if (! preferred) return {};
-    std::vector<const ImportedMusicSource*> result { preferred };
     const auto* catalogue = selected (config, provider, false);
     const bool hasDetails = catalogue && supports (*catalogue, provider, "details");
+    const auto preference = config.preferences.find (provider);
+    std::vector<const ImportedMusicSource*> result;
     for (const auto& source : config.importedSources)
-        if (&source != preferred && supports (source, provider, "resolve")
-            && (source.protocol != MusicSourceProtocol::lxDesktop || hasDetails))
-            result.push_back (&source);
+    {
+        if (! supports (source, provider, "resolve")
+            || (source.protocol == MusicSourceProtocol::lxDesktop && ! hasDetails)) continue;
+        if (preference != config.preferences.end() && source.id == preference->second.playback)
+            result.insert (result.begin(), &source);
+        else result.push_back (&source);
+    }
     return result;
 }
 
 bool OnlineMusicCatalog::canPlay (const MusicSourceConfiguration& config, const juce::String& provider)
 {
-    const auto* playback = selected (config, provider, true);
-    if (! playback) return false;
-    if (playback->protocol != MusicSourceProtocol::lxDesktop) return true;
-    const auto* catalog = selected (config, provider, false);
-    return catalog && supports (*catalog, provider, "details");
+    return ! playbackSources (config, provider).empty();
 }
 
 const ImportedMusicSource* OnlineMusicCatalog::contentSource (const MusicSourceConfiguration& config, const juce::String& provider,
@@ -716,8 +715,12 @@ juce::Result OnlineMusicCatalog::resolve (const MusicSourceConfiguration& config
     const std::atomic_bool& cancelled, ResolvedMusicResource& resource, const ImportedMusicSource* source) const
 {
     if (! validItemId (track.itemId)) return juce::Result::fail ("Invalid catalogue track identity.");
-    if (! source) source = selected (config, track.provider, true);
-    if (! source) return juce::Result::fail ("Choose an enabled playback source for " + track.provider + ".");
+    if (! source)
+    {
+        const auto candidates = playbackSources (config, track.provider);
+        if (candidates.empty()) return juce::Result::fail ("Choose an enabled playback source for " + track.provider + ".");
+        source = candidates.front();
+    }
     // Moonwake resolvers also accept a stable ID alone. LX requires the catalogue object.
     const auto metadata = prepareInfo (config, *source, track, info, cancelled);
     if (metadata.failed() && (cancelled || source->protocol == MusicSourceProtocol::lxDesktop))

@@ -475,7 +475,7 @@ public:
         const auto root = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile (juce::Uuid().toString());
         expect (root.createDirectory().wasOk());
         juce::ScopeGuard cleanup { [&] { root.deleteRecursively(); } };
-        WavServer backup, excluded;
+        WavServer backup, excluded, streamed (48000);
         LoopbackHttp page (LoopbackHttp::reply ("200 OK", "<!DOCTYPE html><html>Not found</html>",
                                                 "Content-Type: application/octet-stream\r\n"));
         MusicSourceStore store (root.getChildFile ("sources.xml"));
@@ -507,6 +507,16 @@ lx.send(lx.EVENT_NAMES.inited, {sources:{fixture:{type:'music',name:'Audio',acti
         install ("disabled", other, false);
         install ("different", other.replace ("fixture:", "different:"));
         install ("backup", lx.replace ("AUDIO", backup.resource().url.toString (true)));
+        install ("unusable", lx.replace ("return 'AUDIO'", "return {url:'AUDIO',ekey:'fixture-only'}")
+                               .replace ("AUDIO", excluded.resource().url.toString (true)));
+        install ("stream", lx.replace ("return 'AUDIO'", R"JS(
+            return new Promise((ok, fail) => moonwake.request('STREAM', {},
+                (error, response) => error ? fail(error) : ok(response.body)))
+        )JS").replace ("STREAM", streamed.resource().url.toString (true)));
+        install ("document", lx.replace ("return 'AUDIO'", "return moonwake.utils.buffer.from('<html>unavailable</html>')"));
+        install ("interrupted", lx.replace ("return 'AUDIO'", R"JS(
+            return (async function*(){ yield new ArrayBuffer(32); throw Error('Source stopped') })()
+        )JS"));
         install ("preferred", juce::String (R"JS(
 moonwake.register({name:'Preferred', providers:[{id:'fixture',name:'Music',actions:['resolve','details'],qualities:['lossless']}]},
     async ({action,params}) => {
@@ -538,6 +548,88 @@ moonwake.register({name:'Preferred', providers:[{id:'fixture',name:'Music',actio
         expect (player.getPlaylist().size() == 1 && player.getPlaylist().getSelectedTrack()->libraryId == song.track.id);
         const auto& choice = player.musicSources().view().configuration.preferences.at ("fixture");
         expect (choice.playback == "preferred" && choice.quality == "lossless");
+
+        beginTest ("An unusable LX result falls back before the player contacts the rejected address");
+        player.clearPlaylist();
+        expect (player.musicSources().selectSources ("fixture", { "preferred", "unusable", "320k" }).wasOk());
+        const auto before = backup.requests.load();
+        expect (player.playLibraryTracks ({ song.track.id }));
+        expect (await ([&] { return ! player.getViewState().loading; }));
+        expect (player.isPlaying() && player.getViewState().remotePlaybackError.isEmpty(), player.getLastStatusMessage());
+        output->render (pcm);
+        expect (pcm.getMagnitude (0, 256) > 0.001f && backup.requests > before && excluded.requests == 0);
+        expect (player.musicSources().view().configuration.preferences.at ("fixture").playback == "unusable");
+
+        beginTest ("An LX byte result reaches the player without a second retrieval");
+        player.clearPlaylist();
+        expect (player.musicSources().selectSources ("fixture", { "preferred", "stream", "320k" }).wasOk());
+        const auto previous = backup.requests.load();
+        expect (player.playLibraryTracks ({ song.track.id }));
+        expect (await ([&] { return ! player.getViewState().loading; }));
+        expect (player.isPlaying(), player.getLastStatusMessage());
+        pcm.clear();
+        output->render (pcm);
+        expect (pcm.getMagnitude (0, 256) > 0.001f && streamed.requests == 1 && backup.requests == previous);
+
+        beginTest ("A document or a producer failure before playback falls back to a URL for the same song");
+        for (const auto* failed : { "document", "interrupted" })
+        {
+            player.clearPlaylist();
+            expect (player.musicSources().selectSources ("fixture", { "preferred", failed, "320k" }).wasOk());
+            const auto count = backup.requests.load();
+            expect (player.playLibraryTracks ({ song.track.id }));
+            expect (await ([&] { return ! player.getViewState().loading; }));
+            expect (player.isPlaying() && player.getViewState().remotePlaybackError.isEmpty(), player.getLastStatusMessage());
+            expect (backup.requests > count && streamed.requests == 1 && excluded.requests == 0);
+        }
+
+        beginTest ("Preload, PCM playback and system playback share one script stream and its original bytes");
+        config.preferences["fixture"] = { "preferred", "stream", "320k" };
+        RemotePlaybackService playback (root.getChildFile ("preload"), store);
+        playback.setResolver ([runtime, config] (const TrackSource& track, const std::atomic_bool& cancel, ResolvedMusicResource& out)
+        {
+            return OnlineMusicCatalog (runtime).resolve (config, track, juce::JSON::parse (R"({"songmid":"song"})"), cancel, out);
+        });
+        const auto& track = song.track.source;
+        playback.setPreloadTargets ({ track });
+        expect (await ([&] { return playback.preloadStatus().completed == 1; }), playback.preloadStatus().error);
+        auto prepared = playback.reference (track) (juce::AudioChannelSet::stereo());
+        expect (await ([&] { return prepared->read (pcm, 1024, 256) == PreparedRead::ready; }), prepared->error());
+        auto lease = playback.systemReference (track)();
+        expect (await ([&] { return lease->poll().ready || lease->poll().error.isNotEmpty(); }));
+        auto media = lease->poll().media.stream;
+        std::array<char, 128> bytes {};
+        expect (media && media->fileExtension() == "wav" && media->readAt (0, bytes.data(), 128) == 128
+                && std::memcmp (bytes.data(), streamed.wav.getData(), bytes.size()) == 0, lease->poll().error);
+        expectEquals (streamed.requests.load(), 2);
+
+        beginTest ("Only the final failure reaches the player and each cause is attributed to the configured extension");
+        LoopbackHttp gone (LoopbackHttp::reply ("404 Not Found", "missing"));
+        config.importedSources.clear();
+        install ("second", lx.replace ("Alternative", "Second source").replace ("return 'AUDIO'", "throw Error('No matching take')"));
+        install ("first", juce::String (R"JS(
+            moonwake.register({name:'First source',providers:[{id:'fixture',name:'Music',actions:['resolve','details']}]},
+                async ({action,params}) => action === 'details'
+                    ? {items:params.ids.map(id => ({id,title:id,artists:['Artist'],album:'',durationSeconds:16,publicMusicInfo:{songmid:id}}))}
+                    : 'MISSING')
+        )JS").replace ("MISSING", gone.address()));
+        config.preferences["fixture"] = { "first", "first", "" };
+        MusicSourceStore allFailed (root.getChildFile ("all-failed.xml"));
+        expect (allFailed.save (config).wasOk());
+        OfflineSourcePlayer unavailable (std::make_unique<LibraryAudioBackend>(), {}, root.getChildFile ("covers"),
+                                         root.getChildFile ("missing"), allFailed, runtime);
+        unavailable.importPreparedTracks ({ song }, "all");
+        expect (unavailable.playLibraryTracks ({ song.track.id }));
+        bool premature = false;
+        expect (await ([&] {
+            const auto state = unavailable.getViewState();
+            premature |= state.loading && state.remotePlaybackError.isNotEmpty();
+            return ! state.loading;
+        }));
+        const auto errors = juce::StringArray::fromLines (unavailable.getViewState().remotePlaybackError);
+        expect (! premature && ! unavailable.isPlaying() && gone.waitForRequest().isNotEmpty());
+        expect (errors.size() == 2 && errors[0].contains ("First source") && errors[0].contains ("404")
+                && errors[1].contains ("Second source") && errors[1].contains ("No matching take"), errors.joinIntoString (" | "));
     }
 } playbackFallbackTests;
 
@@ -1203,13 +1295,16 @@ lx.send(lx.EVENT_NAMES.inited, {sources:{performances:{type:'music',name:'Record
         auto* savedPlaylist = recovered.library.getPlaylist (original.id);
         expect (savedPlaylist && savedPlaylist->catalogSourceId == native && savedPlaylist->catalogProvider == "performances"
             && savedPlaylist->catalogPlaylistId == "field" && savedPlaylist->entries == original.entries);
-        beginTest ("Disabling a resolver while its audio is buffering suppresses stale success");
+        beginTest ("Disabling a buffering source uses the enabled alternative and preserves the preference");
         audio.hold = true;
         expect (player.playLibraryTracks ({track.id}));
         expect (api.setEnabled (lx, false).wasOk());
         audio.hold = false;
         expect (await ([&] { return ! player.getViewState().loading; }));
-        expect (player.getViewState().remotePlaybackError.isNotEmpty());
+        expect (player.getViewState().remotePlaybackError.isEmpty() && player.isPlaying(), player.getLastStatusMessage());
+        expectWithinAbsoluteError (player.getViewState().selectedTrackSampleRate, 48000.0, 0.001);
+        const auto candidates = OnlineMusicCatalog::playbackSources (api.view().configuration, "performances");
+        expect (candidates.size() == 1 && candidates.front()->id == native);
         beginTest ("Explicit updates retain one rollback and exact declared capabilities");
         expect (script.replaceWithText (code.replace ("version: '1'", "version: '2'")
             .replace ("[track('01'),track('01')]", "[track('02'),track('01')]")));
