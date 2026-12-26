@@ -645,8 +645,8 @@ public:
                 const VisualiserBandAxis axis { scale, static_cast<int> (spectrum.size()) };
                 expectWithinAbsoluteError (axis.centre (index), visualiserPosition (rate * 0.46875, rate / 2, scale), axis.spacing() * 1.5);
                 VisualiserFilterBank history;
-                history.prepare (rate, 0, scale, 256);
-                std::array<float, 256> levels {};
+                history.prepare (rate, 0, scale, Frame::curveBands);
+                std::array<float, Frame::curveBands> levels {};
                 expect (! display.history().empty());
                 if (! display.history().empty()) history.project (display.history().back(), levels);
                 expect (largest (levels) > 0.01f, "Spectrogram history includes the same high-frequency signal");

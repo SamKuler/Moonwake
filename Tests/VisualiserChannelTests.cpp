@@ -3,6 +3,7 @@
 #include "fixtures/TestComponentPeer.h"
 #include "skin/SkinManager.h"
 #include "state/VisualiserPreferences.h"
+#include "ui/VisualiserWaterfall.h"
 
 namespace
 {
@@ -369,6 +370,9 @@ public:
         expect (select ("Discrete bands") && display.spectrum().size() == 32);
         panel.setPlot (VisualiserPlot::spectrogram);
         expect (select ("Band measurement", "Peak") && display.options().historyFrequency.measure == BandMeasure::peak);
+        expect (select ("History", "8 s") && display.options().historySeconds == 8);
+        expect (select ("3D waterfall") && select ("View angle", "Time across"));
+        expect (display.options().waterfallCamera.yaw < -1.5f && display.options().waterfallCamera.pitch > 0);
         expect (display.options().spectrumFrequency.measure == BandMeasure::rms);
         panel.setPlot (VisualiserPlot::waveform);
         expect (select ("Overview") && select ("Detection method", "RMS") && display.options().waveformRms);
@@ -919,7 +923,8 @@ public:
         const auto changedBounds = [] (const juce::Image& silence, const juce::Image& signal)
         {
             juce::Rectangle<int> changed;
-            for (int y = 70; y < signal.getHeight() - 40; ++y)
+            // Auto reaches the upper edge of the XY square, above the old fixed inset.
+            for (int y = 48; y < signal.getHeight() - 40; ++y)
                 for (int x = 40; x < signal.getWidth() - 15; ++x)
                     if (signal.getPixelAt (x, y) != silence.getPixelAt (x, y))
                         changed = changed.getUnion ({ x, y, 1, 1 });
@@ -1232,6 +1237,17 @@ public:
             const auto name = kind == VisualiserPlot::spectrogram ? (variant == 0 ? "spectrogram-flat" : "spectrogram-waterfall")
                                                                  : (variant == 0 ? "spectrum-curve" : "spectrum-bars");
             save (stereoImage, juce::String (name) + "-combined"); save (separateImage, juce::String (name) + "-separate");
+            if (kind == VisualiserPlot::spectrogram && options.spectrogram == SpectrogramMode::waterfall)
+            {
+                const auto initial = options.waterfallCamera;
+                options.waterfallCamera.zoom = 1.7f;
+                combined.setOptions (options);
+                const auto zoomed = combinedPlot.createComponentSnapshot (combinedPlot.getLocalBounds());
+                const auto divider = zoomed.getBounds().withSizeKeepingCentre (zoomed.getWidth(), 6);
+                expectEquals (difference (separateImage, zoomed, divider), 0,
+                              "Zoomed floor grids must stay inside the two channel lanes");
+                options.waterfallCamera = initial;
+            }
             if (kind == VisualiserPlot::spectrogram) options.separateSpectrogramChannels = false;
             else options.separateSpectrumChannels = false;
             combined.setOptions (options);
@@ -1310,6 +1326,57 @@ public:
         const auto toneGap = interrupted (true);
         expect (difference (silentGap, toneGap, { 555, 80, 90, 285 }) > 1000);
         expectEquals (difference (silentGap, toneGap, { 410, 80, 70, 285 }), 0);
+
+        beginTest ("A short event survives time pooling at every frequency and the mesh fills between layers");
+        {
+            constexpr int columns = 60 * AudioVisualiserSnapshot::framesPerSecond;
+            constexpr int bands = VisualiserWaterfall::bands;
+            std::vector<uint8_t> ring (columns * bands);
+            constexpr int next = 417;
+            for (int i = 0; i < columns; ++i)
+                ring[static_cast<size_t> (((next + i) % columns) * bands + i % bands)] = 255;
+            VisualiserWaterfall field;
+            field.load (ring, next, columns);
+            expectEquals (static_cast<int> (field.rows.size()), 512);
+            int peaks = 0;
+            for (const auto& row : field.rows)
+                peaks += static_cast<int> (std::count (row.begin(), row.end(), 255));
+            expectEquals (peaks, columns);
+            for (auto& row : field.rows) row.fill (128);
+            std::array<juce::Colour, 256> palette;
+            palette.fill (juce::Colours::white);
+            palette.front() = juce::Colours::black;
+            const auto surface = field.render (360, 200, { 0, 0.7f, 1.f }, palette, 0.25f, 0.9f);
+            bool solid = true;
+            for (int y = 80; y <= 120; ++y)
+                for (int x = 95; x <= 265; ++x)
+                    solid = solid && surface.getPixelAt (x, y).isOpaque();
+            expect (solid && surface.getPixelAt (180, 115).getBrightness() > surface.getPixelAt (180, 85).getBrightness());
+        }
+
+        beginTest ("A single-band transient reaches its projected level even when several bands share a pixel");
+        {
+            VisualiserWaterfall field;
+            field.rows.resize (15);
+            std::array<juce::Colour, 256> palette;
+            palette.fill (juce::Colours::white);
+            palette.front() = juce::Colours::black;
+            constexpr int width = 305, height = 310;
+            for (const auto camera : { PlotCamera { 0, 0, 1 }, PlotCamera {}, PlotCamera { -1.55f, 0.68f, 1.f } })
+            {
+                const VisualiserWaterfall::View view ({ 0, 0, width, height }, camera);
+                for (const auto band : { 402, 798, VisualiserWaterfall::bands - 1 })
+                {
+                    field.rows[7][static_cast<size_t> (band)] = 255;
+                    const auto surface = field.render (width, height, camera, palette, 0.25f, 0.9f);
+                    const float frequency = 2.f * static_cast<float> (band) / (VisualiserWaterfall::bands - 1) - 1;
+                    const auto peak = view.project (frequency, 1.f, 0);
+                    const int x = static_cast<int> (std::floor (peak.x)), y = juce::roundToInt (peak.y);
+                    expect (surface.getPixelAt (x, y).isOpaque() && surface.getPixelAt (x, y - 1).isTransparent());
+                    field.rows[7][static_cast<size_t> (band)] = 0;
+                }
+            }
+        }
 
         beginTest ("Waterfall preserves a transient between two displayed depth slices");
         combinedPlot.setPlot (VisualiserPlot::spectrogram);

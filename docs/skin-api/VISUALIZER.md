@@ -102,7 +102,7 @@ Skin API 1 · Moonwake 0.14.0
 | `barTop`、`barBottom` | 0–1 | 频带柱填充上、下端 0.86、0.28 |
 | `envelopeWidth` | 0.5–6 | 波形包络线宽为 `traceWidth` 的 73%，至少 0.8 |
 | `envelopeFill`、`overlayFill`、`envelopeStroke` | 0–1 | 分行填充 0.25，叠加填充 0.16，包络轮廓 0.84 |
-| `waterfallFar`、`waterfallNear` | 0–1 | 瀑布图远端和近端 0.16、0.88 |
+| `waterfallFar`、`waterfallNear` | 0–1 | 三维曲面远端和近端的着色强度 0.16、0.88 |
 | `trailOld`、`trailNew` | 0–1 | 三维轨迹旧、新采样 0.07、0.79 |
 | `xyOld`、`xyNew` | 0–1 | XY 和 M/S 轨迹旧、新采样 0.2、0.92 |
 | `fanFill`、`polarLevelOpacity` | 0–1 | 相对电平扇形填充 0.16，Polar Level 轮廓 0.86，历史填充取轮廓不透明度的一半 |

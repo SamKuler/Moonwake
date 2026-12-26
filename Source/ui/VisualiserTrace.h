@@ -1,10 +1,29 @@
 #pragma once
 
+#include "audio/AudioVisualiser.h"
 #include <algorithm>
 #include <cstddef>
 
 namespace VisualiserTrace
 {
+// A continuous suffix supersedes the reduced history wherever both exist.
+template<class Emit>
+void timeTrail (std::span<const AudioVisualiserSnapshot::StereoSample> raw,
+                std::span<const AudioVisualiserSnapshot::TrailSample> trail,
+                uint64_t end, uint64_t span, Emit emit)
+{
+    const auto rawStart = end - raw.size();
+    const auto start = end - std::min (span, end);
+    if (start < rawStart)
+        for (const auto& point : trail)
+        {
+            if (point.position >= rawStart) break;
+            if (point.position >= start) emit (point.position, point.value);
+        }
+    for (auto i = std::max (start, rawStart); i < end; ++i)
+        emit (i, raw[static_cast<size_t> (i - rawStart)]);
+}
+
 // Preserve each screen column's extrema at their original coordinates and in sample order.
 // This bounds path complexity while retaining narrow peaks and single-sample transients.
 template<class Read, class Emit>

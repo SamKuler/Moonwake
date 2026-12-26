@@ -106,7 +106,7 @@ juce::PopupMenu AudioVisualiserComponent::createSettingsMenu()
     if (panel == 0)
     {
         modes (&VisualiserOptions::spectrogram, { "Spectrogram", "3D waterfall" });
-        range ("History", &VisualiserOptions::historySeconds, { 5, 15, 30, 60 }, " s");
+        range ("History", &VisualiserOptions::historySeconds, { 5, 8, 15, 30, 60 }, " s");
     }
     if (panel == 1)
     {
@@ -187,6 +187,12 @@ juce::PopupMenu AudioVisualiserComponent::createSettingsMenu()
                 { "Reset view", {} }, { "Front", { 0, 0, 1 } }, { "Top", { 0, 1.45f, 1 } },
                 { "Side", { 1.55f, 0.1f, 1 } } })
             choice (camera, name, opts.*member == preset, [=] (auto& n) { n.*member = preset; });
+        if (panel == 0)
+        {
+            constexpr PlotCamera timeAcross { -1.55f, 0.68f, 1.f };
+            choice (camera, "Time across", opts.waterfallCamera == timeAcross,
+                    [=] (auto& n) { n.waterfallCamera = timeAcross; });
+        }
         menu.addSubMenu ("View angle", camera);
     }
     juce::PopupMenu palette;

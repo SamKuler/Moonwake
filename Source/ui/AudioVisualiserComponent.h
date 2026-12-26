@@ -89,7 +89,7 @@ private:
     juce::TextButton expand, settings;
     bool expanded = false;
     bool draggingTitle = false;
-    static constexpr int textureBands = 256;
+    static constexpr int textureBands = AudioVisualiserSnapshot::curveBands;
     juce::Image spectrogram, sampleTraceImage;
     uint64_t sampleTraceRevision = 0;
     std::vector<uint8_t> heights;

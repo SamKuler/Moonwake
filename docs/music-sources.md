@@ -183,7 +183,7 @@ LRCLIB 提供纯文本和逐行同步歌词；来源扩展还可提供译文、�
 
 Options 也可切换模式和配色。配色包括 Theme、Monochrome、Ice、Ember、Violet、Inferno、Viridis 和 Phosphor，画布随应用的明暗外观变化。展开按钮可放大单图，按 Escape 恢复面板布局。
 
-- 声谱图以二维时频图或三维瀑布显示最近 5、15、30 或 60 秒的能量变化。默认使用 Combined energy，将所选声道对的能量合成一张图；Channel arrangement → Separate channels 可改为上下独立分区。单路信号使用完整绘图区。频率轴可选线性、对数或 Mel，并可调整频率上限和分贝范围。
+- 声谱图使用 1024 个频带，可显示最近 5、8、15、30 或 60 秒的能量变化。3D waterfall 以连续曲面展示最多 512 层历史。View angle → Time across 将时间轴转到水平方向。默认使用 Combined energy，将所选声道对的能量合成一张图；Channel arrangement → Separate channels 可改为上下独立分区。单路信号使用完整绘图区。频率轴可选线性、对数或 Mel，并可调整频率上限和分贝范围。
 - 频谱默认显示所选声道对的合成功率。三种刻度的连续曲线都使用 1024 个频带。选择 Discrete bands 后，Frequency bands 可设为 32、64 或 128。Channel arrangement → Separate channels 分别显示两路曲线或并列频带柱。Peak hold 独立记录每个频带的历史峰值。
 - 频谱和声谱图可分别用 Band measurement 选择 Peak（带内峰值）、RMS（均方根）或 Energy（频带能量）。Scale default 让线性和对数刻度使用 Peak，Mel 使用 Energy。
 - 波形总览可查看 1、5、15、30 或 60 秒的信号。Detection method 可选 Peak 或 RMS。Sample scope 显示毫秒级连续采样。Channel arrangement → Overlay channels 叠加两路波形，Separate channels 将两路分行显示。

@@ -571,7 +571,8 @@ void AudioVisualiserComponent::drawPanel (juce::Graphics& g, int id)
     const double high = maximumHz (f);
     const float axisGap = axisSpacing();
     const float gutter = axisGutter (i, static_cast<float> (getHeight()));
-    const auto axis = area.removeFromLeft (gutter + axisGap).withTrimmedRight (axisGap);
+    const auto axis = i == 0 && threeD ? juce::Rectangle<float> {}
+                                      : area.removeFromLeft (gutter + axisGap).withTrimmedRight (axisGap);
     const auto caption = [&] (const juce::String& text, juce::Rectangle<float> rect) { drawCaption (g, "plot.axis", text, rect); };
     const auto yTick = [&] (const juce::String& text, float fraction)
     {

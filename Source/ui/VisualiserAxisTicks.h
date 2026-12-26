@@ -12,8 +12,9 @@ inline constexpr int visualiserMaximumLinearIntervals = 4;
 
 inline juce::String visualiserFrequencyText (double hz)
 {
-    if (hz < 1000) return juce::String (juce::roundToInt (hz)) + " Hz";
-    const auto khz = hz / 1000;
+    const auto wholeHz = juce::roundToInt (hz);
+    if (wholeHz < 1000) return juce::String (wholeHz) + " Hz";
+    const auto khz = wholeHz / 1000.0;
     return juce::String (khz, std::abs (khz - std::round (khz)) < 0.0001 ? 0 : 2) + " kHz";
 }
 

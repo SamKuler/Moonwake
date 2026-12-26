@@ -119,7 +119,7 @@ VisualiserOptions readVisualiserPreferences (const juce::ValueTree& t)
     o.fanMeasure = enumChoice (t, "fanMeasure", o.fanMeasure, 3);
     o.persistenceMs = choice (t, "persistenceMs", o.persistenceMs, { 100, 250, 450, 900 });
     o.waveformRms = choice (t, "waveformRms", 0, { 0, 1 }) == 1;
-    o.historySeconds = choice (t, "history", o.historySeconds, { 5, 15, 30, 60 });
+    o.historySeconds = choice (t, "history", o.historySeconds, { 5, 8, 15, 30, 60 });
     o.bands = choice (t, "bands", o.bands, { 32, 64, 128 });
     o.overviewSeconds = choice (t, "overview", o.overviewSeconds, { 1, 5, 15, 30, 60 });
     o.scopeMs = choice (t, "scope", o.scopeMs, { 5, 10, 20, 50, 100 });
