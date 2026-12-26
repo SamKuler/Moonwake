@@ -116,7 +116,12 @@ private:
 
 ConsolePalette::ConsolePalette (const juce::Component& component)
 {
-    if (const auto* window = component.findParentComponentOfClass<MainComponent>())
+    auto* window = component.findParentComponentOfClass<MainComponent>();
+    if (!window)
+        if (const auto* tool = component.findParentComponentOfClass<juce::TopLevelWindow>())
+            if (const auto* source = tool->getAssociatedComponent())
+                window = source->findParentComponentOfClass<MainComponent>();
+    if (window)
         *this = window->consolePalette;
 }
 
@@ -2177,6 +2182,7 @@ void MainComponent::resized()
             consolePalette.apply (session->compiledSkin()->tokens, effectiveState.darkAppearance);
         activeSkinLayoutEntry = requestedEntry;
         activeLayoutState = effectiveState;
+        if (!consoleInspector.isVisible()) consoleInspector.closeEqualizerWindow();
         consoleInspector.setOpensOnLeft (skinLayoutHost.inspectorOpensOnLeft());
         visualizerWindows.applySkin (skinManager.sessionForListeningView (SkinLayoutEntry::listening, ListeningView::visualizer),
                                          layoutState());

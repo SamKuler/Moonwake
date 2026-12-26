@@ -84,6 +84,10 @@ std::span<const Topic> guides()
               "Click + Insert to add a plug-in. Double-click an insert to open its editor. "
               "The list grows to three rows. Scroll within Inserts to reach other plug-ins or the next empty slot. "
               "View chooses visible rows and switches between plug-in names and compact icons.\n\n"
+              "Open a larger EQ\nClick the window icon in the EQ header. Drag a point or edit the controls in either view. "
+              "The window follows the selected channel. Press Escape or click the close icon to return to the mixer.\n\n"
+              "Shape a band\nUse keys 1–8 on the graph to select a band. High-pass and low-pass filters replace Gain with Slope. "
+              "Choose 6, 12, 18, 24, 36 or 48 dB/oct. At 6 dB/oct, Q is fixed. Higher slopes cut more steeply.\n\n"
               "Check a level change\nSelect VU and compare Pre-FX with Pre-Fader to hear and measure the effect of inserts and EQ. "
               "Compare Pre-Fader with Post-Fader to check the fader and mute. Selecting a meter position only changes the reading."),
           "routing signal path console channel strip buses processing order 信号流 调音台 插件 推子" },

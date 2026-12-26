@@ -173,6 +173,8 @@ public:
             }
         };
         expect (!rack->isVisible() && add->isVisible() && dock->isVisible());
+        expect (preHeading->getBottom() <= trim->getY(), "Expanded Trim belongs below the Pre header");
+        expect (add->getY() >= rackHeading->getBottom() && add->getWidth() > trim->getWidth());
         expect (trim->getBottom() <= add->getY() && add->getBottom() <= plot->getY());
         peak->onClick();
         gainBox->setText ("5 dB", false);
@@ -246,14 +248,43 @@ public:
         expect (player.getConsoleState().findChannel ("speaker.R")->equalizer == OutputEqualizer {});
         expect (leftEq() == afterDrag);
 
-        beginTest ("Switching to a pass filter disables gain only for the selected band");
+        beginTest ("Pass filters replace gain with a stepped slope and leave the other bands independent");
         auto filters = OutputEqualizer {};
         filters.bands[3].type = OutputEqType::lowPass;
         const auto changed = player.setChannelEqualizer ("speaker.R", filters);
         expect (changed.wasOk(), changed.getErrorMessage());
         inspector.refresh();
         peak->onClick();
-        expect (!gain->isEnabled() && freq->isEnabled() && q->isEnabled());
+        auto* slope = control<ConsoleKnob> (inspector, "Slope");
+        expect (slope && slope->isVisible() && !gain->isVisible() && freq->isEnabled() && q->isEnabled());
+        if (!slope) return;
+        const auto selectedSlope = [&] { return player.getConsoleState().findChannel ("speaker.R")->equalizer.bands[3].slopeDbPerOctave; };
+        expectEquals (selectedSlope(), 12);
+        auto* slopeField = control<juce::TextEditor> (*slope, "Slope value");
+        expect (slopeField != nullptr);
+        if (!slopeField) return;
+        slopeField->setText ("6 dB/oct", false);
+        slopeField->onReturnKey();
+        expectEquals (selectedSlope(), 6);
+        const auto firstOrder = player.getConsoleState().findChannel ("speaker.R")->equalizer;
+        expect (!plot->keyPressed (juce::KeyPress (juce::KeyPress::upKey)));
+        expect (player.getConsoleState().findChannel ("speaker.R")->equalizer == firstOrder);
+        expect (!q->isEnabled());
+        slopeField->setText ("30", false);
+        slopeField->onReturnKey();
+        expectEquals (selectedSlope(), 6);
+        slope->slider().setValue (5, juce::sendNotificationSync);
+        expect (q->isEnabled());
+        expect (plot->keyPressed (juce::KeyPress ('8')));
+        expect (plot->getSelectedBand() == 7 && gain->isVisible() && !slope->isVisible());
+        peak->onClick();
+        expectEquals (selectedSlope(), 48);
+        inspector.setSize (340, 390);
+        inspector.showEqualizer();
+        auto* modules = control<juce::Viewport> (inspector, "Channel strip modules");
+        expect (modules && modules->getViewArea().contains (eqHeading->getBounds())
+                && modules->getViewArea().contains (slope->getBounds()));
+        inspector.setSize (378, 488);
         auto* bell = control<juce::TextButton> (inspector, "Band 2");
         if (bell) bell->onClick();
         expect (bell && gain->isEnabled());
@@ -430,7 +461,7 @@ public:
         auto* channel = control<juce::TextButton> (inspector, "Channel");
         auto* heading = control<juce::TextButton> (inspector, "Preamp");
         auto* power = control<juce::TextButton> (inspector, "Bypass band 2");
-        auto* zoom = control<juce::TextButton> (inspector, "Enlarge equalizer");
+        auto* zoom = control<juce::TextButton> (inspector, "Open equalizer window");
         auto* band = control<juce::TextButton> (inspector, "Band 2");
         expect (body && channel && heading && power && zoom && band);
         if (!body || !channel || !heading || !power || !zoom || !band) return;
@@ -445,9 +476,13 @@ public:
         expect (composite.getPixelAt (10, 55) == juce::Colours::yellow);
         auto& modules = *body->getViewedComponent();
         const auto panels = renderInspectorPart (modules);
-        expect (panels.getPixelAt (5, 48) == juce::Colours::yellow);
-        expect (panels.getPixelAt (5, 56) == juce::Colours::red);
-        expect (panels.getPixelAt (5, 64) == juce::Colours::yellow);
+        auto* trim = control<ConsoleKnob> (inspector, "Trim");
+        expect (trim && trim->getHeight() == 50);
+        if (!trim) return;
+        const int boundary = trim->getBottom();
+        expect (panels.getPixelAt (5, boundary - 2) == juce::Colours::yellow);
+        expect (panels.getPixelAt (5, boundary + 6) == juce::Colours::red);
+        expect (panels.getPixelAt (5, boundary + 14) == juce::Colours::yellow);
         expectEquals (heading->getX(), 14);
 
         beginTest ("Button slots own the icon and selection states across folds and bypass");
@@ -470,7 +505,7 @@ public:
         inspector.getProperties().set (JuceSkinAdapter::styleProperty, "surface.partial");
         inspector.resized();
         auto partialPower = renderInspectorPart (*power);
-        expect (partialPower.getPixelAt (1, 1).isTransparent(), "Partial icon sets retain the host power dot");
+        expect (partialPower.getPixelAt (1, 1).isTransparent(), "Partial icon sets retain the host power glyph");
         expect (! partialPower.getPixelAt (power->getWidth() / 2, power->getHeight() / 2).isTransparent());
         inspector.getProperties().set (JuceSkinAdapter::styleProperty, "surface.frame");
         inspector.resized();

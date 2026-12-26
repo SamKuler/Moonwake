@@ -12,6 +12,7 @@ public:
     void refresh();
     void setOpensOnLeft (bool);
     void showEqualizer();
+    void closeEqualizerWindow();
     void showPreamp();
     void showInserts();
     void revealInsert (int slotId);

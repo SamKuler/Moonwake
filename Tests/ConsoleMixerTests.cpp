@@ -1,6 +1,7 @@
 #include "ui/MainComponent.h"
 #include "ui/NativeWindowAppearance.h"
 #include "ui/ConsoleKnob.h"
+#include "ui/InteractiveEqDisplay.h"
 #include "ui/ObjectInspector.h"
 #include "ui/SpatialControls.h"
 #include "ui/SignalPath.h"
@@ -640,9 +641,10 @@ static StripSkinTests stripSkinTests;
 class ConsoleMixerTests final : public juce::UnitTest
 {
   public:
-    enum class Case { mixer, objectSeek, presentation, mixPlacement, navigation, vu };
+    enum class Case { mixer, objectSeek, presentation, mixPlacement, navigation, vu, eqWindow };
     explicit ConsoleMixerTests (Case testCase = Case::mixer)
-        : UnitTest (testCase == Case::vu ? "Studio VU layout" : testCase == Case::navigation ? "Player page transitions" : testCase == Case::mixPlacement ? "Studio mix placement"
+        : UnitTest (testCase == Case::eqWindow ? "Studio floating EQ"
+                    : testCase == Case::vu ? "Studio VU layout" : testCase == Case::navigation ? "Player page transitions" : testCase == Case::mixPlacement ? "Studio mix placement"
                     : testCase == Case::mixer ? "ConsoleMixer" : testCase == Case::presentation ? "Studio audio presentation"
                     : "Spatial object seek", "ui"), which (testCase)
     {
@@ -650,7 +652,8 @@ class ConsoleMixerTests final : public juce::UnitTest
 
     void runTest () override
     {
-        beginTest (which == Case::vu ? "VU settings stay in the meter menu across strip widths"
+        beginTest (which == Case::eqWindow ? "The resizable EQ window follows channel selection and preserves strip layout"
+                  : which == Case::vu ? "VU settings stay in the meter menu across strip widths"
                   : which == Case::navigation ? "Only a change of destination starts a page fade"
                   : which == Case::mixPlacement ? "Changing headphone placement applies once and restores the previous multichannel mix"
                   : which == Case::presentation ? "Choose an audio stream and decode path without replacing the song"
@@ -727,7 +730,7 @@ class ConsoleMixerTests final : public juce::UnitTest
             return;
         }
         const auto output = juce::SystemStats::getEnvironmentVariable ("MOONWAKE_CONSOLE_SNAPSHOTS", {});
-        const auto saveImage = [&] (const juce::String& relativeName)
+        const auto saveImage = [&] (const juce::String& relativeName, juce::Component* component = nullptr)
         {
             if (main.appliedSkinSession)
             {
@@ -740,8 +743,9 @@ class ConsoleMixerTests final : public juce::UnitTest
             expect (file.getParentDirectory().createDirectory().wasOk());
             auto imageStream = file.createOutputStream();
             expect (imageStream && imageStream->setPosition (0) && imageStream->truncate().wasOk());
+            auto& subject = component ? *component : static_cast<juce::Component&> (main);
             if (imageStream)
-                expect (juce::PNGImageFormat().writeImageToStream (main.createComponentSnapshot (main.getLocalBounds()), *imageStream));
+                expect (juce::PNGImageFormat().writeImageToStream (subject.createComponentSnapshot (subject.getLocalBounds()), *imageStream));
         };
        #if MOONWAKE_OBJECT_AUDIO && MOONWAKE_OOA_HAS_916
         if (which == Case::presentation)
@@ -784,6 +788,109 @@ class ConsoleMixerTests final : public juce::UnitTest
                 if (child->getTitle() == title) return child;
             return nullptr;
         };
+        if (which == Case::eqWindow)
+        {
+            main.appearanceModeBox.setSelectedId (static_cast<int> (AppearanceMode::dark) + 1, juce::sendNotificationSync);
+            main.setSize (1240, 800);
+            main.selectConsoleStrip ("master", ConsoleMixerComponent::Section::equalizer);
+            main.updateTransportState();
+            main.finishPresentationAnimations();
+            auto* modules = dynamic_cast<juce::Viewport*> (childOf (main.consoleInspector, "Channel strip modules"));
+            expect (modules && modules->getViewedComponent());
+            if (!modules || !modules->getViewedComponent()) return;
+            auto& body = *modules->getViewedComponent();
+            auto* open = dynamic_cast<juce::Button*> (childOf (body, "Open equalizer window"));
+            auto* plot = dynamic_cast<InteractiveEqDisplay*> (childOf (body, "Equalizer response"));
+            auto* inserts = childOf (body, "Inserts");
+            auto* pre = childOf (body, "Preamp");
+            expect (open && plot && inserts && pre);
+            if (!open || !plot || !inserts || !pre) return;
+            const auto before = plot->getBounds();
+            const auto scroll = modules->getViewPosition();
+            saveImage ("eq-open-button.png");
+            open->onClick();
+            juce::Component::SafePointer<juce::DocumentWindow> window;
+            for (int i = 0; i < juce::TopLevelWindow::getNumTopLevelWindows(); ++i)
+                if (auto* w = dynamic_cast<juce::DocumentWindow*> (juce::TopLevelWindow::getTopLevelWindow (i));
+                    w && w->isVisible() && w->getAssociatedComponent() == &main.consoleInspector)
+                    window = w;
+            expect (window && !window->isOnDesktop() && window->isResizable());
+            if (!window || !window->getContentComponent()) return;
+            expect (!window->getScreenBounds().intersects (main.consoleInspector.getScreenBounds()),
+                    window->getScreenBounds().toString() + " vs. " + main.consoleInspector.getScreenBounds().toString());
+            expect (placed (*pre) && placed (*inserts) && placed (*plot) && plot->getBounds() == before);
+            expect (modules->getViewPosition() == scroll);
+            auto& panel = *window->getContentComponent();
+            auto* largePlot = dynamic_cast<InteractiveEqDisplay*> (childOf (panel, "Equalizer response"));
+            auto* band = dynamic_cast<juce::Button*> (childOf (body, "Band 4"));
+            auto* gain = dynamic_cast<ConsoleKnob*> (childOf (panel, "Gain"));
+            auto* smallGain = dynamic_cast<ConsoleKnob*> (childOf (body, "Gain"));
+            expect (largePlot && band && gain && smallGain);
+            if (!largePlot || !band || !gain || !smallGain) return;
+            expect (largePlot->getWidth() > plot->getWidth());
+            expect (main.activeLayoutState.darkAppearance);
+            const auto masterTitle = window->getName();
+            smallGain->slider().setValue (-3.0, juce::sendNotificationSync);
+            expectEquals (gain->getValue(), -3.0);
+            band->onClick();
+            expectEquals (largePlot->getSelectedBand(), 3);
+            gain->slider().setValue (3.0, juce::sendNotificationSync);
+            expect (largePlot->keyPressed (juce::KeyPress (juce::KeyPress::upKey)));
+            expectEquals (smallGain->getValue(), 4.0);
+            expectEquals (player.getConsoleState().findChannel ("master")->equalizer.bands[3].gainDb, 4.0);
+            main.refreshConsole();
+            saveImage ("eq-channel.png");
+            saveImage ("eq-window.png", window.getComponent());
+            auto filters = player.getConsoleState().findChannel ("master")->equalizer;
+            filters.bands.back() = { 8000, 4, 0.707, OutputEqType::lowPass, false, 24 };
+            expect (player.setChannelEqualizer ("master", filters).wasOk());
+            main.refreshConsole();
+            expect (largePlot->keyPressed (juce::KeyPress ('8')));
+            auto* slope = dynamic_cast<ConsoleKnob*> (childOf (panel, "Slope"));
+            auto* inlineSlope = dynamic_cast<ConsoleKnob*> (childOf (body, "Slope"));
+            expect (slope && inlineSlope && slope->isVisible() && placed (*inlineSlope) && !gain->isVisible());
+            if (!slope || !inlineSlope) return;
+            slope->slider().setValue (4, juce::sendNotificationSync);
+            expectEquals (inlineSlope->getValue(), slope->getValue());
+            expectEquals (player.getConsoleState().findChannel ("master")->equalizer.bands.back().slopeDbPerOctave, 36);
+            saveImage ("eq-slope.png", window.getComponent());
+            saveImage ("eq-pre.png");
+            player.setConsoleInspectorExpanded (false);
+            main.refreshConsole();
+            expect (largePlot->keyPressed (juce::KeyPress ('4')));
+            expect (gain->isVisible() && !slope->isVisible());
+            player.setConsoleInspectorExpanded (true);
+            main.refreshConsole();
+            expect (placed (*smallGain) && !inlineSlope->isVisible());
+            const auto initialSize = largePlot->getBounds();
+            window->setSize (520, 360);
+            expect (largePlot->getWidth() < initialSize.getWidth() && largePlot->getHeight() < initialSize.getHeight());
+            main.setSize (1040, 700);
+            main.appearanceModeBox.setSelectedId (static_cast<int> (AppearanceMode::light) + 1, juce::sendNotificationSync);
+            main.updateTransportState();
+            main.finishPresentationAnimations();
+            expect (window && window->isVisible());
+            if (!window) return;
+            expect (! main.activeLayoutState.darkAppearance);
+            main.selectConsoleStrip ("speaker.L");
+            expect (window->getName() != masterTitle);
+            expectEquals (gain->getValue(), 0.0);
+            gain->slider().setValue (2.0, juce::sendNotificationSync);
+            expectEquals (player.getConsoleState().findChannel ("speaker.L")->equalizer.bands[3].gainDb, 2.0);
+            expectEquals (player.getConsoleState().findChannel ("master")->equalizer.bands[3].gainDb, 4.0);
+            saveImage ("eq-compact.png", window.getComponent());
+            expect (window->keyPressed (juce::KeyPress (juce::KeyPress::escapeKey)));
+            expect (!window || !window->isVisible());
+            open->onClick();
+            expect (window && window->isVisible() && window->getWidth() == 520);
+            open->onClick();
+            expect (!window || !window->isVisible());
+            open->onClick();
+            main.setWorkspaceMode (WorkspaceMode::listening);
+            main.finishPresentationAnimations();
+            expect (!window || !window->isVisible());
+            return;
+        }
         const auto song = profile.getNonexistentChildFile ("Studio reference", ".wav");
         const juce::ScopeGuard clearSong {[&] { song.deleteFile(); }};
         juce::WavAudioFormat format;
@@ -2272,10 +2379,9 @@ class ConsoleMixerTests final : public juce::UnitTest
                 auto* inspectorModules = dynamic_cast<juce::Viewport*> (childOf (main.consoleInspector, "Channel strip modules"));
                 if (! inspectorModules) { expect (false, "Missing channel modules"); return; }
                 auto& panel = *inspectorModules->getViewedComponent();
-                auto* firstAction = dynamic_cast<juce::Button*> (childOf (panel, "Add the first insert"));
                 auto* addAction = dynamic_cast<juce::Button*> (childOf (panel, "Add insert"));
                 auto* inspectorPlot = childOf (panel, "Equalizer response");
-                if (! firstAction || ! addAction || ! inspectorPlot) { expect (false, "Missing insert actions or EQ"); return; }
+                if (! addAction || ! inspectorPlot) { expect (false, "Missing insert actions or EQ"); return; }
                 const auto openPicker = [&] (juce::Button& button)
                 {
                     const auto anchor = boundsInMain (button);
@@ -2313,13 +2419,14 @@ class ConsoleMixerTests final : public juce::UnitTest
                 }
                 main.selectConsoleStrip ("master");
                 main.finishPresentationAnimations();
-                openPicker (*firstAction);
+                openPicker (*addAction);
                 saveImage ("insert-first-picker.png");
                 main.effectsBrowserCloseButton.onClick();
                 main.setSize (1040, 700);
                 main.finishPresentationAnimations();
                 const auto emptyEq = boundsInMain (*inspectorPlot);
-                const auto addPosition = boundsInMain (*addAction);
+                const auto emptySlot = boundsInMain (*addAction);
+                expect (emptySlot.getWidth() > panel.getWidth() / 2, "Empty rack has one full-width insert target");
                 saveImage ("insert-empty.png");
                 for (int count = 1; count <= 3; ++count)
                 {
@@ -2348,7 +2455,9 @@ class ConsoleMixerTests final : public juce::UnitTest
                     expect (!main.effectsBrowserOpen && masterChannel()->inserts.size() == count, player.getLastStatusMessage());
                     if (count == 1)
                     {
-                        expect (! placed (*firstAction) && boundsInMain (*addAction) == addPosition);
+                        auto* loaded = childOf (panel, "Channel inserts");
+                        expect (loaded && boundsInMain (*loaded) == emptySlot);
+                        expect (hitCentre (*addAction) && boundsInMain (*addAction).getBottom() <= emptySlot.getY());
                         expect (boundsInMain (*inspectorPlot) == emptyEq, "Opening the first editor must keep the EQ in place");
                         saveImage ("insert-loaded.png");
                     }
@@ -2373,6 +2482,9 @@ class ConsoleMixerTests final : public juce::UnitTest
                         if (child->getTitle() == "Open " + slot->pluginName && child->isVisible()
                             && slotList->getViewArea().contains (child->getBounds())) ++visibleRows;
                     expectEquals (visibleRows, count);
+                    auto* toneControl = childOf (panel, "Freq");
+                    expect (toneControl && inspectorModules->getViewArea().contains (toneControl->getBounds()),
+                            "The visible insert rack and EQ controls must fit together at 1040 x 700");
                     if (count == 1)
                     {
                         main.selectConsoleStrip ("speaker.L");
@@ -4456,6 +4568,7 @@ class ConsoleMixerTests final : public juce::UnitTest
    #endif
 };
 static ConsoleMixerTests consoleMixerTests;
+static ConsoleMixerTests eqWindowTests (ConsoleMixerTests::Case::eqWindow);
 static ConsoleMixerTests vuLayoutTests (ConsoleMixerTests::Case::vu);
 static ConsoleMixerTests navigationTests (ConsoleMixerTests::Case::navigation);
 static ConsoleMixerTests mixPlacementTests (ConsoleMixerTests::Case::mixPlacement);

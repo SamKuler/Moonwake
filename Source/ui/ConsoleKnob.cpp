@@ -242,13 +242,15 @@ void ConsoleKnob::resized()
     };
     // A tall insert editor keeps the dial above its value even when the processor
     // exposes just one or two parameters. Short Pre and EQ rows use side labels.
-    const bool stacked = inspector && area.getHeight() >= 64;
+    const bool stacked = inspector && (area.getHeight() >= 64 || area.getWidth() < 86);
     if (readoutVisible && !stacked && area.getWidth() > area.getHeight() * 3 / 2)
     {
-        const auto fieldWidth = juce::jlimit (56, 78, area.getWidth() * 3 / 5);
-        const auto diameter = juce::jmin (area.getHeight(), area.getWidth() - fieldWidth);
-        auto group = area.withSizeKeepingCentre (diameter + fieldWidth, area.getHeight());
+        const int gap = inspector ? 3 : 0;
+        const int fieldWidth = juce::jlimit (56, 78, area.getWidth() * (inspector ? 67 : 60) / 100);
+        const int diameter = juce::jmin (area.getHeight(), area.getWidth() - fieldWidth - gap);
+        auto group = area.withSizeKeepingCentre (diameter + gap + fieldWidth, area.getHeight());
         dial.setBounds (group.removeFromLeft (diameter).withSizeKeepingCentre (diameter, diameter));
+        group.removeFromLeft (gap);
         auto stack = group.withSizeKeepingCentre (fieldWidth, juce::jmin (38, group.getHeight()));
         centreCaption (stack.removeFromTop (15));
         readout.setBounds (stack.reduced (0, 1));
@@ -257,7 +259,8 @@ void ConsoleKnob::resized()
     if (readoutVisible)
     {
         centreCaption (area.removeFromTop (juce::jmin (15, area.getHeight() / 4)));
-        readout.setBounds (area.removeFromBottom (juce::jmin (22, area.getHeight() / 2)).reduced (1, 0));
+        const int fieldHeight = inspector && area.getHeight() < 46 ? 16 : 22;
+        readout.setBounds (area.removeFromBottom (juce::jmin (fieldHeight, area.getHeight() / 2)).reduced (1, 0));
     }
     const int diameter = juce::jmin (area.getHeight(), area.getWidth());
     dial.setBounds (area.withSizeKeepingCentre (diameter, diameter));

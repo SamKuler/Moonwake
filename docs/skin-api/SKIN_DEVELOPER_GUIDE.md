@@ -1762,7 +1762,7 @@ transport.seek 仅允许 linearHorizontal。皮肤不能改变值域或步进。
 | `console.monitoring` | `comboBox` | 152 × 26 | 选择音箱直出，或在混音前、Master 后进行耳机渲染 |
 | `console.views` | `surface` | 260 × 28 | 容纳 Source、Input、Spatial 和 Mixer 标签及信号链导航 |
 | `console.mixer` | `channelMixer` | 260 × 180 | 承载当前视图，Mixer 页显示混音声道、虚拟总线和固定的 Master |
-| `console.inspector` | `surface` | 260 × 32 | 当前通道的前级、极性、五段均衡和插入效果 |
+| `console.inspector` | `surface` | 260 × 32 | 当前通道的前级、极性、八段均衡和插入效果 |
 | `console.addChannel` | `textButton` | 64 × 26 | 选择 Group 或 Aux、指定声道宽度并创建通道 |
 | `console.racksMenu` | `textButton` | 52 × 26 | 选择通道条上显示的前级、EQ、插入、发送与输出路由 |
 | `effects.channelSelect` | `comboBox` | 96 × 26 | 切换当前通道及 Effects 页停靠的原生插件编辑器 |
@@ -1807,7 +1807,7 @@ Input 页在对象解码时按 Channels、Bed、Objects 的顺序显示三个带
 | | `inspector.knob`、`inspector.field` | `rotarySlider`、`textEditor` |
 | | `inspector.button`、`inspector.label` | `textButton`、`label` |
 
-在组件索引的 `slots` 中为上述子控件选择样式。生成的 `component-index.schema.json` 通过 `x-slotTargetsByComponent` 提供逐组件的槽位名称和目标类型，供编辑器补全样式引用。推子和竖向电平条的 `value.normalized` 共用 −60 至 +6 dB 的刻度，−12 dB 位于行程中点。推帽的交互区域高 34 px，轨道上下各留 17 px。皮肤可在交互区域内居中绘制更薄的推帽。电平表的边界与推帽中心的行程一致。`progressBar.consoleLed` 按 −6 和 0 dBFS 区分正常、警示和过载，应用绘制分段线、保持峰值和削波提示。输入和 EQ 旋钮的精确数值通过可编辑字段输入，曲线和控制点由应用根据五段均衡参数生成。Foundation 提供 `colors.console.glass`、`grid`、`ink`、`ledWell`、`ledNominal`、`ledUpper`、`ledWarn`、`ledClip`、`ledHold` 及 `eqLowShelf`、`eqPeak1`、`eqPeak2`、`eqPeak3`、`eqHighShelf`；浅色面板通过 `eqLightLowShelf`、`eqLightPeak1`、`eqLightPeak2`、`eqLightPeak3`、`eqLightHighShelf` 调整各频段的对比度，旋钮指针和刻度使用 `dialPointer` 和 `dialTick`。这些颜色名称共用 `colors.console.` 前缀。既有皮肤可继续绑定 `output.mixer`、`output.stage` 与 `output.calibration`。
+在组件索引的 `slots` 中为上述子控件选择样式。生成的 `component-index.schema.json` 通过 `x-slotTargetsByComponent` 提供逐组件的槽位名称和目标类型，供编辑器补全样式引用。推子和竖向电平条的 `value.normalized` 共用 −60 至 +6 dB 的刻度，−12 dB 位于行程中点。推帽的交互区域高 34 px，轨道上下各留 17 px。皮肤可在交互区域内居中绘制更薄的推帽。电平表的边界与推帽中心的行程一致。`progressBar.consoleLed` 按 −6 和 0 dBFS 区分正常、警示和过载，应用绘制分段线、保持峰值和削波提示。输入和 EQ 旋钮的精确数值通过可编辑字段输入，曲线和控制点由应用根据八段均衡参数生成。Foundation 提供 `colors.console.glass`、`grid`、`ink`、`ledWell`、`ledNominal`、`ledUpper`、`ledWarn`、`ledClip`、`ledHold` 及 `eqLowShelf`、`eqPeak1`、`eqPeak2`、`eqPeak3`、`eqPeak4`、`eqPeak5`、`eqPeak6`、`eqHighShelf`；浅色面板通过 `eqLightLowShelf`、`eqLightPeak1`、`eqLightPeak2`、`eqLightPeak3`、`eqLightPeak4`、`eqLightPeak5`、`eqLightPeak6`、`eqLightHighShelf` 调整各频段的对比度，旋钮指针和刻度使用 `dialPointer` 和 `dialTick`。这些颜色名称共用 `colors.console.` 前缀。既有皮肤可继续绑定 `output.mixer`、`output.stage` 与 `output.calibration`。
 
 在 Mixer 的 **VU** 模式下，再次打开电平表菜单（`output.mode`），可统一设置通道条、总线和 Master 的取样位置。Pre-FX 位于前级之后、插入效果之前，Pre-Fader 位于 EQ 之后、推子之前，默认 Post-Fader 包含推子增益与静音。竖向电平条始终使用推子后的样本峰值。每个多声道总线显示各路 VU 读数的最大值。立体声 Master 并排显示 L、R 两个表盘，环绕声 Master 用 MAX 显示各输出中最大的 VU 读数，分声道电平条仍然独立。同一菜单的 **0 VU reference** 用于统一校准全部表盘。三档设置仅影响指针偏转。
 

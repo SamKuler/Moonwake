@@ -2,6 +2,9 @@
 #include "ConsoleKnob.h"
 #include "ConsoleLayout.h"
 #include "ConsolePalette.h"
+#if JUCE_MAC
+#include "NativeWindowAppearance.h"
+#endif
 #include "skin/PlayerComponentCatalog.h"
 #include "EqControls.h"
 #include "InteractiveEqDisplay.h"
@@ -42,7 +45,7 @@ public:
     juce::String icon;
 };
 
-class PowerDot final : public juce::TextButton
+class PowerButton final : public juce::TextButton
 {
 public:
     juce::Colour colour;
@@ -51,16 +54,19 @@ public:
         if (isIconOnlyAction (*this)) return juce::TextButton::paintButton (g, over, down);
         const ConsolePalette p (*this);
         const auto bounds = getLocalBounds().toFloat();
-        const auto dot = bounds.withSizeKeepingCentre (6.5f, 6.5f);
-        g.setColour ((getToggleState() ? p.ink3 : colour).withMultipliedAlpha (isEnabled() ? 1.f : .45f));
         if (over || down)
         {
-            if (const auto glyph = PlayerComponentCatalog::fallbackIconPath ("power"))
-                g.strokePath (*glyph, juce::PathStrokeType (1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded),
-                              juce::AffineTransform::scale (.6f).translated (bounds.getCentreX() - 7.2f, bounds.getCentreY() - 7.2f));
+            g.setColour (colour.withMultipliedAlpha (down ? .22f : .12f));
+            g.fillRoundedRectangle (bounds.reduced (1.f), 4.f);
         }
-        else if (getToggleState()) g.drawEllipse (dot.reduced (.55f), 1.35f);
-        else g.fillEllipse (dot);
+        g.setColour ((getToggleState() ? p.ink3 : colour).withMultipliedAlpha (isEnabled() ? 1.f : .45f));
+        if (const auto glyph = PlayerComponentCatalog::fallbackIconPath ("power"))
+        {
+            const float size = juce::jmin (16.f, bounds.getWidth() - 2.f, bounds.getHeight() - 2.f);
+            g.strokePath (*glyph, juce::PathStrokeType (1.4f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded),
+                          juce::AffineTransform::scale (size / 24.f).translated (bounds.getCentreX() - size * .5f,
+                                                                                bounds.getCentreY() - size * .5f));
+        }
         if (JuceSkinAdapter::hasVisibleKeyboardFocus (*this))
         {
             g.setColour (p.accent);
@@ -73,6 +79,7 @@ class InsertName final : public juce::TextButton, public juce::DragAndDropTarget
 {
 public:
     ConsoleChannelId channel;
+    juce::String pluginIdentifier;
     int slotId = 0;
     bool opened = false, hasNameStyle = false;
     juce::ModifierKeys clickMods;
@@ -99,11 +106,12 @@ public:
         if (auto* adapter = dynamic_cast<JuceSkinAdapter*> (&getLookAndFeel()))
             font = adapter->fontForTokens (*this, SkinRenderTarget::textButton, "fonts.workspaceSemibold", "metrics.textBody", font);
         auto text = getLocalBounds().reduced (2, 0);
-        text.setWidth (juce::jlimit (0, juce::jmax (0, text.getWidth() - 14),
-                                    juce::GlyphArrangement::getStringWidthInt (font, getButtonText()) + 2));
+        const auto available = juce::jmax (0, text.getWidth() - 14);
+        const auto label = p.insertLabel (pluginIdentifier, getButtonText(), font, available);
+        text.setWidth (juce::jmin (available, juce::GlyphArrangement::getStringWidthInt (font, label) + 2));
         g.setColour (isEnabled() ? p.ink : p.ink3);
         g.setFont (font);
-        g.drawText (getButtonText(), text, juce::Justification::centredLeft, true);
+        g.drawText (label, text, juce::Justification::centredLeft, true);
         g.setColour (over || down ? p.ink : p.ink3);
         juce::Path arrow;
         arrow.startNewSubPath (-1.5f, -3.f);
@@ -197,30 +205,38 @@ struct ConsoleInspectorComponent::Controls
     };
     int headingHeight = 38, rowHeight = 30, editorHeight = 88, rowGap = 3;
     int bandHeight = 32, knobHeight = 46, rackPadding = 8, emptyHeight = 44;
-    bool rackOnly = false, plotOnly = false;
+    bool rackOnly = false;
     SkinScrollViewport viewport { "Channel strip modules" };
     Body body { *this };
-    juce::Label title, destination, preValue, eqValue;
+    juce::Label title, destination, preValue;
     juce::TextButton channelTab { "Channel" }, rackTab { "Rack" }, all;
-    GlyphButton zoom { "expandPlot" };
+    GlyphButton zoom { "openWindow" };
     Section preHeading { "Preamp" }, rackHeading { "Inserts" }, eqHeading { "Equalizer" };
     juce::TextButton expand;
-    juce::TextButton polarity { juce::String::fromUTF8 ("Ø  Phase") }, filterType;
-    PowerDot eqIn;
-    juce::TextButton add { "Add" }, firstInsert { "Add the first insert" };
+    juce::TextButton polarity { juce::String::fromUTF8 ("Ø  Invert") };
+    juce::TextButton add;
     GlyphButton dock { "externalLink" };
     ConsoleKnob pre { "Trim", -24, 12, 0, ConsoleKnob::Scale::bipolar, "dB", 1 };
-    ConsoleKnob frequency { "Freq", 20, 20000, 1000, ConsoleKnob::Scale::logarithmic, "Hz", 0 };
-    ConsoleKnob gain { "Gain", -18, 18, 0, ConsoleKnob::Scale::bipolar, "dB", 1 };
-    ConsoleKnob q { "Q", 0.1, 10, 0.707, ConsoleKnob::Scale::logarithmic, {}, 2 };
-    InteractiveEqDisplay plot;
-    std::array<juce::TextButton, 5> bands;
-    std::array<PowerDot, 5> bandPower;
+    struct EqEditor
+    {
+        juce::Label eqValue;
+        juce::TextButton filterType;
+        PowerButton eqIn;
+        ConsoleKnob frequency { "Freq", 20, 20000, 1000, ConsoleKnob::Scale::logarithmic, "Hz", 0 };
+        ConsoleKnob gain { "Gain", -18, 18, 0, ConsoleKnob::Scale::bipolar, "dB", 1 };
+        ConsoleKnob slope { "Slope", 0, outputEqSlopes.size() - 1, 1, ConsoleKnob::Scale::linear, {}, 0 };
+        ConsoleKnob q { "Q", 0.1, 10, 0.707, ConsoleKnob::Scale::logarithmic, {}, 2 };
+        InteractiveEqDisplay plot;
+        bool passFilter = false;
+        ConsoleKnob& middleKnob() { return passFilter ? slope : gain; }
+        std::array<juce::TextButton, outputEqBandCount> bands;
+        std::array<PowerButton, outputEqBandCount> bandPower;
+    } inlineEq;
     SkinScrollViewport rackViewport { "Channel inserts" };
     struct InsertRow
     {
         juce::Label number, status;
-        PowerDot power;
+        PowerButton power;
         InsertName name;
         GlyphButton window { "openWindow" }, options { "more" };
         juce::Rectangle<int> bounds;
@@ -269,6 +285,78 @@ struct ConsoleInspectorComponent::Controls
     uint64_t lastRevision = std::numeric_limits<uint64_t>::max(), lastInsertRevision = 0;
     juce::Rectangle<int> preArea, rackArea, eqArea, tabs;
 
+    struct EqWindow final : juce::DocumentWindow
+    {
+        static constexpr int minimumWidth = 480;
+        struct Panel final : juce::Component
+        {
+            explicit Panel (Controls& c) : controls (c) { controls.bindEq (editor, *this, 1); }
+            Controls& controls;
+            EqEditor editor;
+
+            void resized() override
+            {
+                const auto inset = controls.dimension ("metrics.inspector.moduleInset", 10, 0, 16);
+                controls.layoutEq (editor, getLocalBounds().reduced (inset, 0), true);
+            }
+            void paint (juce::Graphics& g) override
+            {
+                controls.paintSurface (g, "inspector.equalizer", getLocalBounds(), true);
+            }
+        } panel;
+
+        explicit EqWindow (Controls& c)
+            : DocumentWindow ("EQ", ConsolePalette (c.owner).panel, closeButton, false), panel (c)
+        {
+            setAssociatedComponent (&c.owner);
+            setUsingNativeTitleBar (true);
+            setResizable (true, false);
+            setResizeLimits (minimumWidth, 340, 4096, 4096);
+            setContentNonOwned (&panel, false);
+            setSize (760, 460);
+        }
+        ~EqWindow() override
+        {
+            setVisible (false);
+            clearContentComponent();
+            panel.setLookAndFeel (nullptr);
+        }
+        void applySkin()
+        {
+            auto& inspector = panel.controls.owner;
+            const ConsolePalette palette (inspector);
+            panel.setLookAndFeel (&inspector.getLookAndFeel());
+            setBackgroundColour (palette.panel);
+            panel.repaint();
+           #if JUCE_MAC
+            applyNativeWindowAppearance (*this, palette.dark);
+           #endif
+        }
+        void place()
+        {
+            const auto& inspector = panel.controls.owner;
+            auto room = inspector.getTopLevelComponent()->getScreenBounds();
+            if (panel.controls.rightDock())
+                room.setRight (inspector.getScreenX());
+            else if (panel.controls.opensOnLeft)
+                room.setLeft (inspector.getScreenBounds().getRight());
+            const auto width = juce::jlimit (minimumWidth, getWidth(), room.reduced (12).getWidth());
+            setBounds (getBounds().withWidth (width).withCentre (room.getCentre())
+                           .constrainedWithin (inspector.getParentMonitorArea().reduced (12)));
+        }
+        void closeButtonPressed() override { panel.controls.closeEqWindow(); }
+        bool keyPressed (const juce::KeyPress& key) override
+        {
+            if (key == juce::KeyPress::escapeKey || key == juce::KeyPress ('w', juce::ModifierKeys::commandModifier, 0))
+            {
+                closeButtonPressed();
+                return true;
+            }
+            return DocumentWindow::keyPressed (key);
+        }
+    };
+    std::unique_ptr<EqWindow> eqWindow;
+
     Controls (ConsoleInspectorComponent& o, PlayerController& p) : owner (o), player (p)
     {
         int order = 1;
@@ -282,23 +370,22 @@ struct ConsoleInspectorComponent::Controls
         viewport.setScrollBarsShown (true, false);
         viewport.setScrollBarThickness (8);
         juce::Component* components[] = { &preHeading, &pre, &polarity, &preValue, &rackHeading, &add,
-            &all, &dock, &firstInsert, &rackViewport, &eqHeading, &eqIn, &eqValue, &filterType, &zoom, &plot, &frequency, &gain, &q };
+            &all, &dock, &rackViewport, &eqHeading, &zoom };
         for (auto* c : components) { body.addAndMakeVisible (c); c->setExplicitFocusOrder (order++); }
         rackViewport.setViewedComponent (&rack, false);
         rackViewport.setScrollBarsShown (true, false);
         rackViewport.setScrollBarThickness (8);
         viewport.watchNestedViewports();
-        for (auto* label : { &eqValue, &destination })
-            label->setInterceptsMouseClicks (false, false);
+        destination.setInterceptsMouseClicks (false, false);
         preHeading.setButtonText ("Pre");
         eqHeading.setButtonText ("EQ");
         channelTab.setTitle ("Channel");
         rackTab.setTitle ("Rack");
         channelTab.setTooltip ("Channel strip and EQ");
         rackTab.setTooltip ("Open multiple insert editors in the effects rack");
-        channelTab.onClick = [this] { setMode (false, false); };
-        rackTab.onClick = [this] { setMode (true, false); };
-        zoom.onClick = [this] { setMode (false, !plotOnly); };
+        channelTab.onClick = [this] { setRackOnly (false); };
+        rackTab.onClick = [this] { setRackOnly (true); };
+        zoom.onClick = [this] { toggleEqWindow(); };
         all.onClick = [this]
         {
             const auto expandAll = !allExpanded();
@@ -318,24 +405,17 @@ struct ConsoleInspectorComponent::Controls
             section->setOpen (true);
             section->onClick = [this, section]
             {
-                plot.cancelGesture();
-                if (plotOnly) return setMode (false, false);
+                inlineEq.plot.cancelGesture();
                 section->setOpen (!section->open);
                 layout();
-                SkinScrollViewport::revealInViewports (*section);
+                revealSection (*section);
             };
         }
         add.setTitle ("Add insert");
-        firstInsert.setTitle ("Add the first insert");
-        for (auto* button : { &add, &firstInsert })
-        {
-            JuceSkinAdapter::setButtonMark (*button, JuceSkinAdapter::ButtonMark::showSection);
-            button->onClick = [this, button] { if (owner.onChooseInsert) owner.onChooseInsert (displayed, 0, *button); };
-        }
+        add.onClick = [this] { if (owner.onChooseInsert) owner.onChooseInsert (displayed, 0, add); };
         dock.setTitle ("Open Effects");
         dock.setTooltip ("Open the full Effects workspace");
         rackViewport.setTitle ("Channel inserts");
-        JuceSkinAdapter::setButtonMark (filterType, JuceSkinAdapter::ButtonMark::menu);
         expand.onClick = [this]
         {
             player.setConsoleInspectorExpanded (!viewport.isVisible());
@@ -348,19 +428,34 @@ struct ConsoleInspectorComponent::Controls
                 submit (player.setChannelPre (c->id, static_cast<float> (v), c->polarityInverted));
         };
         polarity.setTitle ("Invert polarity");
+        polarity.setTooltip ("Invert the polarity of this channel before inserts");
         polarity.setToggleable (true);
         polarity.onClick = [this]
         {
             if (auto* c = channel())
                 submit (player.setChannelPre (c->id, c->trimDb, !c->polarityInverted));
         };
-        filterType.setTitle ("Band filter type");
-        filterType.onClick = [this]
+        bindEq (inlineEq, body, order);
+        dock.onClick = [this] { if (owner.onOpenEffects) owner.onOpenEffects(); };
+    }
+
+    void bindEq (EqEditor& e, juce::Component& parent, int order)
+    {
+        juce::Component* parts[] = { &e.eqIn, &e.eqValue, &e.filterType, &e.plot, &e.frequency, &e.gain, &e.slope, &e.q };
+        for (auto* part : parts)
+        {
+            parent.addAndMakeVisible (part);
+            part->setExplicitFocusOrder (order++);
+        }
+        e.eqValue.setInterceptsMouseClicks (false, false);
+        JuceSkinAdapter::setButtonMark (e.filterType, JuceSkinAdapter::ButtonMark::menu);
+        e.filterType.setTitle ("Band filter type");
+        e.filterType.onClick = [this, &e]
         {
             const auto* c = channel();
             if (!c) return;
             const auto index = static_cast<size_t> (band);
-            EqControls::showTypeMenu (filterType, c->equalizer.bands[index].type,
+            EqControls::showTypeMenu (e.filterType, c->equalizer.bands[index].type,
                 [safe = juce::Component::SafePointer<ConsoleInspectorComponent> (&owner), index, id = c->id] (OutputEqType type)
                 {
                     if (!safe) return;
@@ -373,9 +468,9 @@ struct ConsoleInspectorComponent::Controls
                     }
                 });
         };
-        for (size_t i = 0; i < bands.size(); ++i)
+        for (size_t i = 0; i < e.bands.size(); ++i)
         {
-            auto& power = bandPower[i];
+            auto& power = e.bandPower[i];
             power.setTitle ("Bypass band " + juce::String (static_cast<int> (i) + 1));
             power.setToggleable (true);
             power.setExplicitFocusOrder (order++);
@@ -388,16 +483,16 @@ struct ConsoleInspectorComponent::Controls
                     storeEq (eq);
                 }
             };
-            body.addAndMakeVisible (power);
-            auto& b = bands[i];
+            parent.addAndMakeVisible (power);
+            auto& b = e.bands[i];
             b.setRadioGroupId (2);
             b.setExplicitFocusOrder (order++);
             b.onClick = [this, i] { selectBand (static_cast<int> (i)); };
-            body.addAndMakeVisible (b);
+            parent.addAndMakeVisible (b);
         }
-        plot.applySkin (owner, hostTarget, "inspector.plot");
-        plot.onSelect = [this] (int i) { selectBand (i); };
-        plot.onEdit = [this] (const auto& eq) { storeEq (eq); };
+        e.plot.applySkin (owner, hostTarget, "inspector.plot");
+        e.plot.onSelect = [this] (int i) { selectBand (i); };
+        e.plot.onEdit = [this] (const auto& eq) { storeEq (eq); };
         const auto connectBand = [this] (ConsoleKnob& knob, double OutputEqBand::*parameter)
         {
             knob.onChange = [this, parameter] (double v)
@@ -410,12 +505,23 @@ struct ConsoleInspectorComponent::Controls
                 }
             };
         };
-        connectBand (frequency, &OutputEqBand::frequencyHz);
-        connectBand (gain, &OutputEqBand::gainDb);
-        connectBand (q, &OutputEqBand::q);
-        eqIn.setTitle ("Bypass equalizer");
-        eqIn.setToggleable (true);
-        eqIn.onClick = [this]
+        connectBand (e.frequency, &OutputEqBand::frequencyHz);
+        connectBand (e.gain, &OutputEqBand::gainDb);
+        connectBand (e.q, &OutputEqBand::q);
+        EqControls::configureSlope (e.slope.slider());
+        e.slope.setHelp ("Roll-off in dB per octave. Choose 6, 12, 18, 24, 36 or 48.");
+        e.slope.onChange = [this] (double index)
+        {
+            if (const auto* c = channel())
+            {
+                auto eq = c->equalizer;
+                eq.bands[static_cast<size_t> (band)].slopeDbPerOctave = EqControls::slopeAt (index);
+                storeEq (eq);
+            }
+        };
+        e.eqIn.setTitle ("Bypass equalizer");
+        e.eqIn.setToggleable (true);
+        e.eqIn.onClick = [this]
         {
             if (auto* c = channel())
             {
@@ -424,11 +530,48 @@ struct ConsoleInspectorComponent::Controls
                 storeEq (eq);
             }
         };
-        dock.onClick = [this] { if (owner.onOpenEffects) owner.onOpenEffects(); };
+    }
+
+    bool eqWindowOpen() const { return eqWindow && eqWindow->isVisible(); }
+
+    void updateWindowButton()
+    {
+        const auto open = eqWindowOpen();
+        zoom.icon = open ? "close" : "openWindow";
+        zoom.setTitle (open ? "Close equalizer window" : "Open equalizer window");
+        zoom.setTooltip (zoom.getTitle());
+        if (auto* adapter = skin())
+            adapter->applyActionIcon (zoom, owner, hostTarget, "inspector.zoom", "inspector.button", zoom.icon);
+        zoom.repaint();
+    }
+
+    void closeEqWindow()
+    {
+        if (!eqWindowOpen()) return;
+        eqWindow->panel.editor.plot.cancelGesture();
+        eqWindow->setVisible (false);
+        updateWindowButton();
+    }
+
+    void toggleEqWindow()
+    {
+        if (eqWindowOpen()) return closeEqWindow();
+        if (!eqWindow)
+        {
+            eqWindow = std::make_unique<EqWindow> (*this);
+            if (auto* peer = owner.getPeer(); peer && peer->getNativeHandle())
+                eqWindow->addToDesktop();
+            eqWindow->place();
+        }
+        eqWindow->applySkin();
+        eqWindow->setVisible (true);
+        update();
+        if (eqWindow->isOnDesktop()) eqWindow->toFront (true);
     }
 
     ~Controls()
     {
+        eqWindow.reset();
         viewport.setViewedComponent (nullptr, false);
         rackViewport.setViewedComponent (nullptr, false);
     }
@@ -457,27 +600,30 @@ struct ConsoleInspectorComponent::Controls
     {
         const bool wasCollapsed = !viewport.isVisible();
         if (&section != &rackHeading) rackOnly = false;
-        if (&section != &eqHeading) plotOnly = false;
         section.setOpen (true);
         player.setConsoleInspectorExpanded (true);
         update();
         if (wasCollapsed && owner.onExpansionChanged) owner.onExpansionChanged();
+        revealSection (section);
+    }
+    void revealSection (Section& section)
+    {
+        if (&section == &eqHeading && section.open && eqArea.getHeight() <= viewport.getHeight())
+            SkinScrollViewport::revealInViewports (inlineEq.q);
         SkinScrollViewport::revealInViewports (section);
     }
-    void setMode (bool rackView, bool enlarged)
+    void setRackOnly (bool rackView)
     {
-        plot.cancelGesture();
+        inlineEq.plot.cancelGesture();
         rackOnly = rackView;
-        plotOnly = enlarged;
         if (rackOnly)
         {
             rackHeading.setOpen (true);
             if (selectedInsert != 0) openInRack.addIfNotAlreadyThere (selectedInsert);
         }
-        if (plotOnly) eqHeading.setOpen (true);
         viewport.setViewPosition (0, 0);
         update();
-        if (selectedInsert != 0 && !plotOnly) reveal (selectedInsert);
+        if (selectedInsert != 0) reveal (selectedInsert);
     }
     bool allExpanded() const
     {
@@ -572,7 +718,7 @@ struct ConsoleInspectorComponent::Controls
     void updateEditor (InsertRow& row, const EffectSlotState& slot)
     {
         const bool open = rackOnly ? openInRack.contains (slot.id) : selectedInsert == slot.id;
-        const bool show = expanded && !plotOnly && open && slot.available && owner.onCreateInsertEditor;
+        const bool show = expanded && open && slot.available && owner.onCreateInsertEditor;
         if (!show || row.name.slotId != slot.id || row.name.channel != displayed)
             row.editor.reset();
         if (show && !row.editor)
@@ -653,6 +799,7 @@ struct ConsoleInspectorComponent::Controls
             r.window.setTooltip (r.window.getTitle());
             r.options.setTooltip (r.options.getTitle());
             r.name.slotId = slot.id;
+            r.name.pluginIdentifier = slot.pluginIdentifier;
             r.name.setButtonText (slot.pluginName);
             r.name.setTitle ("Open " + slot.pluginName);
             r.name.setEnabled (slot.available);
@@ -685,11 +832,10 @@ struct ConsoleInspectorComponent::Controls
     void update()
     {
         auto* c = channel();
-        if (!c) return;
+        if (!c) return closeEqWindow();
         const auto& state = player.getConsoleState();
         const bool replaceDraft = displayed != c->id || displayedBand != band
                                   || expanded != state.inspectorExpanded;
-        if (replaceDraft) plot.cancelGesture();
         displayedBand = band;
         if (displayed != c->id)
         {
@@ -721,59 +867,78 @@ struct ConsoleInspectorComponent::Controls
         title.setTooltip (role + separator + name + separator
             + (c->kind == ConsoleChannelKind::virtualBus ? ConsoleLayout::busFormatName (c->busFormat, view.outputLayout) : format)
             + " " + destination.getText());
-        for (auto* button : { &add, &firstInsert })
-            button->setTooltip ("Add insert to " + name + " after input trim and before EQ");
-        preValue.setText (juce::String (c->trimDb, 1) + " dB" + (c->polarityInverted ? separator + "Inverted" : juce::String()),
+        add.setTooltip ("Add insert to " + name + " after input trim and before EQ");
+        preValue.setText (juce::String (c->trimDb, 1) + " dB" + separator + (c->polarityInverted ? "Inverted" : "Normal"),
                           juce::dontSendNotification);
         rackHeading.setButtonText (c->inserts.isEmpty() ? juce::String ("Inserts") : "Inserts   " + juce::String (c->inserts.size()));
         pre.setValue (c->trimDb, replaceDraft);
         polarity.setToggleState (c->polarityInverted, juce::dontSendNotification);
-        const auto& eq = c->equalizer;
-        plot.setEqualizer (eq, rate);
-        plot.setSelectedBand (band);
-        const auto& b = eq.bands[static_cast<size_t> (band)];
-        frequency.setValue (b.frequencyHz, replaceDraft);
-        gain.setValue (b.gainDb, replaceDraft);
-        q.setValue (b.q, replaceDraft);
-        const auto bandAccent = plot.bandColour (band);
-        for (auto* knob : { &frequency, &gain, &q }) knob->setAccent (bandAccent);
         juce::Colour neutralAccent = owner.findColour (juce::Label::textColourId).withMultipliedAlpha (0.55f);
         if (auto* adapter = dynamic_cast<JuceSkinAdapter*> (&owner.getLookAndFeel()))
             neutralAccent = adapter->colourTokenFor (owner, hostTarget, "colors.console.bevel", neutralAccent);
         pre.setAccent (neutralAccent);
-        gain.setEnabled (b.usesGain());
+        updateEq (inlineEq, c->equalizer, replaceDraft);
+        if (eqWindowOpen())
+        {
+            const auto windowTitle = "EQ" + separator + title.getText();
+            eqWindow->setName (windowTitle);
+            eqWindow->setTitle (windowTitle);
+            updateEq (eqWindow->panel.editor, c->equalizer, replaceDraft);
+        }
+        globalBypass = player.areAllEffectsBypassed();
+        updateRows (*c);
+        add.setButtonText (rows.empty() ? "+ Insert" : "Add");
+        JuceSkinAdapter::setButtonMark (add, rows.empty() ? JuceSkinAdapter::ButtonMark::none
+                                                        : JuceSkinAdapter::ButtonMark::showSection);
+        applySkin();
+        layout();
+        lastRevision = player.getStateRevision();
+        lastInsertRevision = player.getEffectChainRevision();
+        owner.repaint();
+    }
+
+    void updateEq (EqEditor& e, const OutputEqualizer& eq, bool replaceDraft)
+    {
+        if (replaceDraft) e.plot.cancelGesture();
+        const auto separator = juce::String::fromUTF8 (" · ");
+        e.plot.setEqualizer (eq, rate);
+        e.plot.setSelectedBand (band);
+        const auto& b = eq.bands[static_cast<size_t> (band)];
+        e.frequency.setValue (b.frequencyHz, replaceDraft);
+        e.passFilter = !b.usesGain();
+        e.gain.setValue (b.gainDb, replaceDraft);
+        e.slope.setValue (EqControls::slopeIndex (b.slopeDbPerOctave), replaceDraft);
+        e.q.setValue (b.q, replaceDraft);
+        const auto bandAccent = e.plot.bandColour (band);
+        for (auto* knob : { &e.frequency, &e.gain, &e.slope, &e.q }) knob->setAccent (bandAccent);
+        e.q.setEnabled (b.usesQ());
+        e.q.setHelp (b.usesQ() ? "Bandwidth or resonance" : "Fixed for first-order filters");
+        e.eqValue.setTooltip (b.usesGain() ? juce::String() : EqControls::typeName (b.type) + "   " + juce::String (b.slopeDbPerOctave) + " dB/oct");
         const auto hzText = b.frequencyHz >= 1000 ? juce::String (b.frequencyHz / 1000, 2) + " kHz" : juce::String (b.frequencyHz, 0) + " Hz";
         const auto dbText = b.usesGain() ? separator + (b.gainDb > 0 ? "+" : "") + juce::String (b.gainDb, 1) + " dB" : juce::String();
-        eqValue.setText (eq.bypassed ? "Bypassed" : b.bypassed ? "Band off" :
-                         hzText + dbText + separator + "Q " + juce::String (b.q, 2), juce::dontSendNotification);
-        filterType.setButtonText (EqControls::abbreviation (b.type));
-        filterType.setTooltip ("Change filter type for band " + juce::String (band + 1));
-        for (size_t i = 0; i < bands.size(); ++i)
+        e.eqValue.setText (eq.bypassed ? "Bypassed" : b.bypassed ? "Band off" :
+                         hzText + dbText + (b.usesQ() ? separator + "Q " + juce::String (b.q, 2) : juce::String()), juce::dontSendNotification);
+        e.filterType.setButtonText (EqControls::abbreviation (b.type));
+        e.filterType.setTooltip ("Change filter type for band " + juce::String (band + 1));
+        for (size_t i = 0; i < e.bands.size(); ++i)
         {
             const auto& filter = eq.bands[i];
             const auto number = juce::String (static_cast<int> (i) + 1);
             const auto hz = filter.frequencyHz;
             const auto label = hz >= 1000.0 ? juce::String (hz / 1000.0, 1).trimCharactersAtEnd ("0").trimCharactersAtEnd (".") + "k"
                                             : juce::String (hz, 0);
-            bands[i].setTitle ("Band " + number);
-            bands[i].setButtonText (label);
+            e.bands[i].setTitle ("Band " + number);
+            e.bands[i].setButtonText (label);
             const auto tip = "Band " + number + "  " + EqControls::typeName (filter.type) + "  " + juce::String (hz, 0) + " Hz";
-            bands[i].setTooltip (tip);
-            bands[i].setToggleState (i == static_cast<size_t> (band), juce::dontSendNotification);
-            bandPower[i].colour = plot.bandColour (static_cast<int> (i));
-            bandPower[i].setTooltip ((filter.bypassed ? "Enable " : "Bypass ") + tip);
-            bandPower[i].setToggleState (filter.bypassed, juce::dontSendNotification);
+            e.bands[i].setTooltip (tip);
+            e.bands[i].setToggleState (i == static_cast<size_t> (band), juce::dontSendNotification);
+            e.bandPower[i].colour = e.plot.bandColour (static_cast<int> (i));
+            e.bandPower[i].setTooltip ((filter.bypassed ? "Enable " : "Bypass ") + tip);
+            e.bandPower[i].setToggleState (filter.bypassed, juce::dontSendNotification);
         }
-        eqIn.colour = ConsolePalette (owner).accentInk;
-        eqIn.setToggleState (eq.bypassed, juce::dontSendNotification);
-        eqIn.setTooltip (eq.bypassed ? "Enable equalizer" : "Bypass equalizer");
-        globalBypass = player.areAllEffectsBypassed();
-        updateRows (*c);
-        applySkin();
-        layout();
-        lastRevision = player.getStateRevision();
-        lastInsertRevision = player.getEffectChainRevision();
-        owner.repaint();
+        e.eqIn.colour = ConsolePalette (owner).accentInk;
+        e.eqIn.setToggleState (eq.bypassed, juce::dontSendNotification);
+        e.eqIn.setTooltip (eq.bypassed ? "Enable equalizer" : "Bypass equalizer");
     }
 
     JuceSkinAdapter* skin() const { return dynamic_cast<JuceSkinAdapter*> (&owner.getLookAndFeel()); }
@@ -805,10 +970,6 @@ struct ConsoleInspectorComponent::Controls
         {
             return adapter ? juce::jlimit (0.f, 1.f, adapter->metricTokenFor (owner, hostTarget, token, fallback)) : fallback;
         };
-        gain.setAlpha (gain.isEnabled() ? 1.f : opacity ("metrics.inspector.disabledGainOpacity", .5f));
-        const auto bandAlpha = opacity ("metrics.inspector.bypassBandOpacity", .6f);
-        for (size_t i = 0; i < bands.size(); ++i)
-            bands[i].setAlpha (bandPower[i].getToggleState() ? bandAlpha : 1.f);
         const auto nameAlpha = opacity ("metrics.inspector.bypassNameOpacity", .6f);
         const auto editorAlpha = opacity ("metrics.inspector.bypassEditorOpacity", .55f);
         for (auto& r : rows)
@@ -817,7 +978,17 @@ struct ConsoleInspectorComponent::Controls
             r->name.setAlpha (bypassed && r->name.isEnabled() ? nameAlpha : 1.f);
             if (r->editor) r->editor->setAlpha (bypassed ? editorAlpha : 1.f);
         }
-        zoom.icon = plotOnly ? "restorePlot" : "expandPlot";
+        updateWindowButton();
+        const auto bandAlpha = opacity ("metrics.inspector.bypassBandOpacity", .6f);
+        const auto disabledAlpha = opacity ("metrics.inspector.disabledGainOpacity", .5f);
+        const auto setEqOpacity = [=] (EqEditor& e)
+        {
+            e.q.setAlpha (e.q.isEnabled() ? 1.f : disabledAlpha);
+            for (size_t i = 0; i < e.bands.size(); ++i)
+                e.bands[i].setAlpha (e.bandPower[i].getToggleState() ? bandAlpha : 1.f);
+        };
+        setEqOpacity (inlineEq);
+        if (eqWindowOpen()) setEqOpacity (eqWindow->panel.editor);
         if (!adapter) return;
 
         const auto button = [&] (juce::TextButton& b, const char* slot)
@@ -831,7 +1002,7 @@ struct ConsoleInspectorComponent::Controls
         const auto* readout = adapter->hasSlotStyle (owner, hostTarget, "inspector.readout")
                             ? "inspector.readout" : "inspector.label";
         adapter->applySlotStyle (title, owner, hostTarget, "inspector.title", "inspector.label");
-        for (auto* label : { &destination, &preValue, &eqValue })
+        for (auto* label : { &destination, &preValue })
             adapter->applySlotStyle (*label, owner, hostTarget, readout);
         for (auto* heading : { &preHeading, &rackHeading, &eqHeading })
         {
@@ -843,15 +1014,21 @@ struct ConsoleInspectorComponent::Controls
         button (rackTab, "inspector.tab");
         button (expand, "inspector.expand");
         button (polarity, "inspector.polarity");
-        button (filterType, "inspector.filter");
         button (add, "inspector.add");
-        button (firstInsert, "inspector.add");
         button (all, "inspector.button");
-        icon (eqIn, "inspector.power", "power");
         icon (dock, "inspector.dock", dock.icon);
-        icon (zoom, "inspector.zoom", zoom.icon);
-        for (auto& b : bands) button (b, "inspector.band");
-        for (auto& power : bandPower) icon (power, "inspector.power", "power");
+        const auto styleEq = [&] (EqEditor& e)
+        {
+            adapter->applySlotStyle (e.eqValue, owner, hostTarget, readout);
+            button (e.filterType, "inspector.filter");
+            icon (e.eqIn, "inspector.power", "power");
+            for (auto& b : e.bands) button (b, "inspector.band");
+            for (auto& power : e.bandPower) icon (power, "inspector.power", "power");
+            for (auto* k : { &e.frequency, &e.gain, &e.slope, &e.q })
+                k->applySkin (owner, hostTarget, "inspector.knob", "inspector.field", "inspector.label");
+        };
+        styleEq (inlineEq);
+        if (eqWindowOpen()) styleEq (eqWindow->panel.editor);
         for (auto& r : rows)
         {
             adapter->applySlotStyle (r->number, owner, hostTarget, "inspector.insertNumber", readout);
@@ -863,45 +1040,57 @@ struct ConsoleInspectorComponent::Controls
             r->name.hasNameStyle = adapter->hasSlotStyle (owner, hostTarget, "inspector.insertName");
             r->name.setToggleState (r->name.hasNameStyle && r->name.opened, juce::dontSendNotification);
         }
-        for (auto* k : { &pre, &frequency, &gain, &q })
-            k->applySkin (owner, hostTarget, "inspector.knob", "inspector.field", "inspector.label");
+        pre.applySkin (owner, hostTarget, "inspector.knob", "inspector.field", "inspector.label");
     }
 
-    void layoutBands (juce::Rectangle<int> row)
+    static int bandRows (int width) { return width < outputEqBandCount * 60 ? 2 : 1; }
+
+    void layoutBands (EqEditor& e, juce::Rectangle<int> area)
     {
+        const auto columns = e.bands.size() / static_cast<size_t> (bandRows (area.getWidth()));
+        juce::Rectangle<int> row;
         const auto cellWidth = dimension ("metrics.inspector.bandWidth", 74, 44, 256);
         const auto powerWidth = dimension ("metrics.inspector.powerWidth", 26, 18, 48);
-        for (size_t i = 0; i < bands.size(); ++i)
+        for (size_t i = 0; i < e.bands.size(); ++i)
         {
-            auto cell = row.removeFromLeft (row.getWidth() / static_cast<int> (bands.size() - i));
+            if (i % columns == 0) row = area.removeFromTop (bandHeight).reduced (0, juce::jmin (3, (bandHeight - 24) / 2));
+            auto cell = row.removeFromLeft (row.getWidth() / static_cast<int> (columns - i % columns));
             const auto width = juce::jlimit (0, cellWidth, cell.getWidth() - 2);
             auto group = cell.withSizeKeepingCentre (width, cell.getHeight());
-            bandPower[i].setBounds (group.removeFromLeft (juce::jmin (powerWidth, group.getWidth() * 2 / 5)));
-            bands[i].setBounds (group);
+            e.bandPower[i].setBounds (group.removeFromLeft (juce::jmin (powerWidth, group.getWidth() * 2 / 5)));
+            e.bands[i].setBounds (group);
         }
     }
 
-    void layoutEq (juce::Rectangle<int> area)
+    void layoutEq (EqEditor& e, juce::Rectangle<int> area, bool floating)
     {
-        auto row = area.removeFromTop (headingHeight).reduced (0, 3);
-        eqHeading.setBounds (row.removeFromLeft (juce::jmin (eqHeading.preferredWidth(), row.getWidth() / 3)));
-        eqIn.setBounds (row.removeFromLeft (dimension ("metrics.inspector.powerWidth", 21, 18, 48)));
-        zoom.setTitle (plotOnly ? "Restore channel view" : "Enlarge equalizer");
-        zoom.setTooltip (zoom.getTitle());
-        zoom.setBounds (row.removeFromRight (dimension ("metrics.inspector.actionWidth", 24, 20, 40)));
-        if (eqHeading.open) filterType.setBounds (row.removeFromRight (54));
-        eqValue.setBounds (row);
-        if (!eqHeading.open) return;
+        auto row = area.removeFromTop (headingHeight).reduced (0, headingHeight < 30 ? 2 : 3);
+        if (!floating)
+        {
+            eqHeading.setBounds (row.removeFromLeft (juce::jmin (eqHeading.preferredWidth(), row.getWidth() / 3)));
+            zoom.setBounds (row.removeFromRight (dimension ("metrics.inspector.actionWidth", 24, 20, 40)));
+        }
+        e.eqIn.setBounds (row.removeFromLeft (dimension ("metrics.inspector.powerWidth", 21, 18, 48)));
+        row.removeFromLeft (4);
+        const auto open = floating || eqHeading.open;
+        if (open) e.filterType.setBounds (row.removeFromRight (54));
+        e.eqValue.setBounds (row);
+        if (!open) return;
         auto knobs = area.removeFromBottom (knobHeight);
         const auto knobWidth = dimension ("metrics.inspector.knobWidth", 122, 64, 320);
+        const int gap = dimension ("metrics.inspector.parameterGap", 4, 0, 12);
         int remaining = 3;
-        for (auto* knob : { &frequency, &gain, &q })
+        e.gain.setVisible (!e.passFilter);
+        e.slope.setVisible (e.passFilter);
+        for (auto* knob : { &e.frequency, &e.middleKnob(), &e.q })
         {
-            auto cell = knobs.removeFromLeft (knobs.getWidth() / remaining--);
-            knob->setBounds (cell.withSizeKeepingCentre (juce::jlimit (0, knobWidth, cell.getWidth() - 2), cell.getHeight()));
+            auto cell = knobs.removeFromLeft ((knobs.getWidth() - (remaining - 1) * gap) / remaining);
+            --remaining;
+            knobs.removeFromLeft (gap);
+            knob->setBounds (cell.withSizeKeepingCentre (juce::jlimit (0, knobWidth, cell.getWidth()), cell.getHeight()));
         }
-        layoutBands (area.removeFromBottom (bandHeight).reduced (0, 3));
-        plot.setBounds (area);
+        layoutBands (e, area.removeFromBottom (bandHeight * bandRows (area.getWidth())));
+        e.plot.setBounds (area);
     }
 
     int rowsHeight() const
@@ -914,20 +1103,20 @@ struct ConsoleInspectorComponent::Controls
 
     void layoutInserts (juce::Rectangle<int> area)
     {
-        auto heading = area.removeFromTop (headingHeight).reduced (0, 3);
+        auto heading = area.removeFromTop (headingHeight).reduced (0, headingHeight < 30 ? 2 : 3);
         const auto actionWidth = dimension ("metrics.inspector.actionWidth", 24, 20, 40);
         dock.setBounds (heading.removeFromRight (actionWidth));
         constexpr int addWidth = 56, allMinimum = 72;
-        const int reserved = rackHeading.open ? addWidth + (all.isVisible() ? allMinimum : 0) : 0;
+        const int reserved = rackHeading.open && !rows.empty() ? addWidth + (all.isVisible() ? allMinimum : 0) : 0;
         rackHeading.setBounds (heading.removeFromLeft (juce::jlimit (0, rackHeading.preferredWidth(), heading.getWidth() - reserved)));
         if (!rackHeading.open) return;
-        add.setBounds (heading.removeFromRight (addWidth));
         area.removeFromBottom (rackPadding);
         if (rows.empty())
         {
-            firstInsert.setBounds (area.removeFromTop (emptyHeight));
+            add.setBounds (rackOnly ? area.removeFromTop (emptyHeight) : area);
             return;
         }
+        add.setBounds (heading.removeFromRight (addWidth));
         if (all.isVisible())
         {
             all.setTitle (allExpanded() ? "Collapse all" : "Expand all");
@@ -1041,8 +1230,8 @@ struct ConsoleInspectorComponent::Controls
         const auto toolbar = dimension ("metrics.inspector.toolbarHeight", ConsoleLayout::toolbarHeight, 32, 80);
         layoutHeader (area.removeFromTop (toolbar), visible, rail);
 
-        const bool showPre = visible && !rackOnly && !plotOnly;
-        const bool showRack = visible && !plotOnly;
+        const bool showPre = visible && !rackOnly;
+        const bool showRack = visible;
         const bool showEq = visible && !rackOnly;
         preHeading.setVisible (showPre);
         pre.setVisible (showPre && preHeading.open);
@@ -1051,37 +1240,46 @@ struct ConsoleInspectorComponent::Controls
         rackHeading.setVisible (showRack);
         dock.setVisible (showRack);
         add.setVisible (showRack && rackHeading.open);
-        firstInsert.setVisible (add.isVisible() && rows.empty());
         rackViewport.setVisible (add.isVisible() && !rows.empty());
         all.setVisible (add.isVisible() && rackOnly && rows.size() > 1 && owner.onCreateInsertEditor);
         publishSelection();
         eqHeading.setVisible (showEq);
-        eqIn.setVisible (showEq);
-        eqValue.setVisible (showEq);
+        auto& e = inlineEq;
+        e.eqIn.setVisible (showEq);
+        e.eqValue.setVisible (showEq);
         zoom.setVisible (showEq);
-        for (auto* c : std::array<juce::Component*, 5> { &plot, &frequency, &gain, &q, &filterType })
+        for (auto* c : std::array<juce::Component*, 4> { &e.plot, &e.frequency, &e.q, &e.filterType })
             c->setVisible (showEq && eqHeading.open);
-        for (auto& bandButton : bands) bandButton.setVisible (plot.isVisible());
-        for (auto& power : bandPower) power.setVisible (plot.isVisible());
+        if (!e.plot.isVisible())
+        {
+            e.gain.setVisible (false);
+            e.slope.setVisible (false);
+        }
+        for (auto& bandButton : e.bands) bandButton.setVisible (e.plot.isVisible());
+        for (auto& power : e.bandPower) power.setVisible (e.plot.isVisible());
+
+        headingHeight = dimension ("metrics.inspector.headingHeight", compact ? 28 : small ? 34 : 38, 28, 80);
+        rowHeight = dimension ("metrics.inspector.rowHeight", compact ? 26 : small ? 28 : 30, 26, 100);
+        const int editorDefault = rackOnly ? (compact ? 74 : small ? 84 : 88) : (compact ? 56 : small ? 58 : 60);
+        editorHeight = dimension ("metrics.inspector.editorHeight", editorDefault, 54, 320);
+        rowGap = dimension ("metrics.inspector.rowGap", compact ? 2 : 3, 0, 48);
+        bandHeight = dimension ("metrics.inspector.bandHeight", compact ? 26 : 32, 26, 80);
+        knobHeight = dimension ("metrics.inspector.knobHeight", compact ? 40 : 46, 40, 160);
+        if (eqWindowOpen()) eqWindow->panel.resized();
         if (!visible) return;
 
-        headingHeight = dimension ("metrics.inspector.headingHeight", compact ? 32 : small ? 34 : 38, 32, 80);
-        rowHeight = dimension ("metrics.inspector.rowHeight", compact ? 26 : small ? 28 : 30, 26, 100);
-        editorHeight = dimension ("metrics.inspector.editorHeight", compact ? 74 : small ? 84 : 88, 70, 320);
-        rowGap = dimension ("metrics.inspector.rowGap", 3, 0, 48);
-        bandHeight = dimension ("metrics.inspector.bandHeight", 32, 32, 80);
-        knobHeight = dimension ("metrics.inspector.knobHeight", 46, 40, 160);
-        rackPadding = dimension ("metrics.inspector.rackPadding", 8, 0, 48);
+        rackPadding = dimension ("metrics.inspector.rackPadding", compact ? 4 : 8, 0, 48);
         emptyHeight = dimension ("metrics.inspector.emptyHeight", 44, 28, 120);
-        const auto gap = dimension ("metrics.inspector.moduleGap", 6, 0, 48);
+        const auto gap = dimension ("metrics.inspector.moduleGap", compact ? 4 : 6, 0, 48);
         const auto inset = dimension ("metrics.inspector.moduleInset", 10, 0, 16);
         if (rightDock()) area.removeFromBottom (8);
         area = area.reduced (dimension ("metrics.inspector.contentInset", 0, 0, 12));
         viewport.setBounds (area);
         const auto preampHeight = dimension ("metrics.inspector.preampHeight", compact ? 40 : small ? 42 : 46, 40, 160);
-        const int preHeight = showPre ? (preHeading.open ? preampHeight : headingHeight) : 0;
-        const auto plotHeight = dimension ("metrics.inspector.plotHeight", compact ? 80 : small ? 138 : 184, 80, 800);
-        const int eqMin = showEq ? headingHeight + (eqHeading.open ? plotHeight + knobHeight + bandHeight : 0) : 0;
+        const int preHeight = showPre ? headingHeight + (preHeading.open ? preampHeight : 0) : 0;
+        const int plotHeight = dimension ("metrics.inspector.plotHeight", compact ? 80 : small ? 160 : 184, 80, 800);
+        const int bandsHeight = bandHeight * bandRows (area.getWidth() - 2 * inset - viewport.getScrollBarThickness());
+        const int eqMin = showEq ? headingHeight + (eqHeading.open ? plotHeight + knobHeight + bandsHeight : 0) : 0;
         const int spaces = showPre ? gap * 2 : 0;
         const int rackSpace = area.getHeight() - preHeight - eqMin - spaces;
         int rackHeight = showRack ? headingHeight : 0;
@@ -1089,7 +1287,9 @@ struct ConsoleInspectorComponent::Controls
         {
             // The first insert opens its editor immediately. Reserve the same space before it loads.
             const auto firstSlot = rowHeight + (owner.onCreateInsertEditor ? editorHeight : 0);
-            const auto minimum = headingHeight + juce::jmax (emptyHeight, firstSlot) + rackPadding;
+            const auto visibleSlots = juce::jlimit (1, 3, static_cast<int> (rows.size()));
+            const auto slotsHeight = firstSlot + (visibleSlots - 1) * (rowHeight + rowGap);
+            const auto minimum = headingHeight + juce::jmax (emptyHeight, slotsHeight) + rackPadding;
             const auto preferred = juce::jmax (minimum, headingHeight + rowsHeight() + rackPadding);
             rackHeight = rackOnly ? juce::jmax (minimum, rackSpace)
                                   : juce::jmin (preferred, juce::jmax (minimum, rackSpace));
@@ -1107,28 +1307,31 @@ struct ConsoleInspectorComponent::Controls
                 if (rackHeightForRows > 0) rackHeight = rackHeightForRows;
             }
         }
-        const int height = juce::jmax (area.getHeight(), preHeight + rackHeight + eqMin + spaces);
+        const int required = preHeight + rackHeight + eqMin + spaces;
+        const int plotFlex = showEq && eqHeading.open && rows.size() > 1 ? plotHeight - 80 : 0;
+        const int height = juce::jmax (area.getHeight(), required - plotFlex);
         body.setSize (area.getWidth() - (height > area.getHeight() ? viewport.getScrollBarThickness() : 0), height);
         auto sections = body.getLocalBounds();
         preArea = sections.removeFromTop (preHeight);
         if (showPre)
         {
             auto input = preArea.reduced (inset, 0);
-            const auto width = juce::jmin (preHeading.preferredWidth(), input.getWidth() / 3);
-            preHeading.setBounds (input.removeFromLeft (width).withSizeKeepingCentre (width, 28));
+            auto header = input.removeFromTop (headingHeight).reduced (0, headingHeight < 30 ? 2 : 3);
+            preHeading.setBounds (header.removeFromLeft (juce::jmin (preHeading.preferredWidth(), header.getWidth() / 3)));
+            preValue.setBounds (header);
             if (preHeading.open)
             {
-                polarity.setBounds (input.removeFromRight (68).withSizeKeepingCentre (68, 28));
-                pre.setBounds (input.removeFromRight (116));
+                auto phase = input.removeFromRight (input.getWidth() / 2);
+                polarity.setBounds (phase.withSizeKeepingCentre (juce::jmin (96, phase.getWidth()), 28));
+                pre.setBounds (input.withSizeKeepingCentre (juce::jmin (116, input.getWidth()), input.getHeight()));
             }
-            else preValue.setBounds (input);
             sections.removeFromTop (gap);
         }
         rackArea = sections.removeFromTop (rackHeight);
         if (showRack) layoutInserts (rackArea.reduced (inset, 0));
         if (showPre) sections.removeFromTop (gap);
         eqArea = !showEq ? juce::Rectangle<int>() : eqHeading.open ? sections : sections.removeFromTop (headingHeight);
-        if (showEq) layoutEq (eqArea.reduced (inset, 0));
+        if (showEq) layoutEq (inlineEq, eqArea.reduced (inset, 0), false);
         body.repaint();
         owner.repaint();
     }
@@ -1153,10 +1356,11 @@ void ConsoleInspectorComponent::setOpensOnLeft (bool left)
     controls->opensOnLeft = left;
     controls->updateDockMark();
 }
+void ConsoleInspectorComponent::closeEqualizerWindow() { controls->closeEqWindow(); }
 void ConsoleInspectorComponent::showEqualizer() { controls->showSection (controls->eqHeading); }
 void ConsoleInspectorComponent::showInserts()
 {
-    controls->setMode (true, false);
+    controls->setRackOnly (true);
     controls->showSection (controls->rackHeading);
 }
 void ConsoleInspectorComponent::showPreamp() { controls->showSection (controls->preHeading); }
@@ -1182,7 +1386,12 @@ void ConsoleInspectorComponent::resized()
         if (row->editor) row->editor->lookAndFeelChanged();
     controls->layout();
 }
-void ConsoleInspectorComponent::lookAndFeelChanged() { if (controls) controls->update(); }
+void ConsoleInspectorComponent::lookAndFeelChanged()
+{
+    if (!controls) return;
+    if (controls->eqWindowOpen()) controls->eqWindow->applySkin();
+    controls->update();
+}
 void ConsoleInspectorComponent::paint (juce::Graphics& g)
 {
     if (auto* adapter = controls->skin())
@@ -1219,10 +1428,13 @@ void ConsoleInspectorComponent::Controls::Body::paint (juce::Graphics& g)
         g.setColour (p.lift);
         g.fillRoundedRectangle (controls.polarity.getBounds().toFloat(), 5.f);
     }
-    if (controls.firstInsert.isVisible()
+    if (controls.rows.empty() && controls.add.isVisible()
         && !(adapter && adapter->hasSlotStyle (controls.owner, hostTarget, "inspector.add")))
     {
+        const auto slot = controls.add.getBounds().toFloat();
+        g.setColour (p.well);
+        g.fillRoundedRectangle (slot, 6.f);
         g.setColour (p.hair);
-        g.drawRoundedRectangle (controls.firstInsert.getBounds().toFloat().reduced (.5f), 6.f, 1.f);
+        g.drawRoundedRectangle (slot.reduced (.5f), 6.f, 1.f);
     }
 }
