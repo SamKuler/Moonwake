@@ -1,0 +1,30 @@
+{
+  "apiVersion": 1,
+  "target": "progressBar",
+  "layers": [
+    {
+      "id": "scale",
+      "type": "arc",
+      "center": { "x": { "$expr": "bounds.width / 2" }, "y": { "$expr": "bounds.height - 5" } },
+      "radiusX": { "$expr": "min(bounds.width * 0.5, bounds.height * 0.8)" },
+      "radiusY": { "$expr": "min(bounds.width * 0.5, bounds.height * 0.8)" },
+      "startAngle": -55,
+      "endAngle": 55,
+      "stroke": { "color": { "$ref": "colors.text" }, "width": 1.5 }
+    },
+    {
+      "id": "needle",
+      "type": "line",
+      "start": { "x": { "$expr": "bounds.width / 2" }, "y": { "$expr": "bounds.height - 5" } },
+      "end": { "x": { "$expr": "bounds.width / 2" }, "y": { "$expr": "bounds.height - 5 - min(bounds.width * 0.5, bounds.height * 0.8)" } },
+      "color": { "$ref": "colors.example.controlActive" },
+      "width": 2,
+      "cap": "round",
+      "transform": {
+        "pivotX": { "$expr": "bounds.width / 2" },
+        "pivotY": { "$expr": "bounds.height - 5" },
+        "rotation": { "$expr": "value.normalized * 110 - 55" }
+      }
+    }
+  ]
+}

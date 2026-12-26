@@ -258,7 +258,7 @@ public:
             }
             if (ch->meter.isEmpty()) continue;
             ConsoleStripComponent::drawMeterScale (g, ch->meter, ch->ticks, captionFont, owner.ink ("colors.console.meterScale", style.ink),
-                                                   ch->rail.getWidth() < 90, false);
+                                                   ch->rail.getWidth() < 90);
             juce::Graphics::ScopedSaveState local (g);
             g.reduceClipRegion (ch->meter);
             g.setOrigin (ch->meter.getPosition());
@@ -1504,8 +1504,8 @@ ConsoleMixerComponent::ConsoleMixerComponent (PlayerController& player)
     {
         const bool tiles = button == &insertIcons;
         button->setComponentID (tiles ? "console.insertTiles" : "console.insertNames");
-        button->setTitle (button->getName());
-        button->setTooltip (button->getName());
+        button->setTitle (tiles ? "Show compact insert icons" : "Show plug-in names");
+        button->setTooltip (button->getTitle());
         button->setMouseCursor (juce::MouseCursor::PointingHandCursor);
         button->onClick = [this, tiles] { setInsertTiles (tiles); };
         button->setSkinPainter ([this, button, tiles] (juce::Graphics& g, bool over, bool down)
@@ -1515,10 +1515,12 @@ ConsoleMixerComponent::ConsoleMixerComponent (PlayerController& player)
             if (drawMixerPart (g, *this, "bank.mode", SkinRenderTarget::textButton, box, button->getName(),
                                JuceSkinAdapter::stateFor (*button, over, down, tiles == insertTiles), 0,
                                button->getComponentID())) return true;
-            const auto active = p.dark ? p.lift : p.stripMaster;
-            g.setColour (tiles == insertTiles || down ? active : over ? p.lift2 : p.well);
-            g.fillRoundedRectangle (box, 4.f);
-            g.setColour (tiles == insertTiles ? p.ink : p.ink3);
+            if (over || down)
+            {
+                g.setColour (down ? p.tick : p.hair);
+                g.fillRoundedRectangle (box, 4.f);
+            }
+            g.setColour (over || down ? p.ink : p.ink3);
             const auto x = box.getCentreX() - 5.f, y = box.getCentreY() - 4.f;
             if (tiles)
             {
@@ -1571,6 +1573,7 @@ ConsoleMixerComponent::ConsoleMixerComponent (PlayerController& player)
 
 ConsoleMixerComponent::~ConsoleMixerComponent ()
 {
+    if (vu) controller.setStripVuEnabled (false);
     viewport.getHorizontalScrollBar().removeListener (this);
     viewport.setViewedComponent (nullptr, false);
 }
@@ -1666,13 +1669,19 @@ void ConsoleMixerComponent::refresh (OutputLayout next, double sampleRate)
     }
 }
 
-void ConsoleMixerComponent::setMasterMeterMode (OutputStageComponent::MeterMode mode)
+void ConsoleMixerComponent::visibilityChanged()
+{
+    controller.setStripVuEnabled (vu && isVisible() && showingMixer());
+}
+
+void ConsoleMixerComponent::setMasterMeterMode (OutputStageComponent::MeterMode mode, bool showVu)
 {
     masterVu.setMeterMode (mode);
     const bool show = mode == OutputStageComponent::MeterMode::loudness;
-    if (loudness == show) return;
+    if (loudness == show && vu == showVu) return;
     loudness = show;
-    if (rowLabels.isEmpty()) return;
+    vu = showVu;
+    visibilityChanged();
     master->resized();
     for (auto& strip : strips) strip->resized();
     layoutGutter();
@@ -1685,7 +1694,7 @@ void ConsoleMixerComponent::refreshMasterView()
     auto* skin = dynamic_cast<JuceSkinAdapter*> (&getLookAndFeel());
     verticalMasterMeters = (getChannelCount (layout) <= 2 || ! rowLabels.isEmpty())
         && skin && skin->hasSlotStyle (*this, target, "master.levels");
-    const bool surround = ! verticalMasterMeters && getChannelCount (layout) > 2
+    const bool surround = (! verticalMasterMeters || showSpeakerMeters) && getChannelCount (layout) > 2
         && skin && skin->hasSlotStyle (*this, target, "master.surround");
     speakerMap.setVisible (surround);
     speakerGroups.setVisible (surround);
@@ -1780,6 +1789,7 @@ void ConsoleMixerComponent::setViewBar (juce::Component& host, std::initializer_
 
 void ConsoleMixerComponent::updateView()
 {
+    visibilityChanged();
     const bool spatial = room && room->isVisible();
     sourceView.setToggleState (showingSource(), juce::dontSendNotification);
     inputView.setToggleState (! spatial && bankView == Bank::input, juce::dontSendNotification);
@@ -1878,7 +1888,6 @@ void ConsoleMixerComponent::setInsertTiles (bool tiles)
         if (onChanged) onChanged();
     }
     insertTiles = tiles;
-    if (detailedRacks) return setDetailedRacks (false);
     layoutGutter();
     for (auto& strip : strips) strip->resized();
     master->resized();
@@ -1888,19 +1897,15 @@ void ConsoleMixerComponent::setInsertTiles (bool tiles)
 void ConsoleMixerComponent::layoutGutter()
 {
     const auto& state = controller.getConsoleState();
-    const bool visible = ! rowLabels.isEmpty() && state.showInsertsRack;
-    insertNames.setVisible (visible);
-    insertIcons.setVisible (visible);
+    const ConsoleLayout::StripRows rows (rowLabels, state, loudness, vu, speakerMap.isVisible(), insertTiles, stripWidth, masterWidth, layout,
+                                         ConsoleLayout::StripMetrics (*this));
+    const bool visible = !rows.inserts.isEmpty();
+    insertNames.setVisible (visible && insertTiles);
+    insertIcons.setVisible (visible && !insertTiles);
+    insertNames.setModelToggleState (!insertTiles);
+    insertIcons.setModelToggleState (insertTiles);
     if (visible)
-    {
-        const ConsoleLayout::StripRows rows (rowLabels, state, loudness, insertTiles, stripWidth, masterWidth, layout,
-                                             ConsoleLayout::StripMetrics (*this));
-        auto buttons = rows.inserts.withTrimmedLeft (9).withTrimmedTop (26).withHeight (21);
-        insertNames.setBounds (buttons.removeFromLeft (21));
-        insertIcons.setBounds (buttons.removeFromLeft (21));
-        insertNames.setModelToggleState (! insertTiles);
-        insertIcons.setModelToggleState (insertTiles);
-    }
+        (insertTiles ? insertNames : insertIcons).setBounds (rows.inserts.withSize (18, rows.slotHeight + 2));
     if (! rowLabels.isEmpty()) repaint (rowLabels);
 }
 
@@ -1947,7 +1952,7 @@ void ConsoleMixerComponent::resized ()
     const auto windowWidth = getTopLevelComponent()->getWidth();
     const bool small = windowWidth < 1120;
     auto* adapter = dynamic_cast<JuceSkinAdapter*> (&getLookAndFeel());
-    const bool overview = showingMixer() && ! detailedRacks && getWidth() >= 370 && getHeight() >= 460
+    const bool overview = showingMixer() && getWidth() >= 370 && getHeight() >= 460
         && adapter && adapter->hasSlotStyle (*this, mixerTarget, "master.levels");
     const ConsoleLayout::StripMetrics metrics (*this);
     const int gap = metrics.pixels ("stripGap", overview ? 3 : 1, 0, 12);
@@ -2071,35 +2076,41 @@ void ConsoleMixerComponent::paint (juce::Graphics& g)
     if (rowLabels.isEmpty()) return;
     const ConsolePalette p (*this);
     const auto& state = controller.getConsoleState();
-    const ConsoleLayout::StripRows rows (rowLabels, state, loudness, insertTiles, stripWidth, masterWidth, layout,
+    const ConsoleLayout::StripRows rows (rowLabels, state, loudness, vu, speakerMap.isVisible(), insertTiles, stripWidth, masterWidth, layout,
                                          ConsoleLayout::StripMetrics (*this));
     const auto font = skin->fontForTokens (*this, mixerTarget, "fonts.workspaceControl", "metrics.textSecondary", g.getCurrentFont());
     g.setFont (font);
     const float x = static_cast<float> (rowLabels.getX()) + 5.5f;
-    int previous = 0;
-    const auto label = [&] (juce::Rectangle<int> bounds, const char* caption, bool top = false)
+    int lineStart = 0;
+    const auto label = [&] (juce::Rectangle<int> bounds, const char* caption, bool hasButton = false)
     {
         if (bounds.isEmpty()) return;
-        if (top) bounds = bounds.withHeight (28);
+        if (hasButton) bounds.removeFromLeft (18);
         if (drawMixerPart (g, *this, "bank.label", SkinRenderTarget::label, bounds.toFloat(), caption, {}, 0, caption)) return;
         const auto y = bounds.getCentreY();
-        if (previous > 0)
+        const int gap = hasButton ? 9 : 3;
+        if (lineStart > 0)
         {
             g.setColour (p.tick);
-            g.drawVerticalLine (rowLabels.getX() + 5, static_cast<float> (previous + 3), static_cast<float> (y - 3));
+            g.drawVerticalLine (rowLabels.getX() + 5, static_cast<float> (lineStart), static_cast<float> (y - gap));
         }
-        previous = y;
+        lineStart = y + gap;
         g.setColour (p.ink3);
-        g.drawEllipse (x - 3.f, static_cast<float> (y) - 3.f, 6.f, 6.f, 1.1f);
-        g.drawFittedText (caption, bounds.withTrimmedLeft (14), juce::Justification::centredLeft, 1);
+        if (!hasButton)
+        {
+            g.drawEllipse (x - 3.f, static_cast<float> (y) - 3.f, 6.f, 6.f, 1.1f);
+            bounds.removeFromLeft (14);
+        }
+        g.drawFittedText (caption, bounds, juce::Justification::centredLeft, 1);
     };
     label (rows.pre, "Pre");
-    label (rows.inserts, "Inserts", true);
+    if (!rows.inserts.isEmpty()) label (rows.inserts.withHeight (rows.slotHeight + 2), "Inserts", true);
     label (rows.eq, "EQ");
-    label (rows.sends, rows.showPreSend ? "Send" : "LUFS");
-    label (rows.fader, "Fader", true);
+    if (rows.sendSlotHeight > 0) label (rows.sends.withHeight (rows.sendSlotHeight), "Sends");
+    else label (rows.sends, "LUFS");
+    label (rows.vu, "VU");
+    if (!rows.fader.isEmpty()) label (rows.fader.withHeight (28), "Fader");
     label (rows.values, "Level");
-    label (rows.post, "Send");
     label (rows.output, "Out");
     if (! strips.empty() && strips.front()->showSharedScale())
     {
@@ -2175,15 +2186,15 @@ void ConsoleMixerComponent::revealInsert (const ConsoleChannelId& channel, int s
         if (strip->id == channel) return strip->revealInsert (slotId);
 }
 
-void ConsoleMixerComponent::setDetailedRacks (bool detailed)
+void ConsoleMixerComponent::setMasterSpeakerView (OutputStageComponent::SpeakerView view)
 {
-    if (detailedRacks == detailed) return;
-    detailedRacks = detailed;
-    resized();
+    showSpeakerMeters = view != OutputStageComponent::SpeakerView::standard;
+    grouped = view == OutputStageComponent::SpeakerView::grouped;
+    refreshMasterView();
+    master->resized();
+    for (auto& strip : strips) strip->resized();
+    layoutGutter();
     repaint();
-    for (auto& strip : strips)
-        strip->refresh();
-    master->refresh();
 }
 
 juce::PopupMenu ConsoleMixerComponent::channelResetMenu (const ConsoleChannelId& id)
@@ -2227,8 +2238,8 @@ void ConsoleMixerComponent::showRacksMenu (juce::Component& anchor)
     if (overview)
     {
         menu.addSectionHeader ("Inserts");
-        menu.addItem (7, "Plug-in names", true, s.showInsertsRack && ! detailedRacks && ! insertTiles);
-        menu.addItem (8, "Compact icons", true, s.showInsertsRack && ! detailedRacks && insertTiles);
+        menu.addItem (7, "Plug-in names", true, s.showInsertsRack && ! insertTiles);
+        menu.addItem (8, "Compact icons", true, s.showInsertsRack && insertTiles);
         menu.addSectionHeader ("Show in strips");
     }
     menu.addItem (1, "Preamp", true, s.showPreRack);
@@ -2237,8 +2248,7 @@ void ConsoleMixerComponent::showRacksMenu (juce::Component& anchor)
     menu.addItem (4, "Sends", true, s.showSendsRack);
     menu.addItem (5, "Output routing", true, s.showRoutingRack);
     menu.addSeparator();
-    if (overview) menu.addItem (9, "Narrow strips", ! detailedRacks, narrowStrips && ! detailedRacks);
-    menu.addItem (6, "Show all controls", true, detailedRacks);
+    if (overview) menu.addItem (9, "Narrow strips", true, narrowStrips);
     SkinMenu::show (std::move (menu),
         juce::PopupMenu::Options ().withTargetComponent (&anchor),
         [safe = juce::Component::SafePointer<ConsoleMixerComponent> (this)] (int item)
@@ -2251,11 +2261,6 @@ void ConsoleMixerComponent::showRacksMenu (juce::Component& anchor)
                 safe->narrowStrips = ! safe->narrowStrips;
                 safe->resized();
                 safe->repaint();
-                return;
-            }
-            if (item == 6)
-            {
-                safe->setDetailedRacks (! safe->detailedRacks);
                 return;
             }
             const auto& current = safe->controller.getConsoleState ();

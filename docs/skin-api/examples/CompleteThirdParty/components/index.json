@@ -101,6 +101,7 @@
         "strip.peak": "label.consolePeak",
         "strip.fader": "linearSlider.consoleFader",
         "strip.meter": "progressBar.consoleLed",
+        "strip.vu": "progressBar.exampleVu",
         "strip.mute": "toggleButton.consoleMute",
         "strip.solo": "toggleButton.consoleSolo",
         "master.vu": "outputStage.consoleMaster",
@@ -360,6 +361,7 @@
     "sourceEnabled": "components/source-enabled-toggle.json"
   },
   "progressBar": {
+    "exampleVu": "components/console-vu.json",
     "sourceActivity": "components/sourceActivity.json"
   },
   "pluginList": {

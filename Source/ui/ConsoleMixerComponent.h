@@ -52,9 +52,10 @@ class ConsoleMixerComponent final : public juce::Component, private juce::Scroll
     void showRacksMenu (juce::Component&);
     juce::PopupMenu audioTrackMenu();
     juce::PopupMenu channelResetMenu (const ConsoleChannelId&);
-    void setDetailedRacks (bool);
+    void setMasterSpeakerView (OutputStageComponent::SpeakerView);
     void revealInsert (const ConsoleChannelId&, int slotId);
-    void setMasterMeterMode (OutputStageComponent::MeterMode);
+    void setMasterMeterMode (OutputStageComponent::MeterMode, bool showVu);
+    void visibilityChanged() override;
     OutputStageComponent& masterMeter ()
     {
         return masterVu;
@@ -112,7 +113,7 @@ class ConsoleMixerComponent final : public juce::Component, private juce::Scroll
     juce::Colour ink (const char* token, juce::Colour fallback) const;
     PlayerController& controller;
     OutputLayout layout = OutputLayout::stereo;
-    bool detailedRacks = false, preampAdjusted = false, verticalMasterMeters = false, loudness = false;
+    bool preampAdjusted = false, verticalMasterMeters = false, loudness = false, vu = false;
     double rate = 48000;
     juce::TextButton sourceView { "Source" }, inputView { "Input" }, spatialView { "Spatial" }, outputView { "Mixer" };
     juce::Component* viewBar = nullptr;
@@ -127,6 +128,6 @@ class ConsoleMixerComponent final : public juce::Component, private juce::Scroll
     OutputStageComponent masterVu;
     juce::TextButton speakerMap { "Map" }, speakerGroups { "Bars" };
     SpeakerRoomComponent* room = nullptr;
-    bool grouped = false;
+    bool grouped = false, showSpeakerMeters = false;
     friend class SpeakerRoomComponent;
 };

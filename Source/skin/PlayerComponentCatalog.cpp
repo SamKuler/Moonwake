@@ -607,6 +607,7 @@ const std::vector<SkinComponentDescriptor>& catalog()
             Slot::withDefault014 ("strip.surface", "surface"), Slot::withDefault014 ("strip.name", "label"),
             Slot::withDefault014 ("strip.gain", "label"), Slot::withDefault014 ("strip.peak", "label"),
             Slot::withDefault014 ("strip.fader", "linearSlider"), Slot::withDefault014 ("strip.meter", "progressBar"),
+            Slot::optional014 ("strip.vu", "progressBar"),
             Slot::withDefault014 ("strip.mute", "toggleButton"), Slot::withDefault014 ("strip.solo", "toggleButton"),
             Slot::withDefault014 ("strip.action", "textButton"), Slot::withDefault014 ("strip.route", "textButton"),
             Slot::withDefault014 ("strip.insertSlot", "textButton"), Slot::withDefault014 ("strip.sendSlot", "textButton"),

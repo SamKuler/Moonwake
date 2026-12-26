@@ -13,6 +13,18 @@
 namespace
 {
 constexpr auto target = SkinRenderTarget::channelMixer;
+
+const char* vuPositionName(ConsoleVuTap tap)
+{
+    switch (tap)
+    {
+        case ConsoleVuTap::preFx: return "Pre-FX";
+        case ConsoleVuTap::preFader: return "Pre-Fader";
+        case ConsoleVuTap::postFader: return "Post-Fader";
+    }
+    jassertfalse;
+    return "";
+}
 int stripHeaderHeight(int height)
 {
     return height > 400 ? ConsoleLayout::sideHeader : height < 250 ? 24 : ConsoleLayout::compactHeader;
@@ -29,6 +41,51 @@ int meterY(juce::Rectangle<int> travel, int db)
 {
     const auto position = ConsoleStripComponent::meterRange().convertTo0to1(db);
     return travel.getBottom() - juce::roundToInt(travel.getHeight() * position);
+}
+
+void drawVuDial(juce::Graphics& g, juce::Rectangle<float> bounds, float deflection,
+                const juce::String& label, const juce::Font& caption, const ConsolePalette& palette)
+{
+    const auto w = bounds.getWidth(), h = bounds.getHeight();
+    const auto pivot = juce::Point<float>(bounds.getCentreX(), bounds.getBottom() - 6);
+    const float radiusY = h - 20, radiusX = juce::jmin((w - 19) * 0.59f, radiusY * 1.8f);
+    const auto angle = [](float position) { return (position * 2 - 1) * 1.02f; };
+    const auto position = [](float db) { return juce::Decibels::decibelsToGain(db - 3.0f); };
+    const auto point = [&](float a, float offset)
+    {
+        return pivot.translated((radiusX + offset) * std::sin(a), -(radiusY + offset) * std::cos(a));
+    };
+    const auto arc = [&](float start, float finish, juce::Colour colour, float thickness)
+    {
+        juce::Path path;
+        path.addCentredArc(pivot.x, pivot.y, radiusX, radiusY, 0, angle(start), angle(finish), true);
+        g.setColour(colour);
+        g.strokePath(path, juce::PathStrokeType(thickness));
+    };
+    const float zero = position(0);
+    arc(0, zero, palette.ink2, 1.0f);
+    arc(zero, 1, palette.clip, 2.0f);
+    g.setFont(caption.withHeight(juce::jmin(caption.getHeight(), w < 80 ? 10.f : 11.f)));
+    for (const int db : {-20, -10, -7, -5, -3, -2, -1, 0, 1, 2, 3})
+    {
+        const bool tick = db == 0 || db == -10 || db == 3 || db == -5;
+        const auto a = angle(position(static_cast<float>(db)));
+        g.setColour(db > 0 ? palette.clip : db == 0 ? palette.ink : palette.ink2);
+        g.drawLine({point(a, 0), point(a, tick ? -4.0f : -2.0f)}, db == 0 ? 1.6f : 1.0f);
+        if (db != 0 && db != -10 && !(db == 3 && w >= 56) && !(db == -5 && w >= 86)) continue;
+        const auto centre = point(a, 8).roundToInt();
+        const auto value = db > 0 ? "+3" : juce::String(db);
+        const int x = juce::jlimit(9, juce::roundToInt(w) - 9, centre.x);
+        g.drawFittedText(value, x - 9, centre.y - (db == 3 ? 9 : 6), 18, 12, juce::Justification::centred, 1);
+    }
+    g.setColour(palette.ink2);
+    g.drawText(label, bounds.reduced(4, 2), juce::Justification::bottomLeft);
+    const auto tip = point(angle(deflection), 1);
+    g.setColour(palette.accentInk);
+    g.drawLine({pivot, tip}, 1.6f);
+    g.fillEllipse(pivot.x - 3, pivot.y - 3, 6, 6);
+    g.setColour(palette.well);
+    g.fillEllipse(pivot.x - 1.25f, pivot.y - 1.25f, 2.5f, 2.5f);
 }
 
 class RoutePanControl final : public juce::PopupMenu::CustomComponent
@@ -722,17 +779,10 @@ class ConsoleStripComponent::SendRow final : public juce::Component
         {
             if (const auto v = ConsoleKnob::parseValue(level.getText(), "dB", gain))
                 gain.setValue(*v, juce::sendNotificationSync);
-            if (auto current = value()) update(*current);
+            if (auto current = value()) level.setText(dbText(current->gainDb), juce::dontSendNotification);
         };
         dest.onClick = [this] { strip.routeMenu(id, false); };
-        tap.onClick = [this]
-        {
-            if (auto v = value())
-            {
-                v->tap = v->tap == ConsoleSendTap::preFader ? ConsoleSendTap::postFader : ConsoleSendTap::preFader;
-                apply(*v);
-            }
-        };
+        tap.onClick = [this] { setTap(tap.getToggleState() ? ConsoleSendTap::postFader : ConsoleSendTap::preFader); };
         gain.setRange(-60, 6, .1);
         gain.setDoubleClickReturnValue(true, 0);
         gain.setSliderStyle(juce::Slider::LinearHorizontal);
@@ -749,23 +799,32 @@ class ConsoleStripComponent::SendRow final : public juce::Component
             }
         };
     }
-    void toggleTap() { tap.onClick(); }
+    void setTap(ConsoleSendTap next)
+    {
+        if (auto send = value(); send && send->tap != next)
+        {
+            send->tap = next;
+            apply(*send);
+        }
+    }
     void update(const ConsoleSendState& v)
     {
         const auto* destination = strip.owner.controller.getConsoleState().findChannel(v.targetChannelId);
-        destinationName = destination ? destination->name : v.targetChannelId;
+        const auto destinationName = destination ? destination->name : v.targetChannelId;
         dest.setButtonText(destinationName);
         dest.setAlpha(v.enabled ? 1.0f : 0.65f);
         const bool preFader = v.tap == ConsoleSendTap::preFader;
         tap.setButtonText(preFader ? "Pre" : "Post");
-        tap.setTitle("Send to " + dest.getButtonText() + (preFader ? " before fader" : " after fader"));
-        tap.setTooltip(preFader ? "Switch to post-fader" : "Switch to pre-fader");
+        tap.setToggleState(preFader, juce::dontSendNotification);
+        tap.setTitle("Send to " + destinationName + (preFader ? " before fader" : " after fader"));
+        tap.setTooltip(preFader ? "Pre-Fader. Click to follow the channel fader."
+                               : "Post-Fader. Click to send before the channel fader.");
         gain.setValue(v.gainDb, juce::dontSendNotification);
         gain.setEnabled(v.enabled);
-        gain.setTitle("Send level to " + dest.getButtonText());
+        gain.setTitle("Send level to " + destinationName);
         level.setEnabled(v.enabled);
         if (!level.isBeingEdited()) level.setText(v.enabled ? dbText(v.gainDb) : "Off", juce::dontSendNotification);
-        const auto tip = "Send to " + dest.getButtonText() + "  " + dbText(v.gainDb) + " dB"
+        const auto tip = "Send to " + destinationName + "  " + dbText(v.gainDb) + " dB"
                          + (preFader ? " pre-fader" : " post-fader") + (v.enabled ? "" : " (disabled)");
         dest.setTitle(tip);
         dest.setTooltip(tip + ". Change destination, enable or remove send.");
@@ -775,20 +834,29 @@ class ConsoleStripComponent::SendRow final : public juce::Component
         if (auto* skin = dynamic_cast<JuceSkinAdapter*>(&getLookAndFeel()))
             skin->applySlotStyle(gain, strip.owner, target, "strip.sendGain");
     }
+    void paint(juce::Graphics& g) override
+    {
+        if (strip.owner.rowLabels.isEmpty()) return;
+        g.setColour(ConsolePalette(strip).well);
+        g.fillRoundedRectangle(getLocalBounds().reduced(0, 1).toFloat(), 4);
+    }
     void resized() override
     {
         auto a = getLocalBounds();
         const bool summary = !strip.owner.rowLabels.isEmpty();
-        tap.setVisible(!summary);
+        tap.setVisible(true);
         gain.setVisible(!summary);
         level.setEditable(false, summary, false);
         level.setInterceptsMouseClicks(summary, summary);
-        dest.setButtonText(!summary ? destinationName : getWidth() > 78 ? juce::String::fromUTF8("↩ ") + destinationName
-                                                                       : juce::String::fromUTF8("↩"));
         if (summary)
         {
-            level.setBounds(a.removeFromRight(juce::jmin(42, a.getWidth() * 2 / 3)));
-            dest.setBounds(a);
+            a.reduce(1, 0);
+            const bool stacked = strip.owner.stripWidth < ConsoleLayout::StripRows::inlineSendWidth;
+            if (stacked) dest.setBounds(a.removeFromTop(a.getHeight() - 18));
+            tap.setBounds(a.removeFromLeft(stacked ? juce::jmin(32, a.getWidth() / 2) : 29));
+            a.removeFromLeft(1);
+            level.setBounds(a.removeFromRight(stacked ? a.getWidth() : 32));
+            if (!stacked) dest.setBounds(a);
         }
         else if (getWidth() < 92)
         {
@@ -822,7 +890,6 @@ class ConsoleStripComponent::SendRow final : public juce::Component
     {
         strip.owner.changed(strip.owner.controller.updateChannelSend(strip.id, v));
     }
-    juce::String destinationName;
     Action dest, tap;
     SendSlider gain{*this};
     Field level;
@@ -833,36 +900,47 @@ ConsoleStripComponent::ConsoleStripComponent(ConsoleMixerComponent& m, ConsoleCh
       miniEq(std::make_unique<Thumbnail>(*this)),
       peak(std::make_unique<PeakReadout>(*this))
 {
-    for (auto* child : std::array<juce::Component*, 18>{name.get(), &reference, &pre, &phase, &postRack, &insertSummary, &addEffect, &rack,
-                                                        &addSend, &route, &rackActions, fader.get(),
+    for (auto* child : std::array<juce::Component*, 16>{name.get(), &reference, &pre, &phase, &insertRack, &addEffect, &rack,
+                                                        &route, &rackActions, fader.get(),
                                                         peak.get(), &gain, &mute, &solo, &dim, &mono})
         addAndMakeVisible(*child);
     setRepaintsOnMouseActivity(true);
     addMouseListener(&hoverListener, true);
-    postRack.setViewedComponent(&postContent, false);
-    postRack.setScrollBarsShown(true, false);
-    postRack.setScrollBarThickness(5);
-    postRack.setWantsKeyboardFocus(false);
-    reference.setTooltip("Set the 0 VU reference for the level indicators above the TP/RMS bars");
+    reference.setTitle("VU position and reference for all channels");
     reference.onClick = [this]
     {
         juce::PopupMenu choices;
+        choices.addSectionHeader("VU position for all channels");
+        for (auto tap : {ConsoleVuTap::preFx, ConsoleVuTap::preFader, ConsoleVuTap::postFader})
+            choices.addItem(vuPositionName(tap), true, tap == owner.controller.getConsoleVuTap(),
+                            [safe = juce::Component::SafePointer<ConsoleStripComponent>(this), tap]
+                            {
+                                if (!safe) return;
+                                safe->owner.controller.setConsoleVuTap(tap);
+                                safe->refresh();
+                                safe->owner.repaint();
+                            });
+        choices.addSeparator();
+        choices.addSectionHeader("Calibration");
         for (auto level : vuReferenceLevelsDb)
-            choices.addItem(juce::String(level) + " dBFS", true, level == owner.controller.getVuReferenceDb(),
+            choices.addItem("0 VU = " + juce::String(level) + " dBFS", true, level == owner.controller.getVuReferenceDb(),
                             [safe = juce::Component::SafePointer<ConsoleStripComponent>(this), level]
                             {
                                 if (safe)
                                 {
                                     safe->owner.controller.setVuReferenceDb(level);
                                     safe->refresh();
+                                    safe->owner.repaint();
                                 }
                             });
         SkinMenu::show (std::move (choices), popupAt(reference));
     };
+    insertRack.setTitle("Insert slots");
+    insertRack.setViewedComponent(&insertContent, false);
+    insertRack.setScrollBarsShown(true, false);
     rackContent.addChildComponent(*miniEq);
+    rackContent.addChildComponent(addSend);
     rack.setViewedComponent(&rackContent, false);
-    rack.setScrollBarsShown(true, false);
-    rack.setScrollBarThickness(5);
     name->onTextChange = [this]
     {
         if (const auto* c = state(); c && c->kind == ConsoleChannelKind::virtualBus)
@@ -899,15 +977,15 @@ ConsoleStripComponent::ConsoleStripComponent(ConsoleMixerComponent& m, ConsoleCh
         if (id != "master") return routeMenu({}, false);
         if (owner.onDevice) owner.onDevice();
     };
-    insertSummary.setTitle("Show inserts");
-    insertSummary.onClick = [this] { select(Section::inserts); };
     addEffect.setTitle("Add insert");
+    addEffect.setTooltip("Add an insert effect");
     addEffect.onClick = [this] { addInsert(addEffect); };
     addSend.setTitle("Add send");
     addSend.setButtonText(addSend.getTitle());
     addSend.setTooltip("Add a send");
     addSend.onClick = [this] { routeMenu({}, true); };
     rackActions.setTitle("Channel rack actions");
+    rackActions.setTooltip("Channel options");
     rackActions.onClick = [this] { showRackActions(); };
     fader->onValueChange = [this]
     {
@@ -953,8 +1031,8 @@ ConsoleStripComponent::ConsoleStripComponent(ConsoleMixerComponent& m, ConsoleCh
 ConsoleStripComponent::~ConsoleStripComponent()
 {
     removeMouseListener(&hoverListener);
+    insertRack.setViewedComponent(nullptr, false);
     rack.setViewedComponent(nullptr, false);
-    postRack.setViewedComponent(nullptr, false);
 }
 const ConsoleChannelState* ConsoleStripComponent::state() const
 {
@@ -978,7 +1056,7 @@ void ConsoleStripComponent::addInsert(juce::Component& anchor, int replace)
 }
 void ConsoleStripComponent::revealInsert(int slotId)
 {
-    if (!rack.isVisible()) return;
+    if (!(owner.rowLabels.isEmpty() ? rack : insertRack).isVisible()) return;
     for (auto& row : inserts)
         if (row->slotId == slotId && row->isVisible())
             return SkinScrollViewport::revealInViewports(*row);
@@ -991,11 +1069,13 @@ void ConsoleStripComponent::showRackActions()
     if (id == "master" && getChannelCount(owner.layout) > 2 && !owner.rowLabels.isEmpty()
         && adapter && adapter->hasSlotStyle(owner, target, "master.surround"))
     {
-        menu.addItem(6, "Speaker map");
-        menu.addItem(7, "Grouped speaker levels");
+        menu.addItem(8, "Channel levels", true, !owner.showSpeakerMeters);
+        menu.addItem(6, "Speaker map", true, owner.showSpeakerMeters && !owner.grouped);
+        menu.addItem(7, "Grouped speaker levels", true, owner.showSpeakerMeters && owner.grouped);
     }
+    if (config.showInsertsRack && !inserts.empty()) menu.addItem(9, "Show inserts");
     if (config.showSendsRack && id != "master")
-        menu.addItem(2, "Add send");
+        menu.addItem(2, "Add send", sends.size() < maximumConsoleSends);
     if (config.showPreRack && !pre.isVisible())
         menu.addItem(3, pre.getTooltip());
     if (config.showEqMiniRack && !miniEq->isVisible())
@@ -1008,10 +1088,11 @@ void ConsoleStripComponent::showRackActions()
     {
         if (!safe || item <= 0)
             return;
-        if (item == 6 || item == 7)
+        if (item == 9) return safe->select(Section::inserts);
+        if (item == 6 || item == 7 || item == 8)
         {
-            safe->owner.grouped = item == 7;
-            safe->owner.setDetailedRacks(true);
+            using View = OutputStageComponent::SpeakerView;
+            safe->owner.setMasterSpeakerView(item == 6 ? View::spatial : item == 7 ? View::grouped : View::standard);
         }
         else if (item == 2 || item == 5)
             safe->routeMenu({}, item == 2);
@@ -1034,8 +1115,7 @@ void ConsoleStripComponent::setSlotContext(SkinRenderContext& ctx, const juce::C
     ctx.bounds = ctx.contentBounds = child.getLocalBounds().toFloat();
     ctx.extraLookup = [this, &child, part, editing, row](std::string_view path) -> std::optional<SkinExpressionValue>
     {
-        if (path == "strip.mode") return juce::String(!owner.rowLabels.isEmpty() ? "overview" :
-                                                     owner.detailedRacks ? "detailed" : "compact");
+        if (path == "strip.mode") return juce::String(!owner.rowLabels.isEmpty() ? "overview" : "compact");
         if (path == "strip.part") return juce::String(part);
         if (path == "strip.hover") return isMouseOver(true);
         if (path == "strip.selected") return owner.controller.getConsoleState().selectedChannelId == id;
@@ -1048,7 +1128,7 @@ void ConsoleStripComponent::setSlotContext(SkinRenderContext& ctx, const juce::C
             if (juce::isPositiveAndBelow(dropPosition, static_cast<int>(inserts.size())))
             {
                 const auto& before = inserts[static_cast<size_t>(dropPosition)];
-                return before->isVisible() ? before.get() == row : &child == &insertSummary;
+                return before.get() == row;
             }
             return &child == &addEffect;
         }
@@ -1084,7 +1164,7 @@ void ConsoleStripComponent::skinChildren()
 
 juce::String ConsoleStripComponent::gainText(float value) const
 {
-    return dbText(value) + (!owner.rowLabels.isEmpty() || owner.detailedRacks || gain.getWidth() < 60 || value <= -60.0f ? "" : " dB");
+    return dbText(value) + (!owner.rowLabels.isEmpty() || gain.getWidth() < 60 || value <= -60.0f ? "" : " dB");
 }
 
 void ConsoleStripComponent::refresh()
@@ -1095,7 +1175,7 @@ void ConsoleStripComponent::refresh()
     if (!name->isBeingEdited())
         name->setText(c->name, juce::dontSendNotification);
     name->setEditable(false, c->kind == ConsoleChannelKind::virtualBus);
-    const auto role = c->role == ConsoleBusRole::aux ? " (Aux)" : " (Group)";
+    const auto role = juce::String(c->role == ConsoleBusRole::aux ? " (Aux) " : " (Group) ") + ConsoleLayout::busFormatName(c->busFormat, owner.layout);
     name->setTooltip(c->kind == ConsoleChannelKind::virtualBus
                          ? c->name + role + ". Double-click to rename, right-click for channel options."
                          : c->name + ". Right-click for reset options.");
@@ -1126,6 +1206,7 @@ void ConsoleStripComponent::refresh()
     route.setTitle(id == "master" ? juce::String("Open audio device settings") :
                    "Output routing to " + (dest ? dest->name : juce::String("None")));
     route.setTooltip(route.getTitle());
+    const auto previousInserts = inserts.size();
     const auto n = static_cast<size_t>(c->inserts.size());
     for (size_t i = 0; i < n; ++i)
     {
@@ -1135,14 +1216,13 @@ void ConsoleStripComponent::refresh()
         if (!inserts[i] || inserts[i]->slotId != slot.id)
         {
             inserts[i] = std::make_unique<InsertRow>(*this, slot.id);
-            rackContent.addAndMakeVisible(*inserts[i]);
+            (owner.rowLabels.isEmpty() ? rackContent : insertContent).addAndMakeVisible(*inserts[i]);
         }
         inserts[i]->setTitle("Insert " + juce::String(static_cast<int>(i) + 1));
         inserts[i]->update(slot);
     }
     inserts.resize(n);
-    insertSummary.setTooltip("Show inserts on " + c->name + " (" + juce::String(n) + ")");
-    insertSummary.setDescription(insertSummary.getTooltip());
+    const auto previousSendCount = sends.size();
     for (size_t i = 0; i < c->sends.size(); ++i)
     {
         if (i >= sends.size())
@@ -1157,6 +1237,18 @@ void ConsoleStripComponent::refresh()
     sends.resize(c->sends.size());
     skinChildren();
     resized();
+    if (!owner.rowLabels.isEmpty())
+    {
+        const auto followEdit = [](juce::Viewport& view, const auto& items, size_t previous)
+        {
+            if (previous == items.size() || !view.isVisible()) return;
+            const int end = items.empty() ? 0 : juce::jmax(0, items.back()->getBottom() - view.getHeight());
+            const bool appended = previous > 0 && items.size() > previous;
+            view.setViewPosition(0, appended ? end : juce::jmin(end, view.getViewPositionY()));
+        };
+        followEdit(insertRack, inserts, previousInserts);
+        followEdit(rack, sends, previousSendCount);
+    }
     refreshMeter();
     repaint();
 }
@@ -1167,7 +1259,7 @@ void ConsoleStripComponent::refreshMeter()
     const bool wasClipped = meter.clipped;
     meter = owner.controller.getConsoleMeter(id);
     const auto heldDb = juce::Decibels::gainToDecibels(meter.hold, -60.0f);
-    const auto suffix = owner.rowLabels.isEmpty() && !owner.detailedRacks && peak->getWidth() >= 78 && heldDb > -60.0f ? " dBFS" : "";
+    const auto suffix = owner.rowLabels.isEmpty() && peak->getWidth() >= 78 && heldDb > -60.0f ? " dBFS" : "";
     peak->setButtonText((heldDb > 0.0f ? "+" : "") + dbText(heldDb) + suffix);
     if (wasClipped != meter.clipped)
     {
@@ -1183,7 +1275,10 @@ void ConsoleStripComponent::refreshMeter()
         repaint();
     }
     else
+    {
         repaint(meterBounds);
+        if (!vuBounds.isEmpty()) repaint(vuBounds);
+    }
 }
 
 void ConsoleStripComponent::layoutSlots(juce::Rectangle<int> bounds, bool showInserts, bool showSends)
@@ -1220,7 +1315,6 @@ void ConsoleStripComponent::layoutSlots(juce::Rectangle<int> bounds, bool showIn
         miniEq->setBounds(remaining.removeFromTop(eqHeight).reduced(0, 2));
     for (auto& row : sends)
     {
-        if (row->getParentComponent() != &rackContent) rackContent.addChildComponent(*row);
         row->setVisible(showSends);
         if (showSends)
         {
@@ -1237,89 +1331,86 @@ bool ConsoleStripComponent::isNarrow() const
     return owner.viewport.getWidth() < 90 * owner.pageSize;
 }
 
-void ConsoleStripComponent::layoutInserts(juce::Rectangle<int> well, int slotHeight, int depth)
+namespace
 {
+juce::Rectangle<int> layoutRack(juce::Viewport& view, juce::Component& content, juce::Rectangle<int> area,
+                               int pitch, int totalRows, int rightEdge)
+{
+    const bool scroll = totalRows > ConsoleLayout::StripRows::maxRackRows;
+    if (scroll) area.setRight(rightEdge);
+    view.setBounds(area.withHeight(juce::jmin(totalRows, ConsoleLayout::StripRows::maxRackRows) * pitch));
+    content.setSize(area.getWidth() - (scroll ? view.getScrollBarThickness() : 0), totalRows * pitch);
+    return content.getLocalBounds();
+}
+}
+
+void ConsoleStripComponent::layoutInserts(juce::Rectangle<int> area, int pitch)
+{
+    const bool show = !area.isEmpty();
+    insertRack.setVisible(show);
+    if (addEffect.getParentComponent() != &insertContent) insertContent.addChildComponent(addEffect);
+    addEffect.setVisible(show);
     const bool tiles = owner.insertTiles;
-    const auto inner = well.reduced(3);
-    const int columns = tiles ? ConsoleLayout::StripRows::tilesPerRow(well.getWidth()) : 1;
-    const int capacity = depth * columns - (tiles ? 1 : 0);
+    const int columns = ConsoleLayout::StripRows::insertColumns(tiles, id == "master" ? owner.masterWidth : owner.stripWidth, id == "master");
     const int count = static_cast<int>(inserts.size());
-    const bool overflow = depth > 0 && count > capacity;
-    const int visible = depth == 0 ? 0 : overflow ? capacity - 1 : count;
-    const int pitch = tiles ? juce::jmin(well.getWidth() < 56 ? 22 : 25, (inner.getWidth() + 3) / columns) : 0;
+    const int rows = ConsoleLayout::StripRows::rackRows(count, columns);
+    insertWell = show ? area.withHeight(rows * pitch + 2) : juce::Rectangle<int>();
+    const auto bounds = show ? layoutRack(insertRack, insertContent, insertWell.reduced(0, 1),
+                                         pitch, count / columns + 1, getWidth()) : juce::Rectangle<int>();
     const auto cell = [&](int index)
     {
-        return juce::Rectangle<int>(inner.getX() + (index % columns) * pitch, inner.getY() + (index / columns) * slotHeight,
-                                    tiles ? pitch - 3 : inner.getWidth(), slotHeight - (tiles ? 3 : 2));
+        const int col = index % columns;
+        const int x = col * bounds.getWidth() / columns;
+        const int right = (col + 1) * bounds.getWidth() / columns;
+        return juce::Rectangle<int>(x, (index / columns) * pitch, right - x, pitch).reduced(tiles ? 1 : 2, 1);
     };
-    int i = 0;
-    juce::StringArray hidden;
+    int index = 0;
     for (auto& row : inserts)
     {
-        if (row->getParentComponent() != this) addChildComponent(*row);
-        row->setVisible(i < visible);
-        if (i < visible)
-        {
-            row->setBounds(cell(i));
-            row->resized();
-        }
-        else if (overflow)
-            if (const auto* slot = state()->inserts.getSlotById(row->slotId))
-                hidden.add(slot->pluginName + (slot->bypassed ? " (bypassed)" : ""));
-        ++i;
+        if (row->getParentComponent() != &insertContent) insertContent.addChildComponent(*row);
+        row->setVisible(show);
+        if (!show) continue;
+        row->setBounds(cell(index++));
+        row->setExplicitFocusOrder(index);
+        row->resized();
     }
-    insertSummary.setVisible(overflow);
-    if (overflow)
+    if (!show) return;
+    addEffect.setExplicitFocusOrder(count + 1);
+    addEffect.setBounds(cell(count));
+    addEffect.setButtonText(!tiles && count == 0 && addEffect.getWidth() >= 56 ? "Insert" : "");
+}
+
+void ConsoleStripComponent::layoutSends(juce::Rectangle<int> area, int pitch)
+{
+    rack.setVisible(id != "master" && pitch > 0);
+    if (!rack.isVisible()) return;
+
+    const auto count = static_cast<int>(sends.size());
+    const bool canAdd = count < maximumConsoleSends;
+    auto space = layoutRack(rack, rackContent, area, pitch, count + (canAdd ? 1 : 0), getWidth());
+    int order = 1;
+    for (auto& row : sends)
     {
-        insertSummary.setBounds(cell(visible));
-        insertSummary.setButtonText(tiles ? "+" + juce::String(count - visible) : juce::String(count - visible) + " more");
-        insertSummary.setTooltip(juce::String::fromUTF8("Show all inserts · ") + hidden.joinIntoString(juce::String::fromUTF8(" → ")));
+        row->setVisible(true);
+        row->setExplicitFocusOrder(order++);
+        row->setBounds(space.removeFromTop(pitch));
     }
-    addEffect.setVisible(depth > 0);
-    if (depth > 0)
+    addSend.setVisible(canAdd);
+    if (canAdd)
     {
-        addEffect.setBounds(cell(visible + (overflow ? 1 : 0)));
-        addEffect.setButtonText(!tiles && count == 0 && well.getWidth() >= 64 ? "Insert" : "");
+        addSend.setBounds(space.reduced(0, 1));
+        addSend.setButtonText(space.getWidth() < 48 ? "+" : "+ Send");
+        addSend.setExplicitFocusOrder(order);
     }
 }
 
-void ConsoleStripComponent::layoutSends(juce::Rectangle<int> before, juce::Rectangle<int> after)
+void ConsoleStripComponent::layoutVuControl(juce::Rectangle<int> area)
 {
-    const auto* channel = state();
-    const bool visible = id != "master" && owner.controller.getConsoleState().showSendsRack;
-    const auto layoutTap = [&](ConsoleSendTap tap, juce::Viewport& view, juce::Component& content, juce::Rectangle<int> area)
-    {
-        const auto count = std::count_if(channel->sends.begin(), channel->sends.end(),
-                                         [tap](const auto& send) { return send.tap == tap; });
-        view.setVisible(visible && count > 0);
-        if (!view.isVisible()) return;
-        view.setBounds(area);
-        const int width = area.getWidth() - (count > 1 ? view.getScrollBarThickness() : 0);
-        content.setSize(width, static_cast<int>(count) * area.getHeight());
-        auto space = content.getLocalBounds();
-        for (size_t i = 0; i < sends.size() && i < channel->sends.size(); ++i)
-            if (channel->sends[i].tap == tap)
-            {
-                auto& row = *sends[i];
-                if (row.getParentComponent() != &content) content.addChildComponent(row);
-                row.setVisible(true);
-                row.setBounds(space.removeFromTop(area.getHeight()));
-                row.resized();
-            }
-    };
-    layoutTap(ConsoleSendTap::preFader, rack, rackContent, before);
-    layoutTap(ConsoleSendTap::postFader, postRack, postContent, after);
-    const auto& channels = owner.controller.getConsoleState().channels;
-    const auto canAdd = std::any_of(channels.begin(), channels.end(), [this](const auto& c)
-    {
-        return c.id != id && c.kind == ConsoleChannelKind::virtualBus;
-    });
-    addSend.setVisible(visible && sends.empty() && canAdd && (!before.isEmpty() || !after.isEmpty()));
-    if (addSend.isVisible())
-    {
-        addSend.setBounds(!after.isEmpty() ? after : before);
-        addSend.setButtonText(getWidth() < 96 ? "+" : "+ Send");
-    }
+    const auto position = juce::String(vuPositionName(owner.controller.getConsoleVuTap()));
+    const auto level = juce::String(owner.controller.getVuReferenceDb());
+    reference.setBounds(area);
+    reference.setButtonText("VU " + position + juce::String::fromUTF8(" · ") + level + juce::String::fromUTF8(" ▾"));
+    reference.setTooltip("VU position: " + position + ". 0 VU = " + level + " dBFS. Click to change all VU meters.");
 }
 
 void ConsoleStripComponent::layoutOverview()
@@ -1330,16 +1421,18 @@ void ConsoleStripComponent::layoutOverview()
     const bool master = id == "master";
     const int inset = master ? 8 : getWidth() < 66 ? 4 : 6;
     const ConsoleLayout::StripMetrics metrics(owner);
-    const ConsoleLayout::StripRows rows(getLocalBounds(), config, owner.loudness, owner.insertTiles,
+    const ConsoleLayout::StripRows rows(getLocalBounds(), config, owner.loudness, owner.vu, owner.speakerMap.isVisible(), owner.insertTiles,
                                         owner.stripWidth, owner.masterWidth, owner.layout, metrics);
     namePlate = rows.header;
     auto header = namePlate.withTrimmedTop(4).withHeight(19);
     const int margin = master ? 25 : getWidth() < 90 ? 13 : 18;
-    reference.setVisible(master && getChannelCount(owner.layout) <= 2);
-    if (reference.isVisible())
+    reference.setVisible(master && owner.vu);
+    if (master && owner.speakerMap.isVisible())
     {
-        reference.setBounds(header.withWidth(margin));
-        reference.setButtonText(juce::String(owner.controller.getVuReferenceDb()));
+        auto selectors = namePlate.withTrimmedTop(21).reduced(4, 0);
+        owner.speakerMap.setBounds(selectors.removeFromLeft(selectors.getWidth()/2));
+        owner.speakerGroups.setBounds(selectors);
+        header.setHeight(16);
     }
     name->setBounds(header.reduced(margin, 0));
     rackActions.setBounds(header.removeFromRight(margin));
@@ -1347,25 +1440,24 @@ void ConsoleStripComponent::layoutOverview()
     phase.setVisible(config.showPreRack);
     if (pre.isVisible())
     {
-        auto trimRow = rows.pre.reduced(inset, 3);
-        phase.setBounds(trimRow.removeFromRight(getWidth() < 66 ? 16 : 20));
+        auto trimRow = rows.pre.reduced(inset, 1);
+        phase.setBounds(trimRow.removeFromRight(getWidth() < 66 ? 18 : 22));
+        trimRow.removeFromRight(2);
         pre.setBounds(trimRow.withTrimmedLeft(getWidth() < 90 ? 1 : 4));
         if (!pre.isBeingEdited())
             pre.setText((channel->trimDb > 0 ? "+" : "") + juce::String(channel->trimDb, 1), juce::dontSendNotification);
     }
-    insertWell = rows.inserts.reduced(inset, 1);
-    layoutInserts(insertWell, rows.slotHeight, rows.depth);
-    miniEq->setVisible(config.showEqMiniRack);
-    if (miniEq->isVisible()) miniEq->setBounds(rows.eq.reduced(inset - 1, 3));
-    layoutSends(rows.showPreSend ? rows.sends.reduced(inset, 2) : juce::Rectangle<int>(),
-                rows.post.reduced(inset, 2));
+    layoutInserts(rows.inserts.reduced(inset, 1), rows.slotHeight);
+    miniEq->setVisible(config.showEqMiniRack && !(master && owner.speakerMap.isVisible()));
+    if (miniEq->isVisible()) miniEq->setBounds(rows.eq.reduced(inset, rows.eq.getHeight() < 30 ? 1 : 3));
+    layoutSends(rows.sends.reduced(inset, 0), rows.sendSlotHeight);
 
     auto values = rows.values.reduced(getWidth() >= 96 ? 10 : 2, 2);
     const int readout = juce::jmin(44, values.getWidth() / 2);
     peak->setBounds(values.removeFromLeft(readout));
     gain.setBounds(values.removeFromRight(readout));
     if (!gain.isBeingEdited()) gain.setText(gainText(channel->faderDb), juce::dontSendNotification);
-    auto switches = rows.switches.reduced(inset, juce::jlimit(2, 5, (rows.switches.getHeight() - 22) / 2));
+    auto switches = rows.switches.reduced(inset, juce::jlimit(1, 5, (rows.switches.getHeight() - 22) / 2));
     const int switchWidth = master ? (switches.getWidth() - 8) / 3 : (switches.getWidth() - 4) / 2;
     mute.setBounds(switches.removeFromLeft(switchWidth));
     switches.removeFromLeft(4);
@@ -1382,11 +1474,18 @@ void ConsoleStripComponent::layoutOverview()
     if (route.isVisible())
     {
         const auto* dest = config.findChannel(channel->outputRoute.targetChannelId);
-        route.setBounds(rows.output.reduced(2, 2));
+        route.setBounds(rows.output.reduced(2, 1));
         route.setButtonText(master ? juce::String() :
                             (getWidth() < 66 ? juce::String() : juce::String::fromUTF8("→ ")) + (dest ? dest->name : "None"));
     }
 
+    auto dials = rows.vu;
+    if (owner.vu)
+    {
+        const auto controls = rows.sends.isEmpty() ? dials.removeFromTop(18) : rows.sends.withTrimmedTop(juce::jmax(0, rows.sends.getHeight() - 26));
+        if (master) layoutVuControl(controls.reduced(inset, 1).withSizeKeepingCentre(controls.getWidth() - 2 * inset, juce::jmin(22, controls.getHeight() - 2)));
+    }
+    vuBounds = dials.reduced(inset, 2);
     const auto travel = rows.fader;
     const int channels = master ? getChannelCount(owner.layout) : 1;
     const bool multiLane = channels > 2;
@@ -1405,7 +1504,8 @@ void ConsoleStripComponent::layoutOverview()
     if (master)
     {
         // The master has no sends. Its empty row fits all three loudness readings.
-        owner.masterVu.setBounds(owner.loudness ? rows.sends.reduced(3, 1)
+        owner.masterVu.setBounds(owner.speakerMap.isVisible() ? rows.eq.reduced(3, 1)
+                               : owner.loudness ? rows.sends.reduced(3, 1)
                                                 : travel.withRight(meterBounds.getRight() + 2));
     }
 }
@@ -1414,14 +1514,15 @@ void ConsoleStripComponent::resized()
 {
     hoverListener.parts.clearQuick();
     const bool overview = !owner.rowLabels.isEmpty();
+    rack.setScrollBarsShown(true, false);
     auto& eqParent = overview ? static_cast<juce::Component&>(*this) : rackContent;
     if (miniEq->getParentComponent() != &eqParent) eqParent.addChildComponent(*miniEq);
     pre.setEditable(false, overview, false);
     if (overview) return layoutOverview();
+    insertRack.setVisible(false);
+    if (addEffect.getParentComponent() != this) addChildComponent(addEffect);
     phase.setVisible(false);
-    postRack.setVisible(false);
     addSend.setButtonText(addSend.getTitle());
-    insertSummary.setVisible(false);
     const auto& config = owner.controller.getConsoleState();
     const auto* channel = state();
     const bool master = id == "master";
@@ -1430,15 +1531,14 @@ void ConsoleStripComponent::resized()
     const bool narrow = isNarrow();
     const bool showInserts = config.showInsertsRack;
     const bool showSends = !master && config.showSendsRack;
-    const bool detailed = owner.detailedRacks;
     const bool customRoute = channel && (channel->outputRoute.targetChannelId != "master"
         || channel->outputRoute.targetSlot != -1 || channel->outputRoute.targetRightSlot != -1);
-    const bool routing = !master && getHeight() >= 200 && config.showRoutingRack && (detailed || customRoute);
-    const bool fullRack = detailed && tall;
-    const bool showPre = config.showPreRack && tall && (detailed || owner.preampAdjusted);
+    const bool routing = !master && getHeight() >= 200 && config.showRoutingRack && customRoute;
+    const bool showPre = config.showPreRack && tall && owner.preampAdjusted;
     const bool populated = (showInserts && !inserts.empty()) || (showSends && !sends.empty());
-    const bool wideDisplay = !owner.verticalMasterMeters;
-    const bool showEq = config.showEqMiniRack && (fullRack || ((!master || !wideDisplay) && (tall || !populated)));
+    const bool wideDisplay = !owner.verticalMasterMeters && (!owner.vu || owner.speakerMap.isVisible());
+    if (master && !wideDisplay && !owner.verticalMasterMeters) owner.masterVu.setBounds({});
+    const bool showEq = config.showEqMiniRack && (!master || !wideDisplay) && (tall || !populated);
 
     auto area = getLocalBounds().reduced(narrow ? 3 : 6, 0);
     const auto header = area.removeFromTop(stripHeaderHeight(getHeight()));
@@ -1448,7 +1548,7 @@ void ConsoleStripComponent::resized()
     const int margin = master ? referenceWidth : actionWidth;
     const bool compactBus = channel && channel->kind == ConsoleChannelKind::virtualBus && getWidth() < 116;
     name->setBounds(compactBus ? row.withTrimmedRight(actionWidth) : row.reduced(margin, 0));
-    reference.setVisible(master && !owner.speakerMap.isVisible());
+    reference.setVisible(master && !owner.vu && !owner.speakerMap.isVisible() && wideDisplay);
     if (master && owner.speakerMap.isVisible())
     {
         auto selectors = row.removeFromLeft(referenceWidth);
@@ -1482,7 +1582,7 @@ void ConsoleStripComponent::resized()
         solo.setBounds(switches);
 
     // Keep fader travel aligned across the bank and scroll overflow within each rack.
-    const int rackHeight = fullRack ? 128 : compact ? (wideDisplay ? 52 : 2 * InsertRow::rowHeight)
+    const int rackHeight = compact ? (wideDisplay ? 52 : 2 * InsertRow::rowHeight)
                                                       : ConsoleLayout::compactRack;
     const int preHeight = showPre ? 24 : 0;
     const int insertHeader = showInserts ? 24 : 0;
@@ -1516,14 +1616,29 @@ void ConsoleStripComponent::resized()
     if (master && wideDisplay)
     {
         const int available = upper.getHeight() - (showEq ? 24 : 0) - (populated ? mapSpace : 0);
-        owner.masterVu.setBounds(upper.removeFromBottom(juce::jlimit(0, fullRack ? 94 : rackHeight, available)));
+        owner.masterVu.setBounds(upper.removeFromBottom(juce::jlimit(0, rackHeight, available)));
+    }
+    vuBounds = {};
+    if (owner.vu)
+    {
+        const int height = juce::jlimit(0, tall ? 75 : 61, area.getHeight() - (tall ? 132 : 100));
+        if (height >= 34) vuBounds = area.removeFromTop(height).reduced(0, 2);
+        if (height >= 52)
+        {
+            auto controls = vuBounds.removeFromTop(18);
+            if (master)
+            {
+                reference.setVisible(true);
+                layoutVuControl(controls);
+            }
+        }
     }
     const auto centre = area.getCentreX();
     const int offset = juce::jlimit(19, 40, (area.getWidth() + gap) / 4);
-    if (detailed || !tall)
+    if (!tall)
     {
-        const int valueHeight = detailed ? (tall ? 40 : 33) : (compact ? 20 : 24);
-        auto values = area.removeFromBottom(valueHeight).withTrimmedTop(detailed ? 11 : 0);
+        const int valueHeight = compact ? 20 : 24;
+        auto values = area.removeFromBottom(valueHeight);
         const auto dx = juce::jmin(offset, values.getWidth() / 4);
         const auto valueWidth = dx * 2;
         peak->setBounds(values.withWidth(valueWidth).withCentre({centre - dx, values.getCentreY()}));
@@ -1537,18 +1652,16 @@ void ConsoleStripComponent::resized()
     if (channel && !gain.isBeingEdited())
         gain.setText(gainText(channel->faderDb), juce::dontSendNotification);
     route.setVisible(routing);
-    addSend.setVisible(showSends && fullRack && !narrow);
+    addSend.setVisible(false);
     miniEq->setVisible(showEq);
     if (routing && channel)
     {
-        auto output = upper.removeFromBottom(tall && detailed ? 29 : 20);
+        auto output = upper.removeFromBottom(20);
         const auto* dest = config.findChannel(channel->outputRoute.targetChannelId);
         const auto arrow = output.getWidth() >= 60 ? juce::String::fromUTF8("→ ") : juce::String();
         route.setButtonText(arrow + (dest ? dest->name : "None"));
         route.setBounds(output.reduced(0, tall ? 2 : 0));
     }
-    if (addSend.isVisible())
-        addSend.setBounds(upper.removeFromBottom(30).reduced(1, 2));
 
     layoutSlots(upper, showInserts, showSends);
 
@@ -1598,7 +1711,7 @@ void ConsoleStripComponent::drawOverviewScale(juce::Graphics& g, juce::Rectangle
 
 void ConsoleStripComponent::drawMeterScale(juce::Graphics& g, juce::Rectangle<int> meterBounds,
                                            juce::Rectangle<int> scaleBounds, const juce::Font& font,
-                                           juce::Colour ink, bool narrow, bool detailed)
+                                           juce::Colour ink, bool narrow)
 {
     const auto travel = static_cast<float>(meterBounds.getHeight());
     const auto yForDb = [&](double db)
@@ -1621,13 +1734,7 @@ void ConsoleStripComponent::drawMeterScale(juce::Graphics& g, juce::Rectangle<in
             g.drawFittedText(label, scaleBounds.getX(), juce::roundToInt(y) - 7, scaleBounds.getWidth(),
                              14, juce::Justification::centred, 1);
         };
-        if (travel >= 200.0f && detailed)
-        {
-            for (int i = -24; i <= 6; ++i)
-                mark(i, i % (i < -12 ? 6 : 3) == 0);
-            for (int i : {-27, -30, -33, -36, -42, -48, -60}) mark(i, i == -36 || i == -60);
-        }
-        else if (travel >= 84.0f)
+        if (travel >= 84.0f)
         {
             for (int i : {6, 0, -6, -12, -24, -60}) mark(i, true);
             if (travel >= 180.0f)
@@ -1699,9 +1806,12 @@ void ConsoleStripComponent::paint(juce::Graphics& g)
                 g.setColour(selected ? palette.accent : palette.hair);
                 g.fillRoundedRectangle(namePlate.toFloat(), 6);
             }
+            const auto format = c->busFormat == ConsoleBusFormat::outputLayout
+                ? "Mix " + juce::String(consoleChannelWidth(*c, owner.layout))
+                : c->busFormat == ConsoleBusFormat::mono ? juce::String("Mono") : juce::String("Stereo");
             const auto role = master ? outputLayoutDisplayName(owner.layout) + " out"
-                            : aux ? juce::String(getWidth() < 90 ? "Aux" : "Aux return")
-                            : bus ? juce::String("Group") : juce::String("Mono");
+                            : bus ? (getWidth() >= 92 ? juce::String::fromUTF8(aux ? "Aux · " : "Group · ") : juce::String()) + format
+                                  : juce::String("Mono");
             const auto label = namePlate.withTrimmedTop(20).withTrimmedBottom(2).reduced(2, 0);
             g.setFont(caption);
             g.setColour(selected ? palette.onAccent : master ? palette.accentInk :
@@ -1709,9 +1819,10 @@ void ConsoleStripComponent::paint(juce::Graphics& g)
             const int extent = juce::roundToInt(juce::GlyphArrangement::getStringWidth(caption, role));
             const bool icon = (master || bus) && label.getWidth() >= extent + 16;
             const auto textArea = label.withTrimmedLeft(icon ? 15 : 0);
-            if (!drawPart(g, *skin, "strip.role", SkinRenderTarget::label, "role", textArea, role))
+            const bool showRole = !master || !owner.speakerMap.isVisible();
+            if (showRole && !drawPart(g, *skin, "strip.role", SkinRenderTarget::label, "role", textArea, role))
                 g.drawFittedText(role, textArea, juce::Justification::centred, 1);
-            if (icon)
+            if (icon && showRole)
             {
                 const int x = label.getCentreX() - (extent + 15) / 2;
                 const int y = label.getCentreY();
@@ -1761,19 +1872,6 @@ void ConsoleStripComponent::paint(juce::Graphics& g)
         divider("headerDivider", stripHeaderHeight(getHeight()));
         divider("faderDivider", juce::jmin(fader->getY(), peak->getY()) - 1);
     }
-    if (owner.detailedRacks)
-    {
-        const auto readoutCaption = [&](const char* part, const juce::Component& field, const char* text)
-        {
-            const juce::Rectangle<int> area(field.getX(), field.getY() - 10, field.getWidth(), 12);
-            if (drawPart(g, *skin, "strip.caption", SkinRenderTarget::label, part, area, text)) return;
-            g.setFont(caption);
-            g.setColour(ink.withAlpha(0.7f));
-            g.drawText(text, area, juce::Justification::centred);
-        };
-        readoutCaption("peakCaption", *peak, "Peak");
-        readoutCaption("gainCaption", gain, "Gain");
-    }
     if (meterBounds.isEmpty()) return;
     const bool meterOverview = !owner.rowLabels.isEmpty();
     const ConsoleLayout::StripMetrics metrics(owner);
@@ -1784,7 +1882,7 @@ void ConsoleStripComponent::paint(juce::Graphics& g)
     if (meterOverview)
         drawOverviewScale(g, scaleBounds, caption, scaleColour, false);
     else
-        drawMeterScale(g, meterBounds, scaleBounds, caption, scaleColour, narrow, owner.detailedRacks);
+        drawMeterScale(g, meterBounds, scaleBounds, caption, scaleColour, narrow);
 
     // A solo cut is independent of the channel's own mute switch.
     if (meter.soloSuppressed && !c->muted)
@@ -1806,6 +1904,43 @@ void ConsoleStripComponent::paint(juce::Graphics& g)
     ctx.state = {};
     ctx.state.enabled = isEnabled();
     const bool dimmed = c->muted || meter.soloSuppressed;
+    if (!vuBounds.isEmpty() && (g.clipRegionIntersects(vuBounds) || (reference.isVisible() && g.clipRegionIntersects(reference.getBounds()))))
+    {
+        const auto gainToStop = juce::Decibels::decibelsToGain(-3.f - static_cast<float>(owner.controller.getVuReferenceDb()));
+        const auto dial = [&](juce::Rectangle<int> area, float value, const juce::String& label)
+        {
+            juce::Graphics::ScopedSaveState local(g);
+            g.reduceClipRegion(area);
+            g.setOrigin(area.getPosition());
+            SkinRenderContext gauge;
+            setSlotContext(gauge, *this, "vu");
+            gauge.bounds = gauge.contentBounds = area.withZeroOrigin().toFloat();
+            gauge.displayValue = label;
+            gauge.normalisedValue = juce::jlimit(0.f, 1.f, value * gainToStop);
+            gauge.state.enabled = isEnabled();
+            if (skin->hasSlotStyle(owner, target, "strip.vu") &&
+                skin->drawCustomSlot(g, owner, target, "strip.vu", SkinRenderTarget::progressBar, gauge, id + ":vu:" + label)) return;
+            drawVuDial(g, gauge.bounds, static_cast<float>(gauge.normalisedValue), label, caption, palette);
+        };
+        g.setColour(palette.well);
+        auto well = vuBounds;
+        if (reference.isVisible()) well = well.getUnion(reference.getBounds());
+        g.fillRoundedRectangle(well.toFloat(), 4);
+        if (id == "master")
+        {
+            const bool post = owner.controller.getConsoleVuTap() == ConsoleVuTap::postFader;
+            const auto& values = owner.masterVu.meterReadings().vu;
+            const int count = getChannelCount(owner.layout);
+            if (count == 2)
+            {
+                auto pair = vuBounds;
+                dial(pair.removeFromLeft(pair.getWidth() / 2), post ? values[0] : meter.vu, "L");
+                dial(pair, post ? values[1] : meter.vuRight, "R");
+            }
+            else dial(vuBounds, post ? *std::max_element(values.begin(), values.begin() + count) : meter.vu, count > 2 ? "MAX" : "VU");
+        }
+        else dial(vuBounds, meter.vu, "VU");
+    }
     if (dimmed) g.beginTransparencyLayer(metrics.opacity("mutedOpacity", 0.45f));
     const int markerHeight = metrics.pixels("meterHoldHeight", 2, 0, 6);
     const auto hold = owner.ink("colors.console.meterHold", meterOverview ? palette.ink2 : owner.ink("colors.console.ledHold", warn));
@@ -1826,14 +1961,6 @@ void ConsoleStripComponent::paint(juce::Graphics& g)
             const auto bottom = juce::roundToInt((1.0 - levelPosition(level)) * rail.getHeight());
             g.setColour(fade);
             g.fillRect(0, top, rail.getWidth(), bottom - top);
-        }
-        else if (owner.detailedRacks)
-        {
-            const auto ledWell = owner.ink(dark ? "colors.console.ledWell" : "colors.listening.strip.well", ink.withAlpha(0.1f));
-            g.setColour(owner.ink("colors.console.meterSegment", ledWell.withAlpha(.58f)));
-            const int pitch = metrics.pixels("meterSegmentPitch", 4, 2, 20);
-            for (int y = rail.getHeight() - pitch; y >= 0; y -= pitch)
-                g.fillRect(0, y, rail.getWidth(), 1);
         }
         if (marker > 0)
         {
@@ -1876,15 +2003,6 @@ void ConsoleStripComponent::paint(juce::Graphics& g)
             if (!surround)
                 g.drawText(label, rail.getCentreX() - 7, meterOverview ? rail.getY() - 17 : rail.getBottom(),
                            14, meterOverview ? 12 : 15, juce::Justification::centred);
-        }
-        if (meterOverview && !surround && rms)
-        {
-            const auto x = static_cast<float>(meterBounds.getRight()) + 2.0f;
-            const auto y = static_cast<float>(meterY(meterBounds, owner.controller.getVuReferenceDb()));
-            juce::Path wedge;
-            wedge.addTriangle(x, y, x + 4.0f, y - 4.0f, x + 4.0f, y + 4.0f);
-            g.setColour(palette.aux);
-            g.fillPath(wedge);
         }
         if (!meterOverview && surround)
         {
@@ -1950,7 +2068,7 @@ bool ConsoleStripComponent::isInterestedInDragSource(const SourceDetails& drag)
 int ConsoleStripComponent::insertPosition(juce::Point<int> localPosition) const
 {
     const bool overview = !owner.rowLabels.isEmpty();
-    const auto point = overview ? localPosition : rackContent.getLocalPoint(this, localPosition);
+    const auto point = (overview ? insertContent : rackContent).getLocalPoint(this, localPosition);
     const auto destination = std::find_if(inserts.begin(), inserts.end(), [&](const auto& row)
     {
         if (!row->isVisible() || point.y >= row->getBottom()) return false;
@@ -1971,6 +2089,12 @@ void ConsoleStripComponent::setDropPosition(int position)
 void ConsoleStripComponent::itemDragEnter(const SourceDetails& drag) { itemDragMove(drag); }
 void ConsoleStripComponent::itemDragMove(const SourceDetails& drag)
 {
+    auto& view = owner.rowLabels.isEmpty() ? rack : insertRack;
+    if (view.isVisible() && view.getBounds().contains(drag.localPosition))
+    {
+        const auto point = view.getLocalPoint(this, drag.localPosition);
+        view.autoScroll(point.x, point.y, 6, 5);
+    }
     const auto drop = resolveDrop(drag);
     setDropPosition(drop ? drop->beforeRow : -1);
 }
@@ -2022,7 +2146,7 @@ void ConsoleStripComponent::channelMenu()
     menu.addItem(4, "Move right");
     for (int n = 0; n < 3; ++n)
         formats.addItem(10 + n,
-                        std::array<const char*, 3>{"Mono", "Stereo", "Follow mix layout"}[static_cast<size_t>(n)], true,
+                        ConsoleLayout::busFormatName(ConsoleLayout::busFormats[static_cast<size_t>(n)], owner.layout), true,
                         static_cast<int>(c->busFormat) == n);
     menu.addSubMenu("Bus width", formats);
     const std::array<const char*, 5> names{"Copper", "Amber", "Emerald", "Blue", "Violet"};
@@ -2093,6 +2217,25 @@ void ConsoleStripComponent::routeMenu(const juce::String& sendId, bool newSend)
     juce::PopupMenu menu;
     using Safe = juce::Component::SafePointer<ConsoleStripComponent>;
     const Safe safe(this);
+    if (sendId.isNotEmpty() && !owner.rowLabels.isEmpty() && sends.size() > ConsoleLayout::StripRows::maxRackRows)
+    {
+        juce::PopupMenu list;
+        int number = 0;
+        for (const auto& send : c->sends)
+        {
+            const auto* targetBus = owner.controller.getConsoleState().findChannel(send.targetChannelId);
+            const auto label = juce::String(++number) + "  " + (targetBus ? targetBus->name : send.targetChannelId);
+            list.addItem(label, true, send.id == sendId, [safe, key = send.id]
+            {
+                if (safe)
+                    for (const auto& row : safe->sends)
+                        if (row->id == key) return safe->rack.setViewPosition(0, row->getY());
+            });
+        }
+        menu.addSubMenu("Show send", list);
+        menu.addSeparator();
+        menu.addSectionHeader("Destination");
+    }
     std::map<ConsoleChannelId, juce::Result> validTargets;
     const auto checkDestination = [&] (const ConsoleChannelId& dest) -> juce::Result
     {
@@ -2162,14 +2305,34 @@ void ConsoleStripComponent::routeMenu(const juce::String& sendId, bool newSend)
         };
         sub.addItem(std::move(item));
     };
+    if (newSend)
+    {
+        juce::PopupMenu create;
+        for (const auto format : ConsoleLayout::busFormats)
+        {
+            const auto width = consoleChannelWidth(*c, owner.layout);
+            const bool fits = format == ConsoleBusFormat::outputLayout || width == 1
+                           || (width == 2 && format == ConsoleBusFormat::stereo);
+            create.addItem(ConsoleLayout::busFormatName(format, owner.layout), fits, false, [safe, format]
+            {
+                if (!safe) return;
+                auto& mixer = safe->owner;
+                const auto created = mixer.controller.createVirtualChannel(ConsoleBusRole::aux, format, {}, safe->id);
+                if (created.isEmpty()) mixer.changed(juce::Result::fail(mixer.controller.getLastStatusMessage()));
+                else if (mixer.onChanged) mixer.onChanged();
+            });
+        }
+        menu.addSubMenu("New Aux", create);
+    }
     if (!isSend)
         addChoice(menu, "none", "None (sends only)");
     for (const auto& dest : owner.controller.getConsoleState().channels)
     {
         if (dest.kind != ConsoleChannelKind::virtualBus && (isSend || dest.kind != ConsoleChannelKind::master))
             continue;
+        if (dest.id == id) continue;
         const auto from = consoleChannelWidth(*c, owner.layout), to = consoleChannelWidth(dest, owner.layout);
-        if (to > 1 && from <= 2 && from <= to && dest.id != id)
+        if (to > 1 && from <= 2 && from <= to)
         {
             juce::PopupMenu routes;
             addChoice(routes, dest.id, "Automatic");
@@ -2242,12 +2405,16 @@ void ConsoleStripComponent::routeMenu(const juce::String& sendId, bool newSend)
         for (const auto& send : c->sends)
             if (send.id == sendId)
             {
-                menu.addItem("Pre-fader", true, send.tap == ConsoleSendTap::preFader, [safe, sendId]
-                {
-                    if (safe)
-                        for (auto& row : safe->sends)
-                            if (row->id == sendId) return row->toggleTap();
-                });
+                menu.addSectionHeader("Send position");
+                for (const auto tap : {ConsoleSendTap::preFader, ConsoleSendTap::postFader})
+                    menu.addItem(tap == ConsoleSendTap::preFader ? "Pre-Fader" : "Post-Fader",
+                                 true, send.tap == tap, [safe, sendId, tap]
+                    {
+                        if (safe)
+                            for (auto& row : safe->sends)
+                                if (row->id == sendId) return row->setTap(tap);
+                    });
+                menu.addSeparator();
                 menu.addItem("Send enabled", true, send.enabled,
                              [safe, sendId]
                              {
@@ -2262,6 +2429,8 @@ void ConsoleStripComponent::routeMenu(const juce::String& sendId, bool newSend)
                                          }
                              });
             }
+        if (c->sends.size() < maximumConsoleSends)
+            menu.addItem("Add send", [safe] { if (safe) safe->routeMenu({}, true); });
         menu.addItem("Remove send",
                      [safe, sendId]
                      {
@@ -2273,5 +2442,6 @@ void ConsoleStripComponent::routeMenu(const juce::String& sendId, bool newSend)
     if (sendId.isNotEmpty())
         for (const auto& send : sends)
             if (send->id == sendId) anchor = send.get();
+    if (newSend && !rack.getViewArea().intersects(addSend.getBounds())) anchor = &rackActions;
     SkinMenu::show (std::move (menu), popupAt(anchor->isVisible() ? *anchor : rackActions));
 }

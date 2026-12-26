@@ -22,7 +22,7 @@ class ConsoleStripComponent final : public juce::Component, public juce::DragAnd
     static void drawOverviewScale (juce::Graphics&, juce::Rectangle<int> column, const juce::Font&,
                                    juce::Colour, bool hideTop);
     static void drawMeterScale (juce::Graphics&, juce::Rectangle<int> meter, juce::Rectangle<int> scale,
-                                const juce::Font&, juce::Colour, bool narrow, bool detailed);
+                                const juce::Font&, juce::Colour, bool narrow);
     void resized () override;
     void paint (juce::Graphics&) override;
     void paintOverChildren (juce::Graphics&) override;
@@ -135,8 +135,9 @@ class ConsoleStripComponent final : public juce::Component, public juce::DragAnd
     void layoutSlots (juce::Rectangle<int>, bool showInserts, bool showSends);
     bool isNarrow () const;
     void layoutOverview ();
-    void layoutInserts(juce::Rectangle<int> well, int slotHeight, int depth);
-    void layoutSends(juce::Rectangle<int> before, juce::Rectangle<int> after);
+    void layoutVuControl (juce::Rectangle<int>);
+    void layoutInserts(juce::Rectangle<int> area, int pitch);
+    void layoutSends(juce::Rectangle<int> area, int pitch);
     void channelMenu ();
     void routeMenu (const juce::String& sendId, bool addSend);
     using Section = ConsoleMixerComponent::Section;
@@ -154,21 +155,19 @@ class ConsoleStripComponent final : public juce::Component, public juce::DragAnd
     std::unique_ptr<Thumbnail> miniEq;
     std::unique_ptr<PeakReadout> peak;
     Action reference{*this, "strip.route", "reference"}, phase{*this, "strip.route", "polarity", juce::String::fromUTF8("Ø")},
-           route{*this, "strip.route", "output"}, insertSummary{*this, "strip.insertSlot", "overflow"},
+           route{*this, "strip.route", "output"},
            addEffect{*this, "strip.insertSlot", "addInsert"}, addSend{*this, "strip.sendSlot", "addSend"},
            dim{*this, "strip.action", "dim", "Dim"}, mono{*this, "strip.action", "mono", "Mono"};
     Action rackActions{*this, "strip.route", "rackMenu", juce::String::fromUTF8("⋯")};
     Switch mute{*this, "M"}, solo{*this, "S"};
     Field gain{*this, "gain"}, pre{*this, "trim"};
-    SkinScrollViewport rack{"Inserts and sends"};
-    juce::Component rackContent;
-    juce::Viewport postRack{"Post-fader sends"};
-    juce::Component postContent;
+    SkinScrollViewport insertRack{"Insert slots"}, rack{"Inserts and sends"};
+    juce::Component insertContent, rackContent;
     std::vector<std::unique_ptr<InsertRow>> inserts;
     std::vector<std::unique_ptr<SendRow>> sends;
     int dropPosition = -1;
     ConsoleMeterReading meter;
     OutputEqualizer displayedEq;
     double displayedRate = 0;
-    juce::Rectangle<int> meterBounds, scaleBounds, namePlate, insertWell;
+    juce::Rectangle<int> meterBounds, scaleBounds, vuBounds, namePlate, insertWell;
 };

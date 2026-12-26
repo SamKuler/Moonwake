@@ -1787,15 +1787,16 @@ Playback mode 的 Adjust 和视频 Sync 按钮沿用 `strip.route`，折叠时�
 
 Input 页在对象解码时按 Channels、Bed、Objects 的顺序显示三个带数量的 `strip.action` 按钮。普通声道播放只显示声道表。切换视图只改变电平表的显示内容。Channels 显示混音前的源声道，Bed 显示固定扬声器信号，Objects 显示带源坐标和峰值的动态对象列表。应用根据当前帧提供的独立信号启用 Bed 和 Objects。每路电平表复用 `strip.surface`、`strip.name`、`strip.meter` 和 `strip.gain`，峰值单位为 dBFS。表头和读数均跳过键盘焦点。
 
-通道条依次处理前级增益与极性、插入效果、均衡器和推子。默认皮肤将推子前发送放在 EQ 下方，推子后发送放在静音与独奏按钮下方。峰值（dBFS）与推子增益（dB）并排显示在推子下方。Inserts 行可显示名称或紧凑图标，左侧按钮切换显示方式。点击 **+** 可直接添加插件，点击剩余数量可查看完整列表。
+通道条依次处理前级增益与极性、插入效果、均衡器和推子。总览中的 Inserts 和 Sends 独立排列，列表末尾各有一个添加槽。两者各自最多显示三行，超出时在对应区域内纵向滚动。Inserts 可显示插件名称或紧凑图标，图标模式按行计算可见高度。每个通道最多支持八条发送，达到上限后隐藏发送添加槽。每条发送的 Pre／Post 按钮只切换这条发送的取样点。通道间按各机架的最大可见高度对齐，峰值（dBFS）与增益（dB）并排显示在推子下方。
 
-通过 `View → Show all controls` 可以在当前会话中展开更多控件。详细模式在每条通道内显示可滚动的插件和发送列表，并增加电平表刻线。两种模式共用通道状态，宽度不足时可用轨名旁的菜单。双击 Studio 的插入槽可打开浮动编辑器，Effects 页由 `effects.channelSelect` 选择通道，`effects.chain` 停靠插件编辑器。扬声器延时、房间 EQ 与声学校准由 Settings 的 `output.calibration` 编辑。
+通过 `View` 选择通道条显示的行、插入槽表示方式和通道宽度。右侧 `Channel` 编辑单个通道，`Rack` 可展开多个插件。Sends 行直接提供目标、Pre/Post 和电平控制。双击 Studio 的插入槽可打开浮动编辑器，Effects 页由 `effects.channelSelect` 选择通道，`effects.chain` 停靠插件编辑器。扬声器延时、房间 EQ 与声学校准由 Settings 的 `output.calibration` 编辑。
 
 | 所属组件 | 样式槽 | 渲染目标 |
 |---|---|---|
 | `console.mixer` | `strip.surface`、`master.surface` | `surface` |
 | | `strip.name`、`strip.gain`、`strip.peak` | `label` |
 | | `strip.fader`、`strip.meter` | `linearSlider`、`progressBar` |
+| | `strip.vu`（可选） | `progressBar` |
 | | `strip.mute`、`strip.solo` | `toggleButton` |
 | | `strip.action`、`strip.route`、`strip.insertSlot`、`strip.sendSlot` | `textButton` |
 | | `master.vu`、`master.levels`、`master.surround` | `outputStage` |
@@ -1806,13 +1807,17 @@ Input 页在对象解码时按 Channels、Bed、Objects 的顺序显示三个带
 | | `inspector.knob`、`inspector.field` | `rotarySlider`、`textEditor` |
 | | `inspector.button`、`inspector.label` | `textButton`、`label` |
 
-在组件索引的 `slots` 中为上述子控件选择样式。生成的 `component-index.schema.json` 通过 `x-slotTargetsByComponent` 提供逐组件的槽位名称和目标类型，供编辑器补全样式引用。推子和电平表的 `value.normalized` 共用 −60 至 +6 dB 的刻度，−12 dB 位于行程中点。推帽的交互区域高 34 px，轨道上下各留 17 px。皮肤可在交互区域内居中绘制更薄的推帽。电平表的边界与推帽中心的行程一致。`progressBar.consoleLed` 按 −6 和 0 dBFS 区分正常、警示和过载，应用绘制分段线、保持峰值和削波提示。输入和 EQ 旋钮的精确数值通过可编辑字段输入，曲线和控制点由应用根据五段均衡参数生成。Foundation 提供 `colors.console.glass`、`grid`、`ink`、`ledWell`、`ledNominal`、`ledUpper`、`ledWarn`、`ledClip`、`ledHold` 及 `eqLowShelf`、`eqPeak1`、`eqPeak2`、`eqPeak3`、`eqHighShelf`；浅色面板通过 `eqLightLowShelf`、`eqLightPeak1`、`eqLightPeak2`、`eqLightPeak3`、`eqLightHighShelf` 调整各频段的对比度，旋钮指针和刻度使用 `dialPointer` 和 `dialTick`。这些颜色名称共用 `colors.console.` 前缀。既有皮肤可继续绑定 `output.mixer`、`output.stage` 与 `output.calibration`。
+在组件索引的 `slots` 中为上述子控件选择样式。生成的 `component-index.schema.json` 通过 `x-slotTargetsByComponent` 提供逐组件的槽位名称和目标类型，供编辑器补全样式引用。推子和竖向电平条的 `value.normalized` 共用 −60 至 +6 dB 的刻度，−12 dB 位于行程中点。推帽的交互区域高 34 px，轨道上下各留 17 px。皮肤可在交互区域内居中绘制更薄的推帽。电平表的边界与推帽中心的行程一致。`progressBar.consoleLed` 按 −6 和 0 dBFS 区分正常、警示和过载，应用绘制分段线、保持峰值和削波提示。输入和 EQ 旋钮的精确数值通过可编辑字段输入，曲线和控制点由应用根据五段均衡参数生成。Foundation 提供 `colors.console.glass`、`grid`、`ink`、`ledWell`、`ledNominal`、`ledUpper`、`ledWarn`、`ledClip`、`ledHold` 及 `eqLowShelf`、`eqPeak1`、`eqPeak2`、`eqPeak3`、`eqHighShelf`；浅色面板通过 `eqLightLowShelf`、`eqLightPeak1`、`eqLightPeak2`、`eqLightPeak3`、`eqLightHighShelf` 调整各频段的对比度，旋钮指针和刻度使用 `dialPointer` 和 `dialTick`。这些颜色名称共用 `colors.console.` 前缀。既有皮肤可继续绑定 `output.mixer`、`output.stage` 与 `output.calibration`。
+
+在 Mixer 的 **VU** 模式下，点击 Master 表盘旁的按钮，统一设置通道条、总线和 Master 各自的取样位置。Pre-FX 位于前级之后、插入效果之前，Pre-Fader 位于 EQ 之后、推子之前，默认 Post-Fader 包含推子增益与静音。竖向电平条始终使用推子后的样本峰值。每个多声道总线显示各路 VU 读数的最大值。立体声 Master 并排显示 L、R 两个表盘，环绕声 Master 用 MAX 显示各输出中最大的 VU 读数，分声道电平条仍然独立。通过 Master 的 0 VU 菜单统一校准全部表盘。三档设置仅影响指针偏转。
+
+可选槽 `strip.vu` 从 0.14.0 起提供，每个表盘调用一次。`strip.part` 为 `vu`，`value.display` 为 `VU`、`L`、`R` 或 `MAX`。`value.normalized` 为相对 +3 VU 满偏的线性幅度，静音为 0，0 VU 约为 0.708，+3 VU 及以上为 1。省略该槽时通道条使用当前皮肤的字体、刻度、指针和过载配色绘制表盘。完整示例使用 `progressBar.exampleVu`。
 
 绑定 `master.levels` 后，Mixer 在通道区宽度至少 370 px、高度至少 460 px 时显示对齐的通道行，Master 推子旁按输出声道绘制竖向电平条。每条复用 `strip.meter` 与推子刻度。单声道和双声道的条宽为 10 px，中心距 14 px，下方标注声道名。多声道布局按实际声道数分配宽度，最多显示 16 路。Peak 和 Loudness 模式显示样本峰值。TP/RMS 模式用正弦校准 RMS 驱动条身，短横线标记真峰值。
 
-`master.levels` 使用 `outputStage` 渲染器。内置样式 `outputStage.consoleLevels` 在单声道和双声道电平条上方显示 VU 参考电平指示和过载提示。条身上下各留 17 px。Loudness 模式在 Master 的 Sends 行横向显示 M、S、I 响度，详细模式在电平条左侧纵向显示。皮肤可根据 `bounds.height` 区分紧凑读数区和纵向叠加层。省略该槽时，单声道和双声道 Master 使用 `master.vu` 横向表盘。
+`master.levels` 使用 `outputStage` 渲染器。内置样式 `outputStage.consoleLevels` 在单声道和双声道电平条上方显示 VU 参考电平指示和过载提示。条身上下各留 17 px。Loudness 模式在 Master 的 Sends 行横向显示 M、S、I 响度，紧凑布局在电平条左侧纵向显示。皮肤可根据 `bounds.height` 区分紧凑读数区和纵向叠加层。省略该槽时，单声道和双声道 Master 使用 `master.vu` 横向表盘。
 
-多声道 Master（0.14.0 起）可绑定 `master.surround`。在 Master 菜单选择 **Speaker map** 或 **Grouped speaker levels** 可进入详细模式。表头左侧按顺序提供 `master.map` 和 `master.groups` 两个互斥按钮，`state.selected` 表示当前视图。两者使用 `strip.action` 作为样式回退。切换输出布局和工作区时保留当前窗口的选择。
+多声道 Master（0.14.0 起）可绑定 `master.surround`。在 Master 菜单选择 **Speaker map** 或 **Grouped speaker levels** 可在 Master 内查看扬声器分布或分组电平，选择 **Channel levels** 恢复。表头提供 `master.map` 和 `master.groups` 两个互斥按钮，`state.selected` 表示当前视图。两者使用 `strip.action` 作为样式回退。切换输出布局和工作区时保留当前窗口的选择。
 
 Studio B 的四个标签按 **Source / Input / Spatial / Mixer** 排列。标签按可用宽度分配空间。`text.primary` 为应用提供的名称，`state.selected` 标记当前视图。Source 选择音轨、解码方式和播放速度，Input 展示混音前的源电平，Spatial 展开声场和参数，Mixer 提供轨道与 Master。混音专用工具行可设置 `"visibleWhen": "not view.consoleSpatial"`，使 Spatial 使用信号链下方的单行场景工具。`console.inspector` 随 Mixer 一起显示。
 

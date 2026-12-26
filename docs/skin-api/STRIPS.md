@@ -6,33 +6,34 @@ Skin API 1 · Moonwake 0.14.0 起
 
 ## 布局与部位
 
-Mixer 绑定 `master.levels`，宽度达到 370、高度达到 460 个逻辑像素且关闭详细机架时，`strip.mode` 为 `overview`。详细机架使用 `detailed`，其余通道条使用 `compact`。切换布局会保留通道、插入效果和发送的身份。
+Mixer 绑定 `master.levels`，宽度达到 370、高度达到 460 个逻辑像素时，`strip.mode` 为 `overview`。尺寸不足或使用旧版布局时为 `compact`。插件和 EQ 在右侧 Channel 或 Rack 编辑。切换布局会保留通道、插入效果和发送的身份。
 
 | 槽名 | 渲染目标 | `strip.part` 与内容 |
 |---|---|---|
 | `strip.surface`、`master.surface` | `surface` | `surface`，覆盖单个通道或固定 Master 的底板 |
 | `strip.namePlate` | `surface` | `namePlate`，总览顶部名称和通道角色共用的底板 |
-| `strip.role` | `label` | 总览的 `role` 为角色文字，`roleIcon` 为角色图标。紧凑与详细机架中的 `busBadge` 为 AUX 或 GRP 标记 |
+| `strip.role` | `label` | 总览的 `role` 为角色文字，`roleIcon` 为角色图标。紧凑布局中的 `busBadge` 为 AUX 或 GRP 标记 |
 | `strip.insertWell` | `surface` | `insertWell`，总览插入效果区的整块底板 |
-| `strip.divider` | `surface` | 紧凑与详细机架的 `headerDivider` 标题分隔线、`faderDivider` 推子区分隔线、`selectionMark` 顶部选中标记和 `dropEdge` 拖放边缘提示 |
-| `strip.caption` | `label` | 详细机架中读数上方的 `peakCaption` 和 `gainCaption`，文字由 `text.primary` 提供 |
+| `strip.divider` | `surface` | 紧凑布局的 `headerDivider` 标题分隔线、`faderDivider` 推子区分隔线、`selectionMark` 顶部选中标记和 `dropEdge` 拖放边缘提示 |
+| `strip.caption` | `label` | 兼容原有皮肤的标题槽，当前布局使用共享行标题 |
 | `strip.name` | `label` | `name`，通道名，虚拟总线支持改名 |
 | `strip.gain` | `label` | `trim` 前级，`gain` 推子读数，`sendLevel` 发送读数 |
 | `strip.peak` | `label` | `peak`，峰值读数，点击清除峰值与削波提示 |
 | `strip.fader`、`strip.meter` | `linearSlider`、`progressBar` | `fader` 通道推子，`meter` 单条电平轨 |
+| `strip.vu` | `progressBar` | `vu`，`value.display` 标识 VU、L、R 或 MAX。`value.normalized` 是相对 +3 VU 的线性偏转，0 VU 约为 0.708 |
 | `strip.mute`、`strip.solo` | `toggleButton` | `mute` 静音，`solo` 独奏 |
-| `strip.action` | `textButton` | `dim`、`mono`，以及紧凑和详细机架的 `addInsert` |
-| `strip.route` | `textButton` | `reference` VU 参考值，`polarity` 极性，`rackMenu` 通道菜单，`output` 输出去向 |
-| `strip.insertSlot` | `textButton` | `insert` 打开插件，`insertPower` 旁路，`insertMenu` 菜单，`overflow` 展开剩余项，以及总览的 `addInsert` |
-| `strip.sendSlot` | `textButton` | `addSend` 添加发送，`send` 选择目标，`sendTap` 切换推子前后 |
-| `strip.sendGain` | `linearSlider` | `sendGain`，紧凑和详细机架中的水平发送推子。省略此槽时使用 `linearSlider.default` |
+| `strip.action` | `textButton` | `dim`、`mono`，以及紧凑布局的 `addInsert` |
+| `strip.route` | `textButton` | `reference` VU 取样位置与参考电平，`polarity` 极性，`rackMenu` 通道菜单，`output` 输出去向 |
+| `strip.insertSlot` | `textButton` | `insert` 打开插件，`insertPower` 旁路，`insertMenu` 菜单，总览的 `addInsert` 添加插件。`overflow` 保留用于兼容早期皮肤 |
+| `strip.sendSlot` | `textButton` | `addSend` 添加发送，`send` 选择目标，`sendTap` 切换取样点。选中态为 Pre，常态为 Post。两个状态都保留文字 |
+| `strip.sendGain` | `linearSlider` | `sendGain`，紧凑布局中的水平发送推子。省略此槽时使用 `linearSlider.default` |
 | `view.icon` | `textButton` | Source 和 Spatial 工具栏图标按钮。可在按钮主体中使用 `icon.name`、`icon.path`，也可绑定 `icon.<语义名>` 子槽 |
 
 工具栏按动作选择呈现方式。若 `view.icon` 的主体读取 `icon.name` 或 `icon.path`，它负责绘制整组动作的图标。只绑定部分图标子槽时，应用对其余动作保留文字和对应宽度。例如仅绑定 `icon.reload` 时，重置使用图标，播放模式和视频窗口按钮使用文字。
 
 `strip.namePlate`、`strip.role`、`strip.insertWell`、`strip.divider` 和 `strip.caption` 均为可选绘制槽。省略某槽时，应用保留该部位原有的绘制方式。绑定后由对应 renderer 完整绘制，`bounds` 从部位左上角的 (0, 0) 起算，绘制裁剪到部位内部。这些部位共用通道的 `state.selected`，`state.hover` 仅覆盖当前部位。
 
-总览中的角色文字和图标分别绘制。`role` 的 `text.primary` 包含通道角色或 Master 输出格式。当角色文字旁有足够空间时，Master、Aux 和 Group 还会收到一次 12 × 12 的 `roleIcon` 绘制请求，按 `strip.kind` 选择图形。紧凑与详细机架的总线宽度达到 116 时，`busBadge` 收到 24 像素宽的区域和对应缩写。两条分隔线各高 1 像素，`selectionMark` 占 24 × 2 像素，可用 `state.selected` 控制可见性。
+总览中的角色文字和图标分别绘制。总线标明 Mono、Stereo 或当前跟随混音布局的通道数。`role` 的 `text.primary` 包含通道角色或 Master 输出格式。当角色文字旁有足够空间时，Master、Aux 和 Group 还会收到一次 12 × 12 的 `roleIcon` 绘制请求，按 `strip.kind` 选择图形。紧凑布局的总线宽度达到 116 时，`busBadge` 收到 24 像素宽的区域和对应缩写。两条分隔线各高 1 像素，`selectionMark` 占 24 × 2 像素，可用 `state.selected` 控制可见性。
 
 `strip.*` 和 `master.surface` 中的 `channel.index` 是控制台通道索引，`channel.sourceLabel` 为通道名，`channel.deviceLabel` 为目的地，`channel.connected` 表示存在输出去向。工具栏、面板和旧输出混音器槽以自身的文字、状态及数值为准，直接引用路由字段时编译器报告 `RENDER005`。
 
@@ -84,14 +85,14 @@ Dim、Mono 和极性反转按键的选中状态可以和悬停、按下、焦点
 | `stripGap`、`masterGap` | 总览 3、10，其他 1、8 | 0–12、0–20 | 列间距、Master 左侧间距 |
 | `masterWidth` | 自适应 | 总览 126–240，其他 168–240 | Master 宽度，最多占混音台的 40% |
 | `gutterWidth` | 56 | 54–88 | 总览左侧行标题栏 |
-| `headerHeight`、`routeHeight` | 36–42、22–28 | 36–46、22–32 | 总览标题、前级与发送行高 |
-| `valueHeight`、`switchHeight` | 22–26、26–34 | 22–30、26–36 | 总览读数行、开关行高 |
-| `eqHeight` | 30–44 | 30–52 | 总览 EQ 行高 |
+| `headerHeight`、`routeHeight` | 36–42、22–28 | 36–46、22–32 | 总览标题、前级行高 |
+| `valueHeight`、`switchHeight` | 22–26、24–34 | 22–30、24–36 | 总览读数行、开关行高 |
+| `eqHeight` | 24–44 | 24–52 | 总览 EQ 行高 |
 | `insertHeight`、`tileHeight` | 20–22、21 | 20–26、21–26 | 单行插入效果、图块行距。窄栏的双行插入效果保留 38 |
-| `sendHeight` | 40 | 40–60 | 紧凑和详细机架的发送行高 |
+| `sendHeight` | 38 / 40、40 | 38–60、40–60 | 总览发送槽的尺寸基准、紧凑布局的单槽高度。总览的单行槽高取基准的一半，双行槽高取基准减 4 |
 | `faderWidth` | 30 / 34 | 26–42 | 总览推子宽度，窄栏与多声道 Master 上限 34 |
 | `faderTickWidth` | 1 | 0–3 | 总览推子刻线粗细 |
-| `meterHoldHeight`、`meterSegmentPitch` | 2、4 | 0–6、2–20 | 峰值保持标记高度、详细机架电平分段间距 |
+| `meterHoldHeight`、`meterSegmentPitch` | 2、4 | 0–6、2–20 | 峰值保持标记高度、旧版机架分段间距 |
 | `mutedOpacity` | 0.45 | 0–1 | 静音或被其他通道独奏抑制时，推子和电平条的整体不透明度 |
 
 `colors.console.faderUnity`、`faderMajor`、`faderMinor` 分别控制零点、主刻线和次刻线。相同前缀下的 `meterScale`、`meterCrest`、`meterHold`、`meterClip`、`meterSegment` 分别控制刻度、峰值延长段的覆盖色、保持标记、削波标记和分段线。

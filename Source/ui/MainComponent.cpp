@@ -32,6 +32,15 @@
 
 namespace
 {
+constexpr int vuViewId = 5;
+
+void updateConsoleMeters (ConsoleMixerComponent& mixer, int selection)
+{
+    using Mode = OutputStageComponent::MeterMode;
+    const auto mode = selection == 2 ? Mode::rms : selection == 3 ? Mode::loudness : Mode::peak;
+    mixer.setMasterMeterMode (mode, selection == vuViewId);
+}
+
 #if JUCE_MAC
 juce::File backupPathBase()
 {
@@ -852,7 +861,8 @@ MainComponent::MainComponent (std::unique_ptr<IAudioDeviceBackend> device, std::
     effectScopeBox.setTitle ("Channels for the next effect");
     meterModeBox.addItem ("Peak", 1);
     meterModeBox.addItem ("TP/RMS", 2);
-    meterModeBox.setTooltip ("Sample peak, true peak and RMS, momentary / short-term / integrated loudness, or speaker mix.");
+    meterModeBox.addItem ("VU", vuViewId);
+    meterModeBox.setTooltip ("Peak, TP/RMS, VU with peak bars, loudness or speaker mix. Set 0 VU on the Master strip.");
     meterModeBox.addItem ("Loudness", 3);
     meterModeBox.addItem ("Mixer", 4);
     meterModeBox.setSelectedId (4, juce::dontSendNotification);
@@ -3938,7 +3948,10 @@ void MainComponent::updateOutputView()
     const auto calibrationPlaced = outputCalibration.getParentComponent() != nullptr
         && outputCalibration.getParentComponent() != this;
     meterModeBox.setItemEnabled (4, mixerPlaced);
-    if ((! mixerPlaced && meterModeBox.getSelectedId() == 4)
+    const bool consolePlaced = consoleMixer.getParentComponent() != nullptr && consoleMixer.getParentComponent() != this;
+    meterModeBox.setItemEnabled (vuViewId, consolePlaced);
+    if (((! mixerPlaced && meterModeBox.getSelectedId() == 4)
+         || (! consolePlaced && meterModeBox.getSelectedId() == vuViewId))
         && meterModeBox.getParentComponent() != nullptr && meterModeBox.getParentComponent() != this)
         meterModeBox.setSelectedId (2, juce::dontSendNotification);
     const auto mixing = meterModeBox.getSelectedId() == 4 && mixerPlaced;
@@ -3966,8 +3979,8 @@ void MainComponent::updateOutputView()
     {
         const auto mode = static_cast<OutputStageComponent::MeterMode> (meterModeBox.getSelectedId() - 1);
         outputStage.setMeterMode (mode);
-        consoleMixer.setMasterMeterMode (mode);
     }
+    updateConsoleMeters (consoleMixer, meterModeBox.getSelectedId());
     updateOutputResetButton();
 }
 
@@ -4489,7 +4502,7 @@ void MainComponent::updateTransportState()
                                state.availableOutputChannels, state.outputPeakLevels, format);
             masterVu.setMeterReadings (meterReadings);
             masterVu.setVuReferenceDb (controller.getVuReferenceDb());
-            consoleMixer.setMasterMeterMode (static_cast<OutputStageComponent::MeterMode> (juce::jlimit (1,3,meterModeBox.getSelectedId())-1));
+            updateConsoleMeters (consoleMixer, meterModeBox.getSelectedId());
         }
         refreshConsole();
         if (consoleMixer.isVisible() && speakerRoom.isVisible()) speakerRoom.refreshMeters();
