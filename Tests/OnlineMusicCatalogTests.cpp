@@ -465,6 +465,82 @@ moonwake.register({name:'HTTP settings', version:'1',
 };
 static SourceHttpSettingsTests sourceHttpSettingsTests;
 
+class PlaybackFallbackTests final : public juce::UnitTest
+{
+public:
+    PlaybackFallbackTests() : UnitTest ("Playback source fallback", "sources") {}
+    void runTest() override
+    {
+        beginTest ("A web page from the preferred source retries the same recording through an enabled LX source");
+        const auto root = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile (juce::Uuid().toString());
+        expect (root.createDirectory().wasOk());
+        juce::ScopeGuard cleanup { [&] { root.deleteRecursively(); } };
+        WavServer backup, excluded;
+        LoopbackHttp page (LoopbackHttp::reply ("200 OK", "<!DOCTYPE html><html>Not found</html>",
+                                                "Content-Type: application/octet-stream\r\n"));
+        MusicSourceStore store (root.getChildFile ("sources.xml"));
+        MusicSourceRuntime runtime (juce::File { MOONWAKE_RUNNER_PATH });
+        MusicSourceConfiguration config;
+        config.cacheCurrentTrack = false;
+        config.preloadTracks = 0;
+        const auto install = [&] (const juce::String& id, const juce::String& body, bool enabled = true)
+        {
+            const auto script = root.getChildFile (id + ".js");
+            expect (script.replaceWithText (body));
+            const std::atomic_bool cancel {};
+            auto entry = std::async (std::launch::async, [&] { return runtime.inspect (script, cancel); }).get();
+            expect (entry.status.wasOk(), entry.status.getErrorMessage());
+            entry.value.id = id;
+            entry.value.enabled = enabled;
+            config.importedSources.push_back (std::move (entry.value));
+        };
+        const auto lx = juce::String (R"JS(/**
+ * @name Alternative
+ */
+lx.on(lx.EVENT_NAMES.request, async ({info}) => {
+    if (info.musicInfo.songmid !== 'song' || info.type !== '320k') throw Error('Wrong track or quality')
+    return 'AUDIO'
+})
+lx.send(lx.EVENT_NAMES.inited, {sources:{fixture:{type:'music',name:'Audio',actions:['musicUrl'],qualitys:['320k']}}})
+)JS");
+        const auto other = lx.replace ("AUDIO", excluded.resource().url.toString (true));
+        install ("disabled", other, false);
+        install ("different", other.replace ("fixture:", "different:"));
+        install ("backup", lx.replace ("AUDIO", backup.resource().url.toString (true)));
+        install ("preferred", juce::String (R"JS(
+moonwake.register({name:'Preferred', providers:[{id:'fixture',name:'Music',actions:['resolve','details'],qualities:['lossless']}]},
+    async ({action,params}) => {
+        if (action === 'details') return {items:params.ids.map(id => ({id,title:id,artists:['Artist'],album:'',durationSeconds:16,publicMusicInfo:{songmid:id}}))}
+        if (params.id !== 'song' || params.quality !== 'lossless') throw Error('Unexpected selection')
+        return {url:'PAGE'}
+    })
+)JS").replace ("PAGE", page.address()));
+        config.preferences["fixture"] = { "preferred", "preferred", "lossless" };
+        if (const auto saved = store.save (config); saved.failed()) { expect (false, saved.getErrorMessage()); return; }
+        auto backend = std::make_unique<LibraryAudioBackend>();
+        auto* output = backend.get();
+        OfflineSourcePlayer player (std::move (backend), {}, root.getChildFile ("covers"), root.getChildFile ("audio"), store, runtime);
+        TrackMetadataResult song;
+        song.ok = true;
+        song.track.title = "Recording";
+        song.track.source.kind = TrackSource::Kind::catalog;
+        song.track.source.provider = "fixture";
+        song.track.source.itemId = "song";
+        player.importPreparedTracks ({ song }, "all");
+        expect (player.playLibraryTracks ({ song.track.id }));
+        expect (await ([&] { return ! player.getViewState().loading; }));
+        expect (page.waitForRequest().isNotEmpty());
+        expect (player.isPlaying() && player.getViewState().remotePlaybackError.isEmpty(), player.getLastStatusMessage());
+        expect (backup.requests > 0 && excluded.requests == 0);
+        juce::AudioBuffer<float> pcm (2, 256);
+        output->render (pcm);
+        expect (pcm.getMagnitude (0, 256) > 0.001f);
+        expect (player.getPlaylist().size() == 1 && player.getPlaylist().getSelectedTrack()->libraryId == song.track.id);
+        const auto& choice = player.musicSources().view().configuration.preferences.at ("fixture");
+        expect (choice.playback == "preferred" && choice.quality == "lossless");
+    }
+} playbackFallbackTests;
+
 class CatalogueRequestTests final : public juce::UnitTest
 {
 public:

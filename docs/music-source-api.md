@@ -304,6 +304,10 @@ try {
 
 播放地址接受 HTTP(S)。公网 HTTP 连接需要为该扩展开启 Allow HTTP；本地网络连接遵循系统规则。可选请求头由字符串组成，可选 `version` 标识内容版本，`sizeBytes` 为非负整数字节数。宿主根据请求的提供方和曲目标识确定缓存身份。播放地址与请求头仅供本次运行使用。对会过期的分段地址，服务器宜提供强 ETag 与稳定的同源 Content-Location，或由扩展提供随内容变化的非空 `version`。重新解析后，宿主校验强 ETag、实际长度、内容版本以及表示身份，再打开新的解码器。`publicMusicInfo` 用于两份扩展间传递公开歌曲详情，目录作者须选择可公开共享的字段。
 
+首次打开音频或预加载时，宿主检查响应的媒体类型与文件开头。若收到网页、JSON 等非音频内容，宿主丢弃该响应，按扩展列表顺序尝试相同提供方下其他已启用且支持 `resolve` 的播放源。每个候选扩展独立解析同一曲目，使用自己的请求头、HTTP 权限和缓存。已选音质可用时优先沿用，否则使用该扩展的默认档。LX 扩展需要目录提供 `details`。
+
+缓存和系统播放复用成功的解析结果。开始读取某个版本的音频后，后续分段请求与地址续期沿用该播放源和版本校验规则。
+
 ## 兼容脚本协议
 
 `lx.env` 为 `desktop`，`lx.version` 为字符串 `2.0.0`。文件开头的块注释（`/** … */`、`/*! … */` 或 `/* … */`）承载 `@name` 和可选 `@author`、`@version`、`@description`、`@homepage`。`lx.currentScriptInfo` 提供这些字段及 `rawScript`。通过 `lx.on(lx.EVENT_NAMES.request, handler)` 安装异步处理函数，以 `lx.send(lx.EVENT_NAMES.inited, { sources })` 声明能力。`lx.EVENT_NAMES.updateAlert` 接受一次 `{ log, updateUrl? }`，日志与更新链接各限 1024 个字符。来源详情保留当前脚本版本最新的一条提示，相同提示合并。用户可点击 HTTP(S) 更新链接或清单主页。

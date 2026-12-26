@@ -1,5 +1,7 @@
 #include "RemoteAudioInputStream.h"
+#include "platform/StrictUtf8.h"
 #include <juce_cryptography/juce_cryptography.h>
+#include <algorithm>
 #include <charconv>
 
 namespace
@@ -42,6 +44,23 @@ bool strong (const juce::String& tag)
 {
     return tag.length() >= 2 && tag.startsWithChar ('"') && tag.endsWithChar ('"')
         && ! tag.substring (1, tag.length() - 1).containsChar ('"');
+}
+
+// Only probe the beginning of a representation. Later ranges may contain tags or embedded artwork.
+constexpr size_t probeBytes = 512;
+bool isTextResponse (std::string_view bytes)
+{
+    if (std::any_of (bytes.begin(), bytes.end(), [] (unsigned char c)
+        { return c < 0x20 && c != '\t' && c != '\r' && c != '\n' && c != '\f'; }))
+        return false;
+    // The end of a bounded prefix may split the final UTF-8 character.
+    if (bytes.size() == probeBytes && static_cast<unsigned char> (bytes.back()) >= 0x80)
+    {
+        size_t end = bytes.size() - 1;
+        while (end > 0 && (bytes[end] & 0xc0) == 0x80) --end;
+        bytes = bytes.substr (0, end);
+    }
+    return ! bytes.empty() && moonwake::isStrictUtf8 (bytes);
 }
 }
 RemoteAudioDownload::RemoteAudioDownload (std::shared_ptr<Storage> disk, ResolvedMusicResource r, bool background)
@@ -145,6 +164,13 @@ bool RemoteAudioDownload::fetch (juce::int64 page, bool fullRequest)
     std::unique_ptr<juce::FileOutputStream> output;
     juce::int64 reserved = 0, received = 0, expected = -1, total = -1;
     bool retryFull = false, whole = false, cached = false, capacityExceeded = false, representationChanged = false;
+    auto failure = RemoteStreamStatus::Failure::other;
+    const auto rejectDocument = [&]() -> juce::String
+    {
+        failure = RemoteStreamStatus::Failure::nonAudio;
+        return "The playback source returned non-audio content.";
+    };
+    std::string prefix;
     juce::ScopeGuard cleanup { [&]
     {
         output.reset();
@@ -158,11 +184,19 @@ bool RemoteAudioDownload::fetch (juce::int64 page, bool fullRequest)
     {
         const std::lock_guard lock (mutex);
         const auto& h = response.headers;
-        if (resource.mimeType.isEmpty())
-            resource.mimeType = h["Content-Type"].upToFirstOccurrenceOf (";", false, false).trim();
         const auto tag = h["ETag"];
         if (response.status != 206 && response.status != 200)
+        {
+            if (response.status == 401 || response.status == 403)
+                failure = RemoteStreamStatus::Failure::authorizationExpired;
             return "The audio source returned HTTP " + juce::String (response.status) + ".";
+        }
+        const auto type = h["Content-Type"].upToFirstOccurrenceOf (";", false, false).trim().toLowerCase();
+        if (type == "text/html" || type == "application/json" || type.endsWith ("+json")
+            || type == "text/xml" || type == "application/xml" || type.endsWith ("+xml")
+            || type.startsWith ("image/"))
+            return rejectDocument();
+        if (resource.mimeType.isEmpty()) resource.mimeType = type;
         const auto representation = response.representationUrl.toString (true);
         if (representation.isEmpty() || (endpoint.isNotEmpty() && endpoint != representation))
         { representationChanged = true; return "The remote audio representation changed."; }
@@ -215,6 +249,13 @@ bool RemoteAudioDownload::fetch (juce::int64 page, bool fullRequest)
         const auto existing = storage->lookup (key, whole ? juce::int64 (-1) : page);
         if (strong (tag) && expected >= 0 && existing != juce::File {} && existing.getSize() == expected)
         {
+            if (whole || start == 0)
+            {
+                juce::FileInputStream file (existing);
+                char bytes[probeBytes];
+                const int size = file.read (bytes, sizeof (bytes));
+                if (size > 0 && isTextResponse ({ bytes, static_cast<size_t> (size) })) return rejectDocument();
+            }
             cached = true;
             return "Using verified cached audio.";
         }
@@ -230,6 +271,11 @@ bool RemoteAudioDownload::fetch (juce::int64 page, bool fullRequest)
         const std::lock_guard lock (mutex);
         const auto n = static_cast<juce::int64> (count);
         if (expected >= 0 && n > expected - received) return "Invalid audio response length.";
+        if ((whole || start == 0) && prefix.size() < probeBytes)
+        {
+            prefix.append (static_cast<const char*> (data), std::min (count, probeBytes - prefix.size()));
+            if ((prefix.size() == probeBytes || received + n == expected) && isTextResponse (prefix)) return rejectDocument();
+        }
         if (expected < 0)
         {
             if (! reserve (n)) return "Remote audio cache capacity exceeded.";
@@ -273,6 +319,8 @@ bool RemoteAudioDownload::fetch (juce::int64 page, bool fullRequest)
     {
         if (! output || received == 0 || (expected >= 0 && received != expected))
             response.error = "The remote audio response was truncated.";
+        else if (expected < 0 && prefix.size() < probeBytes && isTextResponse (prefix))
+            response.error = rejectDocument();
         else
         {
             output->flush();
@@ -301,7 +349,7 @@ bool RemoteAudioDownload::fetch (juce::int64 page, bool fullRequest)
         optionalError = response.error;
         retryable = true;
     }
-    else status->fail (response.error, response.status);
+    else status->fail (response.error, failure);
     return false;
 }
 int RemoteAudioDownload::readAt (juce::int64 offset, void* destination, int count,

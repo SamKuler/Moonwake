@@ -106,6 +106,7 @@ public:
     static bool supportsCatalogue (const ImportedMusicSource&, const juce::String& provider);
     static bool supports (const ImportedMusicSource&, const juce::String& provider, const juce::String& action);
     static const ImportedMusicSource* selected (const MusicSourceConfiguration&, const juce::String& provider, bool playback);
+    static std::vector<const ImportedMusicSource*> playbackSources (const MusicSourceConfiguration&, const juce::String& provider);
     static bool canPlay (const MusicSourceConfiguration&, const juce::String& provider);
     static const ImportedMusicSource* contentSource (const MusicSourceConfiguration&, const juce::String& provider,
                                                      const juce::String& action);
@@ -117,7 +118,7 @@ public:
     juce::Result playlistTracks (const ImportedMusicSource&, const juce::String& provider, const juce::StringArray&,
                                  int offset, const std::atomic_bool&, CatalogPage&) const;
     juce::Result resolve (const MusicSourceConfiguration&, const TrackSource&, juce::var info,
-                          const std::atomic_bool&, ResolvedMusicResource&) const;
+                          const std::atomic_bool&, ResolvedMusicResource&, const ImportedMusicSource* source = nullptr) const;
     juce::Result content (const MusicSourceConfiguration&, const TrackSource&, const juce::String& action,
                           juce::var info, const std::atomic_bool&, juce::var& value) const;
 private:

@@ -17,15 +17,17 @@ struct ResolvedMusicResource
 class RemoteStreamStatus
 {
 public:
+    enum class Failure { other, authorizationExpired, nonAudio };
     explicit RemoteStreamStatus (std::shared_ptr<RemoteStreamStatus> transport = {}) : upstream (std::move (transport)) {}
     [[nodiscard]] juce::String getError() const;
-    void fail (juce::String, int httpStatus = 0);
-    bool authorizationExpired() const;
+    void fail (juce::String, Failure = Failure::other);
+    [[nodiscard]] Failure failure() const;
+    bool authorizationExpired() const { return failure() == Failure::authorizationExpired; }
 private:
     const std::shared_ptr<RemoteStreamStatus> upstream;
     mutable std::mutex mutex;
     juce::String error;
-    int statusCode = 0;
+    Failure reason = Failure::other;
 };
 
 class RemoteAudioCache

@@ -11,6 +11,7 @@ class RemotePlaybackService
 public:
     // Resolver captures own their dependencies until a cancelled background call returns.
     using Resolver = std::function<juce::Result(const TrackSource&, const std::atomic_bool&, ResolvedMusicResource&)>;
+    using PlaybackSources = std::function<std::vector<Resolver>(const juce::String& provider)>;
     struct Update
     {
         bool finished = false;
@@ -26,6 +27,7 @@ public:
     static void afterPendingCleanup (std::function<void()>);
     // WebDAV always uses the configured connection. Imported sources resolve through this callback.
     void setResolver (Resolver);
+    void setPlaybackSources (PlaybackSources);
     PreparedAudioFactory reference (const TrackSource&, PreparedAudioFormat known = {},
                                     std::function<std::optional<PreparedAudioFormat>()>* observed = nullptr);
     // The returned lease keeps the prepared PCM alive until the engine adopts it.

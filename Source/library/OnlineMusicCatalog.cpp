@@ -536,6 +536,21 @@ const ImportedMusicSource* OnlineMusicCatalog::selected (const MusicSourceConfig
     return match;
 }
 
+std::vector<const ImportedMusicSource*> OnlineMusicCatalog::playbackSources (const MusicSourceConfiguration& config,
+                                                                            const juce::String& provider)
+{
+    const auto* preferred = selected (config, provider, true);
+    if (! preferred) return {};
+    std::vector<const ImportedMusicSource*> result { preferred };
+    const auto* catalogue = selected (config, provider, false);
+    const bool hasDetails = catalogue && supports (*catalogue, provider, "details");
+    for (const auto& source : config.importedSources)
+        if (&source != preferred && supports (source, provider, "resolve")
+            && (source.protocol != MusicSourceProtocol::lxDesktop || hasDetails))
+            result.push_back (&source);
+    return result;
+}
+
 bool OnlineMusicCatalog::canPlay (const MusicSourceConfiguration& config, const juce::String& provider)
 {
     const auto* playback = selected (config, provider, true);
@@ -698,10 +713,10 @@ juce::Result OnlineMusicCatalog::prepareInfo (const MusicSourceConfiguration& co
 }
 
 juce::Result OnlineMusicCatalog::resolve (const MusicSourceConfiguration& config, const TrackSource& track, juce::var info,
-    const std::atomic_bool& cancelled, ResolvedMusicResource& resource) const
+    const std::atomic_bool& cancelled, ResolvedMusicResource& resource, const ImportedMusicSource* source) const
 {
     if (! validItemId (track.itemId)) return juce::Result::fail ("Invalid catalogue track identity.");
-    const auto* source = selected (config, track.provider, true);
+    if (! source) source = selected (config, track.provider, true);
     if (! source) return juce::Result::fail ("Choose an enabled playback source for " + track.provider + ".");
     // Moonwake resolvers also accept a stable ID alone. LX requires the catalogue object.
     const auto metadata = prepareInfo (config, *source, track, info, cancelled);

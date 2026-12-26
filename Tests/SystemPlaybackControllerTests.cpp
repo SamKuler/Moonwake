@@ -177,8 +177,10 @@ public:
         beginTest ("Unknown duration keeps its pending seek and source refresh stays on the native path");
         {
             WavServer server (1000);
+            // The native test backend accepts headerless PCM without a container probe.
             server.wav.reset();
-            server.wav.writeText ("original format handled only by the fake native player", false, false, nullptr);
+            server.genericMime = true;
+            for (int frame = 0; frame < 1000; ++frame) server.wav.writeShort (WavServer::sample (frame));
             std::atomic_bool release { false };
             juce::ScopeGuard releaseWorker { [&] { release = true; } };
             const auto resolver = [&] (const TrackSource&, const std::atomic_bool& cancelled, ResolvedMusicResource& resource)

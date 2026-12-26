@@ -207,7 +207,8 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
     preloadCount.setTooltip ("Preload upcoming recordings in playback order, including shuffle and Play Next.");
     provider.setTooltip ("Pair extensions that use the same track IDs.");
     catalogue.setTooltip ("Find music and read playlists, album credits and track details.");
-    playback.setTooltip ("Get an audio link for the selected track. LX playback also needs catalogue details.");
+    playback.setTooltip ("If this source returns non-audio content, Moonwake tries other enabled playback sources for this provider.\n"
+                         "LX playback requires catalogue details.");
     lyrics.setComponentID ("musicSources.lyricsSource");
     lyrics.setTooltip ("Use an extension for this provider, or match recordings in LRCLIB.");
     items.setTitle ("WebDAV directory");

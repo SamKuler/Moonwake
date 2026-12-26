@@ -711,7 +711,7 @@ struct PlayerMusicSources::Impl
         if (state.error.isEmpty() && reconcileQualities (state.configuration))
             state.error = store.save (state.configuration).getErrorMessage();
         player.remotePlayback.cacheForMaintenance().setBudget (state.configuration.audioCacheBudget);
-        player.remotePlayback.setResolver (resolver());
+        player.remotePlayback.setPlaybackSources (playbackSources());
         if (store.offlineAudioDirectory().isDirectory()) readOfflineIndex();
     }
     ~Impl()
@@ -728,12 +728,19 @@ struct PlayerMusicSources::Impl
         }
 
     }
-    RemotePlaybackService::Resolver resolver() const
+    RemotePlaybackService::PlaybackSources playbackSources() const
     {
-        return [config = state.configuration, service = catalog, info = publicInfo]
-            (const TrackSource& track, const std::atomic_bool& cancelled, ResolvedMusicResource& out)
+        return [config = std::make_shared<const MusicSourceConfiguration> (state.configuration), service = catalog, info = publicInfo]
+            (const juce::String& provider)
         {
-            return service.resolve (config, track, info->get (config, track), cancelled, out);
+            std::vector<RemotePlaybackService::Resolver> resolvers;
+            for (const auto* source : OnlineMusicCatalog::playbackSources (*config, provider))
+                resolvers.emplace_back ([config, service, info, source]
+                    (const TrackSource& track, const std::atomic_bool& cancelled, ResolvedMusicResource& out)
+                    {
+                        return service.resolve (*config, track, info->get (*config, track), cancelled, out, source);
+                    });
+            return resolvers;
         };
     }
     using DownloadState = OfflineRecording::State;
@@ -1192,15 +1199,19 @@ struct PlayerMusicSources::Impl
             const auto signature = [] (const MusicSourceConfiguration& config, const juce::String& provider)
             {
                 juce::StringArray ids;
-                for (const auto playback : { false, true })
-                    if (const auto* source = OnlineMusicCatalog::selected (config, provider, playback))
-                        ids.add (source->id + "|" + source->digest + "|http=" + (source->allowInsecureHttp ? "1" : "0"));
-                    else ids.add ({});
+                const auto append = [&] (const ImportedMusicSource* source)
+                {
+                    ids.add (source ? source->id + "|" + source->digest + "|http=" + (source->allowInsecureHttp ? "1" : "0")
+                                    : juce::String {});
+                };
+                append (OnlineMusicCatalog::selected (config, provider, false));
+                for (const auto* source : OnlineMusicCatalog::playbackSources (config, provider)) append (source);
                 if (const auto it = config.preferences.find (provider); it != config.preferences.end()) ids.add (it->second.quality);
                 return ids;
             };
-            player.setRemotePlaybackResolver (resolver(), [&] (const TrackSource& source)
-                { return source.kind == TrackSource::Kind::catalog && signature (previous, source.provider) != signature (state.configuration, source.provider); });
+            player.remotePlayback.setPlaybackSources (playbackSources());
+            player.refreshRemoteSources ([&] (const TrackSource& source)
+                { return source.kind == TrackSource::Kind::catalog && signature (previous, source.provider) != signature (state.configuration, source.provider); }, true);
         }
         return report (Status::ok());
     }

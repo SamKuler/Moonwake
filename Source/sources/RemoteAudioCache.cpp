@@ -6,18 +6,18 @@ juce::String RemoteStreamStatus::getError() const
     const std::lock_guard lock (mutex);
     return error.isNotEmpty() || ! upstream ? error : upstream->getError();
 }
-bool RemoteStreamStatus::authorizationExpired() const
+RemoteStreamStatus::Failure RemoteStreamStatus::failure() const
 {
     const std::lock_guard lock (mutex);
-    return error.isNotEmpty() || ! upstream ? statusCode == 401 || statusCode == 403 : upstream->authorizationExpired();
+    return error.isNotEmpty() || ! upstream ? reason : upstream->failure();
 }
-void RemoteStreamStatus::fail (juce::String reason, int httpStatus)
+void RemoteStreamStatus::fail (juce::String message, Failure failureReason)
 {
     const std::lock_guard lock (mutex);
     if (error.isEmpty() && (! upstream || upstream->getError().isEmpty()))
     {
-        error = std::move (reason);
-        statusCode = httpStatus;
+        error = std::move (message);
+        reason = failureReason;
     }
 }
 
