@@ -11,11 +11,21 @@ namespace
 class MovieVideoTests final : public juce::UnitTest
 {
 public:
-    MovieVideoTests() : UnitTest ("Matroska movie video", "app") {}
+    MovieVideoTests() : UnitTest ("Movie video timing", "app") {}
 
     void runTest() override
     {
         const auto root = juce::File (MOONWAKE_SOURCE_DIR).getChildFile ("Tests/fixtures/ContainerTiming");
+        beginTest ("Movie edits remove B-frame composition delay at the start and after seeks");
+        MovieVideo reordered (root.getChildFile ("reordered.mp4").getFullPathName().toStdString());
+        expect (reordered.hasVideo());
+        expectWithinAbsoluteError (reordered.videoStart(), 0.0, 1.0e-6);
+        for (int frame : { 0, 3, 4, 33, 47, 14, 1, 0 })
+        {
+            expect (reordered.frameAt ((frame + 0.1) / 24.0) != nullptr);
+            expectWithinAbsoluteError (reordered.framePTS(), frame / 24.0, 1.0e-6);
+        }
+
         beginTest ("Audio-only Matroska has no picture");
         const auto audioFile = root.getChildFile ("fixed-10000000.mka");
         const MovieVideo audio (audioFile.getFullPathName().toStdString());

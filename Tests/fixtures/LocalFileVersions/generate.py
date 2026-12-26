@@ -1,31 +1,33 @@
-"""Rebuild the local presentation fixtures with FFmpeg (generated with 9.0.2).
-
-ordinary.m4a contains a synthetic mono 729 Hz sine. scene.m4a retains that AAC
-track and adds the authored five-channel programme from ObjectAudioProgramme.h.
-The playback tests read these small assets directly.
-"""
+"""Mux a new scene.m4a using the original mono AAC and authored JOC frames."""
 import base64
 from pathlib import Path
 import re
-import subprocess
-import tempfile
+import runpy
+import struct
 
 
-def ffmpeg(*args):
-    subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", *args], check=True)
+def aac_track(source):
+    # ordinary.m4a contains a single chunk of 48 kHz AAC-LC, with one priming frame.
+    start = source.index(b"stsd") - 4
+    description = source[start:start + struct.unpack_from(">I", source, start)[0]]
+    table = source.index(b"stsz")
+    count = struct.unpack_from(">I", source, table + 12)[0]
+    sizes = struct.unpack_from(f">{count}I", source, table + 16)
+    chunk = struct.unpack_from(">I", source, source.index(b"stco") + 12)[0]
+    samples = []
+    for size in sizes:
+        samples.append(source[chunk:chunk + size])
+        chunk += size
+    return samples, description
 
 
 if __name__ == "__main__":
     output = Path(__file__).resolve().parent
+    mp4_tracks = runpy.run_path(str(output.parent / "ContainerTiming/generate.py"))["mp4_tracks"]
     header = (output.parent / "ObjectAudioProgramme.h").read_text()
     literal = header.split("frameBase64 =", 1)[1].split(";", 1)[0]
     frame = base64.b64decode("".join(re.findall(r'"([^"]+)"', literal)))
-    ordinary = output / "ordinary.m4a"
-    flags = ["-map_metadata", "-1", "-fflags", "+bitexact", "-movflags", "+faststart"]
-    ffmpeg("-f", "lavfi", "-i", "sine=frequency=729:sample_rate=48000:duration=0.192",
-           "-c:a", "aac", "-b:a", "48k", "-flags:a", "+bitexact", *flags, ordinary)
-    with tempfile.TemporaryDirectory() as scratch:
-        programme = Path(scratch) / "programme.ec3"
-        programme.write_bytes(frame * 6)
-        ffmpeg("-i", ordinary, "-f", "eac3", "-i", programme, "-map", "0:a:0", "-map", "1:a:0",
-               "-c", "copy", "-f", "mp4", *flags, output / "scene.m4a")
+    samples, description = aac_track((output / "ordinary.m4a").read_bytes())
+    movie = mp4_tracks([(samples, 1024, 9216, 48000), ([frame] * 6, 0, 9216, 48000)],
+                       faststart=True, aac_description=description)
+    (output / "scene.m4a").write_bytes(movie)

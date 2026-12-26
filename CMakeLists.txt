@@ -1325,7 +1325,7 @@ if (MOONWAKE_OBJECT_AUDIO)
             Tests/ObjectAudioContainerTests.cpp Tests/ObjectSceneTests.cpp Tests/ObjectPlaybackClockTests.cpp
             Tests/NativeHeadphoneTests.cpp Tests/MovieVideoTests.mm)
         add_test(NAME MoonwakeObjectAudio COMMAND MoonwakeTests --object-audio)
-        add_test(NAME MoonwakeMovieVideo COMMAND MoonwakeTests --background-filter "Matroska movie video")
+        add_test(NAME MoonwakeMovieVideo COMMAND MoonwakeTests --background-filter "Movie video timing")
     endif()
     target_compile_definitions(MoonwakeTests PRIVATE MOONWAKE_OBJECT_AUDIO=1)
     target_link_libraries(MoonwakeTests PRIVATE OOA::ooa MoonwakeContainers)

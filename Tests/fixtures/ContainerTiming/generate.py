@@ -50,7 +50,7 @@ def ec3_specific_box(samples):
         substreams.extend((fscod << 6 | bsid << 1, acmod_and_lfe, 0))
     return box("dec3", struct.pack(">H", peak_kbps << 3 | (len(first_group) - 1)) + substreams)
 
-def mp4_tracks(tracks, faststart=False, *, itun_smpb=None):
+def mp4_tracks(tracks, faststart=False, *, itun_smpb=None, aac_description=None):
     """Interleave one-sample chunks from tracks with independent edits and time bases."""
     ftyp = box("ftyp", b"isom" + words(0) + b"isomiso6")
     extent = max(track[2] for track in tracks)
@@ -67,8 +67,9 @@ def mp4_tracks(tracks, faststart=False, *, itun_smpb=None):
                 + matrix + bytes(24) + words(len(tracks) + 1))
     hdlr = full("hdlr", words(0) + b"soun" + bytes(12) + b"audio\0")
     entry = bytes(6) + b"\x00\x01" + bytes(8) + struct.pack(">HHII", 2, 16, 0, 48000 << 16)
-    descriptions = [full("stsd", words(1) + box("ec-3", entry + ec3_specific_box(samples)))
-                    for samples, _, _, _ in tracks]
+    descriptions = [aac_description if i == 0 and aac_description else
+                    full("stsd", words(1) + box("ec-3", entry + ec3_specific_box(samples)))
+                    for i, (samples, _, _, _) in enumerate(tracks)]
     metadata = b""
     if itun_smpb is not None:
         custom = box("----", full("mean", b"com.apple.iTunes") + full("name", b"iTunSMPB")
@@ -79,7 +80,7 @@ def mp4_tracks(tracks, faststart=False, *, itun_smpb=None):
     def movie(first_chunk):
         track_boxes = []
         for index, (samples, skip, extent, clock) in enumerate(tracks):
-            step = 1536 * clock // 48000
+            step = (1024 if index == 0 and aac_description else 1536) * clock // 48000
             tkhd = box("tkhd", words(7, 0, 0, index + 1, 0, extent) + bytes(12)
                        + b"\x01\x00\x00\x00" + matrix + bytes(8))
             edits = b"" if skip is None else box("edts", full("elst", words(1, extent, skip * clock // 48000, 65536)))
