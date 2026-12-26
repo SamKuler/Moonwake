@@ -338,6 +338,8 @@ private:
     juce::File currentCoverFile;
     juce::Image currentCoverPreview;
     void refreshSourceContent (const TrackItem*, bool sourcesChanged);
+    void updateDeckClock (const PlayerController::DisplayPlayback&);
+    void prepareQueueArtwork (const PlayerController::DisplayPlayback&);
     std::unique_ptr<SmartPlaylistEditor> smartPlaylistEditor;
     bool hasAppliedSkinLayout = false;
    #if JUCE_MAC
@@ -480,6 +482,7 @@ private:
     juce::Slider volumeSlider;
     juce::Slider seekSlider;
     bool seekGestureInProgress = false;
+    juce::String seekGestureTrackId;
     bool systemSeekGestureInProgress = false;
     juce::String systemSeekIdentity, pendingSystemSeekIdentity;
     double pendingSystemSeekPosition = 0.0, pendingSystemSeekStarted = 0.0;

@@ -55,7 +55,8 @@ public:
     void mouseUp (const juce::MouseEvent&) override;
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
     void setPlaybackActive (bool);
-    void setPlaybackPosition (juce::String trackId, double positionSeconds, double durationSeconds);
+    void setPlaybackPosition (juce::String trackId, double positionSeconds, double durationSeconds, uint64_t selection = 0);
+    void setOverlap (double phase, const juce::Image& otherCover, const juce::Image& otherAmbience, float otherBrightness);
     void paint (juce::Graphics&) override;
     void resized() override;
     void focusOfChildComponentChanged (FocusChangeType) override { repaint(); }
@@ -69,7 +70,7 @@ private:
     friend class ArtworkAmbienceTestAccess;
     friend class SkinArtworkStyleTests;
     juce::Image blendedAmbience (juce::Rectangle<float>) const;
-    void setPlaybackPositionAt (juce::String, double positionSeconds, double durationSeconds, double now);
+    void setPlaybackPositionAt (juce::String, double positionSeconds, double durationSeconds, double now, uint64_t selection = 0);
     void updatePlaybackMotion (double now);
     bool canAnimateArtwork() const;
     TapeMachineArtwork::Frame tapeFrame() const;
@@ -137,6 +138,7 @@ private:
         std::optional<SkinAnimationEasing> armEasing;
     } motion;
     juce::String playbackTrackId;
+    uint64_t selectionRevision = 0;
     double lastPlaybackPosition = 0.0, lastPlaybackUpdate = 0.0, lastMotionTick = 0.0;
     bool hasPlaybackPosition = false;
     float tonearmAngle = 0, targetTonearmAngle = 0, tonearmLift = 0;
@@ -144,6 +146,9 @@ private:
     double trackedProgress = 0.5, trackedPosition = 0.0;
     double tapeSupplyAngle = 0.0, tapeTakeupAngle = 0.0, tapeTravel = 0.0;
     float tapeEngagement = 0.0f;
+    double overlap = 0;
+    juce::Image alternateAmbience;
+    float alternateBrightness = 1.f, alternateWeight = 0;
     struct PlaybackMove
     {
         double started;

@@ -73,8 +73,10 @@ public:
     juce::Point<float> sleevePose;
 
     void setSource (juce::String, juce::Image);
+    void setAlternateCover (const juce::Image&, float opacity);
     bool setCredits (const juce::String& album, const juce::String& artist);
-    void drawSleeve (juce::Graphics&, Rect, ArtworkStyle, bool threeDimensional);
+    void drawSleeve (juce::Graphics&, Rect, ArtworkStyle, bool threeDimensional, float opacity = 1.f);
+    void drawCover (juce::Graphics&, Rect label, float rotation) const;
     Rect compose (juce::Graphics&, Rect, ArtworkStyle, ArtworkPresentation);
     void drawRecordSpindle (juce::Graphics&, Rect disc, bool playing);
     void drawTape (juce::Graphics&, Rect, TapeMachineArtwork&, const TapeMachineArtwork::Frame&,
@@ -92,6 +94,7 @@ private:
     } sleeveCache;
     Rect drawTapeDisplay (juce::Graphics&, Rect, const TapeMachineArtwork::Frame&, bool physical);
     void drawTapeThumbnail (juce::Graphics&, Rect, juce::AffineTransform);
+    const juce::Image& tapeThumbnail();
     void drawPhysicalPanel (juce::Graphics&, const TapeMachineArtwork::ControlPanel&, const TapeMachineArtwork::Frame&,
                             juce::Point<float> levels, juce::AffineTransform);
     void drawFlatTape (juce::Graphics&, Rect, const TapeMachineArtwork::Frame&);
@@ -101,6 +104,8 @@ private:
     juce::Colour colour();
     juce::String title, album, artist;
     juce::Image cover, label, reel, thumbnail, turntableBase;
+    std::unique_ptr<ArtworkScene> otherSleeve;
+    float alternateOpacity = 0;
     bool fastLabel = false;
     std::optional<juce::Colour> accent;
     Materials materials;

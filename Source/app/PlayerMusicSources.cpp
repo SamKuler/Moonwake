@@ -719,7 +719,7 @@ struct PlayerMusicSources::Impl
         *lifetime = true;
         if (lyricFlag) *lyricFlag = true;
         if (offlineStop) *offlineStop = true;
-        for (auto* slot : { &foreground, &artwork, &offlineWorker, &queueWorker })
+        for (auto* slot : { &foreground, &artwork, &artworkAhead, &offlineWorker, &queueWorker })
         {
             auto worker = std::move (*slot);
             if (! worker) continue;
@@ -1116,6 +1116,15 @@ struct PlayerMusicSources::Impl
             artwork->cancel();
             artworkBinding = {};
         }
+        if (artworkAheadBinding && ! artworkAheadBinding (next))
+        {
+            artworkAhead->cancel();
+            loadingCoverId.clear();
+            loadingCoverKey.clear();
+            artworkAheadBinding = {};
+            promotedCover = {};
+            player.preloadPlanKey.clear();
+        }
         if (lyricsBinding && ! lyricsBinding (next))
         {
             *lyricFlag = true;
@@ -1419,7 +1428,11 @@ struct PlayerMusicSources::Impl
     juce::StringArray collectionCursors, artistAlbumCursors;
     std::vector<NavigationEntry> navigationStack, forwardStack;
     std::shared_ptr<PublicInfoCache> publicInfo = std::make_shared<PublicInfoCache>();
-    std::shared_ptr<SourceWorker> foreground, artwork, offlineWorker, queueWorker;
+    std::shared_ptr<SourceWorker> foreground, artwork, artworkAhead, offlineWorker, queueWorker;
+    std::vector<QueuedArtwork> preparedCovers;
+    std::deque<TrackItem> coverQueue;
+    juce::String loadingCoverId, loadingCoverKey;
+    std::function<void (Status, juce::String)> promotedCover;
     struct Continuation
     {
         std::shared_ptr<const CatalogPage> page;
@@ -1471,7 +1484,7 @@ struct PlayerMusicSources::Impl
     std::map<juce::String, OfflineTask> stoppedDownloads;
     Flag offlineStop;
     Flag lyricFlag;
-    Binding foregroundBinding, lyricsBinding, artworkBinding;
+    Binding foregroundBinding, lyricsBinding, artworkBinding, artworkAheadBinding;
     std::optional<CatalogueOrigin> foregroundCatalogue;
     std::optional<PlaybackContext> playbackBeforeCollection;
     bool accountPending = false;
@@ -2862,11 +2875,93 @@ void PlayerMusicSources::loadExternalLyrics (LyricsService& lyrics, TrackItem tr
                        std::move (callback), refresh, LyricsService::Lookup::externalMedia, std::move (playerLyrics));
 }
 
+const std::vector<PlayerMusicSources::QueuedArtwork>& PlayerMusicSources::queuedArtwork() const
+{
+    return impl->preparedCovers;
+}
+
+void PlayerMusicSources::preloadArtwork (const std::vector<TrackItem>& upcoming, const juce::String& current)
+{
+    auto previous = std::move (impl->preparedCovers);
+    impl->preparedCovers.clear();
+    impl->coverQueue.clear();
+    bool keepLoading = impl->loadingCoverId == current;
+    for (const auto& track : upcoming)
+    {
+        if (track.source.kind != TrackSource::Kind::catalog || (track.artworkCacheKey.isNotEmpty()
+            && ! track.artworkCacheKey.startsWith ("source-")))
+        {
+            if (track.artworkCacheKey.isNotEmpty())
+                impl->preparedCovers.push_back ({ track.id, impl->player.resolveArtworkFile (track.artworkCacheKey) });
+            continue;
+        }
+        if (track.artworkUrl.isEmpty() && ! OnlineMusicCatalog::contentSource (impl->state.configuration, track.source.provider, "artwork"))
+            continue;
+        const auto key = contentKey (track, "artwork");
+        auto& slot = impl->preparedCovers.emplace_back (QueuedArtwork { track.id, {} });
+        if (track.id == impl->loadingCoverId && key == impl->loadingCoverKey)
+        {
+            keepLoading = true;
+            continue;
+        }
+        const auto existing = byId (previous, track.id);
+        if (existing != previous.end() && existing->file == impl->player.resolveArtworkFile ("source-" + key))
+            slot.file = existing->file;
+        else impl->coverQueue.push_back (track);
+    }
+    if (! keepLoading && impl->loadingCoverId.isNotEmpty())
+    {
+        impl->artworkAhead->cancel();
+        impl->loadingCoverId.clear();
+        impl->loadingCoverKey.clear();
+        impl->promotedCover = {};
+        impl->artworkAheadBinding = {};
+    }
+    prepareNextArtwork();
+}
+
+void PlayerMusicSources::prepareNextArtwork()
+{
+    if (impl->loadingCoverId.isNotEmpty() || impl->coverQueue.empty()) return;
+    auto track = std::move (impl->coverQueue.front());
+    impl->coverQueue.pop_front();
+    impl->loadingCoverId = track.id;
+    impl->loadingCoverKey = contentKey (track, "artwork");
+    requestArtwork (std::move (track), [this] (Status result, juce::String key)
+    {
+        if (result.wasOk() && key.isNotEmpty())
+            if (auto slot = byId (impl->preparedCovers, impl->loadingCoverId); slot != impl->preparedCovers.end())
+                slot->file = impl->player.resolveArtworkFile (key);
+        impl->loadingCoverId.clear();
+        impl->loadingCoverKey.clear();
+        impl->artworkAheadBinding = {};
+        if (auto cb = std::exchange (impl->promotedCover, {})) cb (result, key);
+        prepareNextArtwork();
+    }, true);
+}
+
 PlayerMusicSources::ArtworkReference PlayerMusicSources::loadArtwork (
     TrackItem track, std::function<void (juce::Result, juce::String)> callback)
 {
+    impl->promotedCover = {};
+    if (impl->loadingCoverId == track.id && impl->loadingCoverKey == contentKey (track, "artwork"))
+    {
+        if (impl->artwork) impl->artwork->cancel();
+        impl->artworkBinding = {};
+        impl->promotedCover = std::move (callback);
+        return { "source-" + impl->loadingCoverKey, track.artworkUrl };
+    }
+    std::erase_if (impl->coverQueue, [&] (const auto& item) { return item.id == track.id; });
+    return requestArtwork (std::move (track), std::move (callback), false);
+}
+
+PlayerMusicSources::ArtworkReference PlayerMusicSources::requestArtwork (
+    TrackItem track, std::function<void (juce::Result, juce::String)> callback, bool background)
+{
     const auto config = impl->state.configuration;
-    if (! impl->artwork) impl->artwork = std::make_shared<SourceWorker>();
+    auto& worker = background ? impl->artworkAhead : impl->artwork;
+    auto& binding = background ? impl->artworkAheadBinding : impl->artworkBinding;
+    if (! worker) worker = std::make_shared<SourceWorker>();
     const auto* saved = track.source.isRemote() ? impl->player.library.findTrackBySource (track.source)
         : impl->player.library.getTrack (track.libraryId.isNotEmpty() ? track.libraryId : track.id);
     const bool preview = saved == nullptr;
@@ -2879,11 +2974,11 @@ PlayerMusicSources::ArtworkReference PlayerMusicSources::loadArtwork (
     const auto identity = contentIdentity (config, track, "artwork");
     const auto key = (preview ? "source-preview-" : "source-") + identity;
     const bool automatic = track.artworkCacheKey.isEmpty() || track.artworkCacheKey.startsWith ("source-");
-    impl->artworkBinding = {};
+    binding = {};
     if (automatic)
-        impl->artworkBinding = [track, identity] (const MusicSourceConfiguration& next)
+        binding = [track, identity] (const MusicSourceConfiguration& next)
             { return contentIdentity (next, track, "artwork") == identity; };
-    impl->artwork->start ([this, service = impl->catalog, config, track, key, preview, automatic, info = impl->publicInfo,
+    worker->start ([this, service = impl->catalog, config, track, key, preview, automatic, info = impl->publicInfo,
                            store = impl->player.artworkStore, cb = std::move (callback)] (const Flag& flag)
     {
         auto status = Status::ok();

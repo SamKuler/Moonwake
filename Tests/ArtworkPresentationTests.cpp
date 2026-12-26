@@ -14,9 +14,10 @@
 class AlbumArtworkTestAccess
 {
 public:
-    static void position (AlbumArtworkComponent& view, juce::String id, double seconds, double duration, double now)
+    static void position (AlbumArtworkComponent& view, juce::String id, double seconds, double duration, double now,
+                          uint64_t selection = 0)
     {
-        view.setPlaybackPositionAt (std::move (id), seconds, duration, now);
+        view.setPlaybackPositionAt (std::move (id), seconds, duration, now, selection);
         view.stopTimer();
     }
     static void advance (AlbumArtworkComponent& view, double now) { view.updatePlaybackMotion (now); }
@@ -24,6 +25,12 @@ public:
     { return AlbumArtworkComponent::needlePosition (view.tonearmAngle); }
     static float lift (const AlbumArtworkComponent& view) { return view.tonearmLift; }
     static float angle (const AlbumArtworkComponent& view) { return view.tonearmAngle; }
+    static float arm (const AlbumArtworkComponent& view) { return view.displayedAngle(); }
+    static float height (const AlbumArtworkComponent& view) { return view.displayedLift(); }
+    static juce::Colour background (const AlbumArtworkComponent& view)
+    {
+        return view.blendedAmbience ({ 32.f, 32.f }).getPixelAt (16, 16);
+    }
     static bool moving (const AlbumArtworkComponent& view) { return view.playbackMove.has_value(); }
     static void stopClock (AlbumArtworkComponent& view) { view.stopTimer(); }
     static TapeMachineArtwork::Frame tape (const AlbumArtworkComponent& view) { return view.tapeFrame(); }
@@ -33,6 +40,19 @@ public:
         return view.displayedRotation();
     }
     static const ArtworkScene::Geometry& geometry (const AlbumArtworkComponent& view) { return view.scene.geometry; }
+    static void clickRuler (AlbumArtworkComponent& view, float ratio)
+    {
+        const auto at = view.scene.geometry.ruler.getRelativePoint (ratio, .5f);
+        view.press (at);
+        view.release (at);
+    }
+    static void dragRuler (AlbumArtworkComponent& view, float from, float to)
+    {
+        const auto ruler = view.scene.geometry.ruler;
+        view.press (ruler.getRelativePoint (from, .5f));
+        view.drag (ruler.getRelativePoint (to, .5f), false);
+        view.release (ruler.getRelativePoint (to, .5f));
+    }
     static bool ticking (const AlbumArtworkComponent& view) { return view.isTimerRunning(); }
 
 };
@@ -354,6 +374,117 @@ public:
             expect (next.positionSeconds < .25 && next.progress < .002);
             expect (std::abs (previous.supplyAngle - next.supplyAngle) < 1.0);
         }
+        for (const bool physical : { false, true })
+        {
+            beginTest (physical ? "Selecting another song rewinds both physical reels with the new clock"
+                                : "Selecting another song rewinds both flat reels with the new clock");
+            using Probe = AlbumArtworkTestAccess;
+            juce::Slider seek;
+            seek.setRange (0, 1);
+            AlbumArtworkComponent deck;
+            window.addAndMakeVisible (deck);
+            deck.setBounds (window.getLocalBounds());
+            deck.setArtworkStyle (ArtworkStyle::tapeMachine, { physical, false });
+            deck.setTransport ({ nullptr, nullptr, nullptr, &seek });
+            Probe::position (deck, "first", 156, 240, 1000, 1);
+            Probe::position (deck, "selected", 0, 120, 1100, 2);
+            const auto initial = Probe::tape (deck);
+            const auto start = deck.createComponentSnapshot (deck.getLocalBounds());
+            Probe::advance (deck, 1410);
+            const auto winding = Probe::tape (deck);
+            const auto middle = deck.createComponentSnapshot (deck.getLocalBounds());
+            expectWithinAbsoluteError (winding.positionSeconds, 0., .001);
+            expect (winding.supplyAngle < initial.supplyAngle - 1. && winding.takeupAngle < initial.takeupAngle - 1.,
+                    "Manual selection must reverse both reels, including during paused playback");
+            for (const auto& plane : Probe::geometry (deck).reels)
+            {
+                const auto centre = juce::Point<float>().transformedBy (plane);
+                const auto hub = juce::Rectangle<int> (64, 64).withCentre (centre.roundToInt());
+                expect (artworkPixelChanges (start.getClippedImage (hub), middle.getClippedImage (hub)) > 30,
+                        "The hub must rotate independently of the guides and changing tape pack");
+            }
+            Probe::advance (deck, 2000);
+            expect (! Probe::moving (deck));
+            expectWithinAbsoluteError (Probe::tape (deck).progress, 0., .001);
+
+            beginTest (physical ? "A click on the physical ruler runs the reels" : "A click on the flat ruler runs the reels");
+            const auto before = Probe::tape (deck);
+            seek.onValueChange = [&] { Probe::position (deck, "selected", seek.getValue() * 120, 120, 2100, 2); };
+            Probe::clickRuler (deck, .75f);
+            expectWithinAbsoluteError (seek.getValue(), .75, .001);
+            Probe::advance (deck, 2460);
+            const auto fast = Probe::tape (deck);
+            expect (fast.supplyAngle > before.supplyAngle + 1. && fast.takeupAngle > before.takeupAngle + 1.,
+                    "A single click must produce visible forward winding on both reels");
+            Probe::advance (deck, 3000);
+            expectWithinAbsoluteError (Probe::tape (deck).positionSeconds, 90., .01);
+            seek.onValueChange = [&] { Probe::position (deck, "selected", seek.getValue() * 120, 120, 3100, 2); };
+            Probe::dragRuler (deck, .75f, .25f);
+            expectWithinAbsoluteError (Probe::tape (deck).positionSeconds, 30., .01,
+                                       "Releasing a drag must retain its preview without winding the same distance twice");
+        }
+        beginTest ("Repeated selections keep the reels winding while remote durations arrive");
+        {
+            using Probe = AlbumArtworkTestAccess;
+            AlbumArtworkComponent deck;
+            window.addAndMakeVisible (deck);
+            deck.setArtworkStyle (ArtworkStyle::tapeMachine, { false, false });
+            deck.setPlaybackActive (true);
+            Probe::position (deck, "first", 105, 180, 1000, 1);
+            Probe::position (deck, "pending", 0, 0, 1100, 2);
+            Probe::position (deck, "latest", 0, 0, 1260, 3);
+            const auto before = Probe::tape (deck);
+            Probe::position (deck, "latest", 0, 200, 1360, 3);
+            for (int i = 1; i <= 36; ++i)
+            {
+                const auto elapsed = i / 30.;
+                Probe::position (deck, "latest", elapsed, 200, 1360 + elapsed * 1000, 3);
+                if (i == 9)
+                {
+                    const auto during = Probe::tape (deck);
+                    expect (during.supplyAngle < before.supplyAngle - 1. && during.takeupAngle < before.takeupAngle - 1.);
+                    expect (during.positionSeconds > 0 && during.positionSeconds < .4);
+                }
+            }
+            const auto settled = Probe::tape (deck);
+            Probe::advance (deck, 2600);
+            const auto running = Probe::tape (deck);
+            expect (running.supplyAngle > settled.supplyAngle && running.takeupAngle > settled.takeupAngle);
+            expectWithinAbsoluteError (running.positionSeconds, 1.24, .16);
+        }
+        beginTest ("The tape head and pickup follow the consumed mix without starting a second track change");
+        for (const auto style : { ArtworkStyle::tapeMachine, ArtworkStyle::vinyl })
+        {
+            AlbumArtworkComponent deck;
+            window.addAndMakeVisible (deck);
+            deck.setBounds (window.getLocalBounds());
+            deck.setArtworkStyle (style, { false, false });
+            deck.setPlaybackActive (true);
+            using Probe = AlbumArtworkTestAccess;
+            session->animations().setReduceMotionEnabled (true);
+            Probe::position (deck, "a", 97, 100, 1000);
+            session->animations().setReduceMotionEnabled (false);
+            deck.setOverlap (.25, {}, {}, 1);
+            const auto raised = Probe::height (deck);
+            if (style == ArtworkStyle::vinyl) expect (raised > 0 && raised < 1);
+            else expectWithinAbsoluteError (Probe::tape (deck).engagement, .5f, .01f);
+            deck.setOverlap (.5, {}, {}, 1);
+            Probe::position (deck, "b", 2.07, 180, 2000);
+            expect (! Probe::moving (deck));
+            expectWithinAbsoluteError (Probe::tape (deck).positionSeconds, 2.07, .001);
+            if (style == ArtworkStyle::vinyl)
+                expect (Probe::height (deck) > .99f && std::abs (Probe::arm (deck)) < .001f);
+            else expect (Probe::tape (deck).engagement < .01f);
+            deck.setOverlap (0, {}, {}, 1);
+            Probe::position (deck, "b", 4.1, 180, 4000);
+            expect (! Probe::moving (deck));
+            if (style == ArtworkStyle::vinyl) expect (Probe::height (deck) < .01f && std::abs (Probe::arm (deck)) > .01f);
+            else expect (Probe::tape (deck).engagement > .99f);
+            session->animations().setReduceMotionEnabled (true);
+            deck.setOverlap (.5, {}, {}, 1);
+            expect (Probe::height (deck) < .01f);
+            session->animations().setReduceMotionEnabled (false);
+        }
         window.setLookAndFeel (nullptr);
     }
 } tapeSeekContinuityTests;
@@ -453,6 +584,44 @@ public:
         expect (awaitArtworkPresentation ([&] { return shown.ambience.isValid(); }));
         expect (! stale && shown.cover == thumbnail && occurrence == "new");
         expectEquals (loads.load(), 2);
+
+        beginTest ("Preloading prepares the full cover and backdrop without publishing a selection");
+        source.preload ({file});
+        expect (reading.wait (3000));
+        resume.signal();
+        expect (awaitArtworkPresentation ([&] { return source.prepared (file).ambience.isValid(); }));
+        const auto ready = source.prepared (file);
+        expect (occurrence == "new" && shown.cover == thumbnail);
+        source.setFile ("next", "Song", file);
+        expect (occurrence == "next" && shown.cover == full && shown.ambience == ready.ambience);
+        expectEquals (loads.load(), 3);
+        source.preload ({file, obsolete});
+        expect (reading.wait (3000));
+        source.preload ({file});
+        resume.signal();
+        const auto replacement = root.getChildFile ("replacement.png");
+        source.preload ({file, replacement});
+        expect (reading.wait (3000));
+        expect (source.prepared (obsolete).cover.isNull());
+        source.setFile ("replacement", "New song", replacement);
+        resume.signal();
+        expect (awaitArtworkPresentation ([&] { return shown.ambience.isValid() && occurrence == "replacement"; }));
+        expectEquals (loads.load(), 5);
+        source.preload ({});
+        expect (source.prepared (file).cover.isNull());
+
+        beginTest ("The prepared backdrop blends continuously across the metadata handoff");
+        AlbumArtworkComponent backdrop (AlbumArtworkComponent::Display::ambience);
+        backdrop.setImage ("first", {}, full, full);
+        backdrop.setOverlap (.5, other, other, 1.f);
+        const auto half = AlbumArtworkTestAccess::background (backdrop);
+        expectWithinAbsoluteError (static_cast<int> (half.getRed()), 128, 2);
+        expectWithinAbsoluteError (static_cast<int> (half.getBlue()), 128, 2);
+        backdrop.setOverlap (.5, full, full, 1.f);
+        backdrop.setImage ("next", {}, other, other);
+        expectWithinAbsoluteError (static_cast<int> (AlbumArtworkTestAccess::background (backdrop).getBlue()), 128, 2);
+        backdrop.setOverlap (0, {}, {}, 1.f);
+        expect (AlbumArtworkTestAccess::background (backdrop) == juce::Colours::orange);
     }
 } currentArtworkTests;
 

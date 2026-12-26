@@ -1443,6 +1443,11 @@ private:
     void testPreloadQueue (const juce::File& directory)
     {
         beginTest ("The default policy fills the current recording and the next two actual queue entries");
+        WavServer cover (0);
+        cover.wav.reset();
+        juce::Image image (juce::Image::RGB, 32, 32, true);
+        image.clear (image.getBounds(), juce::Colours::orange);
+        expect (juce::PNGImageFormat().writeImageToStream (image, cover.wav));
         std::array<std::unique_ptr<WavServer>, 4> servers;
         for (auto& server : servers) server = std::make_unique<WavServer>();
         MusicSourceStore store (directory.getChildFile ("preload-queue.xml"));
@@ -1458,6 +1463,8 @@ private:
         for (int i = 0; i < 4; ++i)
         {
             auto track = importedTrack(); track.track.source.itemId = juce::String (i);
+            if (i == 1) track.track.artworkUrl = cover.resource().url.toString (true);
+            if (i == 2 || i == 3) track.artworkData = cover.wav.getMemoryBlock();
             ids.push_back (track.track.id); tracks.push_back (std::move (track));
         }
         player.importPreparedTracks (std::move (tracks), "all");
@@ -1465,11 +1472,27 @@ private:
         expect (pumpUntil ([&]
         {
             player.synchronizePlayback();
-            return servers[2]->bytes >= static_cast<int> (servers[2]->wav.getDataSize());
+            const auto& files = player.musicSources().queuedArtwork();
+            return servers[2]->bytes >= static_cast<int> (servers[2]->wav.getDataSize())
+                && files.size() == 2 && files.front().file.existsAsFile();
         }));
         for (int i = 0; i < 3; ++i) expect (servers[static_cast<size_t> (i)]->bytes >= static_cast<int> (servers[static_cast<size_t> (i)]->wav.getDataSize()));
         expectEquals (servers[3]->requests.load(), 0);
+        const auto& files = player.musicSources().queuedArtwork();
+        const auto& entries = player.getPlaylist().getTracks();
+        expect (entries.size() == 4 && files.size() == 2);
+        if (entries.size() == 4 && files.size() == 2)
+        {
+            for (auto index : { 1u, 2u })
+            {
+                const auto& found = files[index - 1];
+                expect (found.id == entries[index].id && found.file.existsAsFile()
+                    && player.resolveArtworkFile (entries[index].artworkCacheKey) == found.file);
+            }
+        }
+        expectEquals (cover.requests.load(), 1);
         expect (player.musicSources().setAudioCachePolicy (false, 0).wasOk());
+        expect (files.empty());
         expect (player.getViewState().remotePlaybackError.isEmpty());
         expect (player.seekToSeconds (5));
         expect (pumpUntil ([&] { return ! player.getViewState().loading; }));

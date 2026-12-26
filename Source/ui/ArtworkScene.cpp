@@ -130,6 +130,32 @@ void ArtworkScene::setSource (juce::String name, juce::Image image)
     reel = label = {};
 }
 
+void ArtworkScene::setAlternateCover (const juce::Image& image, float opacity)
+{
+    if (image.isNull() || opacity <= 0)
+    {
+        otherSleeve.reset();
+        return;
+    }
+    if (! otherSleeve) otherSleeve = std::make_unique<ArtworkScene>();
+    otherSleeve->setSource ({}, image);
+    alternateOpacity = opacity;
+}
+
+void ArtworkScene::drawCover (juce::Graphics& g, Rect area, float rotation) const
+{
+    const auto draw = [&] (const juce::Image& image, float opacity)
+    {
+        const auto transform = juce::RectanglePlacement (juce::RectanglePlacement::fillDestination)
+            .getTransformToFit (image.getBounds().toFloat(), area)
+            .followedBy (Transform::rotation (rotation, area.getCentreX(), area.getCentreY()));
+        g.setOpacity (opacity);
+        g.drawImageTransformed (image, transform, false);
+    };
+    draw (cover, 1.f);
+    if (otherSleeve) draw (otherSleeve->cover, alternateOpacity);
+}
+
 bool ArtworkScene::setCredits (const juce::String& record, const juce::String& performer)
 {
     if (album == record && artist == performer) return false;
@@ -258,7 +284,7 @@ void drawPrintFace (juce::Graphics& g, const SleeveFace& face, const juce::Image
 }
 }
 
-void ArtworkScene::drawSleeve (juce::Graphics& g, Rect bounds, ArtworkStyle style, bool physical)
+void ArtworkScene::drawSleeve (juce::Graphics& g, Rect bounds, ArtworkStyle style, bool physical, float opacity)
 {
     const auto size = std::min (bounds.getWidth(), bounds.getHeight());
     if (size <= 0) return;
@@ -266,9 +292,14 @@ void ArtworkScene::drawSleeve (juce::Graphics& g, Rect bounds, ArtworkStyle styl
     const auto target = centred (bounds.getCentre(), size);
     if (! physical)
     {
-        if (style == ArtworkStyle::tapeMachine) geometry.sleeve.addRectangle (target);
+        if (style == ArtworkStyle::tapeMachine && opacity == 1.f) geometry.sleeve.addRectangle (target);
         g.addTransform (Transform::translation (target.getPosition()));
-        drawPrint (g, size, false);
+        if (opacity == 1.f) drawPrint (g, size, false);
+        else
+        {
+            g.setOpacity (opacity);
+            g.drawImage (cover, Rect (size, size), juce::RectanglePlacement::centred);
+        }
         return;
     }
 
@@ -279,7 +310,7 @@ void ArtworkScene::drawSleeve (juce::Graphics& g, Rect bounds, ArtworkStyle styl
     geometry.sleeveSize = size * (box ? .85f : .89f);
     geometry.sleeve = sleeveCache.outline;
     geometry.sleeve.applyTransform (Transform::scale (size / static_cast<float> (pixels)).translated (target.getPosition()));
-    g.setOpacity (1);
+    g.setOpacity (opacity);
     g.drawImage (sleeveCache.frame, target);
 }
 
@@ -483,6 +514,12 @@ ArtworkScene::Rect ArtworkScene::compose (juce::Graphics& g, Rect bounds, Artwor
     auto sleeve = composition.removeFromLeft (width * unit);
     if (tape && physical) sleeve = sleeve.withHeight (width * unit).withCentre (sleeve.getCentre());
     drawSleeve (g, sleeve, style, physical);
+    if (otherSleeve && cover.isValid())
+    {
+        otherSleeve->setMaterials (materials);
+        otherSleeve->sleevePose = sleevePose;
+        otherSleeve->drawSleeve (g, sleeve, style, physical, alternateOpacity);
+    }
     composition.removeFromLeft (gap * unit);
     if (record) composition.setWidth (unit);
     return composition;
@@ -785,12 +822,13 @@ ArtworkScene::Part ArtworkScene::Geometry::partAt (Point p) const
 ArtworkScene::Rect ArtworkScene::drawTapeDisplay (juce::Graphics& g, Rect window,
                                                    const TapeMachineArtwork::Frame& frame, bool physical)
 {
-    drawLayer (g, { "tape.display", "display", Part::ruler, frame.progress, frame.playing }, window);
+    const auto progress = frame.hasPosition && panel.duration > 0 ? frame.positionSeconds / panel.duration : frame.progress;
+    drawLayer (g, { "tape.display", "display", Part::ruler, progress, frame.playing }, window);
     const auto amber = materials.tapeIndicator.value_or (physical ? juce::Colour (0xffffd395) : printColour (colour()));
     const auto active = panel.hover == Part::ruler || panel.pressed == Part::ruler;
     auto display = physical ? window.reduced (5) : window;
     const auto ruler = display.removeFromBottom (physical ? 18.0f : 14.0f);
-    const auto marker = ruler.getX() + ruler.getWidth() * static_cast<float> (frame.progress);
+    const auto marker = ruler.getX() + ruler.getWidth() * static_cast<float> (progress);
     for (int i = 0; i <= 50; ++i)
     {
         const auto x = ruler.getX() + ruler.getWidth() * static_cast<float> (i) / 50;
@@ -832,7 +870,7 @@ ArtworkScene::Rect ArtworkScene::drawTapeDisplay (juce::Graphics& g, Rect window
     return ruler.expanded (0, 4);
 }
 
-void ArtworkScene::drawTapeThumbnail (juce::Graphics& g, Rect art, Transform controls)
+const juce::Image& ArtworkScene::tapeThumbnail()
 {
     if (thumbnail.isNull())
     {
@@ -840,8 +878,19 @@ void ArtworkScene::drawTapeThumbnail (juce::Graphics& g, Rect art, Transform con
         const auto square = cover.getBounds().withSizeKeepingCentre (side, side);
         thumbnail = cover.getClippedImage (square).rescaled (256, 256, juce::Graphics::highResamplingQuality);
     }
+    return thumbnail;
+}
+
+void ArtworkScene::drawTapeThumbnail (juce::Graphics& g, Rect art, Transform controls)
+{
     g.setOpacity (1);
-    g.drawImage (thumbnail, art);
+    g.drawImage (tapeThumbnail(), art);
+    if (otherSleeve)
+    {
+        g.setOpacity (alternateOpacity);
+        g.drawImage (otherSleeve->tapeThumbnail(), art);
+        g.setOpacity (1);
+    }
     geometry.sleeve.addRectangle (art.transformedBy (controls));
     if (panel.hover == Part::sleeve)
     {

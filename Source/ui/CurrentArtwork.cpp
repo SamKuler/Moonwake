@@ -78,6 +78,26 @@ void CurrentArtwork::setImage (juce::String id, juce::String name, juce::Image i
 {
     set ({ {}, image }, std::move (id), std::move (name), image);
 }
+void CurrentArtwork::preload (std::vector<juce::File> files)
+{
+    const std::lock_guard lock (mutex);
+    if (files == upcoming) return;
+    upcoming = std::move (files);
+    std::erase_if (warm, [this] (const auto& item)
+    {
+        return std::find (upcoming.begin(), upcoming.end(), item.first) == upcoming.end();
+    });
+    if (! preparing && displayed.cover.isValid() && selected.file != juce::File()
+        && std::find (upcoming.begin(), upcoming.end(), selected.file) != upcoming.end())
+        warm[selected.file] = displayed;
+    wake.notify_one();
+}
+PreparedArtwork CurrentArtwork::prepared (const juce::File& file) const
+{
+    const std::lock_guard lock (mutex);
+    const auto found = warm.find (file);
+    return found == warm.end() ? PreparedArtwork {} : found->second;
+}
 void CurrentArtwork::set (Input input, juce::String id, juce::String name, juce::Image preview)
 {
     const bool metadataChanged = identity != id || title != name;
@@ -96,9 +116,15 @@ void CurrentArtwork::set (Input input, juce::String id, juce::String name, juce:
         ++generation;
         ready.reset();
         pending.reset();
-        if (preparing) pending = Request { selected, generation };
+        if (const auto found = warm.find (selected.file); found != warm.end() && found->second.cover.isValid())
+        {
+            displayed = found->second;
+            preparing = false;
+        }
+        else if (preparing) pending = Request { selected, generation };
     }
     wake.notify_one();
+    if (! preparing && selected.file != juce::File()) return publish();
     const auto keepPreview = preview.isValid() && preview == displayed.cover;
     if (! keepPreview) displayed = { std::move (preview), {} };
     if (! keepPreview || metadataChanged) publish();
@@ -113,26 +139,44 @@ void CurrentArtwork::run()
     std::unique_lock lock (mutex);
     while (! stopping)
     {
-        wake.wait (lock, [this] { return stopping || pending.has_value(); });
+        const auto missing = [&]
+        {
+            return std::find_if (upcoming.begin(), upcoming.end(), [this] (const auto& file) { return ! warm.contains (file); });
+        };
+        wake.wait (lock, [&] { return stopping || pending.has_value() || missing() != upcoming.end(); });
         if (stopping) break;
-        auto job = std::move (*pending);
+        auto job = pending ? std::move (*pending) : Request { { *missing(), {} }, 0 };
         pending.reset();
         lock.unlock();
         bool invalid = false;
         const auto cover = job.input.file == juce::File() ? job.input.image : loadFile (job.input.file, invalid);
-        if (job.input.file != juce::File() && cover.isValid())
+        lock.lock();
+        const auto retain = [&] { return std::find (upcoming.begin(), upcoming.end(), job.input.file) != upcoming.end(); };
+        const auto selectedJob = [&]
         {
-            lock.lock();
-            if (stopping || job.generation != generation) continue;
+            if (pending && pending->input == job.input)
+            {
+                job.generation = pending->generation;
+                pending.reset();
+            }
+            return job.generation != 0 && job.generation == generation;
+        };
+        if (stopping) break;
+        const bool active = selectedJob();
+        if (! active && ! retain()) continue;
+        if (active && job.input.file != juce::File() && cover.isValid())
+        {
             // A cold Core Image context can take longer than the file decode.
             ready = Result { { cover, {} }, false, true };
             triggerAsyncUpdate();
-            lock.unlock();
         }
+        lock.unlock();
         const auto ambience = makeAmbience (cover);
         Result result { { cover, ambience, peakBrightness (ambience) }, invalid };
         lock.lock();
-        if (stopping || job.generation != generation) continue;
+        if (stopping) break;
+        if (retain()) warm[job.input.file] = result.images;
+        if (! selectedJob()) continue;
         ready = std::move (result);
         triggerAsyncUpdate();
     }

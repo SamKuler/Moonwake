@@ -160,6 +160,8 @@ public:
     // Use the resolved identity for an in-memory preview while the worker verifies the file.
     struct ArtworkReference { juce::String cacheKey, url; };
     ArtworkReference loadArtwork (TrackItem, std::function<void (juce::Result, juce::String cacheKey)>);
+    struct QueuedArtwork { juce::String id; juce::File file; };
+    [[nodiscard]] const std::vector<QueuedArtwork>& queuedArtwork() const;
     [[nodiscard]] double lyricsDuration (const TrackItem&) const;
     void loadLyrics (LyricsService&, TrackItem, LyricsService::LoadCallback, bool refresh = false);
     juce::String externalLyricsKey() const;
@@ -167,6 +169,9 @@ public:
                              const juce::String& playerBundle = {});
 private:
     friend class PlayerController;
+    void preloadArtwork (const std::vector<TrackItem>& upcoming, const juce::String& current);
+    void prepareNextArtwork();
+    ArtworkReference requestArtwork (TrackItem, std::function<void (juce::Result, juce::String)>, bool background);
     void continuePlaybackQueue();
     [[nodiscard]] bool hasPlaybackContinuation() const;
     void loadCollections (juce::String sourceId, juce::String provider, bool loadMore, bool personal);

@@ -1573,15 +1573,22 @@ MainComponent::MainComponent (std::unique_ptr<IAudioDeviceBackend> device, std::
         if (const auto progress = dop.progress(); progress.carrierRate > 0)
             return reportDopAction (dop.seek (juce::jmin (seekSlider.getValue() * progress.lengthSeconds,
                 progress.lengthSeconds - 1.0 / progress.carrierRate)));
-        if (! controller.seekToRatio (seekSlider.getValue()))
+        const auto display = controller.displayPlayback();
+        const auto& id = seekGestureTrackId.isNotEmpty() ? seekGestureTrackId : contentTrackId;
+        if (! display.track() || display.track()->id != id) return updateTransportState();
+        const bool success = display.incoming == display.track() || controller.getLoadedTrackId() != id
+            ? controller.seekDisplayedTrack (seekSlider.getValue() * display.duration, id)
+            : controller.seekToRatio (seekSlider.getValue());
+        if (! success)
             showStatus (controller.getLastStatusMessage(), true);
         updateTransportState();
     };
-    seekSlider.onDragStart = [this] { seekGestureInProgress = true; };
+    seekSlider.onDragStart = [this] { seekGestureInProgress = true; seekGestureTrackId = contentTrackId; };
     seekSlider.onDragEnd = [this, commitSeek]
     {
         seekGestureInProgress = false;
         commitSeek();
+        seekGestureTrackId.clear();
     };
     seekSlider.onValueChange = [this, commitSeek]
     {
@@ -2665,6 +2672,14 @@ void MainComponent::timerCallback (int timerID)
         }
         if (controller.isPlaying())
         {
+            if (! controller.isLiveInputSelected() && dopTrackId.isEmpty() && restoreStatus != RestoreStatus::loading)
+            {
+                const auto display = controller.displayPlayback();
+                if (display.track() && display.track()->id != contentTrackId)
+                    updateTransportState();
+                else if (display.incoming || (albumArtwork.isShowing() && activeLayoutState.artworkStyle != ArtworkStyle::cover))
+                    updateDeckClock (display);
+            }
             if (playlistTable.isShowing() && ! skinAdapter.reduceMotionFor (playlistTable, SkinRenderTarget::table))
                 repaintPlaybackIndicators();
             musicLibraryPanel.repaintPlaybackIndicators();
@@ -4139,7 +4154,11 @@ void MainComponent::updateTransportState()
             if (onlineMusicPanel.isShowing()) musicLibraryPanel.updateNavigation (true);
         }
     }
-    refreshSourceContent (state.liveInputSelected ? nullptr : controller.getPlaylist().getSelectedTrack(), sourcesChanged);
+    const auto display = controller.displayPlayback();
+    const auto* displayTrack = display.track();
+    const auto showingIncoming = ! dopActive && displayTrack
+        && (displayTrack == display.incoming || displayTrack->id != state.selectedTrackId);
+    refreshSourceContent (displayTrack, sourcesChanged);
     setStatusError (StatusFeedback::ErrorSource::searchHistory, controller.musicSources().searchHistory().storageError());
     setStatusError (StatusFeedback::ErrorSource::remotePlayback, state.remotePlaybackError);
     const auto systemAudioSelected = state.liveInputSelected
@@ -4165,12 +4184,13 @@ void MainComponent::updateTransportState()
     updateSourceEffects();
     albumArtwork.setPlaybackActive (artworkPlaying);
     lyricsAmbience.setPlaybackActive (artworkPlaying);
+    updateDeckClock (display);
     if (hasSystemMedia)
         albumArtwork.setPlaybackPosition ("system:" + systemMedia->source + ":" + systemMedia->identity,
                                            systemPlaybackPosition (*systemMedia), systemMedia->durationSeconds);
-    else if (! state.liveInputSelected)
+    else if (dopActive)
         albumArtwork.setPlaybackPosition (state.selectedTrackId, state.positionSeconds, state.lengthSeconds);
-    else if (! mediaPending)
+    else if (! displayTrack && ! mediaPending)
         albumArtwork.setPlaybackPosition ({}, 0.0, 0.0);
     if (! mediaPending)
     {
@@ -4208,7 +4228,8 @@ void MainComponent::updateTransportState()
         queueToggleButton.setEnabled (! state.liveInputSelected);
         queueOpenButton.setEnabled (! state.liveInputSelected);
         if (! seekGestureInProgress)
-            seekSlider.setValue (state.seekRatio, juce::dontSendNotification);
+            seekSlider.setValue (showingIncoming && display.duration > 0 ? display.position / display.duration : state.seekRatio,
+                                 juce::dontSendNotification);
 
         if (activeLayoutState.liveInput != state.liveInputSelected
             || activeLayoutState.systemAudio != systemAudioSelected
@@ -4239,6 +4260,8 @@ void MainComponent::updateTransportState()
         };
         const auto playbackTime = dopActive
             ? PlaybackTimeText { formatSystemTime (dop.positionSeconds), formatSystemTime (dop.lengthSeconds) }
+            : showingIncoming
+            ? PlaybackTimeText { formatSystemTime (std::round (display.position)), formatSystemTime (std::round (display.duration)) }
             : state.liveInputSelected
             ? PlaybackTimeText { "Live", {} } : controller.getPlaybackTimeParts();
         timeLabel.getProperties().set (SkinComponentBindings::elapsedTimeProperty, playbackTime.elapsed);
@@ -4258,8 +4281,8 @@ void MainComponent::updateTransportState()
         systemTimeLabel.setText (systemElapsed + " / " + systemTotal, juce::dontSendNotification);
         nowPlayingPositionLabel.setText (hasSystemMedia
             ? systemElapsed + " / " + systemTotal
-            : ! state.liveInputSelected && controller.getPlaylist().getSelectedIndex() >= 0
-                ? juce::String (controller.getPlaylist().getSelectedIndex() + 1).paddedLeft ('0', 2)
+            : displayTrack
+                ? juce::String ((showingIncoming ? controller.getPlaylist().indexOfId (displayTrack->id) : state.selectedIndex) + 1).paddedLeft ('0', 2)
                     + " / " + juce::String (controller.getPlaylist().size()).paddedLeft ('0', 2) : juce::String {},
             juce::dontSendNotification);
         nowPlayingPositionLabel.setTooltip (hasSystemMedia ? "Playback position reported by the source player" : juce::String {});
@@ -4357,9 +4380,9 @@ void MainComponent::updateTransportState()
         }
         else if (state.selectedIndex >= 0)
         {
-            nowPlayingLabel.setText (state.selectedTrackTitle, juce::dontSendNotification);
+            nowPlayingLabel.setText (displayTrack ? displayTrack->title : state.selectedTrackTitle, juce::dontSendNotification);
 
-            if (const auto* track = controller.getPlaylist().getSelectedTrack())
+            if (const auto* track = displayTrack)
             {
                 const auto separator = juce::String::fromUTF8 (" \xc2\xb7 ");
                 const auto presentation = buildTrackTechnicalPresentation (*track, &state);
@@ -4401,6 +4424,7 @@ void MainComponent::updateTransportState()
         transportTitleLabel.setText (nowPlayingLabel.getText(), juce::dontSendNotification);
         transportTitleLabel.setTooltip (nowPlayingLabel.getText());
     }
+    prepareQueueArtwork (display);
 
     const auto gain = static_cast<float> (state.volume);
     const auto decibels = gain > 0.00001f ? juce::Decibels::gainToDecibels (gain) : -100.0f;

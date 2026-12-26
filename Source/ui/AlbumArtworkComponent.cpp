@@ -15,13 +15,11 @@ namespace
 const auto tonearmPivot = juce::Point<float> (.5f, .5f) + VinylArm::pivot / VinylArm::diameter;
 constexpr float armLength = VinylArm::length / VinylArm::diameter;
 constexpr int tapeWindMilliseconds = 720;
+constexpr double windingSpeed = TapeMachineArtwork::travelPerSecond * 5 / 1000; // Deck widths per ms.
 constexpr double recordSpeed = juce::MathConstants<double>::twoPi / 1.8; // 33 1/3 rpm
 
-void wind (TapeMachineArtwork::Frame& frame, double seconds, double progress,
-           double maxDistance = std::numeric_limits<double>::max())
+void turnReels (TapeMachineArtwork::Frame& frame, double distance, double progress)
 {
-    const auto distance = std::clamp ((seconds - frame.positionSeconds) * TapeMachineArtwork::travelPerSecond,
-                                      -maxDistance, maxDistance);
     const auto turn = [&] (bool supply)
     {
         return 2.0 * distance / (TapeMachineArtwork::tapeRadius (frame.progress, supply)
@@ -30,6 +28,13 @@ void wind (TapeMachineArtwork::Frame& frame, double seconds, double progress,
     frame.supplyAngle += turn (true);
     frame.takeupAngle += turn (false);
     frame.travel += distance;
+}
+
+void wind (TapeMachineArtwork::Frame& frame, double seconds, double progress,
+           double maxDistance = std::numeric_limits<double>::max())
+{
+    const auto distance = (seconds - frame.positionSeconds) * TapeMachineArtwork::travelPerSecond;
+    turnReels (frame, std::clamp (distance, -maxDistance, maxDistance), progress);
     frame.positionSeconds = seconds;
     frame.progress = progress;
 }
@@ -426,7 +431,7 @@ void AlbumArtworkComponent::drag (Point p, bool fine)
         const auto ratio = juce::jlimit (0.0f, 1.0f, (p.x - ruler.getX()) / ruler.getWidth());
         const auto now = juce::Time::getMillisecondCounterHiRes();
         const auto elapsed = now - std::exchange (gesture.lastWindMs, now);
-        wind (frame, ratio * playbackDuration, ratio, std::clamp (elapsed, 0.0, 50.0) * .0012);
+        wind (frame, ratio * playbackDuration, ratio, std::clamp (elapsed, 0.0, 50.0) * windingSpeed);
         return repaint();
     }
     const auto from = scene.geometry.onDisc (part, last + gesture.offset);
@@ -519,6 +524,10 @@ void AlbumArtworkComponent::release (Point p)
     const auto ratio = transport.seek->getNormalisableRange().snapToLegalValue (frame.progress);
     if (juce::approximatelyEqual (ratio, transport.seek->getValue())) return;
     const auto seconds = ratio * playbackDuration;
+    // A ruler click picks a destination. Let the transport's seek drive the
+    // wind, including clicks with no time between pointer down and up.
+    if (part == Part::ruler && held.last == held.origin)
+        return transport.seek->setValue (ratio, juce::sendNotificationSync);
     // Hand the pose back at the drop point so the clock doesn't wind through the same distance twice.
     playbackMove.reset();
     if (artworkStyle == ArtworkStyle::tapeMachine)
@@ -593,12 +602,12 @@ float AlbumArtworkComponent::displayedAngle() const
 {
     const auto tracking = gesture.preview ? tonearmAngleForProgress (gesture.preview->progress) : tonearmAngle;
     const auto rest = gesture.preview ? gesture.rest : armEase (parked);
-    return tracking * (1.f - rest);
+    return tracking * (1.f - rest) * (1.f - (gesture.preview ? 0.f : armEase (2 * std::min (overlap, 1 - overlap))));
 }
 
 float AlbumArtworkComponent::displayedLift() const
 {
-    return armEase (std::max (cueLift, tonearmLift));
+    return armEase (std::max ({ cueLift, tonearmLift, static_cast<float> (4 * overlap * (1 - overlap)) }));
 }
 
 float AlbumArtworkComponent::displayedRotation() const
@@ -614,10 +623,13 @@ float AlbumArtworkComponent::restTarget() const
 
 juce::Image AlbumArtworkComponent::blendedAmbience (juce::Rectangle<float> bounds) const
 {
-    if (blend >= 1.0f) return ambience;
-    if (blend <= 0.0f) return outgoing;
-    const auto resolution = std::max ({ 1, outgoing.getWidth(), outgoing.getHeight(),
-                                       ambience.getWidth(), ambience.getHeight() });
+    const bool mixing = alternateAmbience.isValid() && ambience.isValid();
+    const auto& from = mixing ? ambience : outgoing;
+    const auto& to = mixing ? alternateAmbience : ambience;
+    const auto amount = mixing ? alternateWeight : blend;
+    if (amount >= 1.0f) return to;
+    if (amount <= 0.0f) return from;
+    const auto resolution = std::max ({ 1, from.getWidth(), from.getHeight(), to.getWidth(), to.getHeight() });
     const auto scale = static_cast<float> (resolution) / std::max ({ 1.0f, bounds.getWidth(), bounds.getHeight() });
     const int width = std::max (1, juce::roundToInt (bounds.getWidth() * scale));
     const int height = std::max (1, juce::roundToInt (bounds.getHeight() * scale));
@@ -631,11 +643,11 @@ juce::Image AlbumArtworkComponent::blendedAmbience (juce::Rectangle<float> bound
         }
         return result;
     };
-    auto result = fitted (outgoing);
-    const auto incoming = fitted (ambience);
+    auto result = fitted (from);
+    const auto incoming = fitted (to);
     juce::Image::BitmapData previous (result, juce::Image::BitmapData::readWrite);
     juce::Image::BitmapData next (incoming, juce::Image::BitmapData::readOnly);
-    const auto weight = static_cast<juce::uint32> (juce::roundToInt (blend * 256.0f));
+    const auto weight = static_cast<juce::uint32> (juce::roundToInt (amount * 256.0f));
     for (int y = 0; y < height; ++y)
     {
         auto* dst = reinterpret_cast<juce::PixelARGB*> (previous.getLinePointer (y));
@@ -660,7 +672,7 @@ void AlbumArtworkComponent::setImage (juce::String id, juce::String name, juce::
     if (ambience != blur)
     {
         auto* skin = dynamic_cast<JuceSkinAdapter*> (&getLookAndFeel());
-        const int duration = display == Display::ambience && isShowing() && skin
+        const int duration = display == Display::ambience && overlap <= 0 && isShowing() && skin
             ? skin->pageFadeDurationFor (*this, SkinRenderTarget::artwork) : 0;
         const auto bounds = lastAmbienceBounds.isEmpty() ? getLocalBounds().toFloat() : lastAmbienceBounds;
         outgoing = duration > 0 ? blendedAmbience (bounds) : juce::Image {};
@@ -692,7 +704,9 @@ void AlbumArtworkComponent::paint (juce::Graphics& graphics)
     context.contentBounds = context.bounds;
     context.extraLookup = [hasTrack = stableId.isNotEmpty(),
                            hasImage = artwork.isValid() || ambience.isValid() || outgoing.isValid(), ratio = aspectRatio,
-                           brightness = outgoingBrightness + (ambienceBrightness - outgoingBrightness) * blend,
+                           brightness = alternateAmbience.isValid() && ambience.isValid()
+                               ? ambienceBrightness + (alternateBrightness - ambienceBrightness) * alternateWeight
+                               : outgoingBrightness + (ambienceBrightness - outgoingBrightness) * blend,
                            physical = display == Display::cover && presentation.threeDimensional,
                            additional = extraContext] (
                               std::string_view path)
@@ -930,45 +944,72 @@ bool AlbumArtworkComponent::canAnimateArtwork() const
         && isShowing() && skin != nullptr && ! skin->reduceMotionFor (*this, SkinRenderTarget::artwork);
 }
 
-void AlbumArtworkComponent::setPlaybackPosition (juce::String id, double position, double duration)
+void AlbumArtworkComponent::setOverlap (double phase, const juce::Image& otherCover,
+                                         const juce::Image& otherAmbience, float otherBrightness)
 {
-    setPlaybackPositionAt (std::move (id), position, duration, juce::Time::getMillisecondCounterHiRes());
+    if (phase <= 0 && overlap <= 0) return;
+    const auto* skin = dynamic_cast<JuceSkinAdapter*> (&getLookAndFeel());
+    overlap = skin && skin->reduceMotionFor (*this, SkinRenderTarget::artwork) ? 0 : phase;
+    alternateWeight = static_cast<float> (.5 - .5 * std::cos (juce::MathConstants<double>::pi * std::min (overlap, 1 - overlap)));
+    if (display == Display::cover)
+        scene.setAlternateCover (otherCover, artworkStyle != ArtworkStyle::cover ? alternateWeight : 0.f);
+    alternateAmbience = overlap > 0 ? otherAmbience : juce::Image {};
+    alternateBrightness = otherBrightness;
+    repaint();
 }
 
-void AlbumArtworkComponent::setPlaybackPositionAt (juce::String id, double position, double duration, double now)
+void AlbumArtworkComponent::setPlaybackPosition (juce::String id, double position, double duration, uint64_t selection)
+{
+    setPlaybackPositionAt (std::move (id), position, duration, juce::Time::getMillisecondCounterHiRes(), selection);
+}
+
+void AlbumArtworkComponent::setPlaybackPositionAt (juce::String id, double position, double duration, double now,
+                                                    uint64_t selection)
 {
     updatePlaybackMotion (now);
     const bool valid = id.isNotEmpty() && std::isfinite (position) && std::isfinite (duration) && duration > 0.0;
     const bool changedTrack = id != playbackTrackId;
+    const bool newSelection = selection != 0 && selection != selectionRevision;
+    selectionRevision = selection;
+    const bool tape = artworkStyle == ArtworkStyle::tapeMachine;
     if (changedTrack || (gesture.preview && ! valid)) cancelGesture();
     playbackDuration = valid ? duration : 0;
     const auto elapsed = juce::jmax (0.0, now - lastPlaybackUpdate) / 1000.0;
     const bool jumped = valid && hasPlaybackPosition
         && (position < lastPlaybackPosition - 0.65 || position > lastPlaybackPosition + elapsed * mediaRate + 0.65);
     targetTonearmAngle = valid ? tonearmAngleForProgress (position / duration) : 0.f;
-    targetProgress = valid ? juce::jlimit (0.0, 1.0, position / duration) : 0.5;
+    targetProgress = valid ? juce::jlimit (0.0, 1.0, position / duration) : tape && id.isNotEmpty() ? 0. : 0.5;
     targetPosition = valid ? juce::jlimit (0.0, duration, position) : 0.0;
     const auto animate = canAnimateArtwork();
-    const bool tape = artworkStyle == ArtworkStyle::tapeMachine;
     const auto advancing = tape && valid && playbackActive && hasPlaybackPosition && ! jumped && ! changedTrack;
     // A UI refresh can republish the same audio buffer. Keep the clock anchored
     // to the last distinct position so a duplicate cannot briefly brake the reels.
     const auto repeated = advancing && juce::approximatelyEqual (targetPosition, lastPlaybackPosition);
     if (! advancing)
-        tapeRate = 0;
+        tapeRate = tape && playbackActive && valid && changedTrack ? mediaRate : 0;
     else if (! repeated && elapsed > .001)
     {
         const auto sampleRate = std::clamp ((targetPosition - lastPlaybackPosition) / elapsed, 0.0, 4.0);
         const auto weight = tapeRate > 0 ? 1.0 - std::exp (-elapsed / .55) : 1.0;
         tapeRate += (sampleRate - tapeRate) * weight;
     }
-    if (animate && tape && (changedTrack || valid != hasPlaybackPosition))
+    if (animate && (tape || overlap > 0) && (changedTrack || valid != hasPlaybackPosition))
     {
-        playbackMove.reset();
-        visualProgress = trackedProgress = targetProgress;
+        // The counter follows the new song immediately. A direct selection
+        // winds the packs from their previous fill, even while duration loads.
         visualPosition = trackedPosition = targetPosition;
-        tonearmLift = 0;
-        tapeEngagement = 0;
+        trackedProgress = targetProgress;
+        const bool winding = tape && playbackMove && playbackMove->changingTrack;
+        if (tape && changedTrack && newSelection && overlap <= 0 && (hasPlaybackPosition || winding))
+            playbackMove = PlaybackMove { now, tonearmAngle, tonearmLift, parked, true, visualProgress - targetProgress, 0 };
+        else if (changedTrack || ! winding)
+        {
+            playbackMove.reset();
+            visualProgress = targetProgress;
+            tonearmAngle = targetTonearmAngle;
+            tonearmLift = 0;
+            if (! valid || ! hasPlaybackPosition) tapeEngagement = 0;
+        }
     }
     else if (animate && (changedTrack || valid != hasPlaybackPosition || jumped))
     {
@@ -1030,8 +1071,10 @@ void AlbumArtworkComponent::updatePlaybackMotion (double now)
     // Keep the transport clock running during winding. The seek offset fades
     // out onto that same clock, preserving its velocity at the handoff.
     const auto smoothing = 1.0 - std::exp (-elapsed / 120.0);
-    // Interpolate the 5 Hz playback clock at display cadence. Limit prediction to one report.
+    // Interpolate between distinct audio positions at display cadence.
     const auto tape = artworkStyle == ArtworkStyle::tapeMachine;
+    const auto rewinding = tape && playbackMove && playbackMove->changingTrack;
+    double rewindDistance = 0;
     const auto lead = tape && playbackActive && hasPlaybackPosition
         ? std::min (playbackDuration - targetPosition, tapeRate * std::clamp ((now - lastPlaybackUpdate) * .001, 0.0, .25)) : 0.0;
     trackedPosition += (targetPosition + lead - trackedPosition) * smoothing;
@@ -1045,7 +1088,13 @@ void AlbumArtworkComponent::updatePlaybackMotion (double now)
         const auto interpolate = [&] (double t) { return tape ? ease (t) : armEase (t); };
         tonearmLift = phase < 0.2 ? move.lift + (1.0f - move.lift) * interpolate (phase / 0.2)
                                  : 1.0f - interpolate ((phase - 0.75) / 0.25);
-        if (move.changingTrack)
+        if (rewinding)
+        {
+            // Integrate the same eased belt travel at every display rate.
+            const auto swept = ease (phase) - ease (phase - elapsed / tapeWindMilliseconds);
+            rewindDistance = -windingSpeed * tapeWindMilliseconds * swept;
+        }
+        else if (move.changingTrack)
         {
             if (artworkStyle == ArtworkStyle::vinyl)
             {
@@ -1080,9 +1129,11 @@ void AlbumArtworkComponent::updatePlaybackMotion (double now)
             visualPosition = trackedPosition = targetPosition;
         }
     }
-    if (artworkStyle == ArtworkStyle::tapeMachine && canAnimateArtwork() && hasPlaybackPosition)
+    if (tape && canAnimateArtwork() && (hasPlaybackPosition || rewinding))
     {
-        wind (frame, visualPosition, visualProgress, .0012 * elapsed);
+        const auto playingDistance = (visualPosition - frame.positionSeconds) * TapeMachineArtwork::travelPerSecond;
+        turnReels (frame, rewindDistance + std::clamp (playingDistance, -windingSpeed * elapsed, windingSpeed * elapsed),
+                   visualProgress);
         const auto factor = speedRatio() / mediaRate;
         tapeSupplyAngle += (frame.supplyAngle - tapeSupplyAngle) * factor;
         tapeTakeupAngle += (frame.takeupAngle - tapeTakeupAngle) * factor;
@@ -1099,7 +1150,8 @@ TapeMachineArtwork::Frame AlbumArtworkComponent::tapeFrame() const
 {
     if (gesture.preview) return *gesture.preview;
     return { visualProgress, tapeSupplyAngle, tapeTakeupAngle, tapeTravel, visualPosition,
-             tapeEngagement, hasPlaybackPosition, playbackActive && hasPlaybackPosition };
+             tapeEngagement * (1.f - ease (2 * std::min (overlap, 1 - overlap))),
+             hasPlaybackPosition, playbackActive && hasPlaybackPosition };
 }
 
 void AlbumArtworkComponent::visibilityChanged()
@@ -1269,10 +1321,7 @@ void AlbumArtworkComponent::drawVinyl (juce::Graphics& graphics, juce::Rectangle
         graphics.reduceClipRegion (circle);
         if (artwork.isValid())
         {
-            const auto transform = juce::RectanglePlacement (juce::RectanglePlacement::fillDestination)
-                .getTransformToFit (artwork.getBounds().toFloat(), label)
-                .followedBy (juce::AffineTransform::rotation (displayedRotation(), area.getCentreX(), area.getCentreY()));
-            graphics.drawImageTransformed (artwork, transform, false);
+            scene.drawCover (graphics, label, displayedRotation());
         }
         else if (auto* adapter = dynamic_cast<JuceSkinAdapter*> (&getLookAndFeel()))
         {

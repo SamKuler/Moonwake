@@ -411,7 +411,7 @@ void MainComponent::initialiseListeningControls()
         }
         const auto accepted = controller.isLiveInputSelected()
             ? seekSystemPlayback (position, lyricsTrack->fileIdentity.substring (7))
-            : controller.seekToSeconds (position, lyricsTrack->id);
+            : controller.seekDisplayedTrack (position, lyricsTrack->id);
         if (! accepted)
         {
             if (! controller.isLiveInputSelected()) showStatus (controller.getLastStatusMessage(), true);
@@ -592,6 +592,34 @@ void MainComponent::showMusicSources()
     resized();
 }
 
+void MainComponent::prepareQueueArtwork (const PlayerController::DisplayPlayback& display)
+{
+    std::vector<juce::File> files;
+    if (display.outgoing)
+    {
+        if (currentCoverFile != juce::File()) files.push_back (currentCoverFile);
+        if (display.incoming && display.outgoing->artworkCacheKey.isNotEmpty())
+            files.push_back (controller.resolveArtworkFile (display.outgoing->artworkCacheKey));
+        for (const auto& entry : controller.musicSources().queuedArtwork())
+            if (entry.file != juce::File()) files.push_back (entry.file);
+    }
+    currentArtwork.preload (std::move (files));
+}
+
+void MainComponent::updateDeckClock (const PlayerController::DisplayPlayback& display)
+{
+    PreparedArtwork other;
+    if (display.incoming)
+    {
+        const auto* track = display.track() == display.incoming ? display.outgoing : display.incoming;
+        other = currentArtwork.prepared (controller.resolveArtworkFile (track->artworkCacheKey));
+    }
+    for (auto* view : { &albumArtwork, &lyricsAmbience })
+        view->setOverlap (display.overlap, other.cover, other.ambience, other.ambienceBrightness);
+    if (display.track() && dopTrackId.isEmpty())
+        albumArtwork.setPlaybackPosition (display.track()->id, display.position, display.duration, display.selectionRevision);
+}
+
 void MainComponent::refreshSourceContent (const TrackItem* track, bool sourcesChanged)
 {
     if (! track)
@@ -618,11 +646,21 @@ void MainComponent::refreshSourceContent (const TrackItem* track, bool sourcesCh
     const auto art = sources.contentKey (*track, "artwork");
     if (! changedTrack && art == artworkDependency) return;
     artworkDependency = art;
+    if (track->artworkCacheKey == art || track->artworkCacheKey == "source-" + art)
+    {
+        const auto file = controller.resolveArtworkFile (track->artworkCacheKey);
+        if (currentArtwork.prepared (file).cover.isValid())
+        {
+            currentCoverFile = file;
+            currentCoverPreview = {};
+            return;
+        }
+    }
     const auto reference = sources.loadArtwork (*track, [safe = juce::Component::SafePointer<MainComponent> (this), id = track->id, art]
         (juce::Result result, juce::String key)
     {
         if (! safe || safe->artworkDependency != art || safe->controller.isLiveInputSelected()) return;
-        const auto* current = safe->controller.getPlaylist().getSelectedTrack();
+        const auto* current = safe->controller.displayPlayback().track();
         if (! current || current->id != id || safe->controller.musicSources().contentKey (*current, "artwork") != art) return;
         if (result.wasOk())
         {
@@ -786,7 +824,10 @@ bool MainComponent::canSeekLyrics() const
     if (restoreStatus == RestoreStatus::loading || ! lyricsTrack || ! lyricsDocument || ! lyricsDocument->isSynced()) return false;
     if (dopTrackId.isNotEmpty()) return lyricsTrack->id == dopTrackId;
     if (! controller.isLiveInputSelected())
-        return controller.getLengthInSeconds() > 0 && lyricsTrack->id == controller.getLoadedTrackId();
+    {
+        const auto display = controller.displayPlayback();
+        return display.duration > 0 && display.track() && lyricsTrack->id == display.track()->id;
+    }
     const auto media = systemNowPlayingService.snapshot();
     return controller.getSelectedAudioInputId() == moonwake::live::systemAudioDeviceID
         && media->availabilityResolved && media->hasMedia() && media->canSeek
@@ -828,15 +869,16 @@ MainComponent::LyricsPlaybackPosition MainComponent::lyricsPlaybackPosition (dou
 {
     if (! controller.isLiveInputSelected())
     {
-        const auto* selected = controller.getPlaylist().getSelectedTrack();
+        const auto display = controller.displayPlayback();
+        const auto* selected = display.track();
         if (selected == nullptr) return {};
         if (dopTrackId == selected->id)
             if (const auto dop = controller.singleTrackDop().progress(); dop.carrierRate > 0)
                 return { selected->id, dop.positionSeconds + offsetSeconds, dop.lengthSeconds + offsetSeconds };
-        const auto loaded = selected->id == controller.getLoadedTrackId();
-        const auto duration = loaded ? controller.getLengthInSeconds() : selected->durationSeconds;
+        const auto loaded = display.duration > 0 || selected->id == controller.getLoadedTrackId();
+        const auto duration = loaded ? display.duration : selected->durationSeconds;
         return { selected->id, loaded
-            ? std::optional<double> (controller.getCurrentPositionSeconds() + offsetSeconds) : std::nullopt,
+            ? std::optional<double> (display.position + offsetSeconds) : std::nullopt,
             duration > 0 ? duration + offsetSeconds : 0.0 };
     }
     const auto media = systemNowPlayingService.snapshot();
@@ -864,7 +906,7 @@ void MainComponent::updateLyricsPlayback()
 void MainComponent::refreshLyricsTrack()
 {
     if (! lyricsService) return;
-    const auto* track = controller.isLiveInputSelected() ? nullptr : controller.getPlaylist().getSelectedTrack();
+    const auto* track = controller.displayPlayback().track();
     const auto systemMedia = systemNowPlayingService.snapshot();
     const auto systemAudio = controller.isLiveInputSelected()
         && controller.getSelectedAudioInputId() == moonwake::live::systemAudioDeviceID;

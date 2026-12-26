@@ -3658,6 +3658,11 @@ void PlayerController::cancelRemotePlayback (const TrackSource* preserveAddress)
     preparingDefaultTarget.reset();
     retireOutputPreparation ("Playback changed during output preparation.");
     remotePlayback.cancelAll (preserveAddress);
+    if (sourceActions && ! preserveAddress)
+    {
+        sourceActions->preloadArtwork ({}, {});
+        preloadPlanKey.clear();
+    }
     pendingRemote.reset();
     remoteError.clear();
 }
@@ -3925,6 +3930,7 @@ void PlayerController::refreshRemotePreloads()
     if (! sourceActions || pendingRemote) return;
     const auto& config = sourceActions->view().configuration;
     std::vector<TrackSource> targets;
+    std::vector<TrackItem> covers;
     if (! isLiveInputSelected() && playbackCoordinator.getLoadedTrackId().isNotEmpty())
     {
         const auto queue = publishedQueueFrom (playbackSequence);
@@ -3932,13 +3938,18 @@ void PlayerController::refreshRemotePreloads()
         for (size_t i = 0; i < count; ++i)
         {
             if (i == 0 && ! config.cacheCurrentTrack) continue;
-            if (const auto* track = playlist.getTrack (playlist.indexOfId (queue.navigation.trackIds[i])); track && track->source.isRemote())
-                targets.push_back (playbackSourceFor (*track));
+            if (const auto* track = playlist.getTrack (playlist.indexOfId (queue.navigation.trackIds[i])))
+            {
+                if (track->source.isRemote()) targets.push_back (playbackSourceFor (*track));
+                if (i > 0) covers.push_back (*track);
+            }
         }
     }
     juce::String key = juce::String (config.cacheCurrentTrack ? 1 : 0) + ":" + juce::String (config.preloadTracks);
     for (const auto& source : targets) key += "\n" + source.identity() + "\n" + source.etag + "\n" + juce::String (source.sizeBytes);
+    for (const auto& track : covers) key += "\n" + track.id + "\n" + track.artworkCacheKey + "\n" + track.artworkUrl;
     if (key == preloadPlanKey) return;
     preloadPlanKey = key;
     remotePlayback.setPreloadTargets (std::move (targets));
+    sourceActions->preloadArtwork (covers, getLoadedTrackId());
 }
