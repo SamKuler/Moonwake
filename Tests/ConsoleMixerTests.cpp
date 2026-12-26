@@ -2496,7 +2496,27 @@ class ConsoleMixerTests final : public juce::UnitTest
                 saveImage ("other-pages/" + page + (appearance == AppearanceMode::dark ? "-dark.png" : "-light.png"));
             }
         };
-        capturePage ("effects");
+        beginTest ("Effects audition controls follow global bypass and remain clickable in both window sizes");
+        const bool wasBypassed = player.areAllEffectsBypassed();
+        for (const int width : { 1040, 1240 })
+        {
+            main.setSize (width, width == 1040 ? 700 : 800);
+            const bool hearOriginal = width == 1040;
+            const auto* action = hearOriginal ? "effects.compare.original" : "effects.compare.processed";
+            auto* audition = dynamic_cast<juce::Button*> (main.skinBindings.find (action));
+            expect (audition && audition->isEnabled());
+            if (audition) audition->onClick();
+            capturePage (width == 1040 ? "effects-compact" : "effects");
+            expect (player.areAllEffectsBypassed() == hearOriginal && main.bypassAllEffectsButton.getToggleState() == hearOriginal);
+            for (const auto* id : { "effects.channelSelect", "effects.compare.original", "effects.compare.processed",
+                                    "effects.compare.match", "effects.compare.reset", "effects.preset.select",
+                                    "effects.preset.actions", "effects.outputLayout", "effects.bypassAll" })
+            {
+                auto* control = main.skinBindings.find (id);
+                expect (control && placed (*control) && hitCentre (*control), id);
+            }
+        }
+        player.setAllEffectsBypassed (wasBypassed);
         main.setWorkspaceMode (WorkspaceMode::listening);
         expect (main.activeSkinLayoutEntry == SkinLayoutEntry::listening);
         expect (main.listeningModeButton.getToggleState() && !main.studioModeButton.getToggleState());

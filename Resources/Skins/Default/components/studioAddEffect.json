@@ -12,14 +12,7 @@
       "radius": {
         "$ref": "metrics.controlRadius"
       },
-      "fill": "#00000000",
-      "stroke": {
-        "color": {
-          "$ref": "colors.studio.border"
-        },
-        "width": 1,
-        "dashLength": 3
-      }
+      "fill": "#00000000"
     },
     {
       "id": "interaction",
@@ -62,7 +55,7 @@
       "frame": {
         "anchor": "contentBounds",
         "inset": {
-          "left": 18,
+          "left": 57,
           "right": 0
         }
       },
@@ -70,15 +63,15 @@
         "$context": "text.primary"
       },
       "font": {
-        "$ref": "fonts.workspaceControl"
+        "$ref": "fonts.workspaceMedium"
       },
       "fontSize": {
-        "$ref": "metrics.textControl"
+        "$ref": "metrics.textCompact"
       },
       "color": {
-        "$ref": "colors.studio.text"
+        "$ref": "colors.console.dark.ink2"
       },
-      "align": "center",
+      "align": "left",
       "maxLines": 1,
       "overflow": "ellipsis"
     },
@@ -88,14 +81,12 @@
       "data": "M4 10 L16 10 M10 4 L10 16",
       "stroke": {
         "color": {
-          "$ref": "colors.studio.muted"
+          "$ref": "colors.console.dark.ink2"
         },
         "width": 1.2
       },
       "transform": {
-        "translateX": {
-          "$expr": "bounds.width*0.5-40"
-        },
+        "translateX": 29,
         "translateY": {
           "$expr": "(bounds.height-14)*0.5"
         },
@@ -134,7 +125,10 @@
         "$ref": "metrics.disabledTextOpacity"
       },
       "focus.opacity": 0,
-      "interaction.opacity": 0
+      "interaction.opacity": 0,
+      "plus.opacity": {
+        "$ref": "metrics.disabledTextOpacity"
+      }
     },
     "focused": {
       "focus.opacity": 1

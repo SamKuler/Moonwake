@@ -21,7 +21,7 @@
         },
         "width": 0.65
       },
-      "opacity": 0.65
+      "opacity": 0
     },
     {
       "id": "interaction",
@@ -76,13 +76,13 @@
         "$context": "text.primary"
       },
       "font": {
-        "$ref": "fonts.workspaceControl"
+        "$ref": "fonts.workspaceMedium"
       },
       "fontSize": {
         "$ref": "metrics.textCompact"
       },
       "color": {
-        "$ref": "colors.studio.text"
+        "$ref": "colors.console.dark.ink2"
       },
       "align": "center",
       "maxLines": 1,
