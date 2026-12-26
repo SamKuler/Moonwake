@@ -28,7 +28,7 @@ AudioVisualiserComponent::AudioVisualiserComponent (AudioVisualiserDisplay& disp
     addChildComponent (expand);
     settings.setButtonText ("Options");
     settings.setExplicitFocusOrder (1);
-    settings.onClick = [this] { settingsMenu (static_cast<size_t> (currentPlot)); };
+    settings.onClick = [this] { showSettingsMenu(); };
     expand.setExplicitFocusOrder (2);
     expand.onClick = [this] { if (expand.isEnabled() && onExpand) onExpand(); };
 }
@@ -44,7 +44,7 @@ void AudioVisualiserComponent::setPlot (VisualiserPlot next)
         shared.setSpatial (next == VisualiserPlot::stereo);
         setName (visualiserPlotTitles[static_cast<size_t> (next)]);
         releaseSpectrogram();
-        polarSampleImage = {};
+        sampleTraceImage = {};
         widestMeterLabel.reset();
         resized();
         repaint();
@@ -74,7 +74,7 @@ void AudioVisualiserComponent::refreshVisibility()
     if (! showing)
     {
         releaseSpectrogram();
-        polarSampleImage = {};
+        sampleTraceImage = {};
     }
 }
 
@@ -115,7 +115,11 @@ void AudioVisualiserComponent::refreshStyles()
         else if (isPolarStereoMode (opts.stereo))
             tooltip += "\n0 dBFS: equal full-scale signals. Inner arcs: -6 and -12 dBFS. M: equal signals. Outside the selected channel guides: opposite polarity.";
         else
-            tooltip += "\nSector area shows energy relative to the strongest direction. M marks equal signals. The two Anti edges share one antiphase sector.";
+            tooltip += opts.fanMeasure == FanMeasure::energy
+                ? "\nSector area shows energy relative to the strongest direction. The two Anti edges share one antiphase sector."
+                : "\nRadius shows level relative to the strongest direction. The two Anti edges share one antiphase sector.";
+        if (opts.stereo == StereoMode::polarLevel)
+            tooltip += "\nOutline: current level. Fill: decaying history.";
     }
     settings.setTooltip (tooltip);
     adapter.applyActionIcon (settings, *this, target, "plot.options", "plot.focus", "more");
@@ -141,10 +145,10 @@ void AudioVisualiserComponent::displayChanged()
         // A new input or a recreated polar history can reuse the previous revision number.
         const bool streamChanged = cachedTap != shared.tap() || epoch != data.epoch;
         if (streamChanged || cachedOptions.input != opts.input || cachedOptions.stereo != opts.stereo
-            || ! juce::exactlyEqual (cachedRate, data.sampleRate))
+            || cachedOptions.fanMeasure != opts.fanMeasure || ! juce::exactlyEqual (cachedRate, data.sampleRate))
             refreshStyles();
         if (streamChanged || cachedOptions.stereo != opts.stereo || cachedOptions.input != opts.input)
-            polarSampleImage = {};
+            sampleTraceImage = {};
         if (cachedOptions.palettes[0] != opts.palettes[0]) paletteDirty = true;
         if (! juce::exactlyEqual (cachedRate, data.sampleRate) || streamChanged || dropped != data.droppedFrames
             || cachedOptions.historyFrequency != opts.historyFrequency
@@ -497,7 +501,10 @@ AudioVisualiserComponent::Footer AudioVisualiserComponent::plotFooter (size_t pl
         return { "-" + juce::String (scope ? scopeDuration() : opts.overviewSeconds) + (scope ? " ms" : " s"),
                  visualiserAmplitudeLabel (waveformRange()) + " FS", scope ? "0 ms" : "0 s", {} };
     }
-    static constexpr std::array descriptions { "M/S vectorscope", "XY", "Relative energy", "XY / time", "Polar sample", "Polar level (peak)" };
+    static constexpr std::array fanLabels { "Relative energy", "Relative peak", "Relative RMS" };
+    static constexpr std::array polarLabels { "Polar level (peak)", "Polar level (RMS)", "Polar level (envelope)" };
+    const std::array descriptions { "M/S vectorscope", "XY", fanLabels[static_cast<size_t> (opts.fanMeasure)],
+                                    "XY / time", "Polar sample", polarLabels[static_cast<size_t> (opts.polarDetection)] };
     return { descriptions[static_cast<size_t> (opts.stereo)], {},
              data.channelLabels.size() == 1 ? juce::String ("Mono") : "Correlation  " + juce::String (shared.correlation(), 2), {} };
 }
@@ -654,12 +661,13 @@ void AudioVisualiserComponent::drawPanel (juce::Graphics& g, int id)
             caption (label, axis.withHeight (lineHeight).withCentre ({ axis.getCentreX(), polar.getBottom() - amplitude * polar.getHeight() }));
         };
         const bool fan = opts.stereo == StereoMode::fan;
+        const bool energy = fan && opts.fanMeasure == FanMeasure::energy;
         levelTick (fan ? "100%" : "0 dBFS", 1.f);
         if (fan) levelTick ("0%", 0.f);
-        if (polar.getHeight() * (fan ? std::sqrt (0.5f) - 0.5f : 0.25f) >= lineHeight + axisGap)
+        if (polar.getHeight() * (energy ? std::sqrt (0.5f) - 0.5f : 0.25f) >= lineHeight + axisGap)
         {
-            levelTick (fan ? "50%" : "-6", fan ? std::sqrt (0.5f) : 0.5f);
-            levelTick (fan ? "25%" : "-12", fan ? 0.5f : 0.25f);
+            levelTick (fan ? "50%" : "-6", energy ? std::sqrt (0.5f) : 0.5f);
+            levelTick (fan ? "25%" : "-12", energy ? 0.5f : 0.25f);
         }
     }
 

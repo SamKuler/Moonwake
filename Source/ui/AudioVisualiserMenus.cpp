@@ -1,9 +1,9 @@
 #include "AudioVisualiserWindow.h"
 #include "ui/SkinMenu.h"
 
-void AudioVisualiserComponent::settingsMenu (size_t panel, std::optional<juce::Point<int>> screenPoint)
+juce::PopupMenu AudioVisualiserComponent::createSettingsMenu()
 {
-    if (! isEnabled()) return;
+    const auto panel = static_cast<size_t> (currentPlot);
     const auto& data = shared.snapshot();
     juce::PopupMenu menu;
     auto safe = juce::Component::SafePointer<AudioVisualiserComponent> (this);
@@ -17,15 +17,17 @@ void AudioVisualiserComponent::settingsMenu (size_t panel, std::optional<juce::P
             safe->shared.setOptions (next);
         });
     };
-    const auto modes = [&] (auto member, std::initializer_list<const char*> names)
+    const auto modes = [&] (auto member, std::initializer_list<const char*> names, const char* groupName = nullptr)
     {
         using Mode = std::remove_cvref_t<decltype (opts.*member)>;
+        juce::PopupMenu group;
         int index = 0;
         for (auto label : names)
         {
             const auto value = static_cast<Mode> (index++);
-            choice (menu, label, opts.*member == value, [=] (auto& next) { next.*member = value; });
+            choice (groupName ? group : menu, label, opts.*member == value, [=] (auto& next) { next.*member = value; });
         }
+        if (groupName) menu.addSubMenu (groupName, group);
     };
     const auto range = [&] (const char* name, int VisualiserOptions::* member, std::initializer_list<int> values, juce::String suffix)
     {
@@ -109,7 +111,8 @@ void AudioVisualiserComponent::settingsMenu (size_t panel, std::optional<juce::P
     if (panel == 1)
     {
         modes (&VisualiserOptions::spectrum, { "Continuous curve", "Discrete bands" });
-        range ("Frequency bands", &VisualiserOptions::bands, { 32, 64, 128 }, "");
+        if (opts.spectrum == SpectrumMode::bars)
+            range ("Frequency bands", &VisualiserOptions::bands, { 32, 64, 128 }, "");
         choice (menu, "Peak hold", opts.peakHold, [] (auto& next) { next.peakHold = ! next.peakHold; });
     }
     if (panel <= 1)
@@ -121,7 +124,7 @@ void AudioVisualiserComponent::settingsMenu (size_t panel, std::optional<juce::P
         menu.addSubMenu ("Channel arrangement", channels, shared.signalCount() == 2);
         auto member = panel == 0 ? &VisualiserOptions::historyFrequency : &VisualiserOptions::spectrumFrequency;
         const auto& f = opts.*member;
-        juce::PopupMenu scales, limits, levels;
+        juce::PopupMenu scales, limits, levels, measures;
         int i = 0;
         for (auto label : { "Linear", "Logarithmic", "Mel" })
         {
@@ -134,14 +137,25 @@ void AudioVisualiserComponent::settingsMenu (size_t panel, std::optional<juce::P
         for (int db : { 60, 90, 120 })
             choice (levels, juce::String (-db) + " to 0 dBFS", db == f.levelRange, [=] (auto& next) { (next.*member).levelRange = db; });
         menu.addSubMenu ("Frequency scale", scales);
+        int measureIndex = 0;
+        const auto scaleDefault = f.scale == VisualiserScale::mel ? "Scale default (Energy)" : "Scale default (Peak)";
+        for (auto label : { scaleDefault, "Peak", "RMS", "Energy" })
+        {
+            const auto measure = static_cast<BandMeasure> (measureIndex++);
+            choice (measures, label, f.measure == measure, [=] (auto& next) { (next.*member).measure = measure; });
+        }
+        menu.addSubMenu ("Band measurement", measures);
         menu.addSubMenu ("Frequency limit", limits);
         menu.addSubMenu ("Level range", levels);
     }
     if (panel == 2)
     {
-        modes (&VisualiserOptions::waveform, { "Peak envelope", "Sample scope" });
+        modes (&VisualiserOptions::waveform, { "Overview", "Sample scope" });
         if (opts.waveform == WaveformMode::overview)
+        {
+            modes (&VisualiserOptions::waveformRms, { "Peak", "RMS" }, "Detection method");
             range ("Time range", &VisualiserOptions::overviewSeconds, { 1, 5, 15, 30, 60 }, " s");
+        }
         else
             range ("Time range", &VisualiserOptions::scopeMs, { 5, 10, 20, 50, 100 }, " ms");
         juce::PopupMenu amplitude, channels;
@@ -155,7 +169,13 @@ void AudioVisualiserComponent::settingsMenu (size_t panel, std::optional<juce::P
     }
     if (panel == 3)
     {
-        modes (&VisualiserOptions::stereo, { "Vectorscope (M / S)", "XY (L / R)", "Relative energy fan", "3D time trail", "Polar Sample", "Polar Level (Peak)" });
+        modes (&VisualiserOptions::stereo, { "Vectorscope (M / S)", "XY (L / R)", "Relative level fan", "3D time trail", "Polar Sample", "Polar Level" });
+        if (opts.stereo == StereoMode::polarLevel)
+            modes (&VisualiserOptions::polarDetection, { "Peak", "RMS", "Envelope" }, "Detection method");
+        if (opts.stereo == StereoMode::fan)
+            modes (&VisualiserOptions::fanMeasure, { "Energy", "Peak", "RMS" }, "Detection method");
+        if (opts.stereo == StereoMode::midSide || opts.stereo == StereoMode::polarSample)
+            range ("Persistence (half-life)", &VisualiserOptions::persistenceMs, { 100, 250, 450, 900 }, " ms");
         if (opts.stereo == StereoMode::trail)
             range ("Trail length", &VisualiserOptions::trailMs, { 100, 500, 1000, 2000 }, " ms");
     }
@@ -206,7 +226,13 @@ void AudioVisualiserComponent::settingsMenu (size_t panel, std::optional<juce::P
         menu.addSeparator();
         menu.addItem ("Remove panel", [safe] { if (safe && safe->isEnabled() && safe->onRemove) safe->onRemove(); });
     }
+    return menu;
+}
+
+void AudioVisualiserComponent::showSettingsMenu (std::optional<juce::Point<int>> screenPoint)
+{
+    if (! isEnabled()) return;
     auto anchor = juce::PopupMenu::Options().withTargetComponent (&settings);
     if (screenPoint) anchor = anchor.withTargetScreenArea ({ screenPoint->x, screenPoint->y, 1, 1 });
-    SkinMenu::show (std::move (menu), anchor);
+    SkinMenu::show (createSettingsMenu(), anchor);
 }

@@ -77,11 +77,17 @@ void AudioVisualiserDisplay::updateSpectrum (bool rebuild)
     }
 }
 
-void AudioVisualiserDisplay::updatePolar()
+void AudioVisualiserDisplay::updatePolar (bool optionsOnly)
 {
-    if (! isPolarStereoMode (preferences.stereo)) return;
+    if (! isPolarStereoMode (preferences.stereo) && ! (spatial && preferences.stereo == StereoMode::midSide))
+    {
+        polar.reset();
+        return;
+    }
+    if (optionsOnly && (polar || visible.empty())) return;
     if (! polar) polar = std::make_unique<VisualiserPolarHistory>();
-    polar->update (*frame, raw(), juce::Time::getMillisecondCounterHiRes() * 0.001);
+    const auto now = juce::Time::getMillisecondCounterHiRes() * 0.001;
+    polar->update (*frame, raw(), now, preferences.polarDetection, preferences.persistenceMs);
 }
 
 const VisualiserPolarHistory& AudioVisualiserDisplay::polarHistory() const
@@ -113,6 +119,7 @@ void AudioVisualiserDisplay::setOptions (const VisualiserOptions& next)
         || preferences.spectrumFrequency.maximumHz != next.spectrumFrequency.maximumHz;
     const auto previousInput = effectiveInput();
     const auto previousTap = tap();
+    const bool historyChanged = preferences.polarDetection != next.polarDetection || preferences.persistenceMs != next.persistenceMs;
     const bool reset = rebuild || preferences.peakHold != next.peakHold
         || preferences.separateSpectrumChannels != next.separateSpectrumChannels;
     preferences = next;
@@ -124,8 +131,8 @@ void AudioVisualiserDisplay::setOptions (const VisualiserOptions& next)
     }
     else
     {
-        if (! isPolarStereoMode (preferences.stereo)) polar.reset();
-        else if (! polar && ! visible.empty()) updatePolar();
+        if (historyChanged && frozen && polar) polar->resume (juce::Time::getMillisecondCounterHiRes() * 0.001);
+        updatePolar (! historyChanged);
         if (reset)
         {
             updateSpectrum (rebuild);
@@ -195,6 +202,7 @@ void AudioVisualiserDisplay::setSpatial (bool value)
         resetDisplay();
         notify();
     }
+    else updatePolar (true);
 }
 
 int AudioVisualiserDisplay::signalCount() const
@@ -315,14 +323,22 @@ std::span<const AudioVisualiserSnapshot::StereoSample> AudioVisualiserDisplay::x
 std::array<double, 64> AudioVisualiserDisplay::fanRadii() const
 {
     std::array<double, 64> energy {};
+    std::array<int, 64> hits {};
     for (const auto& lr : xy())
     {
         const auto point = VisualiserPolarHistory::project (lr[0], lr[1]);
+        if (juce::exactlyEqual (point.radius, 0.f)) continue;
         // Both horizontal endpoints represent the same undirected axis.
         const auto position = point.angle / juce::MathConstants<float>::pi + 0.5f;
         const auto bin = static_cast<size_t> (std::lround (position * energy.size())) % energy.size();
-        energy[bin] += static_cast<double> (point.mid) * point.mid + static_cast<double> (point.side) * point.side;
+        const auto power = static_cast<double> (point.mid) * point.mid + static_cast<double> (point.side) * point.side;
+        if (preferences.fanMeasure == FanMeasure::peak) energy[bin] = std::max (energy[bin], power);
+        else energy[bin] += power;
+        ++hits[bin];
     }
+    if (preferences.fanMeasure == FanMeasure::rms)
+        for (size_t i = 0; i < energy.size(); ++i)
+            if (hits[i] > 0) energy[i] /= hits[i];
     const auto peak = *std::max_element (energy.begin(), energy.end());
     if (peak > 0)
         for (auto& value : energy) value = std::sqrt (value / peak);

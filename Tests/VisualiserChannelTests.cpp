@@ -333,6 +333,53 @@ public:
             }
             display.setFrozen (false);
         }
+        beginTest ("Spectrum menu edits discrete bands without changing the resolution of a frozen curve");
+        panel.setPlot (VisualiserPlot::spectrum);
+        display.setFrozen (true);
+        const auto select = [&] (juce::StringRef title, juce::StringRef subItem = "")
+        {
+            auto menu = panel.createSettingsMenu();
+            juce::PopupMenu::MenuItemIterator entries (menu);
+            while (entries.next())
+            {
+                const auto& item = entries.getItem();
+                if (item.text != title || ! item.isEnabled) continue;
+                if (item.subMenu)
+                {
+                    juce::PopupMenu::MenuItemIterator children (*item.subMenu);
+                    while (children.next())
+                    {
+                        const auto& child = children.getItem();
+                        if (child.text != subItem || ! child.isEnabled || ! child.action) continue;
+                        child.action();
+                        return true;
+                    }
+                }
+                else if (item.action) { item.action(); return true; }
+            }
+            return false;
+        };
+        expect (select ("Frequency scale", "Mel"));
+        expect (! select ("Frequency bands", "32"));
+        expect (select ("Discrete bands") && select ("Frequency bands", "32"));
+        expectEquals (display.spectrum().size(), size_t { 32 });
+        expect (select ("Continuous curve") && ! select ("Frequency bands", "128"));
+        expectEquals (display.spectrum().size(), size_t { 1024 });
+        expect (select ("Band measurement", "RMS") && display.options().spectrumFrequency.measure == BandMeasure::rms);
+        expect (select ("Discrete bands") && display.spectrum().size() == 32);
+        panel.setPlot (VisualiserPlot::spectrogram);
+        expect (select ("Band measurement", "Peak") && display.options().historyFrequency.measure == BandMeasure::peak);
+        expect (display.options().spectrumFrequency.measure == BandMeasure::rms);
+        panel.setPlot (VisualiserPlot::waveform);
+        expect (select ("Overview") && select ("Detection method", "RMS") && display.options().waveformRms);
+        expect (select ("Sample scope") && ! select ("Detection method", "Peak"));
+        panel.setPlot (VisualiserPlot::stereo);
+        expect (select ("Polar Level") && select ("Detection method", "Envelope")
+                && display.options().polarDetection == PolarDetection::envelope);
+        expect (select ("Polar Sample") && ! select ("Detection method", "Peak"));
+        expect (select ("Persistence (half-life)", "250 ms") && display.options().persistenceMs == 250);
+        expect (select ("Relative level fan") && select ("Detection method", "RMS") && display.options().fanMeasure == FanMeasure::rms);
+        expect (display.isFrozen());
         host.setVisible (false); panel.refreshVisibility(); host.removeFromDesktop(); host.setLookAndFeel (nullptr);
     }
 };
@@ -716,7 +763,7 @@ public:
         host.addToDesktop (0); host.setVisible (true); plot.refreshVisibility();
         expect (host.getPeer()->getNativeHandle() == nullptr);
         juce::AudioBuffer<float> pcm (6, 8192);
-        const auto capture = [&] (VisualiserChannelPair pair, int count = 8192)
+        const auto capture = [&] (VisualiserChannelPair pair, int count = 8192, float scale = 1.f)
         {
             display.setFrozen (false);
             display.selectPair (pair);
@@ -728,7 +775,7 @@ public:
                    && juce::Time::getMillisecondCounterHiRes() < deadline);
             display.setFrozen (true);
             expectEquals (display.raw().size(), static_cast<size_t> (count));
-            return plot.createComponentSnapshot (plot.getLocalBounds());
+            return plot.createComponentSnapshot (plot.getLocalBounds(), true, scale);
         };
         {
             auto options = display.options();
@@ -761,6 +808,29 @@ public:
                 expected[(reversed ? 1 : 3) * quarter] = std::sqrt (0.125);
                 for (size_t i = 0; i < radii.size(); ++i)
                     expectWithinAbsoluteError (radii[i], expected[i], 1.e-6);
+            }
+        }
+        beginTest ("Fan area, peak and RMS distinguish duration and amplitude within each direction");
+        {
+            pcm.clear();
+            for (int i = 0; i < pcm.getNumSamples(); i += 4)
+            {
+                for (int channel : { 0, 1 })
+                {
+                    pcm.setSample (channel, i, 1.f);
+                    pcm.setSample (channel, i + 1, 0.5f);
+                }
+                pcm.setSample (0, i + 2, 1.f);
+            }
+            capture ({ 0, 1 });
+            for (const auto [measure, ratio] : { std::pair { FanMeasure::energy, 0.5 / 1.25 },
+                                                std::pair { FanMeasure::peak, 0.5 }, std::pair { FanMeasure::rms, 0.5 / 0.625 } })
+            {
+                auto options = display.options();
+                options.fanMeasure = measure;
+                display.setOptions (options);
+                const auto radii = display.fanRadii();
+                expectWithinAbsoluteError (radii[radii.size() / 4], std::sqrt (ratio), 1.e-6);
             }
         }
         beginTest ("Stereo plot axes follow the selected physical pair independently of equal signal geometry");
@@ -823,7 +893,9 @@ public:
                             changed = juce::exactlyEqual (count, 0.0) ? pixel : changed.getUnion (pixel);
                             ++count; sumX += x; sumY += y; sumXY += x * y;
                         }
-                expect (count > 50);
+                if (mode == StereoMode::midSide)
+                    expect (count > 0 && count <= 64, "A repeated 64-sample cycle only lights measured positions");
+                else expect (count > 50);
                 if (mode == StereoMode::midSide)
                 {
                     expect ((polarity > 0 ? changed.getWidth() : changed.getHeight()) < 8);
@@ -978,6 +1050,22 @@ public:
                 const auto extent = changedBounds (silence, capture ({ 0, 1 }));
                 expect (extent.getHeight() > 45 && extent.getWidth() == 1);
             }
+        }
+        beginTest ("A 2x Polar Sample plot resolves close amplitudes on the mono axis");
+        {
+            plot.setSize (1240, 800);
+            const auto mono = [&] (float amplitude)
+            {
+                pcm.clear();
+                pcm.setSample (0, 127, amplitude);
+                pcm.setSample (1, 127, amplitude);
+                return capture ({ 0, 1 }, 128, 2.f);
+            };
+            const auto lower = mono (0.4982f);
+            const auto upper = mono (0.5018f);
+            const auto moved = changedBounds (lower, upper);
+            expect (moved.getWidth() == 1 && moved.getHeight() >= 4,
+                    "Position change in physical pixels: " + moved.toString());
         }
         host.setVisible (false); plot.refreshVisibility(); host.removeFromDesktop(); host.setLookAndFeel (nullptr);
     }

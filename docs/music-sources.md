@@ -180,9 +180,11 @@ LRCLIB 提供纯文本和逐行同步歌词；来源扩展还可提供译文、�
 Options 也可切换模式和配色。配色包括 Theme、Monochrome、Ice、Ember、Violet、Inferno、Viridis 和 Phosphor，画布随应用的明暗外观变化。展开按钮可放大单图，按 Escape 恢复面板布局。
 
 - 声谱图以二维时频图或三维瀑布显示最近 5、15、30 或 60 秒的能量变化。默认使用 Combined energy，将所选声道对的能量合成一张图；Channel arrangement → Separate channels 可改为上下独立分区。单路信号使用完整绘图区。频率轴可选线性、对数或 Mel，并可调整频率上限和分贝范围。
-- 频谱默认显示所选声道对的合成功率，可选连续曲线或 32、64、128 个离散频带。Channel arrangement → Separate channels 为两路分别显示颜色、图例和曲线，并将频带柱并列排列。峰值保持按实例记录每个分析帧的显示功率，合成模式记录该时刻的合成功率峰值。频率轴和分贝范围均可调整。相同、满幅且对齐 FFT 频点的正弦信号对应 0 dBFS。
-- 波形可查看 1、5、15、30 或 60 秒的峰值包络，或用 Scope 查看毫秒级的连续采样。Channel arrangement → Overlay channels 在同一区域叠加两路原始波形，Separate channels 将两路分行显示；每条波形保留自身采样和颜色。单路使用完整绘图区，时间范围和幅度范围均可调整。
-- 声像使用选中的原始声道对，可选 Vectorscope（M/S）、XY（L/R）、相对能量扇形、Polar Sample、Polar Level（Peak）或三维时间轨迹，并显示 −1 到 +1 的相关系数。Vectorscope 以竖直方向显示同相信号，以水平方向显示反相信号，正 Side 指向左侧；XY 的横轴为第一路、纵轴为第二路，同相信号形成上升对角线，反相信号形成下降对角线。各模式的声道轴与方向导线标注当前实际声道名称。Polar Sample 显示逐样本点迹与淡出的历史；Polar Level 显示随真实幅度变化、随时间收缩的方向峰值。相对能量扇形用扇区面积表示每个方向的能量，并按帧内最强方向归一化。两侧 Anti 各显示同一反相扇区的一半。两种三维图都支持拖动旋转和滚轮缩放。
+- 频谱默认显示所选声道对的合成功率。三种刻度的连续曲线都使用 1024 个频带。选择 Discrete bands 后，Frequency bands 可设为 32、64 或 128。Channel arrangement → Separate channels 分别显示两路曲线或并列频带柱。Peak hold 独立记录每个频带的历史峰值。
+- 频谱和声谱图可分别用 Band measurement 选择 Peak（带内峰值）、RMS（均方根）或 Energy（频带能量）。Scale default 让线性和对数刻度使用 Peak，Mel 使用 Energy。
+- 波形总览可查看 1、5、15、30 或 60 秒的信号。Detection method 可选 Peak 或 RMS。Sample scope 显示毫秒级连续采样。Channel arrangement → Overlay channels 叠加两路波形，Separate channels 将两路分行显示。
+- 声像使用选中的原始声道对，显示 −1 到 +1 的相关系数。Vectorscope（M/S）使用菱形点云，同相信号竖直、反相信号水平。Polar Sample 将点迹折叠到上半圆。这两种模式可通过 Persistence (half-life) 调整余辉。XY（L/R）以第一路为横轴、第二路为纵轴，三维时间轨迹增加时间轴。两种三维图均支持拖动旋转和滚轮缩放。
+- Polar Level 的亮线表示当前方向电平，填充表示向中心收缩的历史电平，Detection method 可选 Peak、RMS 或 Envelope。Relative level fan 可选 Energy、Peak 或 RMS。Energy 用面积表示相对能量，Peak 和 RMS 用半径表示相对幅度，最强方向为 100%。两侧 Anti 各显示同一反相扇区的一半。
 
 声谱与频谱的双路合成在每个 FFT 频点上计算：LR 使用 `(P_L + P_R) / 2`，半和／半差定义的 MS 使用 `P_M + P_S`，随后按所选频率刻度聚合。两种输入基底表示相同的物理声道对能量，同相与反相信号均保留其能量。L、R、M、S 的单路选择显示该信号自身功率。声谱、频谱和波形分别保存各自的声道排列设置。
 

@@ -14,6 +14,7 @@ public:
     AudioVisualiserComponent (AudioVisualiserDisplay&, JuceSkinAdapter&, VisualiserPlot);
     void setPlot (VisualiserPlot);
     [[nodiscard]] VisualiserPlot plot() const { return currentPlot; }
+    [[nodiscard]] juce::PopupMenu createSettingsMenu();
     void setExpanded (bool);
     ~AudioVisualiserComponent() override;
     void paint (juce::Graphics&) override;
@@ -45,7 +46,7 @@ private:
     juce::Rectangle<int> plotBounds() const { return getLocalBounds(); }
     void updateSpectrogram();
     void releaseSpectrogram();
-    void settingsMenu (size_t, std::optional<juce::Point<int>> screenPoint = std::nullopt);
+    void showSettingsMenu (std::optional<juce::Point<int>> screenPoint = std::nullopt);
     int minimumPlotHeight() const;
     void drawPanel (juce::Graphics&, int);
     void drawCaption (juce::Graphics&, juce::StringRef, const juce::String&, juce::Rectangle<float>);
@@ -69,6 +70,7 @@ private:
     void drawSpectrum (juce::Graphics&, juce::Rectangle<float>);
     void drawWaveform (juce::Graphics&, juce::Rectangle<float>);
     void drawStereo (juce::Graphics&, juce::Rectangle<float>);
+    void drawSampleTrace (juce::Graphics&, juce::Point<float> origin, float radius);
     void drawPolar (juce::Graphics&, juce::Rectangle<float>);
     juce::Rectangle<float> polarPlotBounds (juce::Rectangle<float>) const;
     int cameraPanelAt (juce::Point<int>) const;
@@ -88,9 +90,8 @@ private:
     bool expanded = false;
     bool draggingTitle = false;
     static constexpr int textureBands = 256;
-    juce::Image spectrogram, polarSampleImage;
-    uint64_t polarImageRevision = 0;
-    juce::Colour polarImageColour;
+    juce::Image spectrogram, sampleTraceImage;
+    uint64_t sampleTraceRevision = 0;
     std::vector<uint8_t> heights;
     std::array<juce::Colour, 256> historyPalette;
     bool paletteDirty = true;

@@ -285,8 +285,12 @@ public:
                 frame.rawEndSeconds = 1599.0 / frame.sampleRate;
                 history.update (frame, 0);
                 expectWithinAbsoluteError (*std::max_element (history.levels().begin(), history.levels().end()), amplitude, 1.e-6f);
-                const auto row = static_cast<size_t> (std::lround ((1.f - amplitude) * (VisualiserPolarHistory::height - 1)));
-                expectWithinAbsoluteError (history.sampleIntensities()[row * VisualiserPolarHistory::width + VisualiserPolarHistory::width / 2], 1.f, 1.e-6f);
+                const auto trace = history.sampleTrace();
+                expect (! trace.empty());
+                if (trace.empty()) continue;
+                expectWithinAbsoluteError (trace.back().side, 0.f, 1.e-6f);
+                expectWithinAbsoluteError (trace.back().mid, amplitude, 1.e-6f);
+                expectWithinAbsoluteError (trace.back().intensity, 1.f, 1.e-6f);
             }
         }
 
@@ -298,25 +302,65 @@ public:
             frame.raw.assign (1600, { 0.5f, 0.5f });
             frame.rawEndSeconds = 1599.0 / frame.sampleRate;
             history.update (frame, 0);
-            const auto index = static_cast<size_t> ((VisualiserPolarHistory::height - 1) / 2 * VisualiserPolarHistory::width + VisualiserPolarHistory::width / 2);
             history.update (frame, 0);
             expectWithinAbsoluteError (history.levels()[VisualiserPolarHistory::bands / 2], 0.5f, 1.e-6f);
-            expectWithinAbsoluteError (history.sampleIntensities()[index], 1.f, 1.e-6f);
+            expectEquals (history.sampleTrace().size(), frame.raw.size());
+            expectWithinAbsoluteError (history.sampleTrace().back().intensity, 1.f, 1.e-6f);
             history.update (frame, 0.25);
             const auto released = 0.5f * std::pow (10.f, -6.f / 20.f);
             expectWithinAbsoluteError (history.levels()[VisualiserPolarHistory::bands / 2], released, 1.e-6f);
-            history.update (frame, VisualiserPolarHistory::sampleHalfLifeSeconds);
-            expectWithinAbsoluteError (history.sampleIntensities()[index], 0.5f, 1.e-6f);
+            history.update (frame, 0.45);
+            expectWithinAbsoluteError (history.sampleTrace().back().intensity, 0.5f, 1.e-6f);
             const auto frozenPeak = history.levels()[VisualiserPolarHistory::bands / 2];
             history.resume (100);
             frame.raw.assign (1600, {});
             frame.rawEndSeconds += 100;
             history.update (frame, 100);
             expectWithinAbsoluteError (history.levels()[VisualiserPolarHistory::bands / 2], frozenPeak, 1.e-6f);
-            expectWithinAbsoluteError (history.sampleIntensities()[index], 0.5f, 1.e-6f);
+            expectWithinAbsoluteError (history.sampleTrace().back().intensity, 0.5f, 1.e-6f);
             history.update (frame, 104);
-            expect (juce::exactlyEqual (*std::max_element (history.sampleIntensities().begin(), history.sampleIntensities().end()), 0.f));
+            expect (history.sampleTrace().empty());
             expect (*std::max_element (history.levels().begin(), history.levels().end()) < 0.00001f);
+        }
+
+        beginTest ("Polar detection separates a transient, sustained RMS and the released history contour");
+        {
+            Snapshot frame;
+            frame.sampleRate = 48000;
+            frame.raw.assign (1600, { 0.25f, 0.25f });
+            frame.rawEndSeconds = 1599.0 / frame.sampleRate;
+            constexpr size_t centre = VisualiserPolarHistory::bands / 2;
+            VisualiserPolarHistory history;
+            history.update (frame, 0);
+            frame.raw.back() = { 1.f, 1.f };
+            frame.rawEndSeconds += 1.0 / 30;
+            history.update (frame, 1.0 / 30);
+            expectEquals (history.levels()[centre], 1.f);
+            expectWithinAbsoluteError (history.previousLevels()[centre], 0.25f * std::pow (10.f, -0.8f / 20), 1.e-6f);
+            history.update (frame, frame.raw, 1.0 / 30, PolarDetection::rms);
+            expectWithinAbsoluteError (history.levels()[centre], std::sqrt ((1599 * 0.0625f + 1.f) / 1600), 1.e-6f);
+            history.update (frame, frame.raw, 1.0 / 30, PolarDetection::envelope);
+            const auto transient = history.levels()[centre];
+            expect (transient > 0.25f && transient < 1.f);
+            frame.raw.assign (1600, { 1.f, 1.f });
+            frame.rawEndSeconds += 1.0 / 30;
+            history.update (frame, frame.raw, 2.0 / 30, PolarDetection::envelope);
+            expect (history.levels()[centre] > 0.99f);
+            history.reset();
+            expectEquals (history.previousLevels()[centre], 0.f);
+        }
+
+        beginTest ("Changing persistence reweights the same sample without replaying it");
+        {
+            Snapshot frame;
+            frame.sampleRate = 48000;
+            frame.raw.push_back ({ -0.5f, -0.5f });
+            VisualiserPolarHistory history;
+            history.update (frame, 0);
+            history.update (frame, frame.raw, 0.45, PolarDetection::peak, 900);
+            const auto trace = history.sampleTrace();
+            expect (trace.size() == 1 && trace.front().mid < 0);
+            if (! trace.empty()) expectWithinAbsoluteError (trace.front().intensity, std::sqrt (0.5f), 1.e-6f);
         }
 
         beginTest ("Polar reset boundaries discard the previous stream");
@@ -334,7 +378,7 @@ public:
             if (boundary == 2) frame.sampleRate = 96000;
             history.update (frame, 0.1);
             expect (juce::exactlyEqual (*std::max_element (history.levels().begin(), history.levels().end()), 0.f));
-            expect (juce::exactlyEqual (*std::max_element (history.sampleIntensities().begin(), history.sampleIntensities().end()), 0.f));
+            expect (history.sampleTrace().empty());
         }
 
         beginTest ("Polar consumes early transients from production snapshots at high sample rates");
@@ -364,7 +408,7 @@ public:
             expectEquals (static_cast<int> (peak - history.levels().begin()), (VisualiserPolarHistory::bands - 1) / 4);
             const auto amplitude = std::sqrt (0.125) * std::pow (10.0, -VisualiserPolarHistory::levelReleaseDbPerSecond * (interval - 1.0) / rate / 20.0);
             expectWithinAbsoluteError (*peak, static_cast<float> (amplitude), 1.e-6f);
-            expect (*std::max_element (history.sampleIntensities().begin(), history.sampleIntensities().end()) > 0.94f);
+            expect (history.sampleTrace().size() == 1 && history.sampleTrace().front().intensity > 0.94f);
         }
 
         beginTest ("Shared Polar display freezes, resumes and clears through the existing lifecycle");
@@ -396,7 +440,7 @@ public:
             expectEquals (display.polarHistory().revision(), revision);
             display.clear();
             expect (juce::exactlyEqual (*std::max_element (display.polarHistory().levels().begin(), display.polarHistory().levels().end()), 0.f));
-            expect (juce::exactlyEqual (*std::max_element (display.polarHistory().sampleIntensities().begin(), display.polarHistory().sampleIntensities().end()), 0.f));
+            expect (display.polarHistory().sampleTrace().empty());
             display.setVisible (consumer, false);
             expect (source.beginBlock() == 0);
         }

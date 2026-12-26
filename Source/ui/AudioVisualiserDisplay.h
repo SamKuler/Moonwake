@@ -62,7 +62,7 @@ private:
     void notify();
     void updateSpectrum (bool rebuild);
     void configurePeakHold();
-    void updatePolar();
+    void updatePolar (bool optionsOnly = false);
     VisualiserInput effectiveInput() const;
     juce::String channelLabel (int channel) const;
     void resetDisplay();
