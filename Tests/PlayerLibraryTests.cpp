@@ -1643,6 +1643,10 @@ public:
             expectEquals (state.vuReferenceDb, reference);
             expectWithinAbsoluteError (state.volume, gain, 1.0e-12);
         }
+        expect (controller.getConsoleVuTap() == ConsoleVuTap::postFader);
+        controller.setConsoleVuTap (ConsoleVuTap::preFader);
+        expectEquals (device->setupChanges, setups);
+        expectEquals (device->callbackAttachments, attachments);
         const auto root = juce::File::getSpecialLocation (juce::File::tempDirectory)
             .getChildFile ("moonwake-vu-reference-" + juce::Uuid().toString());
         expect (root.createDirectory());
@@ -1651,6 +1655,7 @@ public:
         PlayerController restored (std::make_unique<LibraryAudioBackend>());
         expect (restored.loadState (stateFile, pluginsFile), restored.getLastStatusMessage());
         expectEquals (restored.getVuReferenceDb(), -6);
+        expect (restored.getConsoleVuTap() == ConsoleVuTap::preFader);
         expectWithinAbsoluteError (restored.getViewState().volume, gain, 1.0e-12);
         expect (root.deleteRecursively());
     }

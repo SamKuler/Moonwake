@@ -143,6 +143,7 @@ void copyWorkspace (const PlayerAppState& from, PlayerAppState& to)
     to.console = from.console;
     to.effectChain = from.effectChain;
     to.vuReferenceDb = from.vuReferenceDb;
+    to.consoleVuTap = from.consoleVuTap;
     to.outputChannelMix = from.outputChannelMix;
     to.outputLayout = from.outputLayout;
     to.monitorMode = from.monitorMode;

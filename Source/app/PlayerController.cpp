@@ -1881,6 +1881,13 @@ void PlayerController::setArtworkPresentation (ArtworkStyle style, ArtworkPresen
     if (previous != artworkPreferences) ++stateRevision;
 }
 
+void PlayerController::setConsoleVuTap (ConsoleVuTap tap)
+{
+    if (getConsoleVuTap() == tap) return;
+    audioEngine.setConsoleVuTap (tap);
+    ++stateRevision;
+}
+
 void PlayerController::setVuReferenceDb (int reference)
 {
     reference = normaliseVuReferenceDb (reference);
@@ -3037,6 +3044,7 @@ bool PlayerController::captureStateSnapshot (PlayerAppState& state,
     state.sourceEffects = getSourceEffects();
     state.sourceEffectsUsed = sourceEffectsUsed;
     state.vuReferenceDb = vuReferenceDb;
+    state.consoleVuTap = getConsoleVuTap();
     state.preferredListeningView = preferredListeningView;
     state.visualiserWorkspace = visualiserWorkspace;
     state.desktopLyrics = desktopLyricsPreferences;
@@ -3239,6 +3247,7 @@ bool PlayerController::restoreStateSnapshot (PlayerAppState state, juce::File re
     sourceEffectsUsed = state.sourceEffectsUsed || state.sourceEffects.enabled;
     setSourceEffects (state.sourceEffects);
     vuReferenceDb = normaliseVuReferenceDb (state.vuReferenceDb);
+    audioEngine.setConsoleVuTap (state.consoleVuTap);
     preferredListeningView = state.preferredListeningView;
     darkAppearance = appearanceMode == AppearanceMode::system ? systemDarkAppearance : state.darkAppearance;
     visualiserWorkspace = std::move (state.visualiserWorkspace);

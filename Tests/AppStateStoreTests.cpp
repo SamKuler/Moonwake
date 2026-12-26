@@ -455,6 +455,14 @@ public:
                 expectWithinAbsoluteError (restored.volume, 0.73, 1.0e-12);
             }
             auto tree = AppStateStore::toValueTree (state);
+            for (auto tap : { ConsoleVuTap::preFx, ConsoleVuTap::preFader, ConsoleVuTap::postFader })
+            {
+                state.consoleVuTap = tap;
+                const auto saved = AppStateStore::toValueTree (state);
+                expect (AppStateStore::fromValueTree (juce::ValueTree::fromXml (*saved.createXml())).consoleVuTap == tap);
+            }
+            tree.removeProperty ("consoleVuTap", nullptr);
+            expect (AppStateStore::fromValueTree (tree).consoleVuTap == ConsoleVuTap::postFader);
             tree.removeProperty ("vuReferenceDb", nullptr);
             expectEquals (AppStateStore::fromValueTree (tree).vuReferenceDb, defaultVuReferenceDb);
             tree.setProperty ("vuReferenceDb", -100, nullptr);

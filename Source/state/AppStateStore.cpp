@@ -720,6 +720,8 @@ juce::ValueTree AppStateStore::toValueTree (const PlayerAppState& state)
     root.setProperty ("artworkStyle", state.artworkStyle == ArtworkStyle::tapeMachine ? "tapeMachine"
         : state.artworkStyle == ArtworkStyle::vinyl ? "vinyl" : "cover", nullptr);
     root.setProperty ("vuReferenceDb", normaliseVuReferenceDb (state.vuReferenceDb), nullptr);
+    root.setProperty ("consoleVuTap", state.consoleVuTap == ConsoleVuTap::preFx ? "preFx"
+                                      : state.consoleVuTap == ConsoleVuTap::preFader ? "preFader" : "postFader", nullptr);
     root.setProperty (activeSkinIdProperty, state.activeSkinId, nullptr);
     root.setProperty (activeSkinVersionProperty, state.activeSkinVersion, nullptr);
     if (state.developerSkinDirectory.isNotEmpty())
@@ -949,6 +951,9 @@ std::optional<PlayerAppState> restoreSession (const juce::ValueTree& tree, Conso
     }
     state.sourceEffectsUsed |= effects.enabled;
     state.vuReferenceDb = normaliseVuReferenceDb (static_cast<int> (tree.getProperty ("vuReferenceDb", defaultVuReferenceDb)));
+    const auto vuTap = tree.getProperty ("consoleVuTap").toString();
+    state.consoleVuTap = vuTap == "preFx" ? ConsoleVuTap::preFx
+                       : vuTap == "preFader" ? ConsoleVuTap::preFader : ConsoleVuTap::postFader;
     const auto accent = tree.getProperty ("themeAccent").toString();
     if (accent.length() == 6 && accent.containsOnly ("0123456789abcdefABCDEF"))
         state.themeAccent = juce::Colour::fromString ("ff" + accent);

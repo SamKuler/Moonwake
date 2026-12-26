@@ -76,6 +76,7 @@ struct PlayerAppState
     SourceEffects sourceEffects;
     bool sourceEffectsUsed = false;
     int vuReferenceDb = defaultVuReferenceDb;
+    ConsoleVuTap consoleVuTap = ConsoleVuTap::postFader;
     juce::Colour themeAccent { 0xff60646a };
     juce::String activeSkinId = "builtin.default";
     juce::String activeSkinVersion;

@@ -102,6 +102,7 @@ public:
     bool isMasterDim() const { return audioEngine.isMasterDim(); }
     bool isMasterMonoCheck() const { return audioEngine.isMasterMonoCheck(); }
     auto getConsoleMeter (const ConsoleChannelId& id) const { return audioEngine.getConsoleMeter (id); }
+    void setStripVuEnabled (bool enabled) { audioEngine.setStripVuEnabled (enabled); }
     void clearConsoleMeter (const ConsoleChannelId& id) { audioEngine.clearConsoleMeter (id); }
 
     [[nodiscard]] const ListeningPresetLibrary& getPresetLibrary() const noexcept { return presetLibrary; }
@@ -319,6 +320,8 @@ public:
     void setArtworkPresentation (ArtworkStyle, ArtworkPresentation);
     [[nodiscard]] ArtworkPresentation getArtworkPresentation() const { return artworkPreferences.forStyle (artworkStyle); }
     void setVuReferenceDb (int);
+    void setConsoleVuTap (ConsoleVuTap);
+    [[nodiscard]] ConsoleVuTap getConsoleVuTap() const noexcept { return audioEngine.getConsoleVuTap(); }
     [[nodiscard]] int getVuReferenceDb() const noexcept { return vuReferenceDb; }
     [[nodiscard]] ArtworkStyle getArtworkStyle() const noexcept { return artworkStyle; }
     [[nodiscard]] AppearanceMode getAppearanceMode() const noexcept { return appearanceMode; }
