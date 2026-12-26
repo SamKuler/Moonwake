@@ -271,6 +271,15 @@ target_compile_definitions(MoonwakeSkinResources
     INTERFACE MOONWAKE_VERSION="${PROJECT_VERSION}"
 )
 
+# Both the scanner and the player instantiate third-party plug-ins. Keep the
+# executable-memory exception confined to those two direct-distribution hosts.
+set(moonwake_plugin_entitlements com.apple.security.cs.disable-library-validation)
+if (APPLE AND NOT MOONWAKE_IS_APPSTORE_BUILD)
+    list(APPEND moonwake_plugin_entitlements com.apple.security.cs.allow-unsigned-executable-memory)
+    set(moonwake_scanner_runtime HARDENED_RUNTIME_ENABLED TRUE
+        HARDENED_RUNTIME_OPTIONS ${moonwake_plugin_entitlements})
+endif()
+
 juce_add_gui_app(MoonwakePluginScanner
     COMPANY_NAME "Sam Kuler"
     COMPANY_COPYRIGHT "Moonwake — by Sam Kuler"
@@ -280,6 +289,7 @@ juce_add_gui_app(MoonwakePluginScanner
     BUILD_VERSION "${PROJECT_VERSION}"
     APP_SANDBOX_ENABLED ${MOONWAKE_IS_APPSTORE_BUILD}
     APP_SANDBOX_INHERIT ${MOONWAKE_IS_APPSTORE_BUILD}
+    ${moonwake_scanner_runtime}
     PLIST_TO_MERGE "<plist><dict><key>LSBackgroundOnly</key><true/></dict></plist>"
 )
 
@@ -594,7 +604,7 @@ juce_add_gui_app(Moonwake
     VERSION "${PROJECT_VERSION}"
     BUILD_VERSION "${PROJECT_VERSION}"
     HARDENED_RUNTIME_ENABLED TRUE
-    HARDENED_RUNTIME_OPTIONS com.apple.security.cs.disable-library-validation com.apple.security.device.audio-input ${moonwake_player_lyrics_entitlement}
+    HARDENED_RUNTIME_OPTIONS ${moonwake_plugin_entitlements} com.apple.security.device.audio-input ${moonwake_player_lyrics_entitlement}
     ${moonwake_sandbox_options}
     ${moonwake_player_lyrics_permission}
     MICROPHONE_PERMISSION_ENABLED TRUE
@@ -879,10 +889,10 @@ if (APPLE)
             add_custom_command(TARGET Moonwake POST_BUILD
                 COMMAND ${moonwake_codesign} "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Frameworks/libooa.0.dylib" VERBATIM)
         endif()
+        get_target_property(scanner_entitlements MoonwakePluginScanner XCODE_ATTRIBUTE_CODE_SIGN_ENTITLEMENTS)
+        set_property(TARGET Moonwake APPEND PROPERTY LINK_DEPENDS "${scanner_entitlements}")
+        set(scanner_sign_options --entitlements "${scanner_entitlements}")
         if (MOONWAKE_IS_APPSTORE_BUILD)
-            get_target_property(scanner_entitlements MoonwakePluginScanner XCODE_ATTRIBUTE_CODE_SIGN_ENTITLEMENTS)
-            set_property(TARGET Moonwake APPEND PROPERTY LINK_DEPENDS "${scanner_entitlements}")
-            set(scanner_sign_options --entitlements "${scanner_entitlements}")
             set(scripting_entitlements "${CMAKE_CURRENT_BINARY_DIR}/generated/MoonwakeStore.entitlements")
             add_custom_command(TARGET Moonwake POST_BUILD
                 COMMAND ${CMAKE_COMMAND} -E copy "${moonwake_entitlements}" "${scripting_entitlements}"
@@ -895,6 +905,8 @@ if (APPLE)
                     "${scripting_entitlements}"
                 VERBATIM)
             set(moonwake_entitlements "${scripting_entitlements}")
+        else()
+            list(APPEND scanner_sign_options --options runtime)
         endif()
         if (TARGET MoonwakeSourceRunner)
             add_custom_command(TARGET Moonwake POST_BUILD

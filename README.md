@@ -108,6 +108,8 @@ ctest --test-dir build -R '^MoonwakeBundleSignature' --output-on-failure
 
 Moonwake 和随版本分发的内嵌辅助程序使用同一签名身份，签名时关闭在线时间戳。指定身份无法签名时构建会失败。首次使用或切换证书类型后，macOS 可能再次请求授权，详见 [Apple 对代码身份的说明](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements/)。
 
+macOS 直装版的播放器和插件扫描器均启用 Hardened Runtime。为兼容需要动态执行内存的音频插件，这两个进程使用 [Allow Unsigned Executable Memory](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.cs.allow-unsigned-executable-memory) 例外。该权限对宿主进程内的所有插件生效，请只加载可信来源的插件。重新签名时分别沿用各目标的权限文件，打包前用 `scripts/verify-macos-audio-permissions.py` 核验。插件加载中断时可使用[安全启动](docs/daily-listening.md#插件恢复与安全启动)。
+
 macOS 的 `APPSTORE` 构建启用 App Sandbox，插件扫描器继承主程序的沙箱。用户选择的音乐文件和文件夹通过[本机书签](docs/music-sources.md#本地文件夹)恢复访问。两个渠道都支持[系统播放器选择](docs/system-audio-macos.md#系统播放信息)。
 
 CMake 会在该构建目录保存选择。用 `-DMOONWAKE_SIGNING_IDENTITY=` 清空身份后，`MOONWAKE_ADHOC_SIGN_LOCAL_BUILDS` 控制是否执行 ad hoc 签名，默认开启。

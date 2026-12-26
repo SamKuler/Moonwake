@@ -28,13 +28,15 @@ def verify_process(bundle, expected_entitlements, *, require_runtime=True):
 
 
 app = Path(sys.argv[1])
+store = (app / "Contents/Resources/licenses/THIRD_PARTY_NOTICES.md").exists()
+plugin_host = {"com.apple.security.cs.disable-library-validation": True}
+if not store:
+    plugin_host["com.apple.security.cs.allow-unsigned-executable-memory"] = True
 expected = {
-    "com.apple.security.cs.disable-library-validation": True,
+    **plugin_host,
     "com.apple.security.device.audio-input": True,
+    "com.apple.security.automation.apple-events": True,
 }
-resources = app / "Contents/Resources"
-expected["com.apple.security.automation.apple-events"] = True
-store = (resources / "licenses/THIRD_PARTY_NOTICES.md").exists()
 if store:
     expected.update({
         "com.apple.security.app-sandbox": True,
@@ -57,6 +59,8 @@ if store:
         "com.apple.security.inherit": True,
     }, require_runtime=False)
 else:
+    verify_process(app / "Contents/Helpers/MoonwakePluginScanner.app", plugin_host)
+    verify_process(app / "Contents/Helpers/MoonwakeSourceRunner.app", {})
     media = verify_process(media_service, {})
     if (media.get("CFBundleIdentifier") != "com.samkuler.moonwake.media-session"
             or media.get("CFBundlePackageType") != "XPC!"
