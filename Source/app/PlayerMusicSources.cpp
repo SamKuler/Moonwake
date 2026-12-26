@@ -1407,7 +1407,6 @@ struct PlayerMusicSources::Impl
         int count = 0;
         juce::String last;
         Binding binding;
-        bool wholeCollection = false;
         bool loading = false, failed = false;
     };
     std::optional<Continuation> continuation;
@@ -1431,8 +1430,7 @@ struct PlayerMusicSources::Impl
         return continuation && player.playlist.size() == continuation->count
             && ! tracks.empty() && tracks.back().id == continuation->last;
     }
-    void followCollection (std::shared_ptr<const CatalogPage> page, juce::StringArray cursors,
-                           size_t bytes, bool wholeCollection)
+    void followCollection (std::shared_ptr<const CatalogPage> page, juce::StringArray cursors, size_t bytes)
     {
         if (page->nextCursor.isEmpty() || cursors.size() >= collectionPageLimit || bytes >= collectionByteLimit) return;
         const auto& config = state.configuration;
@@ -1440,7 +1438,7 @@ struct PlayerMusicSources::Impl
         if (installed == config.importedSources.end()) return;
         const auto& queue = player.playlist;
         continuation = Continuation { page, std::move (cursors), bytes, queue.size(), queue.getTracks().back().id,
-            sourceBinding (*installed, config, page->provider), wholeCollection };
+            sourceBinding (*installed, config, page->provider) };
         continuation->failed = page == state.page && state.appendError.isNotEmpty();
     }
     void extendPage (bool detached);
@@ -2262,12 +2260,8 @@ void PlayerMusicSources::continuePlaybackQueue()
     auto& next = impl->continuation;
     if (! next) return;
     if (! impl->sameQueue()) { impl->stopContinuation(); return; }
-    const auto& playlist = impl->player.playlist;
     if (next->loading || impl->playbackBeforeCollection
         || impl->player.playbackCoordinator.getIntent() != TransportIntent::playing) return;
-    // A row follows the playhead. Whole-collection actions fill the queue one page at a time after playback starts.
-    if (! next->wholeCollection && ! playlist.isShuffleEnabled()
-        && next->count - playlist.getSelectedIndex() - 1 > juce::jmax (2, impl->state.configuration.preloadTracks)) return;
     if (next->failed) return; // An explicit Retry in the catalogue can resume this queue.
     if (next->page == impl->state.page) appendPage();
     else impl->extendPage (true);
@@ -2601,7 +2595,7 @@ void PlayerMusicSources::Impl::collectPlaylist (Collection collection, juce::Str
                 player.setShuffleEnabled (play->shuffled);
                 if (! player.playLibraryTracks (ids, startIndex))
                 { publish (Status::fail (player.getLastStatusMessage())); return; }
-                followCollection (extended ? extended : displayed, std::move (visited), bytes, play->row < 0);
+                followCollection (extended ? extended : displayed, std::move (visited), bytes);
                 publish (Status::ok());
                 return;
             }
@@ -2656,7 +2650,7 @@ void PlayerMusicSources::playCollection (bool shuffled, int startRow)
         impl->stopContinuation();
         impl->player.setShuffleEnabled (shuffled);
         if (useTracks (rows, CatalogTrackAction::play, {}, index).failed()) return;
-        impl->followCollection (displayed, impl->cursorsThroughPage(), impl->pagination.bytes, startRow < 0);
+        impl->followCollection (displayed, impl->cursorsThroughPage(), impl->pagination.bytes);
         return;
     }
     impl->collectPlaylist ({ page->sourceId, page->provider, page->entityId, page->accountBinding },
