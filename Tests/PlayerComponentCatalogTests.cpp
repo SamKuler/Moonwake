@@ -198,7 +198,7 @@ public:
                 {
                     expect (selector->kind == SkinComponentKind::comboBox && selector->interactive);
                     expect (slotsOf (selector->id) == std::map<juce::String, juce::String> {
-                        { "font.search", "textEditor" }, { "font.list", "table" } });
+                        { "font.search", "textEditor" }, { "font.list", "table" }, { "font.surface", "surface" } });
                     expect (selector->dimensions.has_value());
                     if (selector->dimensions) expect (selector->dimensions->minimumWidth >= 180.0f);
                 }
@@ -363,7 +363,9 @@ public:
                 expectEquals (library->defaultRendererTarget, queue->defaultRendererTarget);
                 expect (library->presentations == queue->presentations);
                 expect (library->rendererTargetByPresentation == queue->rendererTargetByPresentation);
-                expect (slotsOf (library->id) == slotsOf (queue->id));
+                auto expected = slotsOf (queue->id);
+                expected.emplace ("thumbnail.placeholder", "surface");
+                expect (slotsOf (library->id) == expected);
             }
             for (const auto entry : { SkinLayoutEntry::studio, SkinLayoutEntry::listening })
             {
@@ -414,7 +416,8 @@ public:
                 { "card.surface", "surface" }, { "card.cover", "artwork" },
                 { "card.title", "label" }, { "card.summary", "label" }, { "card.date", "label" }
             });
-            expect (slotsOf ("library.detailCover") == slotsOf ("artwork.cover"));
+            expect (slotsOf ("library.detailCover") == std::map<juce::String, juce::String> {
+                { "frame.background", "surface" }, { "frame.overlay", "surface" } });
         }
 
         beginTest ("freezes semantic alignment for every label component");
@@ -540,22 +543,28 @@ public:
             { "line.text", "label" }, { "line.romanization", "label" }, { "line.translation", "label" },
             { "empty.title", "label" }, { "empty.detail", "label" }
         }));
-        expect (slotsOf ("artwork.cover") == std::map<juce::String, juce::String> ({
-            { "frame.background", "surface" }, { "frame.overlay", "surface" }
-        }));
+        auto artwork = slotsOf ("library.detailCover");
+        artwork.emplace ("vinyl.readout", "label");
+        for (const auto* name : { "vinyl.labelRim", "vinyl.armBase", "vinyl.lampGlow",
+                                 "vinyl.plinth", "vinyl.record", "vinyl.arm", "vinyl.spindle", "vinyl.control",
+                                 "tape.body", "tape.panel", "tape.reel", "tape.hub", "tape.head", "tape.display",
+                                 "tape.control", "tape.indicator" })
+            artwork.emplace (name, "surface");
+        expect (slotsOf ("artwork.cover") == artwork);
         expect (slotsOf ("effects.chain") == std::map<juce::String, juce::String> ({
             { "slot.surface", "surface" }, { "slot.name", "label" },
             { "slot.bypass", "textButton" }, { "slot.editor", "textButton" },
             { "slot.expand", "textButton" },
             { "slot.remove", "textButton" }, { "slot.scope", "textButton" }, { "slot.dragIndicator", "surface" },
-            { "chain.add", "textButton" }
+            { "chain.add", "textButton" }, { "editor.background", "surface" }
         }));
         expect (slotsOf ("output.mixer") == std::map<juce::String, juce::String> ({
             { "row.surface", "surface" }, { "row.source", "label" },
             { "row.destination", "label" }, { "row.peak", "label" },
             { "row.gain", "linearSlider" }, { "row.mute", "toggleButton" },
             { "row.solo", "toggleButton" }, { "row.meter", "progressBar" }, { "row.editStrip", "textButton" },
-            { "panel.strip", "outputCalibration" }, { "panel.closeStrip", "textButton" }
+            { "panel.strip", "outputCalibration" }, { "panel.closeStrip", "textButton" },
+            { "panel.heading", "label" }
         }));
         expect (slotsOf ("settings.audio.channelMap")
                 == std::map<juce::String, juce::String> ({

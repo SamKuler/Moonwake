@@ -167,6 +167,15 @@ SkinComponentDescriptor makeSectionDescriptor (SkinComponentDescriptor descripto
     return descriptor;
 }
 
+SkinComponentDescriptor makeRuntimeDescriptor (
+    juce::String id, SkinComponentKind kind, juce::String styleSource,
+    std::vector<SkinComponentDescriptor::Slot> slots)
+{
+    auto result = makeDescriptor (std::move (id), kind, {}, {}, {}, std::move (slots));
+    result.runtimeStyleSource = std::move (styleSource);
+    return result;
+}
+
 SkinComponentDescriptor makePluginListDescriptor (juce::String id, juce::String minimumVersion = {})
 {
     using Slot = SkinComponentDescriptor::Slot;
@@ -176,6 +185,11 @@ SkinComponentDescriptor makePluginListDescriptor (juce::String id, juce::String 
         Slot { "row.status", "label" }, Slot { "header.label", "label" },
         Slot { "empty.message", "label" }
     });
+    if (result.id == "effects.browser.list")
+    {
+        result.presentations.add ("popover");
+        result.rendererTargetByPresentation.emplace ("popover", "pluginList");
+    }
     result.minimumAppVersion = std::move (minimumVersion);
     return result;
 }
@@ -237,6 +251,8 @@ SkinComponentDescriptor makeTrackTable (juce::String id, std::set<SkinLayoutEntr
             { "cell.location", "label" }, { "cell.duration", "label" },
             { "cell.artist", "label" }, { "cell.album", "label" }, { "cell.index", "label" }
         });
+    if (result.id == "library.tracks")
+        result.slots.push_back (SkinComponentDescriptor::Slot::optional014 ("thumbnail.placeholder", "surface"));
     result.requiredAlternatives = std::move (alternatives);
     return result;
 }
@@ -280,6 +296,17 @@ const std::map<juce::String, juce::String>& iconPathData()
         { "stop", "M6 6 L18 6 L18 18 L6 18 Z" },
         { "pause", "M9 5 L9 19 M15 5 L15 19" },
         { "shuffle", "M3 7 L6 7 C10 7 14 17 18 17 L21 17 M18 14 L21 17 L18 20 M3 17 L6 17 C10 17 14 7 18 7 L21 7 M18 4 L21 7 L18 10" },
+        { "menu", "M6 9 L12 15 L18 9" },
+        { "showSection", "M5 12 H19 M12 5 V19" },
+        { "hideSection", "M5 12 H19" },
+        { "sectionExpanded", "M6 9 L12 15 L18 9" },
+        { "sectionCollapsed", "M9 6 L15 12 L9 18" },
+        { "showBottomInspector", "M3 4 H21 V20 H3 Z M3 15 H21" },
+        { "hideBottomInspector", "M3 4 H21 V20 H3 Z M6 16 H18 V17 H6 Z" },
+        { "showLeftInspector", "M3 4 H21 V20 H3 Z M9 4 V20" },
+        { "hideLeftInspector", "M3 4 H21 V20 H3 Z M6 7 H8 V17 H6 Z" },
+        { "showRightInspector", "M3 4 H21 V20 H3 Z M15 4 V20" },
+        { "hideRightInspector", "M3 4 H21 V20 H3 Z M16 7 H18 V17 H16 Z" },
         { "power", "M12 2 L12 12 M7 5 A9 9 0 1 0 17 5" },
         { "repeat", "M4 9 L4 7 L19 7 M16 4 L19 7 L16 10 M20 15 L20 17 L5 17 M8 14 L5 17 L8 20" },
         { "repeatOne", "M4 9 L4 7 L19 7 M16 4 L19 7 L16 10 M20 15 L20 17 L5 17 M8 14 L5 17 L8 20 M10 11 L12 9 L12 15" },
@@ -322,7 +349,8 @@ const std::vector<SkinComponentDescriptor>& catalog()
         makeLabelDescriptor ("app.brand.eyebrow"),
         makeLabelDescriptor ("app.brand.title"),
         makeLabelDescriptor ("app.deviceStatus", "right"),
-        makeLabelDescriptor ("app.status", "left", transportPresentations()),
+        [] { auto value = makeLabelDescriptor ("app.status", "left", transportPresentations());
+             value.slots.push_back (Slot::optional014 ("notice.thumb", "surface")); return value; }(),
         [] { auto value = version013Descriptor (makeIconDescriptor ("app.statusActions", "close"));
              value.dimensions = SkinComponentDimensions { 28, 28, 32, 32 }; return value; }(),
         makeDescriptor ("workspace.studio", Kind::textButton, workspaces()),
@@ -343,18 +371,31 @@ const std::vector<SkinComponentDescriptor>& catalog()
         makeDescriptor ("library.browseFavourites", Kind::textButton),
         makeDescriptor ("library.browseQueue", Kind::textButton),
         [] { auto button = version013Descriptor (makeIconDescriptor ("library.online", "globe", {}, "leading"));
+             button.slots.front().minimumAppVersion = button.minimumAppVersion;
              button.dimensions = SkinComponentDimensions { 68, 28, 96, 32 }; return button; }(),
         version014Descriptor (makeDescriptor ("library.online.toolbar", Kind::onlineCatalog, {}, {}, {}, {
             { "provider", "comboBox" }, { "query", "textEditor" }, { "action", "textButton" }, { "action.icon", "textButton", false },
-            { "query.integrated", "textEditor", false }, { "toolbar.title", "label", false }
+            Slot::withDefault014 ("query.integrated", "textEditor"), Slot::withDefault014 ("toolbar.title", "label")
         }), { 460, 32, 740, 36 }),
         version013Descriptor (makeDescriptor ("library.online.panel", Kind::onlineCatalog, { Entry::online }, {}, {}, {
             { "provider", "comboBox" }, { "query", "textEditor" }, { "action", "textButton" }, { "action.icon", "textButton", false },
-            { "query.integrated", "textEditor", false }, { "play.primary", "textButton", false }, { "toolbar.title", "label", false },
-            { "entity.heading", "label", false }, { "view.tab", "textButton", false }, { "section.link", "textButton", false }, { "album.grid", "playlistGrid", false, false },
+            Slot::withDefault014 ("query.integrated", "textEditor"), Slot::withDefault014 ("play.primary", "textButton"),
+            Slot::withDefault014 ("toolbar.title", "label"), Slot::withDefault014 ("entity.heading", "label"),
+            Slot::withDefault014 ("view.tab", "textButton"), Slot::withDefault014 ("section.link", "textButton"),
+            Slot::optional014 ("album.grid", "playlistGrid"),
             { "heading", "label", false },
             { "action.primary", "textButton", false }, { "action.secondary", "textButton", false },
-            { "results", "table" }, { "status", "label" }
+            { "results", "table" }, { "status", "label" },
+            Slot::optional014 ("toolbar.surface", "surface"),
+            Slot::optional014 ("navigation.surface", "surface"),
+            Slot::optional014 ("navigation.divider", "surface"),
+            Slot::optional014 ("entity.surface", "surface"),
+            Slot::optional014 ("results.surface", "surface"),
+            Slot::optional014 ("pagination.surface", "surface"),
+            Slot::optional014 ("account.surface", "surface"),
+            Slot::optional014 ("account.qrFrame", "surface"),
+            Slot::optional014 ("thumbnail.placeholder", "surface"),
+            Slot::optional014 ("account.prompt", "label")
         })),
         makeDescriptor ("library.gridSearch", Kind::textEditor),
         [] { auto value = version013Descriptor (makeIconDescriptor ("library.overview.history", "history"));
@@ -373,7 +414,7 @@ const std::vector<SkinComponentDescriptor>& catalog()
         makeDescriptor ("library.search", Kind::textEditor),
         [] { auto value = version013Descriptor (makeIconDescriptor ("library.search.history", "history"));
              value.dimensions = SkinComponentDimensions { 32, 32, 32, 32 }; return value; }(),
-        makeDescriptor ("library.collections", Kind::comboBox),
+        makeDescriptor ("library.collections", Kind::comboBox, {}, {}, {}, { Slot::optional014 ("editor.input", "textEditor") }),
         makeDescriptor ("library.actions", Kind::textButton),
         makeIconDescriptor ("library.newPlaylist", "playlistAdd"),
         makeLabelDescriptor ("library.title"),
@@ -400,7 +441,24 @@ const std::vector<SkinComponentDescriptor>& catalog()
         makeDescriptor ("artwork.cover", Kind::artwork, {},
                         { "contain", "cover" },
                         { { "contain", "artwork" }, { "cover", "artwork" } }, {
-            Slot { "frame.background", "surface" }, Slot { "frame.overlay", "surface" }
+            Slot { "frame.background", "surface" }, Slot { "frame.overlay", "surface" },
+            Slot::optional014 ("vinyl.plinth", "surface"),
+            Slot::optional014 ("vinyl.record", "surface"),
+            Slot::optional014 ("vinyl.arm", "surface"),
+            Slot::optional014 ("vinyl.labelRim", "surface"),
+            Slot::optional014 ("vinyl.armBase", "surface"),
+            Slot::optional014 ("vinyl.lampGlow", "surface"),
+            Slot::optional014 ("vinyl.readout", "label"),
+            Slot::optional014 ("vinyl.spindle", "surface"),
+            Slot::optional014 ("vinyl.control", "surface"),
+            Slot::optional014 ("tape.body", "surface"),
+            Slot::optional014 ("tape.panel", "surface"),
+            Slot::optional014 ("tape.reel", "surface"),
+            Slot::optional014 ("tape.hub", "surface"),
+            Slot::optional014 ("tape.head", "surface"),
+            Slot::optional014 ("tape.display", "surface"),
+            Slot::optional014 ("tape.control", "surface"),
+            Slot::optional014 ("tape.indicator", "surface")
         }),
         [] {
             auto backdrop = version013Descriptor (makeDescriptor ("artwork.ambience", Kind::artwork, {},
@@ -444,7 +502,9 @@ const std::vector<SkinComponentDescriptor>& catalog()
             auto slots = visualiserToolbarSlots();
             slots.insert (slots.end(), { { "plot.surface", "surface" }, { "plot.title", "label" }, { "plot.axis", "label" },
                 { "plot.focus", "textButton" }, { "plot.icon", "textButton", false }, { "plot.options", "textButton", false },
-                { "toolbar.track", "label", false }, { "panel.insertion", "surface", false } });
+                { "toolbar.track", "label", false }, { "panel.insertion", "surface", false },
+                Slot::optional014 ("toolbar.surface", "surface"), Slot::optional014 ("plot.window", "visualizer"),
+                Slot::optional014 ("panel.emptyAction", "textButton") });
             return version013Descriptor (makeDescriptor ("visualizer.view", Kind::visualizer, {}, { "plotsOnly" },
                                                         { { "plotsOnly", "visualizer" } }, std::move (slots)));
         }(),
@@ -506,9 +566,9 @@ const std::vector<SkinComponentDescriptor>& catalog()
         makeViewDescriptor ("effects.browser.close", Kind::textButton, "close"),
         makeLabelDescriptor ("effects.summary"),
         makeLabelDescriptor ("effects.title"),
-        makeDescriptor ("listeningPreset.select", Kind::comboBox),
+        makeDescriptor ("listeningPreset.select", Kind::comboBox, {}, {}, {}, { Slot::optional014 ("editor.input", "textEditor") }),
         makeDescriptor ("listeningPreset.actions", Kind::textButton),
-        makeDescriptor ("effects.preset.select", Kind::comboBox),
+        makeDescriptor ("effects.preset.select", Kind::comboBox, {}, {}, {}, { Slot::optional014 ("editor.input", "textEditor") }),
         makeDescriptor ("effects.preset.actions", Kind::textButton),
         makeLabelDescriptor ("effects.filterLabel"),
         makeDescriptor ("effects.filter", Kind::textEditor, { Entry::effects }),
@@ -531,7 +591,8 @@ const std::vector<SkinComponentDescriptor>& catalog()
             Slot { "slot.bypass", "textButton" }, Slot { "slot.editor", "textButton" },
             Slot { "slot.expand", "textButton", false },
             Slot { "slot.remove", "textButton" }, Slot { "slot.scope", "textButton" },
-            Slot { "slot.dragIndicator", "surface" }, Slot { "chain.add", "textButton", false }
+            Slot { "slot.dragIndicator", "surface" }, Slot { "chain.add", "textButton", false },
+            Slot::optional014 ("editor.background", "surface")
         }),
         makeLabelDescriptor ("effects.empty", "center"),
         version013Descriptor (makeLabelDescriptor ("effects.systemPlaybackNotice", "center")),
@@ -542,26 +603,84 @@ const std::vector<SkinComponentDescriptor>& catalog()
         version014Descriptor (makeDescriptor ("console.monitoring", Kind::comboBox), { 152, 26, 168, 28 }),
         version014Descriptor (makeDescriptor ("console.views", Kind::surface), { 260, 28, 288, 28 }),
         version014Descriptor (makeDescriptor ("console.mixer", Kind::channelMixer, {}, {}, {}, {
-            Slot { "view.tab", "textButton", false },
-            Slot { "strip.surface", "surface", false }, Slot { "strip.name", "label", false },
-            Slot { "strip.gain", "label", false }, Slot { "strip.peak", "label", false },
-            Slot { "strip.fader", "linearSlider", false }, Slot { "strip.meter", "progressBar", false },
-            Slot { "strip.mute", "toggleButton", false }, Slot { "strip.solo", "toggleButton", false },
-            Slot { "strip.action", "textButton", false }, Slot { "strip.route", "textButton", false },
-            Slot { "strip.insertSlot", "textButton", false }, Slot { "strip.sendSlot", "textButton", false },
-            Slot { "master.surface", "surface", false }, Slot { "master.vu", "outputStage", false },
-            Slot { "master.levels", "outputStage", false }, Slot { "master.surround", "outputStage", false },
-            Slot { "master.map", "textButton", false }, Slot { "master.groups", "textButton", false },
-            Slot { "master.expand", "textButton", false }, Slot { "master.speakers", "textButton", false },
-            Slot { "master.objects", "textButton", false }, Slot { "master.combined", "textButton", false },
-            Slot { "master.resetView", "textButton", false },
-            Slot { "master.closeView", "textButton", false }
+            Slot::withDefault014 ("view.tab", "textButton"),
+            Slot::withDefault014 ("strip.surface", "surface"), Slot::withDefault014 ("strip.name", "label"),
+            Slot::withDefault014 ("strip.gain", "label"), Slot::withDefault014 ("strip.peak", "label"),
+            Slot::withDefault014 ("strip.fader", "linearSlider"), Slot::withDefault014 ("strip.meter", "progressBar"),
+            Slot::withDefault014 ("strip.mute", "toggleButton"), Slot::withDefault014 ("strip.solo", "toggleButton"),
+            Slot::withDefault014 ("strip.action", "textButton"), Slot::withDefault014 ("strip.route", "textButton"),
+            Slot::withDefault014 ("strip.insertSlot", "textButton"), Slot::withDefault014 ("strip.sendSlot", "textButton"),
+            Slot::withDefault014 ("master.surface", "surface"), Slot::withDefault014 ("master.vu", "outputStage"),
+            Slot::withDefault014 ("master.levels", "outputStage"), Slot::withDefault014 ("master.surround", "outputStage"),
+            Slot::withDefault014 ("master.map", "textButton"), Slot::withDefault014 ("master.groups", "textButton"),
+            Slot::withDefault014 ("master.expand", "textButton"), Slot::withDefault014 ("master.speakers", "textButton"),
+            Slot::withDefault014 ("master.objects", "textButton"), Slot::withDefault014 ("master.combined", "textButton"),
+            Slot::withDefault014 ("master.resetView", "textButton"),
+            Slot::withDefault014 ("master.closeView", "textButton"),
+            Slot::optional014 ("spatial.inspector", "surface"),
+            Slot::optional014 ("spatial.header", "surface"),
+            Slot::optional014 ("spatial.sidebar", "surface"),
+            Slot::optional014 ("spatial.footer", "surface"),
+            Slot::optional014 ("spatial.controls", "surface"),
+            Slot::optional014 ("spatial.setup", "surface"),
+            Slot::optional014 ("spatial.objectRow", "surface"),
+            Slot::optional014 ("view.divider", "surface"),
+            Slot::optional014 ("view.stage", "textButton"),
+            Slot::optional014 ("source.section", "label"),
+            Slot::optional014 ("source.title", "label"),
+            Slot::optional014 ("source.value", "label"),
+            Slot::optional014 ("source.vinyl", "surface"),
+            Slot::optional014 ("source.tape", "surface"),
+            Slot::optional014 ("source.placeholder", "surface"),
+            Slot::optional014 ("input.heading", "label"),
+            Slot::optional014 ("input.object", "surface"),
+            Slot::optional014 ("input.meter", "progressBar"),
+            Slot::optional014 ("spatial.title", "label"),
+            Slot::optional014 ("spatial.status", "label"),
+            Slot::optional014 ("view.title", "label"),
+            Slot::optional014 ("view.value", "label"),
+            Slot::optional014 ("bank.label", "label"),
+            Slot::optional014 ("spatial.port", "textButton"),
+            Slot::optional014 ("view.icon", "textButton"),
+            Slot::optional014 ("bank.channel", "textButton"),
+            Slot::optional014 ("bank.mode", "textButton"),
+            Slot::optional014 ("strip.namePlate", "surface"),
+            Slot::optional014 ("strip.role", "label"),
+            Slot::optional014 ("strip.insertWell", "surface"),
+            Slot::optional014 ("strip.divider", "surface"),
+            Slot::optional014 ("strip.caption", "label"),
+            Slot::optional014 ("strip.sendGain", "linearSlider"),
+            Slot::optional014 ("bank.meter", "progressBar")
         }), { 260, 180, 848, 384 }),
         version014Descriptor (makeDescriptor ("console.inspector", Kind::surface, {},
             { "autoDock", "rightDock" }, { { "autoDock", "surface" }, { "rightDock", "surface" } }, {
-            Slot { "inspector.surface", "surface", false }, Slot { "inspector.knob", "rotarySlider", false },
-            Slot { "inspector.plot", "surface", false }, Slot { "inspector.button", "textButton", false },
-            Slot { "inspector.field", "textEditor", false }, Slot { "inspector.label", "label", false }
+            Slot::withDefault014 ("inspector.surface", "surface"), Slot::withDefault014 ("inspector.knob", "rotarySlider"),
+            Slot::withDefault014 ("inspector.plot", "surface"), Slot::withDefault014 ("inspector.button", "textButton"),
+            Slot::withDefault014 ("inspector.field", "textEditor"), Slot::withDefault014 ("inspector.label", "label"),
+            Slot::optional014 ("inspector.tabs", "surface"),
+            Slot::optional014 ("inspector.preamp", "surface"),
+            Slot::optional014 ("inspector.inserts", "surface"),
+            Slot::optional014 ("inspector.equalizer", "surface"),
+            Slot::optional014 ("inspector.insertRow", "surface"),
+            Slot::optional014 ("inspector.parameters", "surface"),
+            Slot::optional014 ("inspector.title", "label"),
+            Slot::optional014 ("inspector.readout", "label"),
+            Slot::optional014 ("inspector.insertNumber", "label"),
+            Slot::optional014 ("inspector.insertStatus", "label"),
+            Slot::optional014 ("inspector.empty", "label"),
+            Slot::optional014 ("inspector.tab", "textButton"),
+            Slot::optional014 ("inspector.heading", "textButton"),
+            Slot::optional014 ("inspector.expand", "textButton"),
+            Slot::optional014 ("inspector.power", "textButton"),
+            Slot::optional014 ("inspector.band", "textButton"),
+            Slot::optional014 ("inspector.insertName", "textButton"),
+            Slot::optional014 ("inspector.add", "textButton"),
+            Slot::optional014 ("inspector.polarity", "textButton"),
+            Slot::optional014 ("inspector.zoom", "textButton"),
+            Slot::optional014 ("inspector.dock", "textButton"),
+            Slot::optional014 ("inspector.window", "textButton"),
+            Slot::optional014 ("inspector.options", "textButton"),
+            Slot::optional014 ("inspector.filter", "textButton")
         }), { 260, 32, 848, 244 }),
         version014Descriptor (makeIconDescriptor ("console.addChannel", "add", {}, "leading"), { 64, 26, 86, 30 }),
         version014Descriptor (makeDescriptor ("console.racksMenu", Kind::textButton), { 52, 26, 64, 30 }),
@@ -574,8 +693,9 @@ const std::vector<SkinComponentDescriptor>& catalog()
             Slot { "row.destination", "label" }, Slot { "row.peak", "label" },
             Slot { "row.gain", "linearSlider" }, Slot { "row.mute", "toggleButton" },
             Slot { "row.solo", "toggleButton" },
-            Slot { "row.meter", "progressBar", false }, Slot { "row.editStrip", "textButton", false },
-            Slot { "panel.strip", "outputCalibration", false }, Slot { "panel.closeStrip", "textButton", false }
+            Slot::withDefault014 ("row.meter", "progressBar"), Slot::withDefault014 ("row.editStrip", "textButton"),
+            Slot::withDefault014 ("panel.strip", "outputCalibration"), Slot::withDefault014 ("panel.closeStrip", "textButton"),
+            Slot::optional014 ("panel.heading", "label")
         }),
         makeSectionDescriptor (makeDescriptor ("output.calibration", Kind::outputCalibration, {}, {}, {}, {
             Slot { "calibration.channelLabel", "label" }, Slot { "calibration.channel", "comboBox" },
@@ -586,12 +706,19 @@ const std::vector<SkinComponentDescriptor>& catalog()
             Slot { "calibration.level", "textEditor" }, Slot { "calibration.frequencyLabel", "label" },
             Slot { "calibration.frequency", "textEditor" }, Slot { "calibration.startStop", "textButton" },
             Slot { "calibration.status", "label" },
-            Slot { "calibration.eqResponse", "surface", false },
-            Slot { "calibration.eqBandLabel", "label", false }, Slot { "calibration.eqBand", "comboBox", false },
-            Slot { "calibration.eqBypass", "textButton", false },
-            Slot { "calibration.eqFrequencyLabel", "label", false }, Slot { "calibration.eqFrequency", "textEditor", false },
-            Slot { "calibration.eqGainLabel", "label", false }, Slot { "calibration.eqGain", "textEditor", false },
-            Slot { "calibration.eqQLabel", "label", false }, Slot { "calibration.eqQ", "textEditor", false }
+            Slot::withDefault014 ("calibration.eqResponse", "surface"),
+            Slot::withDefault014 ("calibration.eqBandLabel", "label"), Slot::withDefault014 ("calibration.eqBand", "comboBox"),
+            Slot::withDefault014 ("calibration.eqBypass", "textButton"),
+            Slot::withDefault014 ("calibration.eqFrequencyLabel", "label"), Slot::withDefault014 ("calibration.eqFrequency", "textEditor"),
+            Slot::withDefault014 ("calibration.eqGainLabel", "label"), Slot::withDefault014 ("calibration.eqGain", "textEditor"),
+            Slot::withDefault014 ("calibration.eqQLabel", "label"), Slot::withDefault014 ("calibration.eqQ", "textEditor"),
+            Slot::optional014 ("calibration.eqMasterBypass", "textButton"),
+            Slot::optional014 ("calibration.eqType", "textButton"),
+            Slot::optional014 ("calibration.trimDial", "rotarySlider"),
+            Slot::optional014 ("calibration.delayDial", "rotarySlider"),
+            Slot::optional014 ("calibration.eqFrequencyDial", "rotarySlider"),
+            Slot::optional014 ("calibration.eqGainDial", "rotarySlider"),
+            Slot::optional014 ("calibration.eqQDial", "rotarySlider")
         }), SettingsSection::calibration),
         makeViewDescriptor ("output.title", Kind::label),
         makeDescriptor ("output.mode", Kind::comboBox),
@@ -608,11 +735,14 @@ const std::vector<SkinComponentDescriptor>& catalog()
         version014Descriptor (makeDescriptor ("settings.appearance.collectionLayout", Kind::comboBox), { 128, 28, 168, 32 }),
         makeViewDescriptor ("settings.appearance.accentLabel", Kind::label),
         makeViewDescriptor ("settings.appearance.accent", Kind::comboBox),
-        makeViewDescriptor ("settings.appearance.accentCustom", Kind::textButton),
+        [] { auto value = makeViewDescriptor ("settings.appearance.accentCustom", Kind::textButton);
+             value.slots = { Slot::optional014 ("picker.surface", "surface"), Slot::optional014 ("picker.input", "textEditor") };
+             return value; }(),
         version013Descriptor (makeLabelDescriptor ("settings.appearance.lyrics.heading")),
         version013Descriptor (makeLabelDescriptor ("settings.appearance.lyrics.fontLabel")),
         [] { auto descriptor = version013Descriptor (makeDescriptor ("settings.appearance.lyrics.font", Kind::comboBox, {}, {}, {}, {
-                 Slot { "font.search", "textEditor", false }, Slot { "font.list", "table", false }
+                 Slot { "font.search", "textEditor", false }, Slot { "font.list", "table", false },
+                 Slot::optional014 ("font.surface", "surface")
              }));
              descriptor.dimensions = SkinComponentDimensions { 180, 32, 280, 32 }; return descriptor; }(),
         version013Descriptor (makeLabelDescriptor ("settings.appearance.lyrics.textSizeLabel")),
@@ -675,13 +805,15 @@ const std::vector<SkinComponentDescriptor>& catalog()
         [] { auto value = version013Descriptor (makeSectionDescriptor (makeDescriptor ("settings.desktop.fontLabel", Kind::label), SettingsSection::lyrics));
              value.dimensions = SkinComponentDimensions { 64, 20, 240, 32 }; return value; }(),
         [] { auto value = version013Descriptor (makeSectionDescriptor (makeDescriptor ("settings.desktop.font", Kind::comboBox, {}, {}, {}, {
-                 Slot { "font.search", "textEditor", false }, Slot { "font.list", "table", false }
+                 Slot { "font.search", "textEditor", false }, Slot { "font.list", "table", false },
+                 Slot::optional014 ("font.surface", "surface")
              }), SettingsSection::lyrics));
              value.dimensions = SkinComponentDimensions { 180, 32, 280, 32 }; return value; }(),
         [] { auto value = version013Descriptor (makeDescriptor ("settings.desktop.preview", Kind::lyrics, {}, {}, {}, {
                  Slot { "line.text", "label", false }, Slot { "line.translation", "label", false },
                  Slot { "line.romanization", "label", false }, Slot { "empty.title", "label", false },
-                 Slot { "empty.detail", "label", false }
+                 Slot { "empty.detail", "label", false },
+                 Slot::optional014 ("desktop.content", "lyrics"), Slot::optional014 ("desktop.surface", "surface")
              }));
              value.dimensions = SkinComponentDimensions { 240, 160, 400, 192 }; return value; }(),
         [] { auto value = version013Descriptor (makeSectionDescriptor (makeDescriptor ("settings.desktop.sizeLabel", Kind::label), SettingsSection::lyrics));
@@ -794,7 +926,12 @@ const std::vector<SkinComponentDescriptor>& catalog()
             { "action.secondary", "textButton", false }, { "navigation", "textButton", false }, { "heading", "label", false },
             { "section", "label", false }, { "notice", "textEditor", false }, { "enabled", "toggleButton" }, { "items", "table" },
             { "progress", "progressBar" }, { "status", "label" }, { "folders", "directoryList", false },
-            { "cache.mode", "comboBox", false }, { "cache.preload", "comboBox", false }, { "cache.status", "label", false }
+            { "cache.mode", "comboBox", false }, { "cache.preload", "comboBox", false }, { "cache.status", "label", false },
+            Slot::optional014 ("navigation.surface", "surface"),
+            Slot::optional014 ("form.surface", "surface"),
+            Slot::optional014 ("cache.surface", "surface"),
+            Slot::optional014 ("folders.surface", "surface"),
+            Slot::optional014 ("feedback.surface", "surface")
         }), SettingsSection::sources)),
         makeViewDescriptor ("settings.section.plugins"),
         makeViewDescriptor ("settings.section.appearance"),
@@ -890,14 +1027,19 @@ const std::vector<SkinComponentDescriptor>& catalog()
         [] { auto value = makeDescriptor ("settings.music.exclusions", Kind::textEditor);
              value.dimensions = SkinComponentDimensions { 100, 30, 300, 32 }; return value; }(),
         makeLabelDescriptor ("settings.music.status"),
-        makeDescriptor ("library.smartPlaylistEditor", Kind::smartPlaylistEditor, {}, {}, {}, {
+        makeRuntimeDescriptor ("library.smartPlaylistEditor", Kind::smartPlaylistEditor,
+                               "ancillaryStyles.smartPlaylistEditor", {
             Slot { "editor.heading", "label" }, Slot { "editor.nameLabel", "label" },
             Slot { "editor.name", "textEditor" }, Slot { "editor.match", "comboBox" },
             Slot { "editor.rules", "smartPlaylistRuleList" }, Slot { "editor.add", "textButton" },
             Slot { "editor.preview", "label" }, Slot { "editor.save", "textButton" },
-            Slot { "editor.cancel", "textButton" }
+            Slot { "editor.cancel", "textButton" },
+            Slot::optional014 ("editor.metadata", "smartPlaylistEditor"),
+            Slot::optional014 ("editor.importReview", "smartPlaylistEditor"),
+            Slot::optional014 ("editor.matches", "table")
         }),
-        makeDescriptor ("library.smartPlaylistRules", Kind::smartPlaylistRuleList, {}, {}, {}, {
+        makeRuntimeDescriptor ("library.smartPlaylistRules", Kind::smartPlaylistRuleList,
+                               "smartPlaylistEditor.<style>.slots[\"editor.rules\"]", {
             Slot { "rule.field", "comboBox" }, Slot { "rule.operator", "comboBox" },
             Slot { "rule.value", "textEditor" }, Slot { "rule.boolean", "comboBox" },
             Slot { "rule.remove", "textButton" }
@@ -937,6 +1079,38 @@ const std::set<SkinLayoutEntry>& requiredSkinLayoutEntries()
 const std::vector<SkinComponentDescriptor>& PlayerComponentCatalog::descriptors()
 {
     return catalog();
+}
+
+const PlayerComponentCatalog::SlotMap& PlayerComponentCatalog::slotsForTarget (const juce::String& target)
+{
+    static const auto tables = []
+    {
+        std::map<juce::String, SlotMap> result;
+        for (const auto& component : descriptors())
+        {
+            const auto collect = [&] (const juce::String& owner)
+            {
+                for (const auto& slot : component.slots)
+                    result[owner].try_emplace (slot.name, slot);
+            };
+            collect (component.defaultRendererTarget);
+            for (const auto& [_, owner] : component.rendererTargetByPresentation) collect (owner);
+        }
+        for (const auto* name : { "signal.source", "signal.output", "signal.neutral",
+                                  "signal.change", "signal.unverified" })
+            result["popupMenu"].try_emplace (name, SkinComponentDescriptor::Slot::optional014 (name, "surface"));
+
+        // Internal buttons share the same target as independently placed buttons.
+        for (const auto& [name, _] : iconPathData())
+        {
+            const auto key = "icon." + name;
+            result["textButton"].try_emplace (key, SkinComponentDescriptor::Slot::optional014 (key.toRawUTF8(), "surface"));
+        }
+        return result;
+    }();
+    static const SlotMap empty;
+    const auto found = tables.find (target);
+    return found == tables.end() ? empty : found->second;
 }
 
 const SkinComponentDescriptor* PlayerComponentCatalog::find (const juce::String& id)

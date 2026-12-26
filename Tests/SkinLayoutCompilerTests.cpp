@@ -708,13 +708,45 @@ public:
             expect (hiddenReport.hasCode ("LAYOUT011"));
         }
 
+        const auto addEffectPanel = [] (juce::var& root)
+        {
+            auto panel = juce::JSON::parse (R"({
+              "type":"column", "id":"picker", "pointerEvents":"block",
+              "visibleWhen":"view.effectsBrowserOpen", "children":[]
+            })");
+            int focus = 210;
+            for (const auto* id : { "effects.filter", "effects.browser.list", "effects.add", "effects.browser.close" })
+                panel["children"].getArray()->add (componentNode (juce::String ("picker-") + id, id, focus++));
+            directComponent (panel, "effects.browser.list")->getDynamicObject()->setProperty ("presentation", "popover");
+            root["children"].getArray()->add (panel);
+            return panel;
+        };
+        beginTest ("A popover moves search, results and actions together and only opens in the browser state");
+        {
+            auto root = workspaceRoot ("chooser-");
+            auto panel = addEffectPanel (root);
+            panel.getDynamicObject()->setProperty ("pointerEvents", "none");
+            SkinValidationReport unblocked;
+            expect (! compileLayout (layoutDocument (root), SkinLayoutEntry::listening, unblocked)
+                    && unblocked.hasCode ("LAYOUT014"), unblocked.toText());
+            panel.getDynamicObject()->setProperty ("pointerEvents", "block");
+            root["children"].getArray()->add (panel["children"].getArray()->removeAndReturn (0));
+            SkinValidationReport detached;
+            expect (! compileLayout (layoutDocument (root), SkinLayoutEntry::listening, detached)
+                    && detached.hasCode ("LAYOUT011"), detached.toText());
+        }
         beginTest ("every catalog presentation passes the public layout schema and compiler");
         for (const auto& descriptor : PlayerComponentCatalog::descriptors())
             for (const auto& presentation : descriptor.presentations)
             {
                 auto root = workspaceRoot ("presentation-");
                 auto* component = directComponent (root, descriptor.id);
-                if (component == nullptr)
+                if (presentation == "popover")
+                {
+                    auto panel = addEffectPanel (root);
+                    component = directComponent (panel, descriptor.id);
+                }
+                else if (component == nullptr)
                 {
                     root.getProperty ("children", {}).getArray()->add (
                         componentNode ("presentation-extra", descriptor.id, 200));
@@ -1055,6 +1087,51 @@ public:
             SkinValidationReport unknownReport;
             expect (! compileLayout (document, SkinLayoutEntry::studio, unknownReport));
             expect (unknownReport.hasCode ("SCHEMA001"), unknownReport.toText());
+        }
+
+        beginTest ("smart playlist controls retain their style routes and reject direct layout placement");
+        {
+            const auto entry = SkinLayoutEntry::effects;
+            auto document = layoutDocument (entryRoot (entry, "base-"));
+            auto styles = object();
+            styles.getDynamicObject()->setProperty ("smartPlaylistEditor", "smartPlaylistEditor.custom");
+            document.getDynamicObject()->setProperty ("ancillaryStyles", styles);
+            SkinValidationReport valid;
+            const auto layout = compileLayout (document, entry, valid);
+            expect (layout.has_value(), valid.toText());
+            if (layout)
+                expectEquals (layout->ancillaryStyles.at ("smartPlaylistEditor"),
+                              juce::String ("smartPlaylistEditor.custom"));
+
+            const auto ids = SkinSchemaRegistry::jsonSchema (SkinSchemaDocument::layout)["$defs"]["componentId"];
+            for (const auto* id : { "library.smartPlaylistEditor", "library.smartPlaylistRules" })
+            {
+                const auto* descriptor = PlayerComponentCatalog::find (id);
+                expect (descriptor != nullptr && ! descriptor->canPlaceInLayout());
+                if (! descriptor) continue;
+                const auto info = ids["x-runtimeComponents"][id];
+                expectEquals (info["target"].toString(), descriptor->defaultRendererTarget);
+                expectEquals (info["styleSource"].toString(), descriptor->runtimeStyleSource);
+
+                auto branch = object(), condition = object();
+                condition.getDynamicObject()->setProperty ("workspace", "studio");
+                branch.getDynamicObject()->setProperty ("when", condition);
+                auto root = entryRoot (entry, "themed-");
+                auto placement = componentNode ("overlay", id, 500);
+                placement.getDynamicObject()->setProperty ("visible", false);
+                root["children"].getArray()->insert (0, placement);
+                branch.getDynamicObject()->setProperty ("root", root);
+                document.getDynamicObject()->setProperty ("breakpoints", array ({ branch }));
+                SkinValidationReport invalid;
+                expect (! compileLayout (document, entry, invalid));
+                expect (invalid.hasCode ("LAYOUT020"), invalid.toText());
+                if (! invalid.getDiagnostics().empty())
+                {
+                    const auto& error = invalid.getDiagnostics().front();
+                    expectEquals (error.pointer, juce::String ("/breakpoints/0/root/children/0/component"));
+                    expect (error.suggestion.contains (descriptor->runtimeStyleSource), invalid.toText());
+                }
+            }
         }
 
         beginTest ("workspace content accepts either queue or library and requires one visible alternative");

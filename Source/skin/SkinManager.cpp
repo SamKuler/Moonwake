@@ -47,7 +47,7 @@ bool SkinManager::initialise (const juce::File& installRoot,
     compiledBuiltIns.emplace (defaultSkin->manifest.id, defaultSkin);
     activeSelectionValue = { defaultSkin->manifest.id, defaultSkin->manifest.version };
     committedSelectionValue = activeSelectionValue;
-    active = makeSession (defaultSkin, activeSelectionValue, false);
+    setActiveSession (makeSession (defaultSkin, activeSelectionValue, false));
     return active != nullptr;
 }
 
@@ -166,7 +166,7 @@ bool SkinManager::preview (const SkinSelection& selection,
         beforePreview = active;
         beforePreviewSelection = activeSelectionValue;
     }
-    active = std::move (session);
+    setActiveSession (std::move (session));
     activeSelectionValue = resolved->selection;
     previewActive = true;
     developerPreviewActive = false;
@@ -204,7 +204,7 @@ bool SkinManager::applyPreview (SkinValidationReport& report)
 void SkinManager::cancelPreview()
 {
     if (! previewActive) return;
-    active = std::move (beforePreview);
+    setActiveSession (std::move (beforePreview));
     activeSelectionValue = beforePreviewSelection;
     beforePreviewSelection = {};
     previewActive = false;
@@ -287,7 +287,7 @@ bool SkinManager::reloadDeveloperSkin (SkinValidationReport& report)
         beforePreview = active;
         beforePreviewSelection = activeSelectionValue;
     }
-    active = std::move (session);
+    setActiveSession (std::move (session));
     activeSelectionValue = selection;
     previewActive = true;
     developerPreviewActive = true;
@@ -305,7 +305,7 @@ bool SkinManager::activate (const SkinSelection& selection, bool persist,
     beforePreview.reset();
     previewActive = false;
     developerPreviewActive = false;
-    active = std::move (session);
+    setActiveSession (std::move (session));
     activeSelectionValue = resolved->selection;
     committedSelectionValue = activeSelectionValue;
     if (persist) persistCommittedSelection();
@@ -321,7 +321,7 @@ void SkinManager::restoreFoundation()
     previewActive = false;
     activeSelectionValue = { foundationSkin->manifest.id,
                              foundationSkin->manifest.version };
-    active = makeSession (foundationSkin, activeSelectionValue, false);
+    setActiveSession (makeSession (foundationSkin, activeSelectionValue, false));
     committedSelectionValue = activeSelectionValue;
     developerPreviewActive = false;
     persistCommittedSelection();
@@ -333,20 +333,80 @@ juce::File SkinManager::developerDirectory() const
     return developmentDirectory;
 }
 
-std::shared_ptr<SkinSession> SkinManager::sessionForListeningView (SkinLayoutEntry entry, ListeningView view)
+void SkinManager::setActiveSession (std::shared_ptr<SkinSession> session)
+{
+    active = std::move (session);
+    appliedPage.reset();
+    fallbacks.clear();
+}
+
+ResolvedSkinPage SkinManager::resolvePage (SkinLayoutEntry entry, juce::Rectangle<float> bounds,
+                                            WorkspaceMode workspace, SkinLayoutState state,
+                                            bool supportsSystemPlayback)
+{
+    SkinPageSource source { entry, workspace, bounds.withZeroOrigin().getBottomRight().roundToInt(),
+                            {}, activeSelectionValue.id, {}, {} };
+    auto* reason = &source.fallbackReason;
+    auto session = workspace == WorkspaceMode::listening
+        ? sessionForListeningView (entry, state.listeningView, reason) : active;
+    if (session == active)
+        session = sessionForSourcePage (entry, state.settingsSection, session, reason);
+    if (session == active)
+        session = sessionForCalibrationPage (entry, bounds, workspace, state, session, reason);
+    if (session == active && supportsSystemPlayback)
+        session = sessionForSystemPlayback (entry, bounds, workspace, state, session, reason);
+
+    const auto skin = session->compiledSkin();
+    if (const auto layout = skin->layouts.find (entry); layout != skin->layouts.end())
+    {
+        const auto& definition = layout->second;
+        state = definition.projectState (std::move (state));
+        if ((entry == SkinLayoutEntry::listening || entry == SkinLayoutEntry::immersive)
+            && std::find (definition.listeningViews.begin(), definition.listeningViews.end(), state.listeningView)
+                == definition.listeningViews.end()) state.listeningView = ListeningView::deck;
+        if (! definition.settingsSections.empty()
+            && std::find (definition.settingsSections.begin(), definition.settingsSections.end(), state.settingsSection)
+                == definition.settingsSections.end()) state.settingsSection = SettingsSection::audio;
+    }
+    if (entry == SkinLayoutEntry::settings)
+        source.subpage = settingsSectionName (state.settingsSection).data();
+    if (workspace == WorkspaceMode::listening
+        && (entry == SkinLayoutEntry::listening || entry == SkinLayoutEntry::immersive))
+        source.subpage = listeningViewName (state.listeningView).data();
+    source.appliedSkinId = skin->manifest.id;
+    return { std::move (session), std::move (state), std::move (source) };
+}
+
+void SkinManager::pageApplied (const ResolvedSkinPage& page)
+{
+    if (appliedPage == page.source) return;
+    appliedPage = page.source;
+    if (page.source.fallbackReason.isEmpty()) return;
+
+    // Retain one observation per entry and subpage while this skin session is active.
+    const auto found = std::find_if (fallbacks.begin(), fallbacks.end(), [&] (const auto& previous)
+    {
+        return previous.entry == page.source.entry && previous.subpage == page.source.subpage;
+    });
+    if (found == fallbacks.end()) fallbacks.push_back (page.source);
+    else *found = page.source;
+}
+
+std::shared_ptr<SkinSession> SkinManager::sessionForListeningView (
+    SkinLayoutEntry entry, ListeningView view, juce::String* reason)
 {
     if (! active || view != ListeningView::visualizer
         || (entry != SkinLayoutEntry::listening && entry != SkinLayoutEntry::immersive)) return active;
     const auto& layouts = active->compiledSkin()->layouts;
-    if (const auto layout = layouts.find (entry); layout != layouts.end())
-    {
-        const auto& views = layout->second.listeningViews;
-        if (std::find (views.begin(), views.end(), view) != views.end()) return active;
-    }
-    return foundationPageSession();
+    const auto layout = layouts.find (entry);
+    if (layout == layouts.end()) return foundationPageSession (reason, "Missing " + skinLayoutEntryName (entry) + " layout");
+    const auto& views = layout->second.listeningViews;
+    if (std::find (views.begin(), views.end(), view) != views.end()) return active;
+    return foundationPageSession (reason, "Missing Visualizer view (listeningViews)");
 }
 
-std::shared_ptr<SkinSession> SkinManager::sessionForSourcePage (SkinLayoutEntry entry, SettingsSection section, std::shared_ptr<SkinSession> preferred)
+std::shared_ptr<SkinSession> SkinManager::sessionForSourcePage (
+    SkinLayoutEntry entry, SettingsSection section, std::shared_ptr<SkinSession> preferred, juce::String* reason)
 {
     if (preferred)
     {
@@ -356,33 +416,36 @@ std::shared_ptr<SkinSession> SkinManager::sessionForSourcePage (SkinLayoutEntry 
         {
             if (entry == SkinLayoutEntry::online) return preferred;
             const auto& sections = it->second.settingsSections;
-            const auto supports = [&] (SettingsSection value)
-            { return std::find (sections.begin(), sections.end(), value) != sections.end(); };
-            if (supports (section) && supports (SettingsSection::playback) && supports (SettingsSection::lyrics) && supports (SettingsSection::menuBar)
-                && supports (SettingsSection::shortcuts) && supports (SettingsSection::about)) return preferred;
+            for (const auto required : { section, SettingsSection::playback, SettingsSection::lyrics,
+                                         SettingsSection::menuBar, SettingsSection::shortcuts, SettingsSection::about })
+                if (std::find (sections.begin(), sections.end(), required) == sections.end())
+                    return foundationPageSession (reason, "Missing settingsSections entry "
+                        + juce::String (settingsSectionName (required).data()));
+            return preferred;
         }
     }
-    return foundationPageSession();
+    return foundationPageSession (reason, "Missing " + skinLayoutEntryName (entry) + " layout");
 }
 
 std::shared_ptr<SkinSession> SkinManager::sessionForCalibrationPage (
     SkinLayoutEntry entry, juce::Rectangle<float> bounds, WorkspaceMode workspace,
-    const SkinLayoutState& state, std::shared_ptr<SkinSession> preferred)
+    const SkinLayoutState& state, std::shared_ptr<SkinSession> preferred, juce::String* reason)
 {
     if (entry != SkinLayoutEntry::settings || state.settingsSection != SettingsSection::calibration)
         return preferred;
-    if (! preferred) return foundationPageSession();
+    if (! preferred) return foundationPageSession (reason, "Skin session unavailable");
     const auto skin = preferred->compiledSkin();
     const auto definition = skin->layouts.find (entry);
-    if (definition == skin->layouts.end()) return foundationPageSession();
+    if (definition == skin->layouts.end()) return foundationPageSession (reason, "Missing settings layout");
 
     SkinValidationReport report;
     const auto layout = SkinLayoutEngine::resolve (definition->second, bounds, 1.0f, report, workspace, skin.get(), state);
     const auto* node = layout ? layout->component ("output.calibration") : nullptr;
-    if (node == nullptr) return foundationPageSession();
+    if (node == nullptr) return foundationPageSession (reason, "Calibration panel unavailable");
 
     const auto* style = skin->resolveStyle (SkinRenderTarget::outputCalibration, node->style);
-    if (style == nullptr || ! style->renderer.rowLayout) return foundationPageSession();
+    if (style == nullptr || ! style->renderer.rowLayout)
+        return foundationPageSession (reason, "Missing calibration row layout");
     SkinRenderContext context;
     const auto frame = node->bounds.getSmallestIntegerContainer();
     context.bounds = context.contentBounds = frame.withPosition (0, 0).toFloat();
@@ -396,39 +459,44 @@ std::shared_ptr<SkinSession> SkinManager::sessionForCalibrationPage (
         context.contentBounds = context.bounds;
         row = resolveSkinRowLayout (style->renderer, context, report);
     }
-    if (! row) return foundationPageSession();
+    if (! row) return foundationPageSession (reason, "Calibration row layout could not be resolved");
 
     // The EQ graph is optional. Older skins without the adjustment controls use Foundation.
     const auto& contract = PlayerComponentCatalog::find ("output.calibration")->slots;
-    const auto supportsEqualizer = std::all_of (contract.begin(), contract.end(), [&] (const auto& slot)
-        { return ! slot.name.startsWith ("calibration.eq") || slot.rendererTarget == "surface" || row->slots.contains (slot.name); });
-    return supportsEqualizer ? preferred : foundationPageSession();
+    for (const auto& slot : contract)
+        if (slot.name.startsWith ("calibration.eq") && slot.usesDefaultRenderer
+            && slot.rendererTarget != "surface" && ! row->slots.contains (slot.name))
+            return foundationPageSession (reason, "Missing EQ control " + slot.name);
+    return preferred;
 }
 
 std::shared_ptr<SkinSession> SkinManager::sessionForSystemPlayback (
     SkinLayoutEntry entry, juce::Rectangle<float> bounds, WorkspaceMode workspace,
-    const SkinLayoutState& state, std::shared_ptr<SkinSession> preferred)
+    const SkinLayoutState& state, std::shared_ptr<SkinSession> preferred, juce::String* reason)
 {
-    if (! preferred) return foundationPageSession();
+    if (! preferred) return foundationPageSession (reason, "Skin session unavailable");
     const auto& layouts = preferred->compiledSkin()->layouts;
     const auto found = layouts.find (entry);
     if (found == layouts.end()) return preferred;
     const auto projected = found->second.projectState (state);
     const auto& root = found->second.select (bounds, 1.0f, workspace, projected).root;
     const auto has = [&] (const char* id) { return root.visibleComponent (id, projected) != nullptr; };
-    if (entry == SkinLayoutEntry::settings && state.settingsSection == SettingsSection::audio && ! state.liveInput
-        && (! has ("settings.audio.systemPlayback") || ! has ("settings.audio.systemPlaybackDescription")))
-        return foundationPageSession();
+    if (entry == SkinLayoutEntry::settings && state.settingsSection == SettingsSection::audio && ! state.liveInput)
+        for (const auto* id : { "settings.audio.systemPlayback", "settings.audio.systemPlaybackDescription" })
+            if (! has (id)) return foundationPageSession (reason, "System playback requires " + juce::String (id));
     if (state.systemPlaybackActive
-        && ((has ("effects.chain") && ! has ("effects.systemPlaybackNotice"))
-            || (has ("output.stage") && ! has ("output.unavailable"))
-            || (has ("visualizer.view") && ! has ("visualizer.unavailable"))))
-        return foundationPageSession();
+        && has ("effects.chain") && ! has ("effects.systemPlaybackNotice"))
+        return foundationPageSession (reason, "System playback requires effects.systemPlaybackNotice");
+    if (state.systemPlaybackActive && has ("output.stage") && ! has ("output.unavailable"))
+        return foundationPageSession (reason, "System playback requires output.unavailable");
+    if (state.systemPlaybackActive && has ("visualizer.view") && ! has ("visualizer.unavailable"))
+        return foundationPageSession (reason, "System playback requires visualizer.unavailable");
     return preferred;
 }
 
-std::shared_ptr<SkinSession> SkinManager::foundationPageSession()
+std::shared_ptr<SkinSession> SkinManager::foundationPageSession (juce::String* reason, const juce::String& detail)
 {
+    if (reason != nullptr) *reason = detail;
     if (! foundationView)
         foundationView = makeSession (foundationSkin, { foundationSkin->manifest.id, foundationSkin->manifest.version }, false);
     return foundationView;

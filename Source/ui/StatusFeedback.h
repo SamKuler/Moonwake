@@ -32,7 +32,7 @@ public:
     {
         if (error() != nullptr) return;
         success = message;
-        expiresAt = now + 3.0;
+        startReading (now);
     }
 
     bool setError (ErrorSource source, const juce::String& message, double now = currentTime())
@@ -44,7 +44,7 @@ public:
         const auto changesDisplay = message.isNotEmpty() || &slot == error();
         slot = { message, message.isNotEmpty() ? ++sequence : 0 };
         if (message.isNotEmpty()) success.clear();
-        if (changesDisplay) expiresAt = now + errorDuration;
+        if (changesDisplay) startReading (now);
         return true;
     }
 
@@ -67,7 +67,7 @@ public:
         {
             // Keep the diagnostic for deduplication. The next pending error gets its own reading time.
             current.sequence = 0;
-            expiresAt = now + errorDuration;
+            startReading (now);
             return true;
         }
         if (success.isEmpty()) return false;
@@ -75,8 +75,14 @@ public:
         return true;
     }
 
-    bool expire (double now = currentTime(), int lines = 1)
+    void startReading (double now = currentTime())
     {
+        expiresAt = now + (error() != nullptr ? 6.0 : 3.0);
+    }
+
+    bool expire (double now = currentTime(), int lines = 1, bool entering = false)
+    {
+        if (entering) return false;
         const auto extraSeconds = juce::jlimit (0, 5, lines - 1);
         return now >= expiresAt + extraSeconds && dismissCurrent (now);
     }
@@ -84,8 +90,6 @@ public:
     static double currentTime() { return juce::Time::getMillisecondCounterHiRes() / 1000.0; }
 
 private:
-    static constexpr double errorDuration = 6.0;
-
     [[nodiscard]] size_t latestIndex() const
     {
         size_t latest = 0;

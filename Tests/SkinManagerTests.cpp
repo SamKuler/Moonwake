@@ -4,6 +4,7 @@
 #include "skin/SkinManager.h"
 #include "skin/SkinRegistry.h"
 #include "skin/SkinSession.h"
+#include "ui/settings/SkinLibraryPanel.h"
 #include "fixtures/TestProfile.h"
 
 #include <juce_core/juce_core.h>
@@ -506,6 +507,89 @@ public:
             expect (manager.applyPreview (report), report.toText());
             expect (manager.committedSelection() == defaultSkin);
             static_cast<void> (root.deleteRecursively());
+        }
+
+        beginTest ("page diagnostics track applied layouts separately from probes and skin selection");
+        {
+            const auto root = freshDirectory ("page-fallback");
+            const juce::ScopeGuard cleanup { [&root] { static_cast<void> (root.deleteRecursively()); } };
+            SkinManager manager;
+            SkinValidationReport report;
+            const auto fixture = juce::File (MOONWAKE_SOURCE_DIR).getChildFile ("Tests/fixtures/skins/third-party-complete");
+            const auto ready = manager.initialise (root.getChildFile ("installed"), report)
+                && manager.restoreDeveloperDirectory (fixture, report) && manager.reloadDeveloperSkin (report);
+            expect (ready, report.toText());
+            if (! ready) return;
+            const auto selected = manager.activeSession();
+            const auto committed = manager.committedSelection();
+            const auto resolve = [&] (SkinLayoutEntry entry, SkinLayoutState state, bool supportsSystemPlayback = true)
+            {
+                return manager.resolvePage (entry, { 0, 0, 1240, 800 }, WorkspaceMode::listening,
+                                            state, supportsSystemPlayback);
+            };
+            SkinLayoutState state;
+            state.listeningView = ListeningView::visualizer;
+            const auto plots = resolve (SkinLayoutEntry::listening, state);
+            expect (plots.session != selected && plots.source.appliedSkinId == "builtin.foundation");
+            expectEquals (plots.source.selectedSkinId, selected->compiledSkin()->manifest.id);
+            expect (plots.source.subpage == "visualizer" && plots.source.fallbackReason.isNotEmpty());
+            expect (! manager.currentPageSource() && manager.pageFallbacks().empty());
+            manager.pageApplied (plots);
+            state.listeningView = ListeningView::lyrics;
+            const auto projected = resolve (SkinLayoutEntry::listening, state);
+            expect (projected.session == selected && projected.state.listeningView == ListeningView::deck
+                    && projected.source.subpage == "deck");
+            state.listeningView = ListeningView::deck;
+            const auto deck = resolve (SkinLayoutEntry::listening, state);
+            expect (deck.session == selected && deck.source.fallbackReason.isEmpty());
+            manager.pageApplied (deck);
+            const auto detached = manager.sessionForListeningView (SkinLayoutEntry::listening, ListeningView::visualizer);
+            expect (detached == plots.session && manager.currentPageSource() == deck.source);
+            expect (manager.pageFallbacks().size() == 1 && manager.pageFallbacks().front() == plots.source);
+
+            state.systemPlaybackActive = true;
+            expect (resolve (SkinLayoutEntry::effects, state, false).session == selected);
+            const auto effects = resolve (SkinLayoutEntry::effects, state);
+            expect (effects.session == plots.session && effects.source.fallbackReason != plots.source.fallbackReason);
+            manager.pageApplied (effects);
+            state.systemPlaybackActive = false;
+            manager.pageApplied (resolve (SkinLayoutEntry::effects, state));
+            expect (manager.currentPageSource()->appliedSkinId == manager.activeSelection().id);
+            manager.pageApplied (effects);
+            manager.pageApplied (effects);
+            expect (manager.pageFallbacks().size() == 2);
+
+            state.settingsSection = SettingsSection::appearance;
+            const auto settings = resolve (SkinLayoutEntry::settings, state);
+            expect (settings.session == plots.session && settings.source.subpage == "appearance");
+            manager.pageApplied (settings);
+            expect (manager.pageFallbacks().size() == 3);
+            expect (manager.committedSelection() == committed && manager.activeSession() == selected);
+            expect (! manager.lastFailedSession());
+
+            juce::Component parent;
+            SkinLibraryPanel panel (manager);
+            panel.addTo (parent);
+            panel.updateErrorVisibility();
+            expect (! panel.hasError() && panel.errorDetails().isEmpty());
+            juce::String copied;
+            const auto menu = panel.createActionsMenu (true, [&] (const juce::String& details) { copied = details; });
+            juce::PopupMenu::MenuItemIterator items (menu, true);
+            while (items.next())
+                if (const auto& item = items.getItem(); item.isEnabled && item.action) item.action();
+            expect (copied.isNotEmpty() && copied == panel.headingControl().getDescription());
+            for (const auto& item : manager.pageFallbacks())
+                expect (copied.contains (item.fallbackReason) && copied.contains (item.appliedSkinId));
+
+            expect (manager.reloadDeveloperSkin (report), report.toText());
+            expect (! manager.currentPageSource() && manager.pageFallbacks().empty());
+            manager.pageApplied (resolve (SkinLayoutEntry::settings, state));
+            manager.cancelPreview();
+            panel.refresh();
+            expect (manager.activeSelection() == committed && ! manager.currentPageSource());
+            expect (manager.pageFallbacks().empty() && panel.headingControl().getDescription().isEmpty());
+            const auto restored = resolve (SkinLayoutEntry::settings, state);
+            expect (restored.session == manager.activeSession() && restored.source.fallbackReason.isEmpty());
         }
 
         beginTest ("preview apply cancel persistence and fatal fallback are atomic");

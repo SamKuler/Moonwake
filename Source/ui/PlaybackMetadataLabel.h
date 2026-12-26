@@ -8,7 +8,8 @@
 class PlaybackMetadataLabel final : public juce::Label, private juce::Timer
 {
 public:
-    juce::Rectangle<float> scrollingFrame (juce::Rectangle<float> viewport, const juce::Font& font)
+    juce::Rectangle<float> scrollingFrame (juce::Rectangle<float> viewport, const juce::Font& font,
+                                          double speed = 30.0, double pause = 1.4)
     {
         if (! measuredFont || *measuredFont != font)
         {
@@ -27,7 +28,6 @@ public:
             lastViewportWidth = viewport.getWidth();
             startTimerHz (30);
         }
-        constexpr double speed = 30.0, pause = 1.4;
         const auto travel = overflow / speed;
         const auto phase = std::fmod (now - started, 2.0 * (pause + travel));
         const auto distance = phase <= pause + travel ? phase - pause : 2.0 * (pause + travel) - phase;

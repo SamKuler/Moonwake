@@ -7,18 +7,24 @@
 class NotificationLabel final : public juce::Label
 {
 public:
+    NotificationLabel() { setRepaintsOnMouseActivity (true); }
+
     juce::Point<int> fit (const JuceSkinAdapter& skin, juce::Point<int> base, juce::Point<int> limit)
     {
         SkinRenderContext context;
         context.primaryText = getText();
         context.secondaryText = getDescription();
-        const auto measure = [&] (int width)
+        const auto content = [&] (juce::Point<int> size)
         {
-            context.bounds = juce::Rectangle<int> (width, base.y).toFloat();
-            context.contentBounds = getBorderSize().subtractedFrom (context.bounds.toNearestInt()).toFloat();
+            return getBorderSize().subtractedFrom (juce::Rectangle<int> (size.x, size.y)).toFloat();
+        };
+        const auto measure = [&] (juce::Point<int> size)
+        {
+            context.bounds = juce::Rectangle<int> (size.x, size.y).toFloat();
+            context.contentBounds = content (size);
             return skin.textStyleFor (*this, SkinRenderTarget::label, context);
         };
-        auto style = measure (base.x);
+        auto style = measure (base);
         lines.clear();
         if (! style || style->bounds.isEmpty())
         {
@@ -44,23 +50,35 @@ public:
         };
         if (limit.x > base.x && visibleHeight() > style->bounds.getHeight())
         {
-            if (auto wider = measure (limit.x); wider && wider->bounds.getWidth() > style->bounds.getWidth())
+            if (auto wider = measure ({ limit.x, base.y }); wider && wider->bounds.getWidth() > style->bounds.getWidth())
             {
                 size.x = limit.x;
                 style = wider;
                 wrap();
             }
         }
-        const auto inset = style->verticalInset;
-        const auto lineHeight = style->font.getHeight();
-        if (visibleHeight() > style->bounds.getHeight())
-            size.y = juce::jlimit (base.y, limit.y, static_cast<int> (std::ceil (visibleHeight() + 2 * inset)));
-        const auto innerHeight = static_cast<float> (size.y) - inset;
-        pageSize = juce::jlimit (1, style->maxLines, static_cast<int> (innerHeight / lineHeight));
+        if (limit.y > base.y && visibleHeight() > style->bounds.getHeight())
+        {
+            const auto height = juce::jlimit (base.y, limit.y, static_cast<int> (std::ceil (visibleHeight() + style->verticalInset)));
+            if (auto taller = measure ({ size.x, height }); taller && ! taller->bounds.isEmpty())
+            {
+                size.y = height;
+                const auto rewrap = ! juce::approximatelyEqual (taller->bounds.getWidth(), style->bounds.getWidth())
+                                 || taller->font != style->font;
+                style = taller;
+                if (rewrap) wrap();
+            }
+        }
+        const auto textArea = style->bounds;
+        pageSize = juce::jlimit (1, style->maxLines, static_cast<int> (textArea.getHeight() / style->font.getHeight()));
         firstLine = juce::jlimit (0, lastStart(), firstLine);
         scrollPosition = static_cast<float> (firstLine);
         thumb = style->colour.withMultipliedAlpha (0.45f);
-        thumbArea = { style->bounds.getRight() + 3.0f, inset, 2.0f, innerHeight - inset };
+        const auto width = juce::jlimit (1.f, 24.f, skin.metricTokenFor (*this, SkinRenderTarget::label, "metrics.notice.thumbWidth", 2.f));
+        const auto gap = juce::jlimit (0.f, 24.f, skin.metricTokenFor (*this, SkinRenderTarget::label, "metrics.notice.thumbGap", 3.f));
+        textRight = textArea.getRight();
+        thumbArea = juce::Rectangle<float> (textRight + gap, textArea.getY(), width, textArea.getHeight())
+                        .getIntersection (content (size));
         setTooltip (lastStart() > 0 ? "Scroll to read. Click to copy the full message." : "Click to copy.");
         repaint();
         return size;
@@ -70,6 +88,12 @@ public:
     juce::String displayText() const
     {
         return lines.isEmpty() ? getText() : lines.joinIntoString ("\n", firstLine, pageSize);
+    }
+
+    juce::Rectangle<float> textViewport (juce::Rectangle<float> content) const
+    {
+        if (hasThumb()) content.setRight (juce::jmin (content.getRight(), textRight));
+        return content;
     }
 
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& wheel) override
@@ -83,13 +107,23 @@ public:
     void paint (juce::Graphics& g) override
     {
         juce::Label::paint (g);
-        if (lastStart() == 0) return;
+        if (! hasThumb()) return;
         const auto fraction = static_cast<float> (pageSize) / static_cast<float> (lines.size());
         const auto progress = static_cast<float> (firstLine) / static_cast<float> (lastStart());
-        const auto height = juce::jmax (8.f, thumbArea.getHeight() * fraction);
-        const auto offset = (thumbArea.getHeight() - height) * progress;
+        const auto height = juce::jmin (thumbArea.getHeight(), juce::jmax (8.f, thumbArea.getHeight() * fraction));
+        const auto bounds = thumbArea.withHeight (height).translated (0, (thumbArea.getHeight() - height) * progress);
+        if (auto* skin = dynamic_cast<JuceSkinAdapter*> (&getLookAndFeel());
+            skin && skin->hasSlotStyle (*this, SkinRenderTarget::label, "notice.thumb"))
+        {
+            juce::Graphics::ScopedSaveState state (g);
+            g.reduceClipRegion (bounds.getSmallestIntegerContainer());
+            SkinRenderContext context;
+            context.bounds = context.contentBounds = bounds;
+            skin->drawCustomSlot (g, *this, SkinRenderTarget::label, "notice.thumb", SkinRenderTarget::surface, context);
+            return;
+        }
         g.setColour (thumb);
-        g.fillRoundedRectangle (thumbArea.withHeight (height).translated (0, offset), 1.f);
+        g.fillRoundedRectangle (bounds, 1.f);
     }
 
 private:
@@ -100,8 +134,10 @@ private:
         scrollPosition = 0;
     }
     int lastStart() const { return juce::jmax (0, lines.size() - pageSize); }
+    bool hasThumb() const { return lastStart() > 0 && ! thumbArea.isEmpty(); }
     juce::StringArray lines;
     juce::Rectangle<float> thumbArea;
+    float textRight = 0;
     juce::Colour thumb;
     int firstLine = 0, pageSize = 1;
     float scrollPosition = 0;

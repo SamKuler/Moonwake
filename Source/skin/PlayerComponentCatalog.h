@@ -41,6 +41,17 @@ struct SkinComponentDescriptor
         juce::String rendererTarget;
         bool requiredInRowLayout = true;
         bool usesDefaultRenderer = true;
+        juce::String minimumAppVersion {};
+
+        static Slot optional014 (const char* name, const char* target)
+        {
+            return { name, target, false, false, "0.14.0" };
+        }
+
+        static Slot withDefault014 (const char* name, const char* target)
+        {
+            return { name, target, false, true, "0.14.0" };
+        }
     };
 
     juce::String id;
@@ -58,6 +69,9 @@ struct SkinComponentDescriptor
     juce::String minimumAppVersion;
     std::optional<SkinComponentDimensions> dimensions;
     std::optional<SettingsSection> requiredSettingsSection = std::nullopt;
+    juce::String runtimeStyleSource {};
+
+    [[nodiscard]] bool canPlaceInLayout() const noexcept { return runtimeStyleSource.isEmpty(); }
 };
 
 
@@ -65,6 +79,8 @@ class PlayerComponentCatalog
 {
 public:
     [[nodiscard]] static const std::vector<SkinComponentDescriptor>& descriptors();
+    using SlotMap = std::map<juce::String, SkinComponentDescriptor::Slot>;
+    [[nodiscard]] static const SlotMap& slotsForTarget (const juce::String& target);
     [[nodiscard]] static const SkinComponentDescriptor* find (const juce::String& id);
     [[nodiscard]] static bool isRequired (const juce::String& id, SkinLayoutEntry);
     [[nodiscard]] static juce::String fallbackIconPathData (juce::StringRef iconName);

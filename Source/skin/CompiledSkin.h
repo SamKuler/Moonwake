@@ -19,6 +19,15 @@ struct CompiledSkin
     std::shared_ptr<SkinAssetCache> assets;
     std::map<juce::String, std::shared_ptr<const SkinAssetCache>> assetCaches;
 
+    [[nodiscard]] juce::Font fontForToken (const juce::String& key, float size, const juce::Font& fallback) const
+    {
+        const auto* face = tokens.find<SkinFontValue> (key);
+        if (! face) return fallback;
+        const auto origin = assetCaches.find (tokens.originOf (key));
+        const auto* cache = origin != assetCaches.end() ? origin->second.get() : assets.get();
+        return cache ? cache->makeFont (*face, size) : fallback;
+    }
+
     [[nodiscard]] const SkinRenderStyleEntry* resolveStyle (
         SkinRenderTarget expectedTarget, const juce::String& requestedStyle) const
     {

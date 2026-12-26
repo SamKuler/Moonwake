@@ -4,6 +4,7 @@
 
 #include <cstring>
 #include <cmath>
+#include <optional>
 #include <regex>
 #include <set>
 
@@ -56,11 +57,21 @@ public:
         if (const auto oneOf = schema.getProperty ("oneOf", {}); oneOf.isArray())
         {
             int matches = 0;
+            std::optional<SkinDiagnostic> placementError;
             for (const auto& choice : *oneOf.getArray())
             {
                 SkinValidationReport scratch;
                 if (Validator (document, rootSchema, file, scratch).validate (value, choice, pointer))
                     ++matches;
+                else if (scratch.hasCode ("LAYOUT020"))
+                    placementError = scratch.getDiagnostics().front();
+            }
+            // Each enclosing layout node is a oneOf. Keep the precise field and repair path.
+            if (matches == 0 && placementError)
+            {
+                report.addError (placementError->code, file, placementError->pointer,
+                                 placementError->message, placementError->suggestion);
+                return false;
             }
             if (matches != 1)
                 return fail ("SCHEMA005", pointer,
@@ -76,7 +87,19 @@ public:
             const auto found = std::any_of (choices.getArray()->begin(), choices.getArray()->end(),
                                             [&] (const auto& choice) { return schemaScalarsEqual (value, choice); });
             if (! found)
+            {
+                if (const auto* runtime = schema.getProperty ("x-runtimeComponents", {}).getDynamicObject())
+                    for (const auto& component : runtime->getProperties())
+                        if (value.isString() && component.name.toString() == value.toString())
+                        {
+                            report.addError ("LAYOUT020", file, pointer,
+                                             value.toString() + " is created by the application at runtime.",
+                                             "Remove this layout node and configure "
+                                                 + component.value["styleSource"].toString() + ".");
+                            return false;
+                        }
                 return fail ("SCHEMA003", pointer, "Value is not a recognised enum member.");
+            }
         }
 
         const auto type = schema.getProperty ("type", {}).toString();

@@ -73,7 +73,9 @@ public:
     {
     }
 
-    std::optional<SkinRenderProgram> compile (const SkinValidatedDocument& document)
+    std::optional<SkinRenderProgram> compile (
+        const SkinValidatedDocument& document,
+        SkinRenderCompiler::Declarations* declarations = nullptr)
     {
         if (document.kind() != SkinSchemaDocument::render)
         {
@@ -86,6 +88,16 @@ public:
 
         SkinRenderProgram result;
         result.target = target;
+        if (root.hasProperty ("ownsRotaryIndicator"))
+        {
+            if (target != SkinRenderTarget::rotarySlider)
+            {
+                fail ("RENDER004", "/ownsRotaryIndicator", "Only rotary sliders can own the rotary indicator.");
+                return std::nullopt;
+            }
+            result.ownsRotaryIndicator = static_cast<bool> (root["ownsRotaryIndicator"]);
+            if (declarations) declarations->declaresRotaryIndicator = true;
+        }
         const auto* layers = root.getProperty ("layers", {}).getArray();
 
         for (int i = 0; i < layers->size(); ++i)
@@ -147,18 +159,16 @@ public:
                 return std::nullopt;
             }
         }
+        // The host queries painted contexts to decide which visual feedback it supplies.
+        result.contextPaths = usedContextPaths;
         if (root.hasProperty ("rowLayout"))
         {
-            const auto renderContextPaths = usedContextPaths;
             result.rowLayout = compileRowLayout (root.getProperty ("rowLayout", {}));
-            usedContextPaths = renderContextPaths;
             if (! result.rowLayout) return std::nullopt;
         }
         if (root.hasProperty ("controlStyle"))
         {
-            const auto renderContextPaths = usedContextPaths;
             result.controlStyle = compileControlStyle (root.getProperty ("controlStyle", {}));
-            usedContextPaths = renderContextPaths;
             if (! result.controlStyle) return std::nullopt;
         }
         if ((target == SkinRenderTarget::directoryList || target == SkinRenderTarget::smartPlaylistEditor
@@ -189,7 +199,7 @@ public:
         }
         result.propertyTypes = propertyTypes;
         result.propertyDescriptors = propertyDescriptors;
-        result.contextPaths = usedContextPaths;
+        if (declarations) declarations->contextPaths.merge (usedContextPaths);
         result.worstCaseOperations = worstCaseOperations;
         result.pathCommandCount = pathCommands;
         return result;
@@ -1545,7 +1555,7 @@ bool SkinRenderCompiler::rebindProgramTokens (
 std::map<juce::String, SkinRenderStyleEntry> SkinRenderCompiler::compileIndex (
     const SkinValidatedDocument& index, const SkinPackage& package,
     const SkinTokenStore& tokens, const PlayerComponentCatalog& catalog,
-    SkinValidationReport& report)
+    SkinValidationReport& report, Declarations* declarations)
 {
     juce::ignoreUnused (catalog);
     std::map<juce::String, SkinRenderStyleEntry> result;
@@ -1678,7 +1688,7 @@ std::map<juce::String, SkinRenderStyleEntry> SkinRenderCompiler::compileIndex (
         else
         {
             ProgramCompiler compiler (tokens, report, style.rendererPath, true);
-            auto compiled = compiler.compile (*style.rendererDocument);
+            auto compiled = compiler.compile (*style.rendererDocument, declarations);
             if (! compiled) continue;
             totalPathCommands += compiled->pathCommandCount;
             if (totalPathCommands > SkinRenderLimits::maximumPackagePathCommands)

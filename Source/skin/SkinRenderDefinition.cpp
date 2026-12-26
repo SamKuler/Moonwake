@@ -393,11 +393,18 @@ std::map<juce::String, SkinExpressionType> skinRenderContextForTarget (
             addPrimaryText();
             break;
         case SkinRenderTarget::linearSlider:
+            addValue();
+            break;
         case SkinRenderTarget::rotarySlider:
+            addContext (result, { { "rotary.startAngle", Type::number }, { "rotary.endAngle", Type::number },
+                                  { "rotary.zero", Type::number }, { "rotary.accent", Type::colour },
+                                  { "rotary.inspector", Type::boolean } });
             addValue();
             break;
         case SkinRenderTarget::progressBar:
-            addContext (result, { { "value.normalized", Type::number },
+            addContext (result, { { "progress.indeterminate", Type::boolean }, { "progress.circular", Type::boolean },
+                                  { "progress.phase", Type::number }, { "progress.reducedMotion", Type::boolean },
+                                  { "value.normalized", Type::number },
                                   { "value.display", Type::string } });
             break;
         case SkinRenderTarget::scrollBar:
@@ -538,6 +545,9 @@ std::map<juce::String, SkinExpressionType> skinRenderContextForCompositeSlot (
                 addContext (result, { { "column.id", Type::string } });
             break;
         case SkinRenderTarget::artwork:
+            if (slotName.startsWith ("tape.") || slotName.startsWith ("vinyl."))
+                addContext (result, { { "artwork.physical", Type::boolean }, { "artwork.part", Type::string },
+                                      { "value.normalized", Type::number } });
             addContext (result, {
                 { "artwork.hasTrack", Type::boolean },
                 { "artwork.hasImage", Type::boolean },
@@ -557,6 +567,18 @@ std::map<juce::String, SkinExpressionType> skinRenderContextForCompositeSlot (
             });
             break;
         case SkinRenderTarget::channelMixer:
+            // Only a strip has a live console channel. Toolbar, panel and output
+            // mixer slots have their own text and value, with no routing record.
+            if (! slotName.startsWith ("strip.") && slotName != "master.surface") break;
+            addContext (result, {
+                { "strip.mode", Type::string }, { "strip.kind", Type::string }, { "strip.part", Type::string },
+                { "strip.selected", Type::boolean }, { "strip.hover", Type::boolean }, { "strip.empty", Type::boolean },
+                { "strip.editing", Type::boolean }, { "strip.dropTarget", Type::boolean },
+                { "insert.tile", Type::boolean }, { "insert.bypassed", Type::boolean }, { "insert.available", Type::boolean },
+                { "insert.category", Type::string }, { "insert.name", Type::string }, { "insert.color", Type::colour },
+                { "insert.x", Type::number }, { "insert.width", Type::number }, { "insert.hover", Type::boolean }
+            });
+            [[fallthrough]];
         case SkinRenderTarget::channelMap:
             if (slotName == "row.output") break;
             addContext (result, {
@@ -669,20 +691,8 @@ std::optional<juce::String> skinRenderSlotTarget (
     SkinRenderTarget owner, juce::StringRef slotNameRef)
 {
     const juce::String slotName (slotNameRef);
-    const auto ownerName = skinRenderTargetName (owner);
-    for (const auto& component : PlayerComponentCatalog::descriptors())
-    {
-        bool usesTarget = component.defaultRendererTarget == ownerName;
-        for (const auto& [presentation, target] : component.rendererTargetByPresentation)
-        {
-            juce::ignoreUnused (presentation);
-            usesTarget = usesTarget || target == ownerName;
-        }
-        if (! usesTarget) continue;
-        for (const auto& slot : component.slots)
-            if (slot.name == slotName)
-                return slot.rendererTarget;
-    }
+    const auto& slots = PlayerComponentCatalog::slotsForTarget (skinRenderTargetName (owner));
+    if (const auto it = slots.find (slotName); it != slots.end()) return it->second.rendererTarget;
     return std::nullopt;
 }
 

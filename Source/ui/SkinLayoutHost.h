@@ -24,8 +24,11 @@ public:
                 std::shared_ptr<SkinSession> session = {});
     void clear();
     void revealComponent (juce::Component&);
+    void setTransientOpacity (juce::Component&, float opacity) const;
     void layoutNotification (NotificationLabel&, juce::Component& close, const JuceSkinAdapter&);
     [[nodiscard]] const juce::Component* queueDrawer() const;
+    [[nodiscard]] juce::Component* effectPopover() const;
+    void positionEffectPopover (juce::Rectangle<int> anchor);
     [[nodiscard]] bool inspectorOpensOnLeft() const;
     [[nodiscard]] PluginEditorOcclusion* occludingOverlay() const;
     void animateNextContentChange();
@@ -37,6 +40,7 @@ public:
     void animateContentReplacement (juce::Component& outgoing, const std::function<void()>& replace);
     [[nodiscard]] std::unique_ptr<juce::ComponentTraverser> createKeyboardFocusTraverser() const;
     [[nodiscard]] bool isAnimationDriveActive() const noexcept;
+    [[nodiscard]] static uint64_t workspaceEntryFor (const juce::Component&);
     [[nodiscard]] juce::String ancillaryStyleFor (SkinRenderTarget) const;
 
 private:

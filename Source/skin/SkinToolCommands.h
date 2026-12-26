@@ -47,6 +47,7 @@ struct Options
     int height = 0;
     bool warningsAsErrors = false;
     bool force = false;
+    bool explain = false;
     bool queueOpen = false;
     bool lyricsOpen = false;
     SkinLayoutState viewState;

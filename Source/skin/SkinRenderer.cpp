@@ -11,6 +11,33 @@
 #include <set>
 #include <stdexcept>
 
+std::optional<SkinExpressionValue> SkinRenderContext::lookupExtra (std::string_view path) const
+{
+    if (extraLookup)
+        if (auto value = extraLookup (path)) return value;
+
+    if (path == "progress.phase") return 0.0;
+    if (path.starts_with ("progress.")) return false;
+    if (path == "rotary.startAngle") return 135.0;
+    if (path == "rotary.endAngle") return 405.0;
+    if (path == "rotary.zero") return 0.0;
+    if (path == "rotary.inspector") return false;
+    if (path == "rotary.accent") return accentLight;
+    // Source, Input and Spatial reuse channel strip materials outside an insert row.
+    if (path == "channel.index") return -1.0;
+    if (path == "channel.sourceLabel" || path == "channel.deviceLabel") return juce::String {};
+    if (path == "channel.connected") return false;
+    if (path.starts_with ("strip.") || path.starts_with ("insert."))
+    {
+        if (path == "strip.mode" || path == "strip.kind" || path == "strip.part"
+            || path == "insert.category" || path == "insert.name") return juce::String();
+        if (path == "insert.color") return juce::Colours::transparentBlack;
+        if (path == "insert.x" || path == "insert.width") return 0.0;
+        return false;
+    }
+    return std::nullopt;
+}
+
 namespace
 {
 constexpr int maximumShadowLayers = 8;
@@ -308,27 +335,8 @@ public:
 
         if (animations != nullptr && animationKey.isNotEmpty())
         {
-            SkinAnimationInput input;
-            input.state = context.state;
-            input.normalisedValue = context.normalisedValue;
-            input.entryTrigger = context.entryTrigger;
-            input.entrySequence = context.entrySequence;
-            if (context.entryTrigger)
-            {
-                const auto transition = program.transitions.find (*context.entryTrigger);
-                if (transition != program.transitions.end())
-                    for (const auto& [path, binding] : transition->second.from)
-                    {
-                        input.entryFromValues[path] = binding.resolve (
-                            expressionContext (std::nullopt), frameForPropertyPath (path),
-                            &runtimeWarnings);
-                        if (binding.assets != nullptr)
-                            input.entryFromResources[path] = binding.assets;
-                    }
-            }
-            displayedValues = animations->resolve (
-                animationKey, program, input, computedValues,
-                computedResources, displayedResources);
+            displayedValues = resolveAnimations (
+                animationKey, std::nullopt, frames, computedValues, computedResources, displayedResources);
         }
         else
         {
@@ -438,17 +446,27 @@ private:
             throw RenderFailure ({}, "Render context contains non-finite geometry or values.");
     }
 
-    juce::Rectangle<float> frameForPropertyPath (const juce::String& path) const
+    SkinAnimationPropertyMap resolveAnimations (
+        const juce::String& key, const std::optional<RepeatItem>& item,
+        const std::map<juce::String, juce::Rectangle<float>>& layerFrames,
+        const SkinAnimationPropertyMap& values, const SkinAnimationResourceMap& resources,
+        SkinAnimationResourceMap& outputResources) const
     {
-        const juce::Rectangle<float>* result = nullptr;
-        int longestId = -1;
-        for (const auto& [id, frame] : frames)
-            if (path.startsWith (id + ".") && id.length() > longestId)
+        const SkinAnimationInput input { context.state, context.normalisedValue,
+                                         context.workspaceEntry, context.previewEnter };
+        return animations->resolve (key, program, input, values, resources, outputResources,
+            [&] (const juce::String& path, const SkinRenderPropertyBinding& binding)
             {
-                longestId = id.length();
-                result = &frame;
-            }
-        return result != nullptr ? *result : context.bounds;
+                auto frame = context.bounds;
+                int longestId = -1;
+                for (const auto& [id, candidate] : layerFrames)
+                    if (path.startsWith (id + ".") && id.length() > longestId)
+                    {
+                        longestId = id.length();
+                        frame = candidate;
+                    }
+                return binding.resolve (expressionContext (item), frame, &runtimeWarnings);
+            });
     }
 
     SkinExpressionContext expressionContext (std::optional<RepeatItem> repeatItemValue) const
@@ -549,7 +567,7 @@ private:
                 }
             }
 
-            return context.extraLookup ? context.extraLookup (path) : std::nullopt;
+            return context.lookupExtra (path);
         } };
     }
 
@@ -1028,6 +1046,15 @@ private:
             property (layer, "maxLines", frame, item, insideRepeat), 1.0f)));
         const auto overflow = valueOr<juce::String> (
             property (layer, "overflow", frame, item, insideRepeat), "clip");
+        if (context.primaryTextViewport && text == context.primaryText)
+        {
+            // Reserve the host's gutter before shaping, including during frame and transform transitions.
+            const auto toLayer = transformStack.back().inverted();
+            frame = frame.getIntersection (context.primaryTextViewport->transformedBy (toLayer));
+            juce::Path viewport;
+            viewport.addRectangle (*context.primaryTextViewport);
+            graphics.reduceClipRegion (viewport, toLayer);
+        }
         if (frame.isEmpty() || text.isEmpty()) return;
         const auto animateGlyphs = text == context.primaryText && context.primaryGlyphStyle;
         graphics.reduceClipRegion (frame.expanded (0, animateGlyphs ? context.primaryGlyphOutset : 0.0f).getSmallestIntegerContainer());
@@ -1316,38 +1343,10 @@ private:
                         collectRepeatValues (
                             layer.children.front(), itemValue, itemComputed,
                             itemResources, itemFrames);
-                        SkinAnimationInput input;
-                        input.state = context.state;
-                        input.normalisedValue = context.normalisedValue;
-                        input.entryTrigger = context.entryTrigger;
-                        input.entrySequence = context.entrySequence;
-                        if (context.entryTrigger)
-                        {
-                            const auto transition = program.transitions.find (*context.entryTrigger);
-                            if (transition != program.transitions.end())
-                                for (const auto& [path, binding] : transition->second.from)
-                                {
-                                    const juce::Rectangle<float>* itemFrame = nullptr;
-                                    int longestId = -1;
-                                    for (const auto& [id, candidate] : itemFrames)
-                                        if (path.startsWith (id + ".") && id.length() > longestId)
-                                        {
-                                            longestId = id.length();
-                                            itemFrame = &candidate;
-                                        }
-                                    input.entryFromValues[path] = binding.resolve (
-                                        expressionContext (itemValue),
-                                        itemFrame != nullptr ? *itemFrame : context.bounds,
-                                        &runtimeWarnings);
-                                    if (binding.assets != nullptr)
-                                        input.entryFromResources[path] = binding.assets;
-                                }
-                        }
                         SkinAnimationResourceMap itemDisplayedResources;
-                        auto itemDisplayed = animations->resolve (
+                        auto itemDisplayed = resolveAnimations (
                             animationKey + ":repeat:" + layer.id + ":" + juce::String (index),
-                            program, input, itemComputed, itemResources,
-                            itemDisplayedResources);
+                            itemValue, itemFrames, itemComputed, itemResources, itemDisplayedResources);
                         const auto* previousDisplayed = repeatDisplayedValues;
                         const auto* previousResources = repeatDisplayedResources;
                         repeatDisplayedValues = &itemDisplayed;

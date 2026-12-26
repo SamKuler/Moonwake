@@ -13,6 +13,7 @@ struct SkinAnimationEngine::TransitionState
     SkinAnimationEasing easing = SkinAnimationEasing::linear;
     bool interpolable = true;
     bool respectReduceMotion = true;
+    bool entering = false;
     std::shared_ptr<const SkinAssetCache> fromResource;
     std::shared_ptr<const SkinAssetCache> toResource;
 };
@@ -22,15 +23,15 @@ struct SkinAnimationEngine::TargetState
     SkinAnimationInput input;
     SkinAnimationPropertyMap values;
     SkinAnimationResourceMap resources;
+    History::iterator position;
     bool initialised = false;
 };
 
 namespace
 {
-juce::String activeKey (const juce::String& owner, const juce::String& property)
-{
-    return owner + juce::String::charToString (0x1f) + property;
-}
+constexpr size_t channelLimit = 128;
+constexpr size_t historyLimit = 1024;
+constexpr auto instanceSeparator = "::";
 
 double srgbToLinear (double value)
 {
@@ -136,6 +137,46 @@ SkinAnimationEngine::SkinAnimationEngine (Clock clockToUse)
 
 SkinAnimationEngine::~SkinAnimationEngine() = default;
 
+juce::String SkinAnimationEngine::instanceKey (
+    const juce::String& base, const juce::String& instance)
+{
+    return instance.isEmpty() ? base : base + instanceSeparator + instance;
+}
+
+SkinAnimationEngine::History& SkinAnimationEngine::historyFor (const juce::String& key)
+{
+    // Scrolling through virtual rows must leave the layout and control histories intact.
+    return key.contains (instanceSeparator) ? instanceHistory : controlHistory;
+}
+
+SkinAnimationEngine::TargetState& SkinAnimationEngine::targetFor (const juce::String& key)
+{
+    auto& history = historyFor (key);
+    auto [it, inserted] = targets.try_emplace (key);
+    auto& target = it->second;
+    if (! inserted)
+        history.splice (history.end(), history, target.position);
+    else
+    {
+        static_assert (historyLimit > channelLimit);
+        while (history.size() >= historyLimit)
+        {
+            const auto& oldest = history.front();
+            const auto channel = active.lower_bound ({ oldest, {} });
+            if (channel != active.end() && channel->first.first == oldest)
+            {
+                // Keep in-flight targets hot across a burst of new rows.
+                history.splice (history.end(), history, history.begin());
+                continue;
+            }
+            targets.erase (oldest);
+            history.pop_front();
+        }
+        target.position = history.insert (history.end(), key);
+    }
+    return target;
+}
+
 SkinAnimationPropertyMap SkinAnimationEngine::resolve (
     const juce::String& key, const SkinRenderProgram& program,
     const SkinAnimationInput& input, const SkinAnimationPropertyMap& computedValues)
@@ -148,21 +189,16 @@ SkinAnimationPropertyMap SkinAnimationEngine::resolve (
     const juce::String& key, const SkinRenderProgram& program,
     const SkinAnimationInput& input, const SkinAnimationPropertyMap& computedValues,
     const SkinAnimationResourceMap& computedResources,
-    SkinAnimationResourceMap& displayedResources)
+    SkinAnimationResourceMap& displayedResources, const EntryValueResolver& resolveEntryValue)
 {
     const auto time = now();
     std::erase_if (active, [time] (const auto& channel)
     {
         return time >= channel.second.startMs + channel.second.durationMs;
     });
-    auto& previous = targets[key];
+    auto& previous = targetFor (key);
 
     std::vector<SkinAnimationTrigger> triggered;
-    if (input.entryTrigger && isEntry (*input.entryTrigger)
-        && (! previous.initialised
-            || previous.input.entryTrigger != input.entryTrigger
-            || previous.input.entrySequence != input.entrySequence))
-        triggered.push_back (*input.entryTrigger);
     if (previous.initialised)
     {
         for (const auto trigger : { SkinAnimationTrigger::selected,
@@ -176,11 +212,16 @@ SkinAnimationPropertyMap SkinAnimationEngine::resolve (
         if (std::abs (previous.input.normalisedValue - input.normalisedValue) > 1.0e-12)
             triggered.push_back (SkinAnimationTrigger::value);
     }
+    if (input.workspaceEntry != 0 && previous.input.workspaceEntry != input.workspaceEntry)
+        triggered.push_back (SkinAnimationTrigger::workspaceEnter);
+    // Each preview owns an engine. Apply its patch last on shared properties.
+    if (input.previewEnter && ! previous.initialised)
+        triggered.push_back (SkinAnimationTrigger::previewEnter);
 
     const auto currentFor = [&] (const juce::String& property,
                                  const SkinCompiledRenderValue& fallback)
     {
-        const auto activeTransition = active.find (activeKey (key, property));
+        const auto activeTransition = active.find ({ key, property });
         if (activeTransition != active.end())
             return displayedValue (activeTransition->second, time);
         const auto old = previous.values.find (property);
@@ -190,14 +231,14 @@ SkinAnimationPropertyMap SkinAnimationEngine::resolve (
         const juce::String& property,
         std::shared_ptr<const SkinAssetCache> fallback)
     {
-        const auto activeTransition = active.find (activeKey (key, property));
+        const auto activeTransition = active.find ({ key, property });
         if (activeTransition != active.end())
             return displayedResource (activeTransition->second, time);
         const auto old = previous.resources.find (property);
         return old != previous.resources.end() ? old->second : std::move (fallback);
     };
 
-    std::set<juce::String> retargetedChannels;
+    std::set<juce::String> retargetedProperties;
     for (const auto trigger : triggered)
     {
         const auto transitionIt = program.transitions.find (trigger);
@@ -213,21 +254,19 @@ SkinAnimationPropertyMap SkinAnimationEngine::resolve (
             auto fromResource = currentResourceFor (
                 property, targetResource != computedResources.end()
                               ? targetResource->second : nullptr);
-            if (isEntry (trigger))
-            {
-                const auto explicitFrom = input.entryFromValues.find (property);
-                if (explicitFrom != input.entryFromValues.end()) from = explicitFrom->second;
-                const auto explicitResource = input.entryFromResources.find (property);
-                if (explicitResource != input.entryFromResources.end())
-                    fromResource = explicitResource->second;
-            }
-
-            const auto channelKey = activeKey (key, property);
+            const Channel channelKey { key, property };
             if (collapse || transition.durationMs == 0
-                || (active.size() >= 128 && ! active.contains (channelKey)))
+                || (active.size() >= channelLimit && ! active.contains (channelKey)))
             {
                 active.erase (channelKey);
                 continue;
+            }
+            if (isEntry (trigger))
+            {
+                const auto& binding = transition.from.at (property);
+                from = resolveEntryValue ? resolveEntryValue (property, binding)
+                                         : binding.resolve ({}, {});
+                fromResource = binding.assets;
             }
             bool interpolable = false;
             const auto descriptor = program.propertyDescriptors.find (property);
@@ -240,56 +279,67 @@ SkinAnimationPropertyMap SkinAnimationEngine::resolve (
                 TransitionState { std::move (from), target->second,
                                   time + transition.delayMs, transition.durationMs,
                                   transition.easing, interpolable,
-                                  transition.respectReduceMotion,
+                                  transition.respectReduceMotion, isEntry (trigger),
                                   std::move (fromResource),
                                   targetResource != computedResources.end()
                                       ? targetResource->second : nullptr });
-            retargetedChannels.insert (channelKey);
+            retargetedProperties.insert (property);
         }
     }
 
-    const auto prefix = key + juce::String::charToString (0x1f);
-    for (auto it = active.begin(); it != active.end();)
+    for (auto it = active.lower_bound ({ key, {} }); it != active.end() && it->first.first == key;)
     {
-        if (! it->first.startsWith (prefix) || retargetedChannels.contains (it->first))
+        const auto& property = it->first.second;
+        if (retargetedProperties.contains (property))
         {
             ++it;
             continue;
         }
-        const auto property = it->first.substring (prefix.length());
         const auto target = computedValues.find (property);
         const auto targetResource = computedResources.find (property);
         const auto resource = targetResource != computedResources.end()
             ? targetResource->second : nullptr;
-        if (target == computedValues.end()
-            || ! renderValuesEqual (it->second.to, target->second)
-            || it->second.toResource != resource)
+        if (target == computedValues.end() || it->second.toResource != resource)
             it = active.erase (it);
-        else
+        else if (renderValuesEqual (it->second.to, target->second))
             ++it;
+        else if (it->second.entering && triggered.empty())
+        {
+            // A responsive layout can change the endpoint while the entry clock keeps running.
+            it->second.to = target->second;
+            ++it;
+        }
+        else
+            it = active.erase (it);
     }
 
     previous.input = input;
-    previous.values = computedValues;
-    previous.resources = computedResources;
+    previous.values.clear();
+    previous.resources.clear();
+    // Entry patches supply their own starting values. Only state changes read prior properties.
+    for (const auto& [trigger, transition] : program.transitions)
+        if (! isEntry (trigger) && transition.durationMs > 0)
+            for (const auto& property : transition.properties)
+                if (const auto value = computedValues.find (property); value != computedValues.end())
+                {
+                    previous.values.insert (*value);
+                    if (const auto resource = computedResources.find (property); resource != computedResources.end())
+                        previous.resources.insert (*resource);
+                }
     previous.initialised = true;
 
     auto displayed = computedValues;
     displayedResources = computedResources;
-    std::vector<juce::String> finished;
-    for (const auto& [channelKey, transition] : active)
+    for (auto it = active.lower_bound ({ key, {} }); it != active.end() && it->first.first == key; ++it)
     {
-        if (! channelKey.startsWith (prefix)) continue;
-        const auto property = channelKey.substring (prefix.length());
+        const auto& property = it->first.second;
+        const auto& transition = it->second;
         displayed[property] = displayedValue (transition, time);
         if (const auto resource = displayedResource (transition, time))
             displayedResources.insert_or_assign (property, resource);
         else
             displayedResources.erase (property);
-        if (time >= transition.startMs + transition.durationMs)
-            finished.push_back (channelKey);
     }
-    for (const auto& channelKey : finished) active.erase (channelKey);
     return displayed;
 }
 
@@ -311,10 +361,26 @@ bool SkinAnimationEngine::isReduceMotionEnabled() const noexcept
     return reduceMotion;
 }
 
+void SkinAnimationEngine::releaseOwner (const juce::String& owner)
+{
+    const auto prefix = owner + ":";
+    for (auto it = active.lower_bound ({ prefix, {} });
+         it != active.end() && it->first.first.startsWith (prefix);)
+        it = active.erase (it);
+    for (auto it = targets.lower_bound (prefix);
+         it != targets.end() && it->first.startsWith (prefix);)
+    {
+        historyFor (it->first).erase (it->second.position);
+        it = targets.erase (it);
+    }
+}
+
 void SkinAnimationEngine::cancelAll()
 {
     active.clear();
     targets.clear();
+    controlHistory.clear();
+    instanceHistory.clear();
 }
 
 size_t SkinAnimationEngine::activeTransitionCount() const noexcept
@@ -333,13 +399,12 @@ bool SkinAnimationEngine::isTimerNeeded() const
 
 bool SkinAnimationEngine::isTimerNeededFor (const juce::String& key) const
 {
-    const auto prefix = key + juce::String::charToString (0x1f);
     const auto nestedPrefix = key + ":";
     const auto time = now();
     return std::any_of (active.begin(), active.end(), [&] (const auto& channel)
     {
         return time < channel.second.startMs + channel.second.durationMs
-            && (channel.first.startsWith (prefix) || channel.first.startsWith (nestedPrefix));
+            && (channel.first.first == key || channel.first.first.startsWith (nestedPrefix));
     });
 }
 

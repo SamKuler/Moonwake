@@ -27,29 +27,24 @@ void SkinTableListBox::setPresentation (const juce::String& nextPresentation)
 
     auto& header = getHeader();
     if (! originalState)
-        originalState = OriginalState { header.toString(), getRowHeight(),
-                                        getHeaderHeight(), header.isStretchToFitActive() };
+        originalState = OriginalState { headerLayout(), header.getColumnName (2), editableWidths(),
+                                        header.getColumnWidth (5), getRowHeight(), getHeaderHeight(),
+                                        header.isStretchToFitActive() };
     rememberTableColumns();
 
     presentation = nextPresentation;
     header.setStretchToFitActive (false);
-    if (presentation == "table" && tableColumns.isNotEmpty())
-    {
-        header.restoreFromString (tableColumns);
-    }
-    else
+    activeColumns.reset();
+    if (presentation == "list")
     {
         for (int index = 0; index < header.getNumColumns (false); ++index)
         {
             const auto id = header.getColumnIdOfIndex (index, false);
-            header.setColumnVisible (id, id == 1 || id == 3
-                || (presentation == "table" && id == 2));
+            header.setColumnVisible (id, id == 1 || id == 3);
         }
         header.moveColumn (1, 0);
-        if (presentation == "table") header.moveColumn (2, 1);
-        header.moveColumn (3, presentation == "list" ? 1 : 2);
+        header.moveColumn (3, 1);
     }
-    if (presentation == "table") lastAppliedTableColumns = header.toString();
     resized();
 }
 
@@ -58,15 +53,22 @@ void SkinTableListBox::resetPresentation()
     if (! originalState) return;
     rememberTableColumns();
     presentation.clear();
-    numberedColumns = false;
+    activeColumns.reset();
     auto& header = getHeader();
     header.setStretchToFitActive (false);
     setRowHeight (originalState->rowHeight);
     setHeaderHeight (originalState->headerHeight);
-    header.restoreFromString (originalState->columns);
+    restoreHeaderLayout (originalState->columns);
+    header.setColumnName (2, originalState->metadataHeading);
     header.setStretchToFitActive (originalState->stretchToFit);
     setMinimumContentWidth (header.getTotalWidth());
     originalState.reset();
+}
+
+void SkinTableListBox::updateContent()
+{
+    juce::TableListBox::updateContent();
+    if (! presentation.isEmpty()) resized();
 }
 
 void SkinTableListBox::resized()
@@ -102,87 +104,147 @@ std::optional<SkinResolvedRowLayout> SkinTableListBox::resolvedRowLayout() const
     return adapter->rowLayoutFor (*this, SkinRenderTarget::table, std::move (context));
 }
 
+void SkinTableListBox::setOnlineTrackColumns (bool albumTracks)
+{
+    onlineColumns = albumTracks ? Columns::albumTracks : Columns::numbered;
+    setPresentation ("table");
+}
+
+SkinTableListBox::EditableWidths SkinTableListBox::editableWidths() const
+{
+    const auto& header = getHeader();
+    return { header.getColumnWidth (1), header.getColumnWidth (2), header.getColumnWidth (3),
+             header.getColumnWidth (4) };
+}
+
+SkinTableListBox::HeaderLayout SkinTableListBox::headerLayout() const
+{
+    const auto& header = getHeader();
+    HeaderLayout layout;
+    for (int index = 0; index < header.getNumColumns (false); ++index)
+    {
+        const auto id = header.getColumnIdOfIndex (index, false);
+        layout.push_back ({ id, header.getColumnWidth (id), header.isColumnVisible (id) });
+    }
+    return layout;
+}
+
+void SkinTableListBox::restoreHeaderLayout (const HeaderLayout& layout)
+{
+    // JUCE's serialized header also restores sorting, which can reorder a saved playlist.
+    // moveColumn uses visible indices, so restore the full order before hiding columns.
+    auto& header = getHeader();
+    for (const auto& column : layout)
+        header.setColumnVisible (column.id, true);
+    int index = 0;
+    for (const auto& column : layout)
+    {
+        header.moveColumn (column.id, index++);
+        header.setColumnWidth (column.id, column.width);
+    }
+    for (const auto& column : layout)
+        header.setColumnVisible (column.id, column.visible);
+}
+
+void SkinTableListBox::rememberTableColumns (std::optional<Columns> next)
+{
+    if (! activeColumns) return;
+    auto& state = tableStates[*activeColumns];
+    if (activeColumns != next) state.header = headerLayout();
+    const auto widths = editableWidths();
+    if (widths != appliedWidths) state.userWidths = widths;
+}
+
 void SkinTableListBox::layoutPresentationColumns()
 {
     if (presentation.isEmpty() || getLocalBounds().isEmpty()) return;
     auto& header = getHeader();
     const auto width = getVisibleContentWidth();
     if (width <= 0) return;
+    auto layout = resolvedRowLayout();
     if (presentation == "list")
     {
-        if (const auto layout = resolvedRowLayout())
+        if (layout)
             for (const auto& [id, slot] : { std::pair { 1, "cell.title" },
                                            std::pair { 3, "cell.duration" } })
                 if (const auto found = layout->slots.find (slot); found != layout->slots.end())
                     header.setColumnWidth (id, juce::roundToInt (found->second.getWidth()));
+        setMinimumContentWidth (header.getTotalWidth());
+        return;
     }
-    else
-    {
-        rememberTableColumns();
-        const auto resolved = resolvedRowLayout();
-        const auto split = header.getIndexOfColumnId (4, false) >= 0 && resolved
-            && resolved->slots.contains ("cell.artist") && resolved->slots.contains ("cell.album");
-        const bool numbered = split && header.getIndexOfColumnId (5, false) >= 0 && resolved->slots.contains ("cell.index");
-        if (numbered != numberedColumns)
-        {
-            numberedColumns = numbered;
-            header.setColumnVisible (5, numbered);
-            if (numbered) header.moveColumn (5, 0);
-            customTableColumns = false;
-        }
-        header.setColumnVisible (4, split);
-        header.setColumnName (2, split ? "Artist" : "Artist / album");
-        if (split != splitMetadataColumns)
-        {
-            splitMetadataColumns = split;
-            customTableColumns = false;
-            if (split) header.moveColumn (4, numbered ? 3 : 2);
-        }
-        const auto layout = customTableColumns ? std::nullopt : resolved;
 
-        if (layout)
-        {
-            for (const auto& [id, slot] : { std::pair { 1, "cell.title" },
-                                           std::pair { 2, split ? "cell.artist" : "cell.location" },
-                                           std::pair { 3, "cell.duration" },
-                                           std::pair { 4, "cell.album" } })
-                if (const auto found = layout->slots.find (slot); found != layout->slots.end())
-                    header.setColumnWidth (id, juce::roundToInt (found->second.getWidth()));
-            if (const auto index = layout->slots.find ("cell.index"); index != layout->slots.end())
-            {
-                const int reserved = juce::roundToInt (index->second.getWidth());
-                if (numbered) header.setColumnWidth (5, reserved);
-                else if (split) header.setColumnWidth (1, header.getColumnWidth (1) + reserved);
-            }
-        }
+    const bool separate = header.getIndexOfColumnId (4, false) >= 0 && layout
+        && layout->slots.contains ("cell.artist") && layout->slots.contains ("cell.album");
+    const auto columns = onlineColumns.value_or (! separate ? Columns::combined
+        : header.getIndexOfColumnId (5, false) >= 0 && layout->slots.contains ("cell.index")
+            ? Columns::numbered : Columns::split);
+    const bool split = columns != Columns::combined;
+    const bool numbered = columns == Columns::numbered || columns == Columns::albumTracks;
+    const bool hasAlbum = split && columns != Columns::albumTracks;
+    rememberTableColumns (columns);
+    auto& state = tableStates[columns];
+    if (activeColumns != columns)
+    {
+        activeColumns = columns;
+        if (! state.header.empty())
+            restoreHeaderLayout (state.header);
         else
         {
-            const auto flexibleWidth = header.getColumnWidth (1) + header.getColumnWidth (2)
-                + (split ? header.getColumnWidth (4) : 0);
-            const auto remaining = juce::jmax (0, width - header.getColumnWidth (3) - (numbered ? header.getColumnWidth (5) : 0));
-            if (flexibleWidth > 0)
-            {
-                const auto titleWidth = juce::roundToInt (
-                    static_cast<double> (remaining) * header.getColumnWidth (1) / flexibleWidth);
-                header.setColumnWidth (1, titleWidth);
-                const auto albumWidth = split ? juce::roundToInt (
-                    static_cast<double> (remaining) * header.getColumnWidth (4) / flexibleWidth) : 0;
-                header.setColumnWidth (2, remaining - titleWidth - albumWidth);
-                if (split) header.setColumnWidth (4, albumWidth);
-            }
+            header.setColumnVisible (1, true);
+            header.setColumnVisible (2, true);
+            header.setColumnVisible (3, true);
+            header.setColumnVisible (4, hasAlbum);
+            header.setColumnVisible (5, numbered);
+            if (numbered) header.moveColumn (5, 0);
+            header.moveColumn (1, numbered ? 1 : 0);
+            header.moveColumn (2, numbered ? 2 : 1);
+            if (hasAlbum) header.moveColumn (4, numbered ? 3 : 2);
         }
-        tableColumns = lastAppliedTableColumns = header.toString();
+        header.setColumnName (2, split ? "Artist" : originalState->metadataHeading);
+        layout = resolvedRowLayout();
     }
-    setMinimumContentWidth (header.getTotalWidth());
-}
 
-void SkinTableListBox::rememberTableColumns()
-{
-    if (presentation != "table" || getLocalBounds().isEmpty() || getVisibleContentWidth() <= 0) return;
-    const auto current = getHeader().toString();
-    if (lastAppliedTableColumns.isNotEmpty() && current != lastAppliedTableColumns)
-        customTableColumns = true;
-    tableColumns = current;
+    // Preserve ratios at the point of the last user edit across repeated resizes and column changes.
+    const auto slotWidth = [&] (const char* slot, int fallback)
+    {
+        if (layout)
+            if (const auto found = layout->slots.find (slot); found != layout->slots.end())
+                return juce::roundToInt (found->second.getWidth());
+        return fallback;
+    };
+    auto [title, metadata, duration, album] = state.userWidths.value_or (originalState->widths);
+    if (! state.userWidths)
+    {
+        title = slotWidth ("cell.title", title);
+        metadata = slotWidth (split ? "cell.artist" : "cell.location", metadata);
+        duration = slotWidth ("cell.duration", duration);
+        album = slotWidth ("cell.album", album);
+        if (split && ! numbered) title += slotWidth ("cell.index", 0);
+    }
+    header.setColumnWidth (3, duration);
+    if (numbered) header.setColumnWidth (5, slotWidth ("cell.index", originalState->indexWidth));
+    int remaining = width;
+    for (const int id : { 3, 5 })
+        if (header.isColumnVisible (id)) remaining -= header.getColumnWidth (id);
+    const std::array flexible { std::pair { 1, title }, std::pair { 2, metadata }, std::pair { 4, album } };
+    int total = 0;
+    for (const auto& [id, weight] : flexible)
+        if (header.isColumnVisible (id)) total += weight;
+    for (const auto& [id, weight] : flexible)
+    {
+        if (! header.isColumnVisible (id)) continue;
+        const auto desired = total > 0 ? juce::roundToInt (static_cast<double> (remaining) * weight / total) : 0;
+        header.setColumnWidth (id, desired);
+        remaining -= header.getColumnWidth (id);
+        total -= weight;
+    }
+    // JUCE applies each native column minimum. Give any excess back from the other flexible columns.
+    for (const auto& [id, weight] : flexible)
+        if (header.isColumnVisible (id) && header.getTotalWidth() > width)
+            header.setColumnWidth (id, header.getColumnWidth (id) - (header.getTotalWidth() - width));
+
+    appliedWidths = editableWidths();
+    setMinimumContentWidth (header.getTotalWidth());
 }
 
 void SkinTableListBox::paint (juce::Graphics& graphics)
@@ -193,28 +255,36 @@ void SkinTableListBox::paint (juce::Graphics& graphics)
             graphics, *this, getNumRows(), getHeader().getNumColumns (true));
 }
 
+JuceSkinAdapter::ListBoxRowGeometry SkinTableListBox::listGeometry (const SkinResolvedRowLayout& layout)
+{
+    const auto slot = [&] (const char* name)
+    {
+        const auto found = layout.slots.find (name);
+        return found != layout.slots.end() ? found->second : juce::Rectangle<float>{};
+    };
+    return { slot ("cell.title"), slot ("cell.location"), slot ("cell.duration") };
+}
+
 JuceSkinAdapter::ListBoxRowGeometry SkinTableListBox::rowGeometry (int rowHeight) const
 {
-    if (presentation == "list")
-        if (const auto layout = resolvedRowLayout())
-        {
-            const auto slot = [&] (const char* name)
-            {
-                const auto found = layout->slots.find (name);
-                return found != layout->slots.end() ? found->second : juce::Rectangle<float>{};
-            };
-            return { slot ("cell.title"), slot ("cell.location"), slot ("cell.duration") };
-        }
-    const auto cell = [this, rowHeight] (int columnId)
+    const auto layout = presentation.isEmpty() ? std::nullopt : resolvedRowLayout();
+    if (presentation == "list" && layout) return listGeometry (*layout);
+    const auto cell = [&] (int columnId, const char* slot)
     {
         const auto& header = getHeader();
         const auto index = header.getIndexOfColumnId (columnId, true);
-        if (index < 0)
-            return juce::Rectangle<float> {};
-        return header.getColumnPosition (index)
-            .withY (0).withHeight (rowHeight).toFloat();
+        if (index < 0) return juce::Rectangle<float> {};
+        auto frame = header.getColumnPosition (index).withY (0).withHeight (rowHeight).toFloat();
+        if (layout)
+        {
+            frame.setHeight (juce::jmin (frame.getHeight(), layout->rowHeight));
+            if (const auto found = layout->slots.find (slot); found != layout->slots.end())
+                frame = frame.getIntersection (found->second.withX (frame.getX()).withWidth (frame.getWidth()));
+        }
+        return frame;
     };
-    if (splitMetadataColumns && presentation == "table")
-        return { cell (1), {}, cell (3), cell (2), cell (4), cell (5) };
-    return { cell (1), cell (2), cell (3), {}, {} };
+    if (activeColumns && *activeColumns != Columns::combined)
+        return { cell (1, "cell.title"), {}, cell (3, "cell.duration"),
+                 cell (2, "cell.artist"), cell (4, "cell.album"), cell (5, "cell.index") };
+    return { cell (1, "cell.title"), cell (2, "cell.location"), cell (3, "cell.duration") };
 }

@@ -10,8 +10,12 @@ class ScrollBarAutoFade final : private juce::Timer,
                                 private juce::FocusChangeListener
 {
 public:
-    ScrollBarAutoFade (juce::ScrollBar& component, std::function<bool()> reduceMotionToUse)
-        : bar (&component), reduceMotion (std::move (reduceMotionToUse))
+    using Duration = std::function<int (juce::StringRef, int)>;
+    ScrollBarAutoFade (juce::ScrollBar& component, std::function<bool()> reduceMotionToUse,
+                       Duration durationToUse = [] (juce::StringRef, int fallback) { return fallback; },
+                       std::function<juce::String()> easingToUse = {})
+        : bar (&component), reduceMotion (std::move (reduceMotionToUse)), duration (std::move (durationToUse)),
+          easing (std::move (easingToUse))
     {
         hadFocus = bar->hasKeyboardFocus (true);
         bar->addListener (this);
@@ -51,7 +55,8 @@ private:
         if (bar == nullptr) return;
         // Alpha leaves the viewport's gutter, visibility and pointer hit area intact.
         bar->setAlpha (1.0f);
-        if (bar->isShowing()) startTimer (900);
+        const auto delay = duration ("durations.scrollBar.delay", 900);
+        if (bar->isShowing() && delay > 0) startTimer (delay);
     }
 
     void timerCallback() override
@@ -59,8 +64,9 @@ private:
         stopTimer();
         if (bar == nullptr || ! bar->isShowing() || interacting()) return;
         const auto safe = bar;
-        fade.start (bar->getAlpha(), 0.0f, reduceMotion() ? 0 : 220,
-            [safe] (float value) { if (safe != nullptr) safe->setAlpha (value); });
+        if (easing) fade.setEasing (easing());
+        fade.start (bar->getAlpha(), 0.0f, duration ("durations.scrollBar.fade", 220),
+            [safe] (float value) { if (safe != nullptr) safe->setAlpha (value); }, {}, reduceMotion);
     }
 
     void scrollBarMoved (juce::ScrollBar*, double) override { reveal(); }
@@ -95,6 +101,8 @@ private:
 
     juce::Component::SafePointer<juce::ScrollBar> bar;
     std::function<bool()> reduceMotion;
+    Duration duration;
+    std::function<juce::String()> easing;
     UiValueAnimation fade;
     bool hadFocus = false;
 };

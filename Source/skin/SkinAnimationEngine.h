@@ -3,8 +3,8 @@
 #include "SkinRenderer.h"
 
 #include <functional>
+#include <list>
 #include <map>
-#include <optional>
 
 using SkinAnimationPropertyMap = std::map<juce::String, SkinCompiledRenderValue>;
 using SkinAnimationResourceMap =
@@ -14,16 +14,16 @@ struct SkinAnimationInput
 {
     SkinControlState state;
     double normalisedValue = 0.0;
-    std::optional<SkinAnimationTrigger> entryTrigger;
-    uint64_t entrySequence = 0;
-    SkinAnimationPropertyMap entryFromValues;
-    SkinAnimationResourceMap entryFromResources;
+    uint64_t workspaceEntry = 0;
+    bool previewEnter = false;
 };
 
 class SkinAnimationEngine final
 {
 public:
     using Clock = std::function<double()>;
+    using EntryValueResolver = std::function<SkinCompiledRenderValue (
+        const juce::String&, const SkinRenderPropertyBinding&)>;
 
     explicit SkinAnimationEngine (Clock = {});
     ~SkinAnimationEngine();
@@ -35,10 +35,14 @@ public:
         const juce::String& key, const SkinRenderProgram&, const SkinAnimationInput&,
         const SkinAnimationPropertyMap& computedValues,
         const SkinAnimationResourceMap& computedResources,
-        SkinAnimationResourceMap& displayedResources);
+        SkinAnimationResourceMap& displayedResources,
+        const EntryValueResolver& resolveEntryValue = {});
 
     void setReduceMotionEnabled (bool enabled);
     [[nodiscard]] bool isReduceMotionEnabled() const noexcept;
+    [[nodiscard]] static juce::String instanceKey (
+        const juce::String& base, const juce::String& instance);
+    void releaseOwner (const juce::String& owner);
     void cancelAll();
     [[nodiscard]] size_t activeTransitionCount() const noexcept;
     [[nodiscard]] bool isTimerNeeded() const;
@@ -53,11 +57,18 @@ public:
     struct TargetState;
 
 private:
+    using Channel = std::pair<juce::String, juce::String>;
+    using History = std::list<juce::String>;
 
     [[nodiscard]] double now() const;
+    [[nodiscard]] History& historyFor (const juce::String& key);
+    [[nodiscard]] TargetState& targetFor (const juce::String& key);
 
     Clock clock;
     bool reduceMotion = false;
-    std::map<juce::String, TransitionState> active;
+    std::map<Channel, TransitionState> active;
+    History controlHistory, instanceHistory;
     std::map<juce::String, TargetState> targets;
+
+    JUCE_DECLARE_WEAK_REFERENCEABLE (SkinAnimationEngine)
 };

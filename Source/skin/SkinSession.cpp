@@ -59,8 +59,8 @@ juce::Colour accentForeground (juce::Colour colour)
 }
 
 SkinSession::SkinSession (std::shared_ptr<const CompiledSkin> compiled,
-                          bool preview)
-    : skin (std::move (compiled)), previewSession (preview)
+                          bool preview, SkinAnimationEngine::Clock clock)
+    : skin (std::move (compiled)), animationEngine (std::move (clock)), previewSession (preview)
 {
     jassert (skin != nullptr && skin->assets != nullptr);
     setAccentColour (juce::Colour (0xff60646a));
@@ -77,8 +77,15 @@ void SkinSession::setAccentColour (juce::Colour colour)
     onAccentDark = accentForeground (accentDark);
 }
 
+juce::Colour SkinSession::readableTextColour (juce::Colour text, juce::Colour surface)
+{
+    return readableAccent (text.withAlpha (1.0f), surface, accentForeground (surface));
+}
+
 void SkinSession::applyAppearance (SkinRenderContext& context) const
 {
+    // Only the first route belongs to preview installation. Detached views can paint before it.
+    context.previewEnter = previewSession && workspaceEntry <= 1;
     context.accentLight = accentLight;
     context.onAccentLight = onAccentLight;
     context.accentDark = accentDark;
@@ -121,6 +128,18 @@ const SkinValidationReport& SkinSession::runtimeReport() const noexcept
 bool SkinSession::isPreview() const noexcept
 {
     return previewSession;
+}
+
+uint64_t SkinSession::beginWorkspaceEntry() noexcept
+{
+    return ++workspaceEntry;
+}
+
+juce::String SkinSession::motionSetting (juce::StringRef key) const
+{
+    if (const auto* value = skin->tokens.find<juce::String> ("strings.motion." + juce::String (key)))
+        return *value;
+    return {};
 }
 
 SkinAnimationEngine& SkinSession::animations() noexcept

@@ -249,10 +249,12 @@ private:
         TreeState state;
         std::set<juce::String> animationIds;
         std::vector<const SkinLayoutCommon*> selectedSurfaces;
+        const SkinLayoutNode* popover = nullptr;
         const auto visit = [&] (auto&& self, const SkinLayoutNode& node, bool ancestorVisible,
-                               float ancestorOpacity, bool ancestorZero) -> void
+                               float ancestorOpacity, bool ancestorZero, const SkinLayoutNode* panel) -> void
         {
             const auto& common = node.common;
+            if (common.blocksPointer) panel = &node;
             const auto visible = ancestorVisible && common.visible && viewState.matches (common.visibleWhen);
             const auto opacity = ancestorOpacity * common.opacity;
             const auto zero = ancestorZero || isExplicitZero (common.width) || isExplicitZero (common.height)
@@ -271,17 +273,27 @@ private:
                 {
                     state.visibleComponents.insert (component->componentId);
                     state.visiblePlotsOnly |= component->componentId == "visualizer.view" && component->presentation == "plotsOnly";
+                    if (component->presentation == "popover")
+                    {
+                        if (! viewState.effectsBrowserOpen || ! panel)
+                            fail ("LAYOUT014", common.id, "A popover needs a blocking panel visible only while the effect browser is open.");
+                        popover = panel;
+                    }
                 }
             }
             const auto children = [&] (const auto& values)
-            { for (const auto& child : values) self (self, child, visible, opacity, zero); };
+            { for (const auto& child : values) self (self, child, visible, opacity, zero, panel); };
             if (const auto* flex = std::get_if<SkinFlexLayout> (&node.payload)) children (flex->children);
             else if (const auto* grid = std::get_if<SkinGridLayout> (&node.payload)) children (grid->children);
             else if (const auto* stack = std::get_if<SkinStackLayout> (&node.payload)) children (stack->children);
             else if (const auto* scroll = std::get_if<SkinScrollLayout> (&node.payload))
-                if (scroll->child) self (self, *scroll->child, visible, opacity, zero);
+                if (scroll->child) self (self, *scroll->child, visible, opacity, zero, panel);
         };
-        visit (visit, root, true, 1.0f, false);
+        visit (visit, root, true, 1.0f, false, nullptr);
+        if (popover)
+            for (const auto* id : { "effects.filter", "effects.browser.close", "effects.add" })
+                if (! state.visibleComponents.contains (id) || ! popover->visibleComponent (id, viewState))
+                    fail ("LAYOUT011", popover->common.id, juce::String (id) + " must be visible inside the effect popover.");
         for (const auto* surface : selectedSurfaces)
             if (! state.components.contains (surface->selectedBy))
                 fail ("LAYOUT021", surface->id, "selectedBy must reference a button in the same layout root.");

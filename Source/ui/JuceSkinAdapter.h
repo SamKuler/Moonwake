@@ -14,9 +14,11 @@
 
 class SkinPopupExit;
 class SkinSession;
+class SkinTokenStore;
 class ScrollBarAutoFade;
 
 class JuceSkinAdapter final : public juce::LookAndFeel_V4,
+                              private juce::ComponentListener,
                               private juce::Timer
 {
 public:
@@ -105,6 +107,8 @@ public:
     void drawPopupMenuItemWithOptions (
         juce::Graphics&, const juce::Rectangle<int>& area, bool highlighted,
         const juce::PopupMenu::Item&, const juce::PopupMenu::Options&) override;
+    void drawPopupMenuValue (juce::Graphics&, const juce::PopupMenu::CustomComponent&,
+                             bool ticked, const juce::String& text, const juce::String& value);
     void drawPopupMenuSectionHeader (juce::Graphics&,
                                      const juce::Rectangle<int>& area,
                                      const juce::String& sectionName) override;
@@ -129,10 +133,13 @@ public:
     [[nodiscard]] std::optional<SkinResolvedRowLayout> rowLayoutFor (
         const juce::Component&, SkinRenderTarget, SkinRenderContext = {}) const;
     [[nodiscard]] std::optional<SkinResolvedControlStyle> controlStyleFor (
-        const juce::Component&, SkinRenderTarget, SkinRenderContext = {}) const;
+        const juce::Component&, SkinRenderTarget, SkinRenderContext = {}, const juce::String& forcedStyle = {}) const;
     [[nodiscard]] bool usesContext (const juce::Component&, SkinRenderTarget, juce::StringRef) const;
     void applyActionIcon (juce::Button&, const juce::Component& owner, SkinRenderTarget,
                           juce::StringRef iconSlot, juce::StringRef textSlot, juce::StringRef glyph) const;
+    [[nodiscard]] bool slotUsesContext (const juce::Component& owner, SkinRenderTarget ownerTarget,
+                                        juce::StringRef slot, SkinRenderTarget slotTarget, juce::StringRef context) const;
+    [[nodiscard]] bool ownsRotaryIndicator (const juce::Slider&) const;
     bool hasSlotStyle (const juce::Component& owner, SkinRenderTarget, juce::StringRef slot) const;
     void applySlotStyle (juce::Component& child, const juce::Component& owner,
                          SkinRenderTarget ownerTarget, juce::StringRef slot, juce::StringRef fallback = {}) const;
@@ -144,6 +151,14 @@ public:
         juce::Rectangle<float> artist {};
         juce::Rectangle<float> album {};
         juce::Rectangle<float> index {};
+        std::optional<juce::Rectangle<float>> surface {};
+
+        static ListBoxRowGeometry proportional (float width, float height)
+        {
+            return { { 0.0f, 0.0f, width * 0.5f, height },
+                     { width * 0.5f, 0.0f, width * 0.3f, height },
+                     { width * 0.8f, 0.0f, width * 0.2f, height } };
+        }
     };
 
     struct ArtworkImageStyle
@@ -183,8 +198,14 @@ public:
                          SkinRenderTarget slotTarget, SkinRenderContext,
                          const juce::String& instanceKey = {});
 
+    [[nodiscard]] int durationFor (const juce::Component&, SkinRenderTarget, juce::StringRef key, int fallback) const;
     [[nodiscard]] int pageFadeDurationFor (const juce::Component&, SkinRenderTarget) const;
     [[nodiscard]] bool reduceMotionFor (const juce::Component&, SkinRenderTarget) const;
+    [[nodiscard]] static SkinControlState stateFor (const juce::Component&, bool over,
+                                                    bool down, bool selected = false);
+    [[nodiscard]] bool slotUsesOwnerStyle (const juce::Component&, SkinRenderTarget, juce::StringRef slot) const;
+    [[nodiscard]] const SkinTokenStore* tokensFor (const juce::Component&, SkinRenderTarget) const;
+    [[nodiscard]] float metricTokenFor (const juce::Component&, SkinRenderTarget, juce::StringRef token, float fallback) const;
     [[nodiscard]] juce::Colour colourTokenFor (const juce::Component&, SkinRenderTarget,
                                                 juce::StringRef token, juce::Colour fallback) const;
 
@@ -205,7 +226,7 @@ public:
         const juce::Component&, SkinRenderTarget, SkinRenderContext, const juce::String& forcedStyle = {}) const;
     [[nodiscard]] std::optional<TextStyle> slotTextStyleFor (
         const juce::Component&, SkinRenderTarget owner, juce::StringRef slot,
-        SkinRenderContext) const;
+        SkinRenderContext, const juce::String& forcedStyle = {}) const;
     struct TableRowText { juce::String title, location, duration, artist, album; };
     [[nodiscard]] std::optional<TextStyle> tableCellTextStyleFor (
         const juce::ListBox&, int rowNumber, bool selected, const TableRowText&,
@@ -215,6 +236,7 @@ public:
 private:
     friend class SkinListContentPainter;
     friend class SkinPopupWindowPainter;
+    friend class SkinPopupExit;
     friend class SkinPopupItemPainter;
     juce::Graphics* popupFrameGraphics = nullptr;
     void clipListContent (juce::Graphics&, const juce::ListBox&,
@@ -225,19 +247,18 @@ private:
                                              const juce::String& forcedStyle = {}) const;
     bool drawBinding (juce::Graphics&, const juce::Component&, SkinRenderTarget,
                       SkinRenderContext, const juce::String& forcedStyle = {},
-                      const juce::String& instanceKey = {});
+                      const juce::String& instanceKey = {},
+                      std::optional<juce::Rectangle<float>> iconArea = std::nullopt,
+                      const juce::String& slotPath = {});
     bool drawSlotBinding (juce::Graphics&, const juce::Component&,
                           SkinRenderTarget ownerTarget, juce::StringRef slotName,
                           SkinRenderTarget slotTarget, SkinRenderContext,
-                          const juce::String& instanceKey = {});
-    [[nodiscard]] static SkinControlState stateFor (const juce::Component&, bool over,
-                                                    bool down, bool selected = false);
-    [[nodiscard]] static juce::String animationKeyFor (
-        const juce::Component&, SkinRenderTarget, const juce::String&,
-        const juce::String& instanceKey = {});
-    void watchAnimations (const juce::Component&, SkinRenderTarget,
-                          const juce::String& style,
-                          const juce::String& instanceKey);
+                          const juce::String& instanceKey = {}, const juce::String& fixedPart = {});
+    [[nodiscard]] juce::String animationKeyFor (
+        const juce::Component&, SkinAnimationEngine&, SkinRenderTarget,
+        const juce::String& style, const juce::String& instanceKey);
+    void watchAnimations (const juce::Component&, SkinRenderTarget, const juce::String& style);
+    void componentBeingDeleted (juce::Component&) override;
     void timerCallback() override;
     void watchScrollBar (juce::ScrollBar&);
     void drawPopupMenuPart (juce::Graphics&, const juce::Rectangle<int>&,
@@ -246,12 +267,16 @@ private:
                             const juce::String& shortcut, int itemIndex);
     int popupItemIndexFor (const juce::PopupMenu::Item*, bool separator);
 
+    struct AnimationOwner
+    {
+        juce::String key = juce::Uuid().toString();
+        std::vector<juce::WeakReference<SkinAnimationEngine>> engines;
+    };
+
     struct AnimationWatch
     {
-        juce::Component::SafePointer<juce::Component> component;
         SkinRenderTarget target = SkinRenderTarget::surface;
         juce::String style;
-        juce::String instanceKey;
     };
 
     StyleProvider styleProvider;
@@ -259,7 +284,8 @@ private:
     juce::Component ancillaryProxy;
     juce::Component::SafePointer<juce::Component> tooltipTarget;
     juce::Component::SafePointer<juce::Component> tooltipCoordinateParent;
-    std::vector<AnimationWatch> animationWatches;
+    std::map<juce::Component*, AnimationOwner> animationOwners;
+    std::map<juce::Component*, AnimationWatch> animationWatches;
     std::vector<std::unique_ptr<ScrollBarAutoFade>> scrollBarFades;
     std::map<const juce::PopupMenu::Item*, int> popupItemIndices;
     int nextPopupItemIndex = 0;

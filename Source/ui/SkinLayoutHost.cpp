@@ -19,15 +19,7 @@
 
 namespace
 {
-struct WorkspaceEntryState
-{
-    bool consume (const juce::String& animationKey)
-    {
-        return consumedAnimationKeys.insert (animationKey).second;
-    }
-
-    std::set<juce::String> consumedAnimationKeys;
-};
+constexpr auto effectPopoverKey = "effectPopover";
 
 class LayoutLayer final : public juce::Component
 {
@@ -109,14 +101,12 @@ public:
                 const SkinRenderStyleEntry& styleToUse,
                 float scaleFactorToUse,
                 juce::String animationKeyToUse,
-                std::shared_ptr<WorkspaceEntryState> workspaceEntryStateToUse,
                 juce::Button* selectedSource)
         : session (std::move (sessionToUse)),
           style (&styleToUse),
           scaleFactor (scaleFactorToUse),
           animationKey (std::move (animationKeyToUse)),
-          renderer (styleToUse.assets),
-          workspaceEntryState (std::move (workspaceEntryStateToUse))
+          renderer (styleToUse.assets)
     {
         setInterceptsMouseClicks (false, false);
         if (selectedSource != nullptr)
@@ -137,16 +127,8 @@ public:
         context.contentBounds = context.bounds;
         context.scaleFactor = scaleFactor;
         context.state.selected = static_cast<bool> (selectedState.getValue());
-        if (! workspaceEntryChecked)
-        {
-            workspaceEntryChecked = true;
-            if (workspaceEntryState != nullptr
-                && workspaceEntryState->consume (animationKey))
-            {
-                context.entryTrigger = SkinAnimationTrigger::workspaceEnter;
-                context.entrySequence = 1;
-            }
-        }
+        if (style->renderer.transitions.contains (SkinAnimationTrigger::workspaceEnter))
+            context.workspaceEntry = SkinLayoutHost::workspaceEntryFor (*this);
         renderer.setAssetCache (style->assets);
         renderer.draw (graphics, style->renderer, context, false, *session,
                        &session->animations(), animationKey);
@@ -185,8 +167,6 @@ private:
     float scaleFactor = 1.0f;
     juce::String animationKey;
     SkinRenderer renderer;
-    std::shared_ptr<WorkspaceEntryState> workspaceEntryState;
-    bool workspaceEntryChecked = false;
     juce::Value selectedState;
 };
 
@@ -232,6 +212,8 @@ juce::Component* commonAncestor (const std::vector<juce::Component*>& parents)
 class SkinLayoutHost::SkinSceneComponent final : public juce::Component
 {
 public:
+    uint64_t workspaceEntry = 0;
+
     SkinSceneComponent()
     {
         setName ("Declarative skin scene");
@@ -243,6 +225,13 @@ public:
         return std::make_unique<LayoutFocusTraverser>();
     }
 };
+
+uint64_t SkinLayoutHost::workspaceEntryFor (const juce::Component& component)
+{
+    if (const auto* owner = component.findParentComponentOfClass<SkinSceneComponent>())
+        return owner->workspaceEntry;
+    return 0;
+}
 
 struct SkinLayoutHost::OriginalComponentState
 {
@@ -282,8 +271,7 @@ struct SkinLayoutHost::Runtime
              SkinLayoutEntry entryToUse,
              juce::Rectangle<int> boundsToUse,
              float scaleFactorToUse,
-             std::map<juce::String, juce::Point<int>> previousScrollOffsets,
-             std::shared_ptr<WorkspaceEntryState> workspaceEntryStateToUse)
+             std::map<juce::String, juce::Point<int>> previousScrollOffsets)
         : session (std::move (sessionToUse)),
           bindings (bindingsToUse),
           layout (std::move (layoutToUse)),
@@ -291,7 +279,6 @@ struct SkinLayoutHost::Runtime
           bounds (boundsToUse),
           scaleFactor (scaleFactorToUse),
           savedScrollOffsets (std::move (previousScrollOffsets)),
-          workspaceEntryState (std::move (workspaceEntryStateToUse)),
           root (std::make_unique<LayoutLayer>())
     {
         root->setBounds (0, 0, bounds.getWidth(), bounds.getHeight());
@@ -357,7 +344,7 @@ struct SkinLayoutHost::Runtime
             if (child == container->children.end()) break;
             container = &*child;
         }
-        if (containsControl (*container, "effects.chain")) return {};
+        if (findControl (*container, "effects.chain")) return {};
         return container->bounds.getSmallestIntegerContainer().translated (-bounds.getX(), -bounds.getY());
     }
 
@@ -370,7 +357,6 @@ struct SkinLayoutHost::Runtime
     juce::Component* hostParent = nullptr;
     std::map<juce::String, juce::Point<int>> savedScrollOffsets;
     std::map<juce::String, juce::Point<int>> scrollBasePositions;
-    std::shared_ptr<WorkspaceEntryState> workspaceEntryState;
     std::unique_ptr<LayoutLayer> root;
     std::vector<std::unique_ptr<juce::Component>> layers;
     std::map<juce::String, std::unique_ptr<juce::Viewport>> scrollViewports;
@@ -405,10 +391,14 @@ struct SkinLayoutHost::Runtime
 
 private:
     struct ContentTraits { bool content = false, chrome = false, nativeEditor = false; };
-    static bool containsControl (const SkinResolvedNode& node, const juce::String& id)
+    static const SkinResolvedNode* findControl (const SkinResolvedNode& node, const juce::String& id,
+                                                bool stopAtPanels = false)
     {
-        return node.componentId == id || std::any_of (node.children.begin(), node.children.end(),
-            [&id] (const auto& child) { return containsControl (child, id); });
+        if (node.componentId == id) return &node;
+        for (const auto& child : node.children)
+            if (! stopAtPanels || ! child.blocksPointer)
+                if (auto* found = findControl (child, id, stopAtPanels)) return found;
+        return nullptr;
     }
     static ContentTraits contentTraits (const SkinResolvedNode& node)
     {
@@ -498,7 +488,7 @@ private:
             : "layout:" + node.nodeId + ":" + node.style;
         auto layer = std::make_unique<PaintLayer> (
             session, *style, scaleFactor,
-            animationKey, workspaceEntryState, selectedSource);
+            animationKey, selectedSource);
         static_cast<void> (addLayer (
             std::move (layer), parent, relativeBounds (node.bounds, parentOrigin),
             visible, alpha));
@@ -636,8 +626,9 @@ private:
         juce::String overlayKey;
         if (node.blocksPointer && visible && alpha > 0.0f)
         {
-            if (containsControl (node, "queue.table")) overlayKey = "queue";
-            else if (containsControl (node, "effects.browser.list")) overlayKey = "effects";
+            if (findControl (node, "queue.table")) overlayKey = "queue";
+            else if (const auto* list = findControl (node, "effects.browser.list", true))
+                overlayKey = list->presentation == "popover" ? effectPopoverKey : "effects";
         }
         if (overlayKey.isEmpty() && node.autoHideControls && visible)
             overlayKey = "controls:" + node.nodeId;
@@ -758,6 +749,8 @@ struct SkinLayoutHost::MotionState
         std::unique_ptr<Snapshot> exit;
         juce::Image image;
         juce::Rectangle<int> position, occlusion;
+        juce::Point<int> closed;
+        float travel = 0.0f;
         float alpha = 0.0f;
         UiValueAnimation animation;
     };
@@ -788,6 +781,14 @@ struct SkinLayoutHost::MotionState
         scene.addChildComponent (occluder);
     }
     ~MotionState() { reset(); }
+    void setSession (std::shared_ptr<SkinSession> replacement)
+    {
+        if (session == replacement) return;
+        session = std::move (replacement);
+        if (! session) return;
+        pageAnimation.setEasing (session->motionSetting ("pageEasing"));
+        controlFadeAnimation.setEasing (session->motionSetting ("transportEasing"));
+    }
     int duration (const char* key, int fallback) const
     {
         if (session != nullptr)
@@ -1158,13 +1159,20 @@ struct SkinLayoutHost::MotionState
     }
     void replaceContent (juce::Component& outgoing, const std::function<void()>& replace)
     {
-        auto area = scene.getLocalArea (&outgoing, outgoing.getLocalBounds()).getIntersection (scene.getLocalBounds());
-        for (const auto& [key, drawer] : drawers)
-            if (! key.startsWith ("controls:") && drawer->live != nullptr && area.intersects (drawer->live->getBounds()))
-                area.setRight (juce::jmax (area.getX(), drawer->live->getX()));
+        const auto area = scene.getLocalArea (&outgoing, outgoing.getLocalBounds()).getIntersection (scene.getLocalBounds());
         if (reduced() || ! outgoing.isShowing() || area.isEmpty() || duration ("durations.pageChange", 180) <= 0)
         { replace(); return; }
         auto image = scene.createComponentSnapshot (area, true, UiMotionImage::snapshotScale (scene, area));
+        const auto toImage = juce::AffineTransform::translation (-static_cast<float> (area.getX()), -static_cast<float> (area.getY()))
+            .scaled (static_cast<float> (image.getWidth()) / static_cast<float> (area.getWidth()),
+                     static_cast<float> (image.getHeight()) / static_cast<float> (area.getHeight()));
+        for (const auto& [key, drawer] : drawers)
+        {
+            if (key.startsWith ("controls:")) continue;
+            const auto* overlay = drawer->live != nullptr ? drawer->live.getComponent() : drawer->exit.get();
+            if (overlay != nullptr && area.intersects (overlay->getBounds()))
+                image.clear (overlay->getBounds().toFloat().transformedBy (toImage).getSmallestIntegerContainer());
+        }
         restoreControls (pageControls);
         pageControlIds.clear();
         pageAnimation.cancel();
@@ -1191,7 +1199,7 @@ struct SkinLayoutHost::MotionState
     void stage (Runtime* previous, Runtime& next, bool requested)
     {
         restoreControls (pageControls);
-        session = next.session;
+        setSession (next.session);
         const auto miniChange = previous != nullptr
             && ((previous->entry != next.entry && (previous->entry == SkinLayoutEntry::mini || next.entry == SkinLayoutEntry::mini))
                 || (next.entry == SkinLayoutEntry::mini && previous->state.miniExpanded != next.state.miniExpanded));
@@ -1315,11 +1323,46 @@ struct SkinLayoutHost::MotionState
             drawer->position = group->getBounds();
             drawer->occlusion = previous->overlayOcclusionBounds.at (key);
             if (! next.overlayGroups.contains (key))
-                drawer->image = duration ("durations.panelExit", 140) > 0
+                drawer->image = exitDuration (key) > 0
                     ? group->createComponentSnapshot (group->getLocalBounds(), true, UiMotionImage::snapshotScale (*group, group->getLocalBounds())) : juce::Image{};
             group->setBufferedToImage (false);
             drawer->live = nullptr;
         }
+    }
+    int exitDuration (const juce::String& key) const
+    {
+        return key == effectPopoverKey ? duration ("durations.popupExit", 80) : duration ("durations.panelExit", 140);
+    }
+    juce::Point<int> closedPosition (juce::Rectangle<int> bounds) const
+    {
+        const auto edge = session->motionSetting ("drawerEdge");
+        if (edge == "left") return bounds.withRightX (0).getPosition();
+        if (edge == "top") return bounds.withBottomY (0).getPosition();
+        if (edge == "bottom") return bounds.withY (scene.getHeight()).getPosition();
+        return bounds.withX (scene.getWidth()).getPosition();
+    }
+    void slideDrawer (Drawer& drawer, juce::Point<int> from, juce::Point<int> to, int fullDuration)
+    {
+        const auto delta = (to - from).toFloat();
+        const auto fraction = juce::jmin (1.0f, delta.getDistanceFromOrigin() / juce::jmax (1.0f, drawer.travel));
+        const auto finishSlide = [this, &drawer]
+        {
+            if (drawer.live != nullptr) drawer.live->setBufferedToImage (false);
+            drawer.exit.reset();
+            drawer.image = {};
+            drawer.position = {};
+            syncOcclusion();
+        };
+        drawer.animation.start (0.0f, 1.0f, juce::roundToInt (static_cast<float> (fullDuration) * fraction),
+            [this, &drawer, from, delta, finishSlide] (float progress)
+            {
+                const auto immediate = reduced();
+                auto* overlay = drawer.live != nullptr ? drawer.live.getComponent() : drawer.exit.get();
+                if (overlay != nullptr)
+                    overlay->setTopLeftPosition (from + (delta * (immediate ? 1.0f : progress)).roundToInt());
+                if (immediate) { drawer.animation.cancel(); finishSlide(); }
+                else syncOcclusion();
+            }, finishSlide);
     }
     void commit (Runtime& next)
     {
@@ -1389,17 +1432,21 @@ struct SkinLayoutHost::MotionState
             auto& drawer = drawers[key];
             if (drawer == nullptr) drawer = std::make_unique<Drawer>();
             auto* record = drawer.get();
+            const auto popover = key == effectPopoverKey;
+            const auto enter = popover ? duration ("durations.popupEnter", 120) : duration ("durations.panelEnter", 220);
+            record->animation.setEasing (session->motionSetting (popover ? "popupEnterEasing" : "panelEnterEasing"));
             const auto destination = next.overlayBounds.at (key);
-            if (key.startsWith ("controls:"))
+            record->live = group;
+            record->occlusion = next.overlayOcclusionBounds.at (key);
+            if (popover || key.startsWith ("controls:"))
             {
                 const auto fromAlpha = animate && ! contentChanged ? record->alpha : 1.0f;
-                record->live = group;
                 record->exit.reset();
                 record->image = {};
                 group->setBounds (destination);
                 UiMotionImage::buffer (*group);
                 record->animation.start (fromAlpha, 1.0f,
-                    juce::roundToInt (static_cast<float> (duration ("durations.panelEnter", 220)) * (1.0f - fromAlpha)),
+                    juce::roundToInt (static_cast<float> (enter) * (1.0f - fromAlpha)),
                     [this, record] (float alpha)
                     {
                         record->alpha = reduced() ? 1.0f : alpha;
@@ -1408,35 +1455,24 @@ struct SkinLayoutHost::MotionState
                     }, [record] { if (record->live != nullptr) record->live->setBufferedToImage (false); });
                 continue;
             }
-            const auto from = animate ? (record->position.isEmpty() ? scene.getWidth() : record->position.getX()) : destination.getX();
-            record->live = group;
-            record->occlusion = next.overlayOcclusionBounds.at (key);
-            if (from != destination.getX()) UiMotionImage::buffer (*group);
-            group->setBounds (destination.withX (from));
+            const auto target = destination.getPosition();
+            record->closed = closedPosition (destination);
+            record->travel = (target - record->closed).toFloat().getDistanceFromOrigin();
+            const auto from = animate ? (record->position.isEmpty() ? record->closed : record->position.getPosition()) : target;
+            if (from != target) UiMotionImage::buffer (*group);
+            group->setBounds (destination.withPosition (from));
             group->toFront (false);
             record->exit.reset();
             record->image = {};
             record->position = {};
-            const auto milliseconds = animate ? juce::roundToInt (duration ("durations.panelEnter", 220)
-                * juce::jmin (1.0, std::abs (from - destination.getX()) / static_cast<double> (destination.getWidth()))) : 0;
-            record->animation.start (static_cast<float> (from), static_cast<float> (destination.getX()), milliseconds,
-                [this, record, destination] (float x)
-                {
-                    if (record->live != nullptr) record->live->setBounds (destination.withX (reduced() ? destination.getX() : juce::roundToInt (x)));
-                    syncOcclusion();
-                    if (reduced())
-                    {
-                        record->animation.cancel();
-                        if (record->live != nullptr) record->live->setBufferedToImage (false);
-                    }
-                }, [record] { if (record->live != nullptr) record->live->setBufferedToImage (false); });
+            slideDrawer (*record, from, target, enter);
         }
         for (auto& [key, drawer] : drawers)
         {
             if (next.overlayGroups.contains (key)) continue;
             auto* record = drawer.get();
             record->live = nullptr;
-            const auto fade = key.startsWith ("controls:");
+            const auto fade = key == effectPopoverKey || key.startsWith ("controls:");
             if (! animate || (fade && contentChanged) || ! record->image.isValid()) { record->exit.reset(); record->image = {}; record->position = {}; continue; }
             if (record->exit == nullptr)
             {
@@ -1445,28 +1481,27 @@ struct SkinLayoutHost::MotionState
                 scene.addAndMakeVisible (*record->exit);
             }
             record->exit->toFront (false);
+            record->animation.setEasing (session->motionSetting (key == effectPopoverKey ? "popupExitEasing" : "panelExitEasing"));
             if (fade)
             {
                 record->animation.start (record->alpha, 0.0f,
-                    juce::roundToInt (static_cast<float> (duration ("durations.panelExit", 140)) * record->alpha),
-                    [this, record] (float alpha)
+                    juce::roundToInt (static_cast<float> (exitDuration (key)) * record->alpha),
+                    [record] (float alpha)
                     {
-                        record->alpha = reduced() ? 0.0f : alpha;
-                        if (record->exit != nullptr) record->exit->setAlpha (record->alpha);
-                        if (reduced()) { record->animation.cancel(); record->exit.reset(); record->image = {}; record->position = {}; }
-                    }, [record] { record->exit.reset(); record->image = {}; record->position = {}; record->alpha = 0.0f; });
+                        record->alpha = alpha;
+                        if (record->exit != nullptr) record->exit->setAlpha (alpha);
+                    },
+                    [this, record]
+                    {
+                        record->exit.reset();
+                        record->image = {};
+                        record->position = {};
+                        record->alpha = 0.0f;
+                        syncOcclusion();
+                    }, [this] { return reduced(); });
                 continue;
             }
-            const auto start = record->exit->getX(), end = scene.getWidth();
-            const auto milliseconds = juce::roundToInt (duration ("durations.panelExit", 140)
-                * juce::jmin (1.0, std::abs (end - start) / static_cast<double> (record->exit->getWidth())));
-            record->animation.start (static_cast<float> (start), static_cast<float> (end), milliseconds,
-                [this, record, end] (float x)
-                {
-                    if (record->exit != nullptr) record->exit->setTopLeftPosition (reduced() ? end : juce::roundToInt (x), record->exit->getY());
-                    syncOcclusion();
-                    if (reduced()) { record->animation.cancel(); record->exit.reset(); record->image = {}; record->position = {}; syncOcclusion(); }
-                }, [this, record] { record->exit.reset(); record->image = {}; record->position = {}; syncOcclusion(); });
+            slideDrawer (*record, record->exit->getPosition(), record->closed, exitDuration (key));
         }
         syncOcclusion();
     }
@@ -1748,18 +1783,12 @@ bool SkinLayoutHost::apply (SkinLayoutEntry entry,
 
     std::map<juce::String, juce::Point<int>> scrollOffsets;
     if (runtime) scrollOffsets = runtime->scrollOffsets();
-    auto workspaceEntryState = runtime != nullptr
-                                    && runtime->entry == entry
-                                    && runtime->session == session
-                                 ? runtime->workspaceEntryState
-                                 : std::make_shared<WorkspaceEntryState>();
     std::unique_ptr<Runtime> prepared;
     try
     {
         prepared = std::make_unique<Runtime> (
             session, bindings, std::move (*resolved), entry, bounds,
-            scaleFactor, std::move (scrollOffsets),
-            std::move (workspaceEntryState));
+            scaleFactor, std::move (scrollOffsets));
         prepared->workspace = workspace;
         prepared->state = state;
         if (! prepared->prepare (report)) return false;
@@ -1799,6 +1828,8 @@ bool SkinLayoutHost::apply (SkinLayoutEntry entry,
     if (previous) detachRuntime (*previous);
     if (attachRuntime (*prepared, report))
     {
+        if (! previous || previous->entry != entry || previous->session != session)
+            scene->workspaceEntry = session->beginWorkspaceEntry();
         runtime = std::move (prepared);
         motion->commit (*runtime);
         restoreFocus();
@@ -1806,6 +1837,7 @@ bool SkinLayoutHost::apply (SkinLayoutEntry entry,
     }
 
     motion->reset();
+    motion->setSession (previous ? previous->session : nullptr);
     detachRuntime (*prepared);
     if (previous != nullptr)
     {
@@ -1850,6 +1882,14 @@ void SkinLayoutHost::animateNextContentChange()
     if (runtime != nullptr) motion->pendingPage = motion->captureContent (*runtime);
 }
 
+void SkinLayoutHost::setTransientOpacity (juce::Component& component, float opacity) const
+{
+    if (! runtime) return;
+    const auto& placements = runtime->placements;
+    const auto found = std::ranges::find (placements, &component, &Runtime::Placement::component);
+    if (found != placements.end()) component.setAlpha (found->alpha * opacity);
+}
+
 void SkinLayoutHost::layoutNotification (NotificationLabel& label, juce::Component& close, const JuceSkinAdapter& skin)
 {
     auto& layer = *label.getParentComponent();
@@ -1866,7 +1906,9 @@ void SkinLayoutHost::layoutNotification (NotificationLabel& label, juce::Compone
         && original.getCentreX() > runtime->bounds.getCentreX() && original.getCentreY() < runtime->bounds.getCentreY()
         && (! close.isVisible() || inside))
     {
-        limit.x = std::max (base.x, std::min (base.x * 4 / 3, layer.getRight()));
+        const auto expansion = juce::jlimit (1.f, 4.f, skin.metricTokenFor (
+            label, SkinRenderTarget::label, "metrics.notice.maxWidthRatio", 4.f / 3.f));
+        limit.x = std::max (base.x, std::min (static_cast<int> (static_cast<float> (base.x) * expansion), layer.getRight()));
         limit.y = std::max (base.y, layer.getParentHeight() - layer.getY());
     }
     const auto size = label.fit (skin, base, limit);
@@ -1893,6 +1935,38 @@ const juce::Component* SkinLayoutHost::queueDrawer() const
     return nullptr;
 }
 
+juce::Component* SkinLayoutHost::effectPopover() const
+{
+    if (runtime)
+        if (const auto found = runtime->overlayGroups.find (effectPopoverKey); found != runtime->overlayGroups.end())
+            return found->second;
+    return nullptr;
+}
+
+void SkinLayoutHost::positionEffectPopover (juce::Rectangle<int> anchor)
+{
+    auto* browser = effectPopover();
+    if (! browser) return;
+    const auto metric = [this] (const char* name, int fallback)
+    {
+        const auto* value = runtime->session->compiledSkin()->tokens.find<double> (name);
+        return value ? juce::roundToInt (std::clamp (*value, 0.0, 48.0)) : fallback;
+    };
+    const auto gap = metric ("metrics.effectPopover.gap", 5);
+    const auto inset = metric ("metrics.effectPopover.windowInset", 8);
+    const auto available = scene->getLocalBounds().reduced (
+        std::clamp ((scene->getWidth() - browser->getWidth()) / 2, 0, inset),
+        std::clamp ((scene->getHeight() - browser->getHeight()) / 2, 0, inset));
+    auto bounds = browser->getLocalBounds().withPosition (anchor.getX(), anchor.getBottom() + gap);
+    if (bounds.getRight() > available.getRight()) bounds.setX (anchor.getRight() - bounds.getWidth());
+    const auto above = anchor.getY() - bounds.getHeight() - gap;
+    if (bounds.getBottom() > available.getBottom() && above >= available.getY()) bounds.setY (above);
+    bounds = bounds.constrainedWithin (available);
+    runtime->overlayBounds.at (effectPopoverKey) = bounds;
+    browser->setBounds (bounds);
+    motion->syncOcclusion();
+}
+
 PluginEditorOcclusion* SkinLayoutHost::occludingOverlay() const
 {
     return &motion->occluder;
@@ -1901,6 +1975,7 @@ PluginEditorOcclusion* SkinLayoutHost::occludingOverlay() const
 void SkinLayoutHost::clear()
 {
     motion->reset();
+    motion->setSession ({});
     if (runtime) detachRuntime (*runtime);
     restoreOriginalStates();
     runtime.reset();

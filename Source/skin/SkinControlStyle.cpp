@@ -132,7 +132,7 @@ std::optional<SkinResolvedControlStyle> resolveSkinControlStyle (
         if (path == "scroll.part") return context.scrollPart;
         if (path == "scroll.thumbStart") return context.scrollThumbStart;
         if (path == "scroll.thumbSize") return context.scrollThumbSize;
-        return context.extraLookup ? context.extraLookup (path) : std::nullopt;
+        return context.lookupExtra (path);
     } };
     std::map<juce::String, SkinCompiledRenderValue> values;
     for (const auto& [name, binding] : program.controlStyle->properties)

@@ -2,6 +2,7 @@
 
 #include "SkinCompatibilityChecker.h"
 #include "SkinControlStyle.h"
+#include "SkinHelpStyles.h"
 #include "SkinLayoutCompiler.h"
 #include "SkinLayoutEngine.h"
 #include "SkinRenderCompiler.h"
@@ -78,6 +79,18 @@ bool isResourceBinding (const SkinRenderPropertyBinding& binding)
             || binding.descriptor->type == SkinRenderValueType::font);
 }
 
+void collectFont (const SkinFontValue& font, std::vector<SkinFontValue>& fonts)
+{
+    const auto duplicate = std::find_if (fonts.begin(), fonts.end(), [&] (const auto& value)
+    {
+        return value.lineHeight == font.lineHeight && value.sizeUnit == font.sizeUnit
+            && value.source == font.source && value.families == font.families
+            && value.weight == font.weight && value.italic == font.italic
+            && std::abs (value.tracking - font.tracking) <= 0.000001f;
+    });
+    if (duplicate == fonts.end()) fonts.push_back (font);
+}
+
 void collectBindingAssets (const SkinRenderPropertyBinding& binding,
                            const SkinTokenStore& tokens,
                            const juce::String& currentOrigin,
@@ -96,16 +109,7 @@ void collectBindingAssets (const SkinRenderPropertyBinding& binding,
         && binding.descriptor->semantic == SkinRenderPropertySemantic::assetPath)
         if (const auto* path = std::get_if<juce::String> (compiled)) assets.insert (*path);
     if (const auto* font = std::get_if<SkinFontValue> (compiled))
-    {
-        const auto duplicate = std::find_if (fonts.begin(), fonts.end(), [&] (const auto& value)
-        {
-            return value.lineHeight == font->lineHeight && value.sizeUnit == font->sizeUnit
-                && value.source == font->source && value.families == font->families
-                && value.weight == font->weight && value.italic == font->italic
-                && std::abs (value.tracking - font->tracking) <= 0.000001f;
-        });
-        if (duplicate == fonts.end()) fonts.push_back (*font);
-    }
+        collectFont (*font, fonts);
 }
 
 void collectLayerAssets (const SkinRenderLayer& layer, const SkinTokenStore& tokens,
@@ -478,6 +482,10 @@ bool isInteractiveRendererTarget (SkinRenderTarget target)
 bool slotOwnsKeyboardFocus (SkinRenderTarget owner, const juce::String& name,
                            SkinRenderTarget target)
 {
+    if (owner == SkinRenderTarget::comboBox && name == "editor.input") return false;
+    // Nested views draw focus through their own interactive children.
+    if (owner == target && (target == SkinRenderTarget::lyrics || target == SkinRenderTarget::visualizer
+                            || target == SkinRenderTarget::smartPlaylistEditor)) return false;
     // A grid delegates keyboard focus to its card surfaces.
     return (target != SkinRenderTarget::playlistGrid && isInteractiveRendererTarget (target))
         || (owner == SkinRenderTarget::playlistGrid && name == "card.surface")
@@ -605,7 +613,8 @@ bool validateLayoutStyles (const CompiledSkin& skin, SkinValidationReport& repor
                          && std::none_of (descriptor->slots.begin(), descriptor->slots.end(), [style] (const auto& slot)
                             {
                                 const auto slotTarget = skinRenderTargetFromName (slot.rendererTarget);
-                                return slotTarget && slotOwnsKeyboardFocus (
+                                return style->renderer.target != SkinRenderTarget::textButton
+                                    && slotTarget && slotOwnsKeyboardFocus (
                                     style->renderer.target, slot.name, *slotTarget);
                             })
                          && ! styleValidation.hasVisibleFocus (*style))
@@ -638,32 +647,44 @@ bool validateLayoutStyles (const CompiledSkin& skin, SkinValidationReport& repor
     return ok;
 }
 
+bool validateHelpStyles (const CompiledSkin& skin, SkinValidationReport& report,
+                         StyleValidationContext& styleValidation)
+{
+    for (const auto& binding : SkinHelpStyles::bindings)
+        for (const bool dark : { false, true })
+        {
+            const auto name = binding.resolve (skin, dark);
+            const auto& style = skin.renderers.at (name);
+            const auto& direct = styleValidation.directContextFor (binding.target);
+            if (const auto path = styleValidation.unavailableCompositeContext (style.renderer, direct))
+            {
+                report.addError ("RENDER005", skin.manifest.componentsPath, name,
+                                 "Help style uses slot-only context '" + *path + "'.");
+                return false;
+            }
+            if (isInteractiveRendererTarget (binding.target)
+                && (! styleValidation.hasVisibleFocus (style, direct)
+                    || (binding.selectable && ! styleValidation.hasVisibleFocus (style, direct, true))))
+            {
+                report.addError ("RENDER004", skin.manifest.componentsPath, name,
+                                 "Interactive Help style must show keyboard focus in each selection state.");
+                return false;
+            }
+        }
+    return true;
+}
+
 bool validateSlotStyles (const CompiledSkin& skin, SkinValidationReport& report,
                          StyleValidationContext& styleValidation)
 {
     bool ok = true;
     for (const auto& [styleName, style] : skin.renderers)
     {
-        std::map<juce::String, SkinRenderTarget> expectedSlots;
         const auto ownerName = skinRenderTargetName (style.renderer.target);
-        for (const auto& component : PlayerComponentCatalog::descriptors())
+        for (const auto& [slotName, slot] : PlayerComponentCatalog::slotsForTarget (ownerName))
         {
-            bool usesOwner = component.defaultRendererTarget == ownerName;
-            for (const auto& [ignoredPresentation, target] :
-                 component.rendererTargetByPresentation)
-            {
-                juce::ignoreUnused (ignoredPresentation);
-                usesOwner = usesOwner || target == ownerName;
-            }
-            if (! usesOwner) continue;
-            for (const auto& slot : component.slots)
-                if (slot.usesDefaultRenderer || style.slotStyles.contains (slot.name))
-                    if (const auto target = skinRenderTargetFromName (slot.rendererTarget))
-                        expectedSlots.insert_or_assign (slot.name, *target);
-        }
-
-        for (const auto& [slotName, expected] : expectedSlots)
-        {
+            if (! slot.usesDefaultRenderer && ! style.slotStyles.contains (slotName)) continue;
+            const auto expected = *skinRenderTargetFromName (slot.rendererTarget);
             const auto* resolved = skin.resolveSlotStyle (style, slotName, expected);
             if (resolved == nullptr)
             {
@@ -816,12 +837,34 @@ std::shared_ptr<const CompiledSkin> SkinCompiler::compile (
     if (componentDocument)
     {
         const PlayerComponentCatalog catalog;
+        SkinRenderCompiler::Declarations declarations;
         localRenderers = SkinRenderCompiler::compileIndex (
-            *componentDocument, package, compiled->tokens, catalog, report);
+            *componentDocument, package, compiled->tokens, catalog, report, &declarations);
         if (report.hasErrors()) return {};
+
+        // Check this package's declarations before filling in inherited controls and layouts.
+        if (declarations.declaresRotaryIndicator)
+            requireFeatureVersion ("Rotary indicator ownership", "0.14.0");
+        for (const auto& path : declarations.contextPaths)
+            if (path.startsWith ("progress.") || path.startsWith ("rotary.") || path.startsWith ("strip.") || path.startsWith ("insert.")
+                || path == "artwork.part" || path == "artwork.physical")
+                requireFeatureVersion ("Renderer context " + path, "0.14.0");
+            else if (path == "meter.vuReferenceDb")
+                requireFeatureVersion ("VU reference level", "0.13.0");
+            else if (path == "output.formatText")
+                requireFeatureVersion ("Output format", "0.14.0");
+            else if (path.endsWith (".vuDb") || path.endsWith (".vuRatio"))
+                requireFeatureVersion ("VU detector", "0.14.0");
+            else if (path == "meter.view" || path == "meter.bankRows"
+                     || path.startsWith ("item.map") || path.startsWith ("item.bank"))
+                requireFeatureVersion ("Speaker meter layout", "0.14.0");
+            else if (path == "artwork.ambienceBrightness")
+                requireFeatureVersion ("Artwork ambience brightness", "0.13.0");
+            else if (path.startsWith ("appearance.") || path == "slot.byline")
+                requireFeatureVersion ("Renderer context " + path);
+
         for (auto& [name, renderer] : localRenderers)
         {
-            // Version requirements belong to declarations in this package; Foundation supplies its own defaults.
             const auto tiled = [] (const SkinRenderPropertyBinding& binding)
             {
                 const auto* value = std::get_if<SkinCompiledRenderValue> (&binding.value);
@@ -842,29 +885,24 @@ std::shared_ptr<const CompiledSkin> SkinCompiler::compile (
                 for (const auto& [path, binding] : variant.properties)
                     imageExtension |= path.endsWith (".fit") && tiled (binding);
             if (imageExtension) requireFeatureVersion ("Tiled and nine-slice images", "0.13.0");
-            for (const auto& path : renderer.renderer.contextPaths)
-                if (path == "meter.vuReferenceDb")
-                    requireFeatureVersion ("VU reference level", "0.13.0");
-                else if (path == "output.formatText")
-                    requireFeatureVersion ("Output format", "0.14.0");
-                else if (path.endsWith (".vuDb") || path.endsWith (".vuRatio"))
-                    requireFeatureVersion ("VU detector", "0.14.0");
-                else if (path == "meter.view" || path == "meter.bankRows"
-                         || path.startsWith ("item.map") || path.startsWith ("item.bank"))
-                    requireFeatureVersion ("Speaker meter layout", "0.14.0");
-                else if (path == "artwork.ambienceBrightness")
-                    requireFeatureVersion ("Artwork ambience brightness", "0.13.0");
-            for (const auto& path : renderer.renderer.contextPaths)
-                if (path.startsWith ("appearance.") || path == "slot.byline")
-                    requireFeatureVersion ("Renderer context " + path);
-            if (renderer.renderer.target == SkinRenderTarget::textButton && renderer.slotStyles.contains ("icon.globe"))
-                requireFeatureVersion ("Online navigation icon", "0.13.0");
-            for (const auto& slot : renderer.slotStyles)
+            std::set<juce::String> declaredSlots;
+            const auto collectSlots = [&] (const auto& values)
             {
-                if ((renderer.renderer.target == SkinRenderTarget::channelMixer
-                     && (slot.first.startsWith ("strip.") || slot.first.startsWith ("master.")))
-                    || (renderer.renderer.target == SkinRenderTarget::surface && slot.first.startsWith ("inspector.")))
-                    requireFeatureVersion ("Console renderer slot " + slot.first, "0.14.0");
+                for (const auto& [slot, _] : values) declaredSlots.insert (slot);
+            };
+            collectSlots (renderer.slotStyles);
+            if (const auto& layout = renderer.renderer.rowLayout)
+            {
+                collectSlots (layout->base.slots);
+                for (const auto& breakpoint : layout->breakpoints) collectSlots (breakpoint.values.slots);
+            }
+            const auto owner = skinRenderTargetName (renderer.renderer.target);
+            const auto& slots = PlayerComponentCatalog::slotsForTarget (owner);
+            for (const auto& slot : declaredSlots)
+            {
+                const auto& minimum = slots.at (slot).minimumAppVersion;
+                if (minimum.isNotEmpty())
+                    requireFeatureVersion ("Renderer slot " + owner + "." + slot, minimum);
             }
             if (renderer.renderer.target == SkinRenderTarget::visualizer || renderer.renderer.target == SkinRenderTarget::onlineCatalog
                 || renderer.renderer.target == SkinRenderTarget::musicSources)
@@ -933,6 +971,8 @@ std::shared_ptr<const CompiledSkin> SkinCompiler::compile (
                             requireFeatureVersion (descriptor->id, descriptor->minimumAppVersion);
                         if (component->presentation == "fitRows")
                             requireFeatureVersion ("Content-sized settings lists", "0.13.0");
+                        if (component->presentation == "popover")
+                            requireFeatureVersion ("Anchored effect chooser", "0.14.0");
                         requiresViews |= (descriptor->id == "effects.chain" && component->presentation == "rack")
                             || (descriptor->id == "transport.time" && component->presentation == "split");
                     }
@@ -961,10 +1001,21 @@ std::shared_ptr<const CompiledSkin> SkinCompiler::compile (
     }
     if (report.hasErrors()) return {};
 
+    const std::vector<juce::Rectangle<float>> workspaceBounds {
+        { 0, 0, 1040, 700 }, { 0, 0, 1240, 800 } };
+    // Library dialogs fill their host and have no node in the workspace layout.
+    for (const auto& [_, style] : compiled->renderers)
+        if (style.renderer.target == SkinRenderTarget::smartPlaylistEditor)
+            for (const auto bounds : workspaceBounds)
+            {
+                SkinRenderContext context;
+                context.bounds = context.contentBounds = bounds;
+                if (! resolveSkinRowLayout (style.renderer, context, report)) return {};
+            }
+
     for (const auto& [entry, layout] : compiled->layouts)
     {
-        auto validationBounds = std::vector<juce::Rectangle<float>> {
-            { 0, 0, 1040, 700 }, { 0, 0, 1240, 800 } };
+        auto validationBounds = workspaceBounds;
         if (entry == SkinLayoutEntry::mini)
         {
             validationBounds.clear();
@@ -1041,6 +1092,14 @@ std::shared_ptr<const CompiledSkin> SkinCompiler::compile (
             renderer.renderer, compiled->tokens, currentOrigin,
             localRenderers.contains (name), referencedAssets, referencedFonts);
     }
+    // These text runs are measured by the host, outside the render programs.
+    for (const auto* key : { "fonts.workspaceBody", "fonts.workspaceControl", "fonts.workspaceMedium",
+                             "fonts.workspaceSemibold", "fonts.workspaceTitle", "fonts.workspaceSection",
+                             "fonts.help.body", "fonts.help.emphasis", "fonts.help.title",
+                             "fonts.eq.label", "fonts.eq.handle", "fonts.eq.readout", "fonts.signalPath" })
+        if (const auto* face = compiled->tokens.find<SkinFontValue> (key))
+            if (compiled->tokens.originOf (key) == currentOrigin) collectFont (*face, referencedFonts);
+
     const auto assetCache = SkinAssetCache::create (
         package, manifest->id, manifest->version, referencedAssets, referencedFonts, report);
     if (! assetCache || report.hasErrors()) return {};
@@ -1058,7 +1117,8 @@ std::shared_ptr<const CompiledSkin> SkinCompiler::compile (
 
     StyleValidationContext styleValidation;
     if (! validateSlotStyles (*compiled, report, styleValidation)
-        || ! validateLayoutStyles (*compiled, report, styleValidation))
+        || ! validateLayoutStyles (*compiled, report, styleValidation)
+        || ! validateHelpStyles (*compiled, report, styleValidation))
         return {};
 
     if (! package.verifySnapshotDigest (report)) return {};

@@ -297,7 +297,11 @@ private:
         if (const auto* component = std::get_if<SkinComponentLayout> (&node.payload);
             component && component->presentation == "rightDock" && node.common.width.unit == SkinLength::Unit::automatic
             && state.consoleInspectorExpanded && parentWidth >= 700.0f)
-            width = juce::jlimit (340.0f, 456.0f, std::round (parentWidth * 0.319f));
+        {
+            const auto ratio = skin ? skin->tokens.find<double> ("metrics.inspector.dockRatio") : nullptr;
+            const float fraction = ratio ? static_cast<float> (std::clamp (*ratio, 0.2, 0.5)) : 0.319f;
+            width = juce::jlimit (340.0f, juce::jmin (456.f, parentWidth - 300.f), std::round (parentWidth * fraction));
+        }
         if (node.common.aspectRatio > 0)
         {
             if (node.common.width.unit != SkinLength::Unit::automatic
@@ -400,8 +404,11 @@ private:
                 auto& side = std::get<SkinFlexLayout> (row.payload);
                 std::swap (side.children.front(), side.children.back());
                 auto& inspector = side.children.front().common;
-                inspector.width = { SkinLength::Unit::percent, 45.0f };
-                side.gap = 10.0f;
+                const auto fraction = skin ? skin->tokens.find<double> ("metrics.inspector.autoDockRatio") : nullptr;
+                const auto gap = skin ? skin->tokens.find<double> ("metrics.inspector.autoDockGap") : nullptr;
+                inspector.width = { SkinLength::Unit::percent,
+                                    fraction ? static_cast<float> (100.0 * std::clamp (*fraction, 0.25, 0.65)) : 45.0f };
+                side.gap = gap ? static_cast<float> (std::clamp (*gap, 0.0, 32.0)) : 10.0f;
                 return resolveFlex (row, content, clip, output);
             }
         }

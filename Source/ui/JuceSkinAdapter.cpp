@@ -3,6 +3,7 @@
 #include "PlaybackMetadataLabel.h"
 #include "NotificationLabel.h"
 #include "PointerTooltipClient.h"
+#include "SkinLayoutHost.h"
 #include "SkinTableListBox.h"
 #include "UiMotionImage.h"
 #include "UiValueAnimation.h"
@@ -50,7 +51,18 @@ private:
 class SkinPopupExit final
 {
 public:
-    explicit SkinPopupExit (std::function<bool()> reducedToUse) : reduced (std::move (reducedToUse)) {}
+    explicit SkinPopupExit (JuceSkinAdapter& look) : adapter (look) {}
+    int duration (bool entering) const
+    {
+        return adapter.durationFor (adapter.ancillaryProxy, SkinRenderTarget::popupMenu,
+            entering ? "durations.popupEnter" : "durations.popupExit", entering ? 120 : 80);
+    }
+
+    juce::String easing (bool entering) const
+    {
+        const auto* session = adapter.bindingFor (adapter.ancillaryProxy, SkinRenderTarget::popupMenu).session;
+        return session ? session->motionSetting (entering ? "popupEnterEasing" : "popupExitEasing") : juce::String {};
+    }
 
     float beginOpen (juce::Component& window)
     {
@@ -71,18 +83,18 @@ public:
         if (latestWindow == &window) latestWindow = nullptr;
         else if (latestWindow != nullptr && latestWindow->isShowing()) return;
         std::erase_if (surfaces, [] (const auto& surface) { return ! surface->isVisible(); });
-        if (reduced()) { surfaces.clear(); return; }
+        if (isReduced() || duration (false) == 0) { surfaces.clear(); return; }
         if (frame.isNull() || ! juce::Process::isForegroundProcess() || window.getAlpha() <= 0.0f) return;
         auto pixels = frame.getWidth() * static_cast<double> (frame.getHeight());
         for (const auto& surface : surfaces) pixels += surface->pixels();
         // Nested menus fade together within the same 16 MiB exit-image budget.
         if (pixels > UiMotionImage::maximumPixels) return;
-        auto surface = std::make_unique<Surface> (reduced);
-        surface->show (window, std::move (frame), scale);
+        auto surface = std::make_unique<Surface> ([this] { return isReduced(); });
+        surface->show (window, std::move (frame), scale, duration (false), easing (false));
         surfaces.push_back (std::move (surface));
     }
 
-    bool isReduced() const { return reduced(); }
+    bool isReduced() const { return adapter.reduceMotionFor (adapter.ancillaryProxy, SkinRenderTarget::popupMenu); }
 
 private:
     class Surface final : public juce::Component
@@ -95,7 +107,7 @@ private:
             setAccessible (false);
         }
         ~Surface() override { clear(); }
-        void show (juce::Component& window, juce::Image frame, float scale)
+        void show (juce::Component& window, juce::Image frame, float scale, int durationMs, const juce::String& curve)
         {
             image = std::move (frame);
             desktopScale = scale;
@@ -114,7 +126,8 @@ private:
             else { clear(); return; }
             setVisible (true);
             toBehind (&window);
-            fade.start (alpha, 0.0f, juce::roundToInt (80.0f * alpha),
+            fade.setEasing (curve);
+            fade.start (alpha, 0.0f, juce::roundToInt (static_cast<float> (durationMs) * alpha),
                 [this] (float value)
                 {
                     if (reduced() || ! isShowing() || ! juce::Process::isForegroundProcess())
@@ -141,7 +154,7 @@ private:
         UiValueAnimation fade;
         float desktopScale = 1.0f;
     };
-    std::function<bool()> reduced;
+    JuceSkinAdapter& adapter;
     juce::Component::SafePointer<juce::Component> latestWindow;
     std::vector<std::unique_ptr<Surface>> surfaces;
 };
@@ -207,7 +220,8 @@ private:
         const auto from = owner->beginOpen (window);
         if (owner->isReduced()) { window.setAlpha (1.0f); return; }
         window.setAlpha (from);
-        entrance.start (from, 1.0f, juce::roundToInt (120.0f * (1.0f - from)),
+        entrance.setEasing (owner->easing (true));
+        entrance.start (from, 1.0f, juce::roundToInt (static_cast<float> (owner->duration (true)) * (1.0f - from)),
             [this] (float alpha)
             {
                 const auto currentOwner = exit.lock();
@@ -445,9 +459,11 @@ SkinExpressionContext expressionContextFor (const SkinRenderContext& context)
         if (path == "text.align") return string (context.textAlignment);
         if (path == "icon.name") return string (context.iconName);
         if (path == "icon.path") return string (context.iconPathData);
+        if (path == "menu.part") return string (context.menuPart);
+        if (path == "menu.itemIndex") return number (context.menuItemIndex);
         if (path == "table.rowCount") return number (context.tableRowCount);
         if (path == "table.columnCount") return number (context.tableColumnCount);
-        return context.extraLookup ? context.extraLookup (path) : std::nullopt;
+        return context.lookupExtra (path);
     } };
 }
 
@@ -527,13 +543,18 @@ float JuceSkinAdapter::renderingScaleFactorFor (const juce::Component& component
 
 JuceSkinAdapter::JuceSkinAdapter (StyleProvider provider, SkinRenderer& rendererToUse)
     : styleProvider (std::move (provider)), renderer (rendererToUse),
-      popupExit (std::make_shared<SkinPopupExit> ([this] { return reduceMotionFor (ancillaryProxy, SkinRenderTarget::popupMenu); }))
+      popupExit (std::make_shared<SkinPopupExit> (*this))
 {
     ancillaryProxy.setName ("Skin ancillary renderer proxy");
     setColour (juce::PopupMenu::backgroundColourId, juce::Colours::transparentBlack);
 }
 
-JuceSkinAdapter::~JuceSkinAdapter() { stopTimer(); }
+JuceSkinAdapter::~JuceSkinAdapter()
+{
+    stopTimer();
+    while (! animationOwners.empty())
+        componentBeingDeleted (*animationOwners.begin()->first);
+}
 
 bool JuceSkinAdapter::isAnimationDriveActive() const noexcept
 {
@@ -552,7 +573,13 @@ void JuceSkinAdapter::watchScrollBar (juce::ScrollBar& bar)
             [&bar] (const auto& fade) { return fade->component() == &bar; }))
         return;
     scrollBarFades.push_back (std::make_unique<ScrollBarAutoFade> (bar,
-        [this, &bar] { return reduceMotionFor (bar, SkinRenderTarget::scrollBar); }));
+        [this, &bar] { return reduceMotionFor (bar, SkinRenderTarget::scrollBar); },
+        [this, &bar] (juce::StringRef key, int fallback) { return durationFor (bar, SkinRenderTarget::scrollBar, key, fallback); },
+        [this, &bar]
+        {
+            const auto* session = bindingFor (bar, SkinRenderTarget::scrollBar).session;
+            return session ? session->motionSetting ("scrollBarEasing") : juce::String {};
+        }));
 }
 
 JuceSkinAdapter::RuntimeBinding JuceSkinAdapter::bindingFor (
@@ -567,17 +594,47 @@ JuceSkinAdapter::RuntimeBinding JuceSkinAdapter::bindingFor (
     return styleProvider (component, target, style);
 }
 
+namespace
+{
+bool styleUsesContext (const SkinRenderStyleEntry* entry, juce::StringRef context)
+{
+    if (entry == nullptr) return false;
+    const auto& program = entry->renderer;
+    const juce::String key (context);
+    if (program.contextPaths.contains (key)) return true;
+    return key.startsWith ("state.") && std::ranges::any_of (program.variants, [&] (const auto& variant)
+        { return key == "state." + variant.name && ! variant.properties.empty(); });
+}
+
+}
+
 bool JuceSkinAdapter::usesContext (const juce::Component& component, SkinRenderTarget target,
                                    juce::StringRef context) const
 {
-    const auto binding = bindingFor (component, target);
-    return binding.styleEntry != nullptr && binding.styleEntry->renderer.contextPaths.contains (juce::String (context));
+    return styleUsesContext (bindingFor (component, target).styleEntry, context);
+}
+
+bool JuceSkinAdapter::slotUsesContext (const juce::Component& owner, SkinRenderTarget ownerTarget,
+                                       juce::StringRef slot, SkinRenderTarget slotTarget, juce::StringRef context) const
+{
+    const auto* entry = bindingFor (owner, ownerTarget).styleEntry;
+    if (! entry) return false;
+    const auto mapped = entry->slotStyles.find (juce::String (slot));
+    const auto style = mapped == entry->slotStyles.end() ? juce::String ("default") : mapped->second;
+    return styleUsesContext (bindingFor (owner, slotTarget, style).styleEntry, context);
+}
+
+bool JuceSkinAdapter::ownsRotaryIndicator (const juce::Slider& slider) const
+{
+    const auto* style = bindingFor (slider, SkinRenderTarget::rotarySlider).styleEntry;
+    return style && style->renderer.ownsRotaryIndicator;
 }
 
 bool JuceSkinAdapter::drawBinding (
     juce::Graphics& graphics, const juce::Component& component,
     SkinRenderTarget target, SkinRenderContext context,
-    const juce::String& forcedStyle, const juce::String& instanceKey)
+    const juce::String& forcedStyle, const juce::String& instanceKey,
+    std::optional<juce::Rectangle<float>> iconArea, const juce::String& slotPath)
 {
     RuntimeBinding binding;
     try
@@ -598,14 +655,46 @@ bool JuceSkinAdapter::drawBinding (
                      ? forcedStyle
                      : component.getProperties().getWithDefault (
                            styleProperty, "default").toString();
-    const auto animationKey = animationKeyFor (
-        component, target, style, instanceKey);
+    // A fixed slot is part of the control. Only repeated rows/items compete for
+    // the virtual-instance history while the user scrolls.
+    const auto animationKey = binding.animations != nullptr && ! binding.styleEntry->renderer.transitions.empty()
+        ? animationKeyFor (component, *binding.animations, target,
+                           slotPath.isEmpty() ? style : style + ":" + slotPath, instanceKey)
+        : juce::String {};
+    if (binding.styleEntry->renderer.transitions.contains (SkinAnimationTrigger::workspaceEnter))
+        context.workspaceEntry = SkinLayoutHost::workspaceEntryFor (component);
     renderer.setAssetCache (binding.styleEntry->assets);
     renderer.draw (graphics, binding.styleEntry->renderer, context,
                    binding.requiredComponent, sink, binding.animations, animationKey);
-    if (binding.animations != nullptr
-        && binding.animations->isTimerNeededFor (animationKey))
-        watchAnimations (component, target, style, instanceKey);
+    if (animationKey.isNotEmpty() && binding.animations->isTimerNeededFor (animationKey))
+        watchAnimations (component, target, style);
+
+    // Composite buttons use their slot's material and child bounds, independent
+    // of the outer component's style and size.
+    if (target == SkinRenderTarget::textButton && context.iconName.isNotEmpty() && context.iconPathData.isNotEmpty())
+    {
+        const auto slot = binding.styleEntry->findIconSlot (context.iconName);
+        if (slot != binding.styleEntry->slotStyles.end())
+        {
+            if (! iconArea)
+            {
+                auto local = context;
+                const auto origin = context.bounds.getPosition();
+                local.bounds = context.bounds.withPosition (0, 0);
+                local.contentBounds = context.contentBounds - origin;
+                if (const auto controls = controlStyleFor (component, target, std::move (local), forcedStyle);
+                    controls && controls->iconBounds)
+                    iconArea = *controls->iconBounds + origin;
+            }
+            if (iconArea && ! iconArea->isEmpty())
+            {
+                context.bounds = context.contentBounds = *iconArea;
+                drawBinding (graphics, component, SkinRenderTarget::surface, std::move (context),
+                             slot->second, instanceKey, {},
+                             slotPath.isEmpty() ? slot->first : slotPath + "/" + slot->first);
+            }
+        }
+    }
     return true;
 }
 
@@ -613,7 +702,7 @@ bool JuceSkinAdapter::drawSlotBinding (
     juce::Graphics& graphics, const juce::Component& component,
     SkinRenderTarget ownerTarget, juce::StringRef slotNameRef,
     SkinRenderTarget slotTarget, SkinRenderContext context,
-    const juce::String& instanceKey)
+    const juce::String& instanceKey, const juce::String& fixedPart)
 {
     RuntimeBinding owner;
     try
@@ -630,7 +719,8 @@ bool JuceSkinAdapter::drawSlotBinding (
     const auto requestedStyle = mapped != owner.styleEntry->slotStyles.end()
                               ? mapped->second : juce::String ("default");
     return drawBinding (graphics, component, slotTarget, std::move (context),
-                        requestedStyle, instanceKey);
+                        requestedStyle, instanceKey, {},
+                        fixedPart.isEmpty() ? slotName : slotName + "/" + fixedPart);
 }
 
 bool JuceSkinAdapter::hasVisibleKeyboardFocus (const juce::Component& component, bool includeChildren)
@@ -651,47 +741,58 @@ SkinControlState JuceSkinAdapter::stateFor (
     state.pressed = down;
     state.focused = hasVisibleKeyboardFocus (component, true);
     state.selected = selected;
-    state.dragging = down && component.isMouseButtonDown();
+    state.dragging = down && state.enabled && std::ranges::any_of (
+        juce::Desktop::getInstance().getMouseSources(), [&component] (const auto& source)
+        {
+            return source.getComponentUnderMouse() == &component && source.isDragging()
+                && source.hasMovedSignificantlySincePressed();
+        });
     return state;
 }
 
 juce::String JuceSkinAdapter::animationKeyFor (
-    const juce::Component& component, SkinRenderTarget target,
+    const juce::Component& component, SkinAnimationEngine& engine, SkinRenderTarget target,
     const juce::String& style, const juce::String& instanceKey)
 {
-    auto result = juce::String::toHexString (static_cast<juce::int64> (
-               reinterpret_cast<std::uintptr_t> (&component)))
-         + ":" + skinRenderTargetName (target) + ":" + style;
-    if (instanceKey.isNotEmpty()) result += ":" + instanceKey;
-    return result;
+    auto* owner = const_cast<juce::Component*> (&component);
+    auto [it, inserted] = animationOwners.try_emplace (owner);
+    if (inserted) owner->addComponentListener (this);
+    // Preview cancellation can restore a still-live engine for the same control.
+    auto& engines = it->second.engines;
+    std::erase_if (engines, [] (const auto& ref) { return ref.get() == nullptr; });
+    if (std::ranges::none_of (engines, [&engine] (const auto& ref) { return ref.get() == &engine; }))
+        engines.emplace_back (&engine);
+    return SkinAnimationEngine::instanceKey (
+        it->second.key + ":" + skinRenderTargetName (target) + ":" + style, instanceKey);
+}
+
+void JuceSkinAdapter::componentBeingDeleted (juce::Component& component)
+{
+    component.removeComponentListener (this);
+    const auto owner = animationOwners.find (&component);
+    for (const auto& engine : owner->second.engines)
+        if (engine.get() != nullptr)
+            engine->releaseOwner (owner->second.key);
+    animationOwners.erase (owner);
+    if (animationWatches.erase (&component) != 0 && animationWatches.empty())
+        stopTimer();
 }
 
 void JuceSkinAdapter::watchAnimations (
-    const juce::Component& component, SkinRenderTarget target,
-    const juce::String& style, const juce::String& instanceKey)
+    const juce::Component& component, SkinRenderTarget target, const juce::String& style)
 {
-    const auto alreadyWatching = std::any_of (
-        animationWatches.begin(), animationWatches.end(), [&] (const auto& watch)
-        {
-            return watch.component.getComponent() == &component
-                && watch.target == target && watch.style == style
-                && watch.instanceKey == instanceKey;
-        });
-    if (! alreadyWatching)
-        animationWatches.push_back ({
-            const_cast<juce::Component*> (&component), target, style, instanceKey
-        });
+    // A repaint covers every slot and row owned by this component.
+    animationWatches.insert_or_assign (const_cast<juce::Component*> (&component), AnimationWatch { target, style });
     if (! isTimerRunning()) startTimerHz (60);
 }
 
 void JuceSkinAdapter::timerCallback()
 {
-    bool active = false;
     bool repaintDesktop = false;
     for (auto it = animationWatches.begin(); it != animationWatches.end();)
     {
-        auto* component = it->component.getComponent();
-        if (component == nullptr || (component != &ancillaryProxy && ! component->isShowing()))
+        auto* component = it->first;
+        if (component != &ancillaryProxy && ! component->isShowing())
         {
             it = animationWatches.erase (it);
             continue;
@@ -700,40 +801,34 @@ void JuceSkinAdapter::timerCallback()
         RuntimeBinding binding;
         try
         {
-            binding = bindingFor (*component, it->target, it->style);
+            binding = bindingFor (*component, it->second.target, it->second.style);
         }
         catch (...)
         {
             it = animationWatches.erase (it);
             continue;
         }
-        const auto animationKey = animationKeyFor (
-            *component, it->target, it->style, it->instanceKey);
-        if (binding.animations == nullptr
-            || ! binding.animations->isTimerNeededFor (animationKey))
+        if (binding.animations == nullptr)
         {
-            if (binding.animations != nullptr)
-            {
-                if (component == &ancillaryProxy) repaintDesktop = true;
-                else component->repaint();
-            }
             it = animationWatches.erase (it);
             continue;
         }
 
-        active = true;
         if (component == &ancillaryProxy)
             repaintDesktop = true;
         else
             component->repaint();
-        ++it;
+        if (binding.animations->isTimerNeededFor (animationOwners.at (component).key))
+            ++it;
+        else
+            it = animationWatches.erase (it);
     }
 
     if (repaintDesktop)
         for (int index = 0; index < juce::Desktop::getInstance().getNumComponents(); ++index)
             if (auto* component = juce::Desktop::getInstance().getComponent (index))
                 component->repaint();
-    if (! active) stopTimer();
+    if (animationWatches.empty()) stopTimer();
 }
 
 namespace
@@ -812,9 +907,26 @@ void JuceSkinAdapter::drawButtonBackground (
         constexpr auto target = SkinRenderTarget::textButton;
         auto area = button.getLocalBounds().toFloat();
         const bool disclosure = mark == ButtonMark::sectionExpanded || mark == ButtonMark::sectionCollapsed;
+        const auto width = juce::jlimit (0.f, area.getWidth(),
+            metricTokenFor (button, target, "metrics.button.markWidth", disclosure ? 18.f : 20.f));
         const auto gutter = context.primaryText.isEmpty() ? area
-            : disclosure ? area.removeFromLeft (18.f) : area.removeFromRight (20.f);
+            : disclosure ? area.removeFromLeft (width) : area.removeFromRight (width);
         context.contentBounds = area;
+        static constexpr const char* marks[] {
+            "", "menu", "showSection", "hideSection", "showBottomInspector", "hideBottomInspector",
+            "showLeftInspector", "hideLeftInspector", "showRightInspector", "hideRightInspector",
+            "sectionExpanded", "sectionCollapsed"
+        };
+        const juce::String semantic (marks[static_cast<size_t> (mark)]);
+        const auto slot = "icon." + semantic;
+        if (hasSlotStyle (button, target, slot))
+        {
+            context.iconName = semantic;
+            context.iconPathData = PlayerComponentCatalog::fallbackIconPathData (semantic);
+            context.iconPath = PlayerComponentCatalog::fallbackIconPath (semantic);
+            drawBinding (graphics, button, target, std::move (context), {}, {}, gutter);
+            return;
+        }
         const auto style = textStyleFor (button, target, context);
         if (drawBinding (graphics, button, target, std::move (context)))
         {
@@ -830,43 +942,7 @@ void JuceSkinAdapter::drawButtonBackground (
         SkinComponentBindings::iconGlyphProperty, context.iconName).toString();
     context.iconPathData = PlayerComponentCatalog::fallbackIconPathData (glyph);
     context.iconPath = PlayerComponentCatalog::fallbackIconPath (glyph);
-    const auto resolvedIconPath = context.iconPath;
-    const auto state = context.state;
-    const auto iconName = context.iconName;
-    const auto iconPath = context.iconPathData;
-    if (! drawBinding (graphics, button, SkinRenderTarget::textButton,
-                       std::move (context))
-        || iconName.isEmpty() || iconPath.isEmpty())
-        return;
-
-    RuntimeBinding owner;
-    try
-    {
-        owner = bindingFor (button, SkinRenderTarget::textButton);
-    }
-    catch (...)
-    {
-        return;
-    }
-    auto slot = "icon." + iconName;
-    if (owner.styleEntry == nullptr) return;
-    // Earlier Skin API 1 packs supply the material for play/pause. Keep that material for stop.
-    if (iconName == "stop" && ! owner.styleEntry->slotStyles.contains (slot))
-        slot = owner.styleEntry->slotStyles.contains ("icon.pause") ? "icon.pause" : "icon.play";
-    if (! owner.styleEntry->slotStyles.contains (slot)) return;
-
-    SkinRenderContext iconContext;
-    iconContext.state = state;
-    iconContext.iconName = iconName;
-    iconContext.iconPathData = iconPath;
-    iconContext.iconPath = resolvedIconPath;
-    const auto controlStyle = controlStyleFor (button, SkinRenderTarget::textButton, iconContext);
-    if (! controlStyle || ! controlStyle->iconBounds) return;
-    iconContext.bounds = *controlStyle->iconBounds;
-    iconContext.contentBounds = iconContext.bounds;
-    static_cast<void> (drawSlotBinding (
-        graphics, button, SkinRenderTarget::textButton, slot,
-        SkinRenderTarget::surface, std::move (iconContext), slot));
+    drawBinding (graphics, button, SkinRenderTarget::textButton, std::move (context));
 }
 
 void JuceSkinAdapter::drawButtonText (
@@ -999,6 +1075,15 @@ std::optional<JuceSkinAdapter::TextStyle> JuceSkinAdapter::textStyleFor (
         juce::jmax (0.0f, context.bounds.getHeight() - measurementFrame.getHeight()) };
 }
 
+int JuceSkinAdapter::durationFor (const juce::Component& component, SkinRenderTarget target,
+                                  juce::StringRef key, int fallback) const
+{
+    if (const auto* tokens = tokensFor (component, target))
+        if (const auto* value = tokens->find<int64_t> (juce::String (key)))
+            return static_cast<int> (*value);
+    return fallback;
+}
+
 int JuceSkinAdapter::pageFadeDurationFor (const juce::Component& component, SkinRenderTarget target) const
 {
     const auto binding = bindingFor (component, target);
@@ -1013,12 +1098,26 @@ bool JuceSkinAdapter::reduceMotionFor (const juce::Component& component, SkinRen
     return binding.animations != nullptr && binding.animations->isReduceMotionEnabled();
 }
 
+const SkinTokenStore* JuceSkinAdapter::tokensFor (const juce::Component& component, SkinRenderTarget target) const
+{
+    const auto* session = bindingFor (component, target).session;
+    return session ? &session->compiledSkin()->tokens : nullptr;
+}
+
+float JuceSkinAdapter::metricTokenFor (const juce::Component& component, SkinRenderTarget target,
+                                      juce::StringRef token, float fallback) const
+{
+    if (const auto* tokens = tokensFor (component, target))
+        if (const auto* value = tokens->find<double> (juce::String (token)))
+            return static_cast<float> (*value);
+    return fallback;
+}
+
 juce::Colour JuceSkinAdapter::colourTokenFor (const juce::Component& component, SkinRenderTarget target,
                                                juce::StringRef token, juce::Colour fallback) const
 {
-    const auto binding = bindingFor (component, target);
-    if (binding.session != nullptr)
-        if (const auto* value = binding.session->compiledSkin()->tokens.find<juce::Colour> (juce::String (token)))
+    if (const auto* tokens = tokensFor (component, target))
+        if (const auto* value = tokens->find<juce::Colour> (juce::String (token)))
             return *value;
     return fallback;
 }
@@ -1028,21 +1127,17 @@ juce::Font JuceSkinAdapter::fontForTokens (const juce::Component& component, Ski
 {
     const auto* session = bindingFor (component, target).session;
     if (session == nullptr) return fallback;
-    const auto& tokens = session->compiledSkin()->tokens;
-    const auto* font = tokens.find<SkinFontValue> (juce::String (face));
-    if (font == nullptr) return fallback;
-    if (auto* value = tokens.find<double> (juce::String (size)))
-        return session->assets().makeFont (*font, static_cast<float> (*value));
-    if (auto* value = tokens.find<int64_t> (juce::String (size)))
-        return session->assets().makeFont (*font, static_cast<float> (*value));
-    return fallback;
+    const auto& skin = *session->compiledSkin();
+    const auto* height = skin.tokens.find<double> (juce::String (size));
+    return skin.fontForToken (juce::String (face), height ? juce::jlimit (1.f, 256.f, static_cast<float> (*height))
+                                                         : fallback.getHeight(), fallback);
 }
 
 std::optional<JuceSkinAdapter::TextStyle> JuceSkinAdapter::slotTextStyleFor (
     const juce::Component& component, SkinRenderTarget ownerTarget,
-    juce::StringRef slot, SkinRenderContext context) const
+    juce::StringRef slot, SkinRenderContext context, const juce::String& forcedStyle) const
 {
-    const auto owner = bindingFor (component, ownerTarget);
+    const auto owner = bindingFor (component, ownerTarget, forcedStyle);
     if (owner.styleEntry == nullptr) return std::nullopt;
     const auto found = owner.styleEntry->slotStyles.find (juce::String (slot));
     return textStyleFor (component, SkinRenderTarget::label, std::move (context),
@@ -1066,12 +1161,17 @@ void JuceSkinAdapter::configureTextEditor (juce::TextEditor& editor) const
             return std::nullopt;
         };
     }
-    const auto style = combo != nullptr ? textStyleFor (*combo, SkinRenderTarget::comboBox, context)
-                                       : textStyleFor (editor, SkinRenderTarget::textEditor, context);
+    const auto editingStyle = combo ? bindingFor (*combo, SkinRenderTarget::comboBox).styleEntry : nullptr;
+    juce::String editorStyle;
+    if (editingStyle != nullptr)
+        if (const auto found = editingStyle->slotStyles.find ("editor.input"); found != editingStyle->slotStyles.end())
+            editorStyle = found->second;
+    const auto style = combo && editorStyle.isEmpty() ? textStyleFor (*combo, SkinRenderTarget::comboBox, context)
+                                                    : textStyleFor (editor, SkinRenderTarget::textEditor, context, editorStyle);
     if (! style) return;
     if (editor.findColour (juce::TextEditor::textColourId) != style->colour)
         editor.applyColourToAllText (style->colour, true);
-    if (const auto controls = controlStyleFor (editor, SkinRenderTarget::textEditor, context))
+    if (const auto controls = controlStyleFor (editor, SkinRenderTarget::textEditor, context, editorStyle))
         for (const auto& [id, colour] : {
                  std::pair<int, std::optional<juce::Colour>> { juce::TextEditor::highlightColourId, controls->selectionColour },
                  { juce::TextEditor::highlightedTextColourId, controls->selectedTextColour },
@@ -1113,38 +1213,66 @@ void JuceSkinAdapter::drawLinearSlider (
     drawBinding (graphics, slider, SkinRenderTarget::linearSlider, std::move (context));
 }
 
-void JuceSkinAdapter::drawRotarySlider (
-    juce::Graphics& graphics, int x, int y, int width, int height,
-    float sliderPos, float, float, juce::Slider& slider)
+static SkinRenderContext rotaryContext (juce::Slider& slider, float start, float end)
 {
     SkinRenderContext context;
-    juce::ignoreUnused (x, y, width, height);
     context.bounds = slider.getLocalBounds().toFloat();
     context.contentBounds = context.bounds;
-    context.state = stateFor (slider, slider.isMouseOver (true), slider.isMouseButtonDown());
+    context.state = JuceSkinAdapter::stateFor (slider, slider.isMouseOver (true), slider.isMouseButtonDown());
     context.minimum = slider.getMinimum();
     context.maximum = slider.getMaximum();
-    context.normalisedValue = juce::jlimit (0.0, 1.0, static_cast<double> (sliderPos));
-    context.displayValue = slider.getTextFromValue (slider.getValue());
-    drawBinding (graphics, slider, SkinRenderTarget::rotarySlider, std::move (context));
+    // JUCE rounds the paint callback's position to float before any skin pixel rounding.
+    const auto value = slider.getValue();
+    context.normalisedValue = juce::jlimit (0.0, 1.0, slider.valueToProportionOfLength (value));
+    context.displayValue = slider.getTextFromValue (value);
+    context.extraLookup = [&slider, start, end] (std::string_view path) -> std::optional<SkinExpressionValue>
+    {
+        if (path == "rotary.startAngle") return static_cast<double> (juce::radiansToDegrees (start)) - 90.0;
+        if (path == "rotary.endAngle") return static_cast<double> (juce::radiansToDegrees (end)) - 90.0;
+        if (path == "rotary.zero") return slider.getMinimum() < 0 && slider.getMaximum() > 0
+            ? slider.valueToProportionOfLength (0.0) : 0.0;
+        if (path == "rotary.inspector") return static_cast<bool> (slider.getProperties()["moonwakeRotaryInspector"]);
+        if (path == "rotary.accent") return slider.findColour (juce::Slider::rotarySliderFillColourId);
+        return std::nullopt;
+    };
+    return context;
+}
+
+static std::optional<SkinResolvedControlStyle> sliderControlStyle (const JuceSkinAdapter& adapter, juce::Slider& slider)
+{
+    if (! slider.isRotary()) return adapter.controlStyleFor (slider, SkinRenderTarget::linearSlider);
+    const auto angles = slider.getRotaryParameters();
+    return adapter.controlStyleFor (slider, SkinRenderTarget::rotarySlider,
+        rotaryContext (slider, angles.startAngleRadians, angles.endAngleRadians));
+}
+
+void JuceSkinAdapter::drawRotarySlider (
+    juce::Graphics& graphics, int x, int y, int width, int height,
+    float sliderPos, float start, float end, juce::Slider& slider)
+{
+    juce::ignoreUnused (x, y, width, height, sliderPos);
+    drawBinding (graphics, slider, SkinRenderTarget::rotarySlider, rotaryContext (slider, start, end));
 }
 
 void JuceSkinAdapter::drawProgressBar (
     juce::Graphics& graphics, juce::ProgressBar& progressBar,
     int width, int height, double progress, const juce::String& text)
 {
-    if (progressBar.getResolvedStyle() == juce::ProgressBar::Style::circular)
-    {
-        const auto colour = progressBar.findColour (juce::ProgressBar::foregroundColourId);
-        if (reduceMotionFor (progressBar, SkinRenderTarget::progressBar))
-        {
-            graphics.setColour (colour);
-            graphics.drawEllipse (progressBar.getLocalBounds().toFloat().reduced (4.0f), 1.5f);
-        }
-        else drawSpinningWaitAnimation (graphics, colour, 0, 0, width, height);
-        return;
-    }
+    const bool circular = progressBar.getResolvedStyle() == juce::ProgressBar::Style::circular;
+    const bool waiting = progress < 0.0 || progress > 1.0;
+    const bool reduced = reduceMotionFor (progressBar, SkinRenderTarget::progressBar);
+    const int period = durationFor (progressBar, SkinRenderTarget::progressBar, "durations.progress.cycle", 1000);
+    const auto phase = waiting && ! reduced && period > 0
+        ? std::fmod (juce::Time::getMillisecondCounterHiRes(), static_cast<double> (period)) / period : 0.0;
     SkinRenderContext context;
+    context.extraLookup = [circular, waiting, reduced, phase] (std::string_view path) -> std::optional<SkinExpressionValue>
+    {
+        if (path == "progress.indeterminate") return waiting;
+        if (path == "progress.circular") return circular;
+        if (path == "progress.phase") return phase;
+        if (path == "progress.reducedMotion") return reduced;
+        return std::nullopt;
+    };
     context.bounds = { 0.0f, 0.0f, static_cast<float> (width), static_cast<float> (height) };
     context.contentBounds = context.bounds;
     context.state = stateFor (progressBar, progressBar.isMouseOver (true), false);
@@ -1155,8 +1283,7 @@ void JuceSkinAdapter::drawProgressBar (
 
 juce::Slider::SliderLayout JuceSkinAdapter::getSliderLayout (juce::Slider& slider)
 {
-    const auto target = slider.isRotary() ? SkinRenderTarget::rotarySlider : SkinRenderTarget::linearSlider;
-    if (const auto controls = controlStyleFor (slider, target); controls && controls->trackBounds)
+    if (const auto controls = sliderControlStyle (*this, slider); controls && controls->trackBounds)
     {
         juce::Slider::SliderLayout layout;
         layout.sliderBounds = controls->trackBounds->toNearestInt();
@@ -1167,8 +1294,7 @@ juce::Slider::SliderLayout JuceSkinAdapter::getSliderLayout (juce::Slider& slide
 
 int JuceSkinAdapter::getSliderThumbRadius (juce::Slider& slider)
 {
-    const auto target = slider.isRotary() ? SkinRenderTarget::rotarySlider : SkinRenderTarget::linearSlider;
-    if (const auto controls = controlStyleFor (slider, target); controls && controls->thumbRadius)
+    if (const auto controls = sliderControlStyle (*this, slider); controls && controls->thumbRadius)
         return juce::roundToInt (*controls->thumbRadius);
     return juce::LookAndFeel_V4::getSliderThumbRadius (slider);
 }
@@ -1416,23 +1542,65 @@ int JuceSkinAdapter::popupItemIndexFor (
     return nextPopupItemIndex++;
 }
 
+namespace
+{
+SkinRenderContext popupItemContext (juce::Rectangle<int> bounds, bool active, bool highlighted,
+                                    bool ticked, const juce::String& text,
+                                    const juce::String& secondary, int itemIndex)
+{
+    SkinRenderContext context;
+    context.bounds = context.contentBounds = bounds.toFloat();
+    context.state.enabled = active;
+    context.state.hover = highlighted;
+    context.state.selected = ticked;
+    context.primaryText = text;
+    context.secondaryText = secondary;
+    context.menuItemIndex = itemIndex;
+    context.menuPart = "item";
+    if (ticked) context.iconName = "checked";
+    return context;
+}
+}
+
+void JuceSkinAdapter::drawPopupMenuValue (
+    juce::Graphics& graphics, const juce::PopupMenu::CustomComponent& row,
+    bool ticked, const juce::String& text, const juce::String& value)
+{
+    constexpr auto target = SkinRenderTarget::popupMenu;
+    auto context = popupItemContext (row.getLocalBounds(), row.isEnabled(), row.isItemHighlighted(),
+                                     ticked, text, value, popupItemIndexFor (row.getItem(), false));
+    if (! usesContext (row, target, "text.secondary"))
+    {
+        // Single-column skins share the resolved label frame with the live value.
+        if (const auto style = textStyleFor (row, target, context))
+        {
+            auto frame = style->bounds.getIntersection (context.bounds);
+            const auto amount = frame.removeFromRight (std::ceil (juce::GlyphArrangement::getStringWidth (style->font, value)));
+            context.primaryTextFrame = [right = amount.getX()] (juce::Rectangle<float> area, const juce::Font& font)
+            {
+                return area.withRight (juce::jlimit (area.getX(), area.getRight(), right - font.getHeight() * 0.5f));
+            };
+            drawBinding (graphics, row, target, std::move (context));
+            graphics.setFont (style->font);
+            graphics.setColour (style->colour.withMultipliedAlpha (ticked ? 1.f : 0.72f));
+            graphics.drawText (value, amount, juce::Justification::centredRight);
+            return;
+        }
+        context.primaryText = text + " " + value;
+    }
+    drawBinding (graphics, row, target, std::move (context));
+}
+
 void JuceSkinAdapter::drawPopupMenuPart (
     juce::Graphics& graphics, const juce::Rectangle<int>& area,
     bool separator, bool active, bool highlighted, bool ticked,
     bool hasSubMenu, const juce::String& text, const juce::String& shortcut,
     int itemIndex)
 {
-    SkinRenderContext context;
-    context.bounds = area.reduced (getPopupMenuBorderSize(), 0).toFloat();
-    context.contentBounds = context.bounds;
-    context.state.enabled = active;
-    context.state.hover = highlighted;
-    context.state.selected = ticked;
-    context.primaryText = text;
-    context.secondaryText = shortcut;
-    context.menuItemIndex = separator ? -1 : itemIndex;
-    context.iconName = ticked ? "checked" : (hasSubMenu ? "submenu" : juce::String());
-    context.menuPart = separator ? "separator" : "item";
+    auto context = popupItemContext (area.reduced (getPopupMenuBorderSize(), 0), active,
+                                     highlighted, ticked, text, shortcut, itemIndex);
+    if (separator) context.menuPart = "separator";
+    if (! ticked && hasSubMenu) context.iconName = "submenu";
     const auto itemKey = (separator ? "separator:" : "item:")
         + juce::String (itemIndex) + ":" + juce::String (area.getX())
         + ":" + juce::String (area.getY()) + ":" + text;
@@ -1506,8 +1674,7 @@ void JuceSkinAdapter::drawTableHeaderBackground (
                 context.contentBounds = context.bounds;
             }
     if (! drawSlotBinding (graphics, owner, SkinRenderTarget::table,
-                           "header.surface", SkinRenderTarget::surface, context,
-                           "header:surface"))
+                           "header.surface", SkinRenderTarget::surface, context))
         drawBinding (graphics, owner, SkinRenderTarget::table, std::move (context));
 }
 
@@ -1526,7 +1693,7 @@ void JuceSkinAdapter::drawTableHeaderColumn (
     context.tableColumnCount = header.getNumColumns (true);
     const auto textDrawn = drawSlotBinding (
         graphics, owner, SkinRenderTarget::table, "header.text",
-        SkinRenderTarget::label, context, "header:" + juce::String (columnId));
+        SkinRenderTarget::label, context, {}, juce::String (columnId));
     if (! textDrawn)
         drawBinding (graphics, owner, SkinRenderTarget::table, std::move (context));
 }
@@ -1545,15 +1712,23 @@ void JuceSkinAdapter::drawLabel (juce::Graphics& graphics, juce::Label& label)
         context.textAlignment = descriptor->textAlignment;
     if (componentId == "app.status")
     {
-        if (auto* notification = dynamic_cast<NotificationLabel*> (&label))
-            context.primaryText = notification->displayText();
         context.secondaryText = label.getDescription();
         context.contentBounds = label.getBorderSize().subtractedFrom (label.getLocalBounds()).toFloat();
+        if (auto* notification = dynamic_cast<NotificationLabel*> (&label))
+        {
+            context.primaryText = notification->displayText();
+            context.primaryTextViewport = notification->textViewport (context.contentBounds);
+        }
     }
     if (auto* metadata = dynamic_cast<PlaybackMetadataLabel*> (&label);
         metadata != nullptr && metadata->isShowing() && ! reduceMotionFor (label, SkinRenderTarget::label))
-        context.primaryTextFrame = [metadata] (juce::Rectangle<float> frame, const juce::Font& font)
-            { return metadata->scrollingFrame (frame, font); };
+    {
+        const auto speed = metricTokenFor (label, SkinRenderTarget::label, "metrics.metadata.scrollSpeed", 30.f);
+        const auto pause = durationFor (label, SkinRenderTarget::label, "durations.metadata.pause", 1400);
+        if (speed > 0.f)
+            context.primaryTextFrame = [metadata, speed, pause] (juce::Rectangle<float> frame, const juce::Font& font)
+                { return metadata->scrollingFrame (frame, font, juce::jlimit (1.f, 500.f, speed), pause * 0.001); };
+    }
     if ((componentId == "transport.time" || componentId == "transport.systemTime")
         && label.getProperties()[presentationProperty].toString() == "split")
     {
@@ -1604,7 +1779,7 @@ std::optional<SkinResolvedRowLayout> JuceSkinAdapter::rowLayoutFor (
     context.scaleFactor = juce::jmax (0.01f, renderingScaleFactorFor (component));
     if (binding.session != nullptr) binding.session->applyAppearance (context);
     SkinValidationReport report;
-    auto layout = resolveSkinRowLayout (binding.styleEntry->renderer, context, report);
+    auto layout = resolveSkinRowLayout (binding.styleEntry->renderer, context, report, SkinRowLayoutMode::runtime);
     if (binding.faultSink != nullptr)
         for (const auto& diagnostic : report.getDiagnostics())
             binding.faultSink->reportRenderFault (
@@ -1617,9 +1792,9 @@ std::optional<SkinResolvedRowLayout> JuceSkinAdapter::rowLayoutFor (
 
 std::optional<SkinResolvedControlStyle> JuceSkinAdapter::controlStyleFor (
     const juce::Component& component, SkinRenderTarget target,
-    SkinRenderContext context) const
+    SkinRenderContext context, const juce::String& forcedStyle) const
 {
-    auto binding = bindingFor (component, target);
+    auto binding = bindingFor (component, target, forcedStyle);
     if (binding.styleEntry == nullptr || ! binding.styleEntry->renderer.controlStyle)
         binding = bindingFor (component, target, "default");
     if (binding.styleEntry == nullptr || ! binding.styleEntry->renderer.controlStyle)
@@ -1644,10 +1819,34 @@ void JuceSkinAdapter::applyActionIcon (juce::Button& button, const juce::Compone
                                        SkinRenderTarget target, juce::StringRef iconSlot,
                                        juce::StringRef textSlot, juce::StringRef glyph) const
 {
-    const bool hasIcon = hasSlotStyle (owner, target, iconSlot);
+    const auto* material = bindingFor (owner, target).styleEntry;
+    bool hasIcon = false;
+    if (material)
+    {
+        const auto mapped = material->slotStyles.find (juce::String (iconSlot));
+        if (mapped != material->slotStyles.end())
+            if (const auto* icon = bindingFor (button, SkinRenderTarget::textButton, mapped->second).styleEntry)
+            {
+                // A dedicated button may draw its own fixed glyph. A partial
+                // icon set needs a text fallback for its missing actions.
+                const auto first = icon->slotStyles.lower_bound ("icon.");
+                hasIcon = first == icon->slotStyles.end() || ! first->first.startsWith ("icon.")
+                    || icon->findIconSlot (juce::String (glyph)) != icon->slotStyles.end()
+                    || icon->renderer.contextPaths.contains ("icon.name")
+                    || icon->renderer.contextPaths.contains ("icon.path");
+            }
+    }
     button.getProperties().set (SkinComponentBindings::iconPresentationProperty, hasIcon ? "only" : "text");
     button.getProperties().set (SkinComponentBindings::iconNameProperty, hasIcon ? juce::String (glyph) : juce::String {});
     applySlotStyle (button, owner, target, hasIcon ? iconSlot : textSlot);
+}
+
+bool JuceSkinAdapter::slotUsesOwnerStyle (const juce::Component& owner, SkinRenderTarget target, juce::StringRef slot) const
+{
+    const auto* style = bindingFor (owner, target).styleEntry;
+    if (style == nullptr) return false;
+    const auto found = style->slotStyles.find (juce::String (slot));
+    return found != style->slotStyles.end() && bindingFor (owner, target, found->second).styleEntry == style;
 }
 
 bool JuceSkinAdapter::hasSlotStyle (const juce::Component& owner, SkinRenderTarget target, juce::StringRef slot) const
@@ -1813,22 +2012,16 @@ void JuceSkinAdapter::drawListBoxRow (
     const auto rowKey = "row:" + juce::String (rowNumber);
     const auto rowWidth = static_cast<float> (width);
     auto surfaceContext = context;
-    if (const auto* table = dynamic_cast<const SkinTableListBox*> (&list))
+    if (geometry && geometry->surface)
+        surfaceContext.bounds = *geometry->surface;
+    else if (const auto* table = dynamic_cast<const SkinTableListBox*> (&list))
         if (const auto layout = table->resolvedRowLayout())
-        {
-            const auto found = layout->slots.find ("row.surface");
-            surfaceContext.bounds = found != layout->slots.end()
-                ? found->second : context.bounds.withHeight (layout->rowHeight);
-            surfaceContext.contentBounds = surfaceContext.bounds;
-        }
-    const auto surfaceDrawn = drawSlotBinding (
+            surfaceContext.bounds = layout->rowSurface (rowWidth);
+    surfaceContext.contentBounds = surfaceContext.bounds;
+    const auto surfaceDrawn = ! surfaceContext.bounds.isEmpty() && drawSlotBinding (
         graphics, list, SkinRenderTarget::table, "row.surface",
         SkinRenderTarget::surface, surfaceContext, rowKey + ":surface");
-    const auto cells = geometry.value_or (ListBoxRowGeometry {
-        { 0.0f, 0.0f, rowWidth * 0.5f, static_cast<float> (height) },
-        { rowWidth * 0.5f, 0.0f, rowWidth * 0.3f, static_cast<float> (height) },
-        { rowWidth * 0.8f, 0.0f, rowWidth * 0.2f, static_cast<float> (height) }
-    });
+    const auto cells = geometry.value_or (ListBoxRowGeometry::proportional (rowWidth, static_cast<float> (height)));
     const auto drawCell = [&] (juce::Rectangle<float> bounds,
                                const juce::String& columnId,
                                const juce::String& text,

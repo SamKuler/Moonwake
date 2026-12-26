@@ -187,6 +187,7 @@ struct SkinRenderProgram
     std::optional<SkinRowLayoutDefinition> rowLayout;
     std::optional<SkinControlStyleDefinition> controlStyle;
     juce::String contentClip;
+    bool ownsRotaryIndicator = false;
 };
 
 struct SkinRenderStyleEntry
@@ -194,6 +195,15 @@ struct SkinRenderStyleEntry
     SkinRenderProgram renderer;
     std::map<juce::String, juce::String> slotStyles;
     std::shared_ptr<const SkinAssetCache> assets;
+
+    [[nodiscard]] auto findIconSlot (const juce::String& iconName) const
+    {
+        const auto slot = slotStyles.find ("icon." + iconName);
+        if (slot != slotStyles.end() || iconName != "stop") return slot;
+        // Earlier API 1 button styles reuse the play/pause material for the stop glyph.
+        const auto pause = slotStyles.find ("icon.pause");
+        return pause != slotStyles.end() ? pause : slotStyles.find ("icon.play");
+    }
 };
 
 [[nodiscard]] const std::vector<juce::String>& skinRenderTargetNames();

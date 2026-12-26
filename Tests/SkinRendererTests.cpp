@@ -1186,25 +1186,23 @@ public:
             SkinAnimationEngine engine ([&] { return now; });
             SkinRenderProgram entryProgram;
             entryProgram.transitions[SkinAnimationTrigger::workspaceEnter] = {
-                200, 0, SkinAnimationEasing::linear, { "body.opacity" }, {}, true, {}
+                200, 0, SkinAnimationEasing::linear, { "body.opacity" },
+                { { "body.opacity", literalBinding (SkinPrimitive::rectangle, "opacity", 0.0) } }, true, {}
             };
             SkinAnimationInput entryInput;
-            entryInput.entryTrigger = SkinAnimationTrigger::workspaceEnter;
-            entryInput.entryFromValues["body.opacity"] = 0.0;
+            entryInput.workspaceEntry = 1;
             SkinAnimationPropertyMap entryTarget { { "body.opacity", 1.0 } };
             auto displayed = engine.resolve (
                 "entry", entryProgram, entryInput, entryTarget);
             expectEquals (std::get<double> (displayed.at ("body.opacity")), 0.0);
             now = 100.0;
-            entryInput.entryTrigger.reset();
             displayed = engine.resolve ("entry", entryProgram, entryInput, entryTarget);
             expectWithinAbsoluteError (std::get<double> (displayed.at ("body.opacity")),
                                        0.5, 1.0e-6);
             now = 250.0;
             displayed = engine.resolve ("entry", entryProgram, entryInput, entryTarget);
             expectEquals (std::get<double> (displayed.at ("body.opacity")), 1.0);
-            entryInput.entryTrigger = SkinAnimationTrigger::workspaceEnter;
-            entryInput.entrySequence = 1;
+            entryInput.workspaceEntry = 2;
             displayed = engine.resolve ("entry", entryProgram, entryInput, entryTarget);
             expectEquals (std::get<double> (displayed.at ("body.opacity")), 0.0);
             now = 350.0;
@@ -3580,6 +3578,215 @@ public:
     }
 };
 
+
+class SkinAnimationLifetimeTests final : public juce::UnitTest
+{
+public:
+    SkinAnimationLifetimeTests() : UnitTest ("SkinAnimationLifetime", "skin") {}
+
+    void runTest() override
+    {
+        beginTest ("Rapid row churn releases cold resources and preserves active and recent transitions");
+        {
+            double now = 0.0;
+            SkinAnimationEngine engine ([&] { return now; });
+            SkinRenderProgram row;
+            row.transitions[SkinAnimationTrigger::hover] = {
+                100, 0, SkinAnimationEasing::linear, { "body.opacity", "art.source" }, {}, true, {}
+            };
+            const auto key = [] (int index)
+            {
+                return SkinAnimationEngine::instanceKey ("list:surface:default", "row:" + juce::String (index));
+            };
+            const auto paint = [&] (int index, bool hover)
+            {
+                SkinAnimationInput input;
+                input.state.hover = hover;
+                return std::get<double> (engine.resolve (key (index), row, input,
+                    { { "body.opacity", hover ? 1.0 : 0.0 } }).at ("body.opacity"));
+            };
+            expectEquals (paint (0, false), 0.0);
+            expectEquals (paint (0, true), 0.0);
+
+            SkinValidationReport report;
+            const auto package = packageFrom ("row-history", minimalPngPackage(), report);
+            if (! package) { expect (false, report.toText()); return; }
+            std::weak_ptr<const SkinAssetCache> animated, background;
+            {
+                const auto assets = [&] (const juce::String& id)
+                {
+                    return SkinAssetCache::create (*package, id, "1.0.0", { "assets/pixels.png" }, {}, report);
+                };
+                const auto cover = assets ("cover"), backdrop = assets ("backdrop");
+                if (! cover || ! backdrop) { expect (false, report.toText()); return; }
+                animated = *cover;
+                background = *backdrop;
+                SkinAnimationResourceMap displayed;
+                const auto path = juce::String ("assets/pixels.png");
+                static_cast<void> (engine.resolve (key (1), row, {},
+                    { { "art.source", path }, { "background.source", path } },
+                    { { "art.source", *cover }, { "background.source", *backdrop } }, displayed));
+                expect (displayed.at ("background.source") == *backdrop);
+            }
+            expect (background.expired());
+            expect (! animated.expired());
+            for (int index = 2; index < 6000; ++index)
+            {
+                paint (index, false);
+                if (index % 32 == 0) paint (2, false);
+            }
+            expect (animated.expired());
+            now = 50.0;
+            expectWithinAbsoluteError (paint (0, true), 0.5, 1.0e-6);
+            expectWithinAbsoluteError (paint (0, false), 0.5, 1.0e-6);
+            expectEquals (paint (2, true), 0.0);
+            now = 100.0;
+            expectWithinAbsoluteError (paint (0, false), 0.25, 1.0e-6);
+            expectWithinAbsoluteError (paint (2, true), 0.5, 1.0e-6);
+            engine.releaseOwner ("list");
+            expect (! engine.isTimerNeeded());
+        }
+
+        beginTest ("Scrolling preserves control entry, resizing keeps its clock and route changes restart it");
+        {
+            double now = 0.0;
+            SkinAnimationEngine engine ([&] { return now; });
+            SkinRenderProgram program;
+            program.transitions[SkinAnimationTrigger::workspaceEnter] = {
+                100, 0, SkinAnimationEasing::linear, { "body.opacity" },
+                { { "body.opacity", literalBinding (SkinPrimitive::rectangle, "opacity", 0.0) } }, true, {}
+            };
+            program.transitions[SkinAnimationTrigger::previewEnter] = {
+                100, 0, SkinAnimationEasing::linear, { "body.opacity" },
+                { { "body.opacity", literalBinding (SkinPrimitive::rectangle, "opacity", 0.5) } }, true, {}
+            };
+            SkinAnimationInput input;
+            input.previewEnter = true;
+            input.workspaceEntry = 1;
+            const auto paint = [&] (double opacity)
+            {
+                return std::get<double> (engine.resolve ("layout:panel:default", program, input,
+                    { { "body.opacity", opacity } }).at ("body.opacity"));
+            };
+            expectEquals (paint (1.0), 0.5);
+            now = 50.0;
+            expectWithinAbsoluteError (paint (0.8), 0.65, 1.0e-6);
+            now = 100.0;
+            expectEquals (paint (0.8), 0.8);
+            for (int index = 0; index < 3000; ++index)
+                static_cast<void> (engine.resolve (SkinAnimationEngine::instanceKey (
+                    "list:surface:default", juce::String (index)), program, {}, { { "body.opacity", 1.0 } }));
+            expectEquals (paint (1.0), 1.0);
+            input.workspaceEntry = 2;
+            input.previewEnter = false;
+            expectEquals (paint (1.0), 0.0);
+            now = 150.0;
+            expectWithinAbsoluteError (paint (1.0), 0.5, 1.0e-6);
+        }
+
+        beginTest ("Virtual cells cannot evict the fixed header or replay its entry when scrolling");
+        {
+            double now = 0.0;
+            SkinAnimationEngine engine ([&] { return now; });
+            SkinRenderStyleEntry style;
+            style.renderer = simpleProgram (SkinRenderTarget::surface, rectangleLayer (
+                "body", { 0, 0, 16, 16 }, juce::Colours::white));
+            style.renderer.transitions[SkinAnimationTrigger::previewEnter] = {
+                100, 0, SkinAnimationEasing::linear, { "body.opacity" },
+                { { "body.opacity", literalBinding (SkinPrimitive::rectangle, "opacity", 0.0) } }, true, {}
+            };
+            SkinRenderer renderer;
+            FaultRecorder sink;
+            JuceSkinAdapter adapter ([&] (const juce::Component&, SkinRenderTarget, const juce::String&)
+            {
+                return JuceSkinAdapter::RuntimeBinding { &style, &engine, &sink, true };
+            }, renderer);
+            juce::TableHeaderComponent header;
+            header.setSize (16, 16);
+            juce::Image pixels (juce::Image::ARGB, 16, 16, true, juce::SoftwareImageType());
+            const auto paint = [&] (const juce::String& slot, const juce::String& instance)
+            {
+                pixels.clear (pixels.getBounds());
+                juce::Graphics g (pixels);
+                SkinRenderContext context;
+                context.previewEnter = true;
+                adapter.drawCustomSlot (g, header, SkinRenderTarget::table, slot,
+                                        SkinRenderTarget::surface, context, instance);
+                return static_cast<int> (pixels.getPixelAt (8, 8).getAlpha());
+            };
+            expectEquals (paint ("header.surface", {}), 0);
+            now = 100;
+            expectEquals (paint ("header.surface", {}), 255);
+            for (int i = 0; i < 1500; ++i)
+                paint ("row.surface", juce::String (i));
+            now = 200;
+            expectEquals (paint ("header.surface", {}), 255);
+            expect (sink.diagnostics.empty());
+        }
+
+        beginTest ("A new control at the same address starts its own entry and drops old session watches");
+        {
+            double now = 0.0;
+            SkinAnimationEngine original ([&] { return now; }), preview ([&] { return now; });
+            auto* current = &original;
+            SkinRenderStyleEntry entry;
+            entry.renderer = simpleProgram (SkinRenderTarget::surface, rectangleLayer (
+                "body", { 0, 0, 16, 16 }, juce::Colours::white));
+            entry.renderer.transitions[SkinAnimationTrigger::previewEnter] = {
+                100, 0, SkinAnimationEasing::linear, { "body.opacity" },
+                { { "body.opacity", literalBinding (SkinPrimitive::rectangle, "opacity", 0.0) } }, true, {}
+            };
+            SkinRenderer renderer;
+            FaultRecorder sink;
+            std::optional<juce::Component> control;
+            const auto create = [&]
+            {
+                control.emplace();
+                control->setSize (16, 16);
+                control->getProperties().set (JuceSkinAdapter::scaleFactorProperty, 1.0);
+            };
+            create();
+            auto* address = &*control;
+            {
+                JuceSkinAdapter adapter ([&] (const juce::Component&, SkinRenderTarget, const juce::String&)
+                {
+                    return JuceSkinAdapter::RuntimeBinding { &entry, current, &sink, true };
+                }, renderer);
+                const auto paint = [&] (const juce::String& slot)
+                {
+                    juce::Image image (juce::Image::ARGB, 16, 16, true, juce::SoftwareImageType());
+                    juce::Graphics graphics (image);
+                    SkinRenderContext context;
+                    context.previewEnter = true;
+                    expect (adapter.drawCustomSlot (graphics, *control, SkinRenderTarget::table, slot,
+                        SkinRenderTarget::surface, context, "row:0"));
+                    return static_cast<int> (image.getPixelAt (8, 8).getAlpha());
+                };
+                expectEquals (paint ("row.surface"), 0);
+                now = 50.0;
+                expectWithinAbsoluteError (paint ("row.surface"), 128, 1);
+                expectEquals (paint ("header.surface"), 0);
+                current = &preview;
+                expectEquals (paint ("row.surface"), 0);
+                current = &original;
+                expectWithinAbsoluteError (paint ("row.surface"), 128, 1);
+                expect (adapter.isAnimationDriveActive());
+                control.reset();
+                expect (! original.isTimerNeeded() && ! preview.isTimerNeeded());
+                expect (! adapter.isAnimationDriveActive());
+                create();
+                expect (&*control == address);
+                expectEquals (paint ("row.surface"), 0);
+                now = 150.0;
+                expectEquals (paint ("row.surface"), 255);
+                expectEquals (paint ("header.surface"), 0);
+            }
+            expect (! original.isTimerNeeded());
+            expect (sink.diagnostics.empty());
+        }
+    }
+};
+SkinAnimationLifetimeTests skinAnimationLifetimeTests;
 
 class SkinBitmapSizingTests final : public juce::UnitTest
 {

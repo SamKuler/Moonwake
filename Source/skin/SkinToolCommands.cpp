@@ -29,6 +29,9 @@ constexpr int usageError = 2;
 constexpr int validationError = 1;
 constexpr int maximumSnapshotDimension = 4096;
 const juce::String generatedBy = MoonwakeIdentity::skinSchemaGenerator;
+const juce::StringArray snapshotStates {
+    "representative", "normal", "hover", "pressed", "selected", "focused", "disabled"
+};
 
 struct LoadedSkin
 {
@@ -53,10 +56,87 @@ struct DocumentationMarker
     juce::String semantics;
 };
 
-class SnapshotFaultSink final : public SkinRuntimeFaultSink
+const char* systemPlaybackReplacement (const juce::String& id)
+{
+    if (id == "effects.chain" || id == "effects.empty") return "effects.systemPlaybackNotice";
+    if (id == "output.stage" || id == "output.mixer" || id == "output.calibration") return "output.unavailable";
+    if (id == "visualizer.view" || id == "visualizer.toolbar") return "visualizer.unavailable";
+    return nullptr;
+}
+
+class SnapshotPreview final : public SkinRuntimeFaultSink
 {
 public:
-    explicit SnapshotFaultSink (SkinValidationReport& reportIn) : report (reportIn) {}
+    SnapshotPreview (const CompiledSkin& skinIn, SkinValidationReport& reportIn, bool explainIn)
+        : skin (skinIn), report (reportIn), explain (explainIn) {}
+
+    SkinRenderStatus draw (juce::Graphics& graphics, const SkinResolvedNode& node,
+                           const SkinRenderStyleEntry& style, const SkinRenderContext& context,
+                           bool required, const juce::String& requested, const juce::String& slot = {})
+    {
+        const auto assets = style.assets != nullptr ? style.assets : skin.assets;
+        const auto status = SkinRenderer (assets).draw (graphics, style.renderer, context, required, *this);
+        if (! explain) return status;
+
+        // The entry is the exact object selected by CompiledSkin::resolveStyle.
+        const auto& name = std::find_if (skin.renderers.begin(), skin.renderers.end(),
+            [&] (const auto& item) { return &item.second == &style; })->first;
+        auto draw = juce::var (new juce::DynamicObject());
+        auto* fields = draw.getDynamicObject();
+        fields->setProperty ("node", node.nodeId);
+        if (node.componentId.isNotEmpty())
+        {
+            components.addIfNotAlreadyThere (node.componentId);
+            fields->setProperty ("component", node.componentId);
+        }
+        if (slot.isNotEmpty()) fields->setProperty ("slot", slot);
+        fields->setProperty ("requested", requested);
+        fields->setProperty ("renderer", name);
+        fields->setProperty ("rendererSkinId", assets->namespaceKey().upToFirstOccurrenceOf ("@", false, false));
+        fields->setProperty ("resolution", requested.isEmpty() ? "targetDefault"
+                                            : name == requested ? "explicit" : "unavailable");
+        const auto bounds = context.bounds.translated (node.bounds.getX(), node.bounds.getY());
+        fields->setProperty ("bounds", juce::Array<juce::var> {
+            bounds.getX(), bounds.getY(), bounds.getWidth(), bounds.getHeight() });
+        juce::Array<juce::var> states;
+        if (! context.state.enabled) states.add ("disabled");
+        if (context.state.hover) states.add ("hover");
+        if (context.state.pressed) states.add ("pressed");
+        if (context.state.selected) states.add ("selected");
+        if (context.state.focused) states.add ("focused");
+        if (states.isEmpty()) states.add ("normal");
+        fields->setProperty ("states", std::move (states));
+        draws.add (std::move (draw));
+        return status;
+    }
+
+    juce::String explanation (const Options& options, WorkspaceMode theme) const
+    {
+        juce::Array<juce::var> alternatives;
+        const auto pair = [&] (const juce::String& first, const juce::String& second)
+        {
+            if (components.contains (first) && components.contains (second))
+                alternatives.add (juce::Array<juce::var> { first, second });
+        };
+        pair ("output.stage", "output.mixer");
+        pair ("output.stage", "output.calibration");
+        for (const auto& id : components)
+            if (const auto* replacement = systemPlaybackReplacement (id))
+                pair (id, replacement);
+
+        auto result = juce::var (new juce::DynamicObject());
+        auto* fields = result.getDynamicObject();
+        fields->setProperty ("preview", "declarative");
+        fields->setProperty ("data", "synthetic");
+        fields->setProperty ("nativeControls", false);
+        fields->setProperty ("skinId", skin.manifest.id);
+        fields->setProperty ("workspace", skinLayoutEntryName (*options.workspace));
+        fields->setProperty ("theme", toString (theme));
+        fields->setProperty ("state", snapshotStates[static_cast<int> (options.snapshotState)]);
+        fields->setProperty ("runtimeAlternatives", std::move (alternatives));
+        fields->setProperty ("draws", draws);
+        return juce::JSON::toString (result) + "\n";
+    }
 
     void reportRenderFault (const SkinDiagnostic& diagnostic,
                             SkinRenderStatus status) override
@@ -70,8 +150,13 @@ public:
                                diagnostic.message, diagnostic.suggestion);
     }
 
-private:
+    const CompiledSkin& skin;
     SkinValidationReport& report;
+
+private:
+    bool explain;
+    juce::StringArray components;
+    juce::Array<juce::var> draws;
 };
 
 juce::File commandFile (const juce::String& path)
@@ -272,10 +357,7 @@ void appendLayoutComponents (const SkinResolvedNode& node, juce::String& output)
 
 void hideBypassedPreviewSurfaces (SkinResolvedNode& node)
 {
-    const auto& id = node.componentId;
-    if (id == "effects.chain" || id == "effects.empty" || id == "output.stage"
-        || id == "output.mixer" || id == "output.calibration"
-        || id == "visualizer.view" || id == "visualizer.toolbar")
+    if (systemPlaybackReplacement (node.componentId) != nullptr)
         node.visible = false;
     for (auto& child : node.children) hideBypassedPreviewSurfaces (child);
 }
@@ -349,13 +431,14 @@ std::optional<SkinExpressionValue> representativeValue (
     return std::nullopt;
 }
 
-bool drawStyle (juce::Graphics& graphics, const CompiledSkin& skin,
+bool drawStyle (juce::Graphics& graphics, SnapshotPreview& preview,
                 const SkinRenderStyleEntry& style,
                 const SkinResolvedNode& node, bool required,
                 bool selected, const SkinLayoutState& view, SkinTool::SnapshotState snapshotState,
-                std::optional<int> representativeFocusOrder,
-                SkinValidationReport& report)
+                std::optional<int> representativeFocusOrder)
 {
+    const auto& skin = preview.skin;
+    auto& report = preview.report;
     juce::Graphics::ScopedSaveState localState (graphics);
     graphics.addTransform (juce::AffineTransform::translation (
         node.bounds.getX(), node.bounds.getY()));
@@ -432,22 +515,19 @@ bool drawStyle (juce::Graphics& graphics, const CompiledSkin& skin,
         context.meterIsLfe[static_cast<size_t> (i)] = i == 3;
     }
     const auto types = skinRenderContextForTarget (style.renderer.target);
-    context.extraLookup = [&types] (std::string_view path)
+    context.extraLookup = [&types] (std::string_view path) -> std::optional<SkinExpressionValue>
     {
+        if (path.starts_with ("rotary.") || path.starts_with ("progress.")) return std::nullopt;
         return representativeValue (path, types);
     };
 
-    SnapshotFaultSink sink (report);
-    SkinRenderer renderer (style.assets != nullptr ? style.assets : skin.assets);
-    const auto status = renderer.draw (
-        graphics, style.renderer, context, required, sink);
+    const auto status = preview.draw (graphics, node, style, context, required, node.style);
     if (status == SkinRenderStatus::fatalFault
         || descriptor == nullptr || context.iconName.isEmpty()
         || context.iconPathData.isEmpty())
         return status != SkinRenderStatus::fatalFault;
 
-    const auto slotName = "icon." + context.iconName;
-    const auto mapped = style.slotStyles.find (slotName);
+    const auto mapped = style.findIconSlot (context.iconName);
     if (mapped == style.slotStyles.end()) return true;
     const auto* iconStyle = skin.resolveStyle (
         SkinRenderTarget::surface, mapped->second);
@@ -462,20 +542,18 @@ bool drawStyle (juce::Graphics& graphics, const CompiledSkin& skin,
     if (! control || ! control->iconBounds) return false;
     iconContext.bounds = *control->iconBounds;
     iconContext.contentBounds = iconContext.bounds;
-    SkinRenderer iconRenderer (
-        iconStyle->assets != nullptr ? iconStyle->assets : skin.assets);
-    return iconRenderer.draw (graphics, iconStyle->renderer, iconContext,
-                              required, sink) != SkinRenderStatus::fatalFault;
+    return preview.draw (graphics, node, *iconStyle, iconContext, required, mapped->second, mapped->first)
+        != SkinRenderStatus::fatalFault;
 }
 
-bool drawResolvedNode (juce::Graphics& graphics, const CompiledSkin& skin,
+bool drawResolvedNode (juce::Graphics& graphics, SnapshotPreview& preview,
                        const SkinResolvedNode& node, SkinLayoutEntry workspace,
                        WorkspaceMode theme, bool queueOpen, bool lyricsOpen, const SkinLayoutState& view,
                        SkinTool::SnapshotState snapshotState,
-                       std::optional<int> representativeFocusOrder,
-                       SkinValidationReport& report)
+                       std::optional<int> representativeFocusOrder)
 {
     if (! node.visible) return true;
+    const auto& skin = preview.skin;
     graphics.saveState();
     graphics.reduceClipRegion (node.clipBounds.toNearestInt());
     graphics.beginTransparencyLayer (juce::jlimit (0.0f, 1.0f, node.opacity));
@@ -484,9 +562,9 @@ bool drawResolvedNode (juce::Graphics& graphics, const CompiledSkin& skin,
     if (node.type != SkinLayoutNodeType::component && node.style.isNotEmpty())
     {
         const auto* style = skin.resolveStyle (SkinRenderTarget::surface, node.style);
-        ok = style != nullptr && drawStyle (graphics, skin, *style, node,
+        ok = style != nullptr && drawStyle (graphics, preview, *style, node,
                                             false, false, view, snapshotState,
-                                            representativeFocusOrder, report);
+                                            representativeFocusOrder);
     }
     else if (node.type == SkinLayoutNodeType::component)
     {
@@ -508,17 +586,16 @@ bool drawResolvedNode (juce::Graphics& graphics, const CompiledSkin& skin,
                 || (node.componentId == "lyrics.toggle" && lyricsOpen)
                 || (node.componentId == "settings.audio.systemPlayback" && view.systemPlaybackActive);
             ok = style != nullptr
-                && drawStyle (graphics, skin, *style, node,
+                && drawStyle (graphics, preview, *style, node,
                               PlayerComponentCatalog::isRequired (descriptor->id, workspace),
                               selected, view, snapshotState,
-                              representativeFocusOrder, report);
+                              representativeFocusOrder);
         }
     }
 
     for (const auto& child : node.children)
-        ok = drawResolvedNode (graphics, skin, child, workspace, theme, queueOpen, lyricsOpen,
-                               view, snapshotState, representativeFocusOrder,
-                               report) && ok;
+        ok = drawResolvedNode (graphics, preview, child, workspace, theme, queueOpen, lyricsOpen,
+                               view, snapshotState, representativeFocusOrder) && ok;
 
     graphics.endTransparencyLayer();
     graphics.restoreState();
@@ -555,18 +632,16 @@ ExecutionResult snapshotCommand (const Options& options)
     if (! resolved || loaded->report.hasErrors())
         return validationFailure (loaded->report);
 
+    const auto theme = options.theme.value_or (loaded->compiled->layouts.at (*options.workspace).defaultWorkspace);
+    SnapshotPreview preview (*loaded->compiled, loaded->report, options.explain);
     juce::Image image (juce::Image::ARGB, options.width, options.height, true);
     // Finish the native drawing batch before PNG encoding reads the pixels.
     {
         juce::Graphics graphics (image);
         const auto representativeFocusOrder = firstVisibleFocusOrder (resolved->root);
-        if (! drawResolvedNode (graphics, *loaded->compiled, resolved->root,
-                                *options.workspace,
-                                options.theme.value_or (loaded->compiled->layouts.at (*options.workspace).defaultWorkspace),
+        if (! drawResolvedNode (graphics, preview, resolved->root, *options.workspace, theme,
                                 options.queueOpen, options.lyricsOpen, options.viewState,
-                                options.snapshotState,
-                                representativeFocusOrder,
-                                loaded->report)
+                                options.snapshotState, representativeFocusOrder)
             || loaded->report.hasErrors())
             return validationFailure (loaded->report);
     }
@@ -579,9 +654,12 @@ ExecutionResult snapshotCommand (const Options& options)
         return { validationError, {},
                  "ERROR TOOL004 " + options.output.getFullPathName()
                      + "#\nSnapshot PNG could not be written.\n" };
-    return { 0, "Snapshot " + skinLayoutEntryName (*options.workspace) + " "
-                    + juce::String (options.width) + "x" + juce::String (options.height)
-                    + " -> " + options.output.getFullPathName() + "\n", {} };
+    const auto output = options.explain ? preview.explanation (options, theme)
+        : "Snapshot " + skinLayoutEntryName (*options.workspace) + " "
+            + juce::String (options.width) + "x" + juce::String (options.height)
+            + " -> " + options.output.getFullPathName() + "\n"
+              "Declarative preview with synthetic data. Native controls and host visibility are omitted.\n";
+    return { 0, output, loaded->report.toText() };
 }
 
 juce::String schemaFileName (SkinSchemaDocument document)
@@ -822,9 +900,13 @@ Usage:
   MoonwakeSkinTool validate <path> [--warnings-as-errors]
   MoonwakeSkinTool pack <directory> --output <file.moonwake-skin> [--force]
   MoonwakeSkinTool layout <path> --workspace <studio|listening|effects|settings|library|collection|immersive|mini|online> --size <WxH> [--theme <studio|listening>] [--queue-open] [--lyrics-open] [--listening-view <deck|artwork|lyrics|visualizer>] [--artwork-style <cover|vinyl|tapeMachine>] [--settings-section <audio|calibration|loudness|music|plugins|appearance|sources|playback|lyrics|menuBar|shortcuts|about>] [--mini-expanded] [--effects-browser-open] [--inspector-collapsed] [--inspector-side] [--fullscreen] [--controls-hidden] [--dark-appearance] [--compact-collection] [--live-input] [--system-audio] [--system-media] [--system-playback]
-  MoonwakeSkinTool snapshot <path> --workspace <studio|listening|effects|settings|library|collection|immersive|mini|online> --size <WxH> --output <file.png> [--theme <studio|listening>] [--queue-open] [--lyrics-open] [--listening-view <deck|artwork|lyrics|visualizer>] [--artwork-style <cover|vinyl|tapeMachine>] [--settings-section <audio|calibration|loudness|music|plugins|appearance|sources|playback|lyrics|menuBar|shortcuts|about>] [--mini-expanded] [--effects-browser-open] [--inspector-collapsed] [--inspector-side] [--fullscreen] [--controls-hidden] [--dark-appearance] [--compact-collection] [--live-input] [--system-audio] [--system-media] [--system-playback] [--state <representative|normal|hover|pressed|selected|focused|disabled>] [--force]
+  MoonwakeSkinTool snapshot <path> --workspace <studio|listening|effects|settings|library|collection|immersive|mini|online> --size <WxH> --output <file.png> [--theme <studio|listening>] [--queue-open] [--lyrics-open] [--listening-view <deck|artwork|lyrics|visualizer>] [--artwork-style <cover|vinyl|tapeMachine>] [--settings-section <audio|calibration|loudness|music|plugins|appearance|sources|playback|lyrics|menuBar|shortcuts|about>] [--mini-expanded] [--effects-browser-open] [--inspector-collapsed] [--inspector-side] [--fullscreen] [--controls-hidden] [--dark-appearance] [--compact-collection] [--live-input] [--system-audio] [--system-media] [--system-playback] [--state <representative|normal|hover|pressed|selected|focused|disabled>] [--explain] [--force]
   MoonwakeSkinTool schema --output-dir <directory> [--force]
   MoonwakeSkinTool verify-docs --guide <file.md> --example <skin-directory>
+
+Snapshots draw declarative layers with synthetic data and states. The application handles
+native controls, child widgets, events and runtime visibility. Use --explain to print
+JSON with renderer calls, style resolution, state flags and mutually exclusive views.
 
 Exit codes: 0 success, 1 validation or I/O failure, 2 command usage error.
 )text";
@@ -977,19 +1059,18 @@ ParseResult parse (const juce::StringArray& arguments)
             hasTheme = true;
             continue;
         }
+        if (argument == "--explain" && options.command == Command::snapshot && ! options.explain)
+        {
+            options.explain = true;
+            continue;
+        }
         if (argument == "--state" && options.command == Command::snapshot
             && ! hasSnapshotState)
         {
             if (! takeValue (value)) return missingUsage ("--state requires a value");
-            if (value == "representative")
-                options.snapshotState = SnapshotState::representative;
-            else if (value == "normal") options.snapshotState = SnapshotState::normal;
-            else if (value == "hover") options.snapshotState = SnapshotState::hover;
-            else if (value == "pressed") options.snapshotState = SnapshotState::pressed;
-            else if (value == "selected") options.snapshotState = SnapshotState::selected;
-            else if (value == "focused") options.snapshotState = SnapshotState::focused;
-            else if (value == "disabled") options.snapshotState = SnapshotState::disabled;
-            else return usage ("Invalid snapshot state: " + value);
+            const auto state = snapshotStates.indexOf (value);
+            if (state < 0) return usage ("Invalid snapshot state: " + value);
+            options.snapshotState = static_cast<SnapshotState> (state);
             hasSnapshotState = true;
             continue;
         }

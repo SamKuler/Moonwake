@@ -19,7 +19,10 @@ public:
         const auto tip = owner.getPeer() != nullptr && component.getPeer() == owner.getPeer()
             ? TooltipWindow::getTipFor (component) : juce::String {};
         if (auto* adapter = dynamic_cast<JuceSkinAdapter*> (&getLookAndFeel()))
+        {
+            setMillisecondsBeforeTipAppears (adapter->durationFor (owner, SkinRenderTarget::tooltip, "durations.tooltip.delay", 600));
             adapter->setTooltipTarget (tip.isNotEmpty() ? &component : nullptr, &owner);
+        }
         return tip;
     }
     void mouseExit (const juce::MouseEvent&) override { hideTip(); }

@@ -49,6 +49,7 @@ struct SkinRenderContext
     juce::String secondaryText;
     juce::String textAlignment { "left" };
     juce::String displayValue;
+    std::optional<juce::Rectangle<float>> primaryTextViewport;
     std::function<juce::Rectangle<float> (juce::Rectangle<float>, const juce::Font&)> primaryTextFrame;
     std::function<juce::Font (const SkinFontValue&, float)> textFont;
     // Host-owned timing decorates shaped primary glyphs without changing skin layout.
@@ -75,9 +76,10 @@ struct SkinRenderContext
     int menuItemIndex = -1;
     int tableRowCount = 0;
     int tableColumnCount = 0;
-    std::optional<SkinAnimationTrigger> entryTrigger;
-    uint64_t entrySequence = 0;
+    uint64_t workspaceEntry = 0;
+    bool previewEnter = false;
     std::function<std::optional<SkinExpressionValue> (std::string_view)> extraLookup;
+    [[nodiscard]] std::optional<SkinExpressionValue> lookupExtra (std::string_view) const;
 };
 
 enum class SkinRenderStatus { ok, recoverableFault, fatalFault };

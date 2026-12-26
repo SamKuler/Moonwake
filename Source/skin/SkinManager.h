@@ -19,6 +19,23 @@ struct SkinFailedSessionRecord
     SkinValidationReport runtimeReport;
 };
 
+struct SkinPageSource
+{
+    SkinLayoutEntry entry;
+    WorkspaceMode workspace;
+    juce::Point<int> size;
+    juce::String subpage, selectedSkinId, appliedSkinId, fallbackReason;
+
+    bool operator== (const SkinPageSource&) const = default;
+};
+
+struct ResolvedSkinPage
+{
+    std::shared_ptr<SkinSession> session;
+    SkinLayoutState state;
+    SkinPageSource source;
+};
+
 struct InstalledSkinDescription
 {
     SkinSelection selection;
@@ -54,14 +71,21 @@ public:
 
     [[nodiscard]] juce::File developerDirectory() const;
     [[nodiscard]] std::shared_ptr<SkinSession> activeSession() const;
-    [[nodiscard]] std::shared_ptr<SkinSession> sessionForSourcePage (SkinLayoutEntry, SettingsSection, std::shared_ptr<SkinSession>);
-    [[nodiscard]] std::shared_ptr<SkinSession> sessionForListeningView (SkinLayoutEntry, ListeningView);
+    [[nodiscard]] ResolvedSkinPage resolvePage (SkinLayoutEntry, juce::Rectangle<float>, WorkspaceMode,
+                                                SkinLayoutState, bool supportsSystemPlayback);
+    void pageApplied (const ResolvedSkinPage&);
+    [[nodiscard]] const std::optional<SkinPageSource>& currentPageSource() const noexcept { return appliedPage; }
+    [[nodiscard]] const std::vector<SkinPageSource>& pageFallbacks() const noexcept { return fallbacks; }
+    [[nodiscard]] std::shared_ptr<SkinSession> sessionForSourcePage (
+        SkinLayoutEntry, SettingsSection, std::shared_ptr<SkinSession>, juce::String* reason = nullptr);
+    [[nodiscard]] std::shared_ptr<SkinSession> sessionForListeningView (
+        SkinLayoutEntry, ListeningView, juce::String* reason = nullptr);
     [[nodiscard]] std::shared_ptr<SkinSession> sessionForCalibrationPage (
         SkinLayoutEntry, juce::Rectangle<float>, WorkspaceMode, const SkinLayoutState&,
-        std::shared_ptr<SkinSession> preferred);
+        std::shared_ptr<SkinSession> preferred, juce::String* reason = nullptr);
     [[nodiscard]] std::shared_ptr<SkinSession> sessionForSystemPlayback (
         SkinLayoutEntry, juce::Rectangle<float>, WorkspaceMode, const SkinLayoutState&,
-        std::shared_ptr<SkinSession> preferred);
+        std::shared_ptr<SkinSession> preferred, juce::String* reason = nullptr);
     [[nodiscard]] SkinSelection activeSelection() const;
     [[nodiscard]] SkinSelection committedSelection() const;
     [[nodiscard]] bool isPreviewing() const noexcept;
@@ -102,7 +126,10 @@ private:
     std::unique_ptr<SkinInstaller> installer;
     juce::File snapshotDirectory;
     juce::File developmentDirectory;
-    std::shared_ptr<SkinSession> foundationPageSession();
+    void setActiveSession (std::shared_ptr<SkinSession>);
+    std::shared_ptr<SkinSession> foundationPageSession (juce::String* reason, const juce::String& detail);
+    std::optional<SkinPageSource> appliedPage;
+    std::vector<SkinPageSource> fallbacks;
     std::shared_ptr<const CompiledSkin> foundationSkin;
     std::map<juce::String, std::shared_ptr<const CompiledSkin>> compiledBuiltIns;
     std::shared_ptr<SkinSession> active;

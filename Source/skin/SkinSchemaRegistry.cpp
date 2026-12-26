@@ -409,7 +409,8 @@ juce::var layoutSchema()
         {
             std::vector<juce::String> selectedSources;
             for (const auto& descriptor : PlayerComponentCatalog::descriptors())
-                if (descriptor.kind == SkinComponentKind::textButton || descriptor.kind == SkinComponentKind::toggleButton)
+                if (descriptor.canPlaceInLayout() && (descriptor.kind == SkinComponentKind::textButton
+                                                      || descriptor.kind == SkinComponentKind::toggleButton))
                     selectedSources.push_back (descriptor.id);
             properties.getDynamicObject()->setProperty ("selectedBy", enumSchema (selectedSources));
             properties.getDynamicObject()->setProperty ("animationId",
@@ -473,21 +474,32 @@ juce::var layoutSchema()
     auto scroll = nodeSchema ("scroll", scrollAdditions, { "direction", "child" });
 
     juce::Array<juce::var> componentIds;
+    auto runtimeComponents = object();
+    std::vector<juce::String> presentations;
     for (const auto& descriptor : PlayerComponentCatalog::descriptors())
+    {
+        if (! descriptor.canPlaceInLayout())
+        {
+            auto info = object();
+            info.getDynamicObject()->setProperty ("target", descriptor.defaultRendererTarget);
+            info.getDynamicObject()->setProperty ("styleSource", descriptor.runtimeStyleSource);
+            runtimeComponents.getDynamicObject()->setProperty (descriptor.id, info);
+            continue;
+        }
         componentIds.add (descriptor.id);
+        for (const auto& presentation : descriptor.presentations)
+            if (std::find (presentations.begin(), presentations.end(), presentation)
+                == presentations.end())
+                presentations.push_back (presentation);
+    }
     auto componentId = object();
     componentId.getDynamicObject()->setProperty ("enum", juce::var (std::move (componentIds)));
+    componentId.getDynamicObject()->setProperty ("x-runtimeComponents", runtimeComponents);
     auto componentAdditions = object();
     componentAdditions.getDynamicObject()->setProperty ("component",
                                                          reference ("#/$defs/componentId"));
     componentAdditions.getDynamicObject()->setProperty ("focusOrder",
                                                          boundedNumber ("integer", 1, 100000));
-    std::vector<juce::String> presentations;
-    for (const auto& descriptor : PlayerComponentCatalog::descriptors())
-        for (const auto& presentation : descriptor.presentations)
-            if (std::find (presentations.begin(), presentations.end(), presentation)
-                == presentations.end())
-                presentations.push_back (presentation);
     componentAdditions.getDynamicObject()->setProperty (
         "presentation", enumSchema (presentations));
     auto component = nodeSchema ("component", componentAdditions, { "component" });
@@ -621,6 +633,17 @@ juce::var componentIndexSchema()
         slotTargets.getDynamicObject()->setProperty (component.id, targets);
     }
     root->setProperty ("x-slotTargetsByComponent", slotTargets);
+    auto byTarget = object();
+    for (const auto& name : skinRenderTargetNames())
+    {
+        const auto& slotsForTarget = PlayerComponentCatalog::slotsForTarget (name);
+        if (slotsForTarget.empty()) continue;
+        auto targets = object();
+        for (const auto& [slotName, slot] : slotsForTarget)
+            targets.getDynamicObject()->setProperty (slotName, slot.rendererTarget);
+        byTarget.getDynamicObject()->setProperty (name, targets);
+    }
+    root->setProperty ("x-slotTargetsByRenderer", byTarget);
     root->setProperty ("minProperties", 1);
     root->setProperty ("propertyNames", enumSchema (skinRenderTargetNames()));
     root->setProperty ("$defs", definitions);
@@ -934,6 +957,7 @@ juce::var renderSchema()
     properties.getDynamicObject()->setProperty (
         "contentClip", stringSchema (1, 128, R"(^[A-Za-z][A-Za-z0-9_.-]*$)"));
     properties.getDynamicObject()->setProperty ("controlStyle", typedSchema ("object"));
+    properties.getDynamicObject()->setProperty ("ownsRotaryIndicator", typedSchema ("boolean"));
 
     juce::Array<juce::var> controlStyleConditions;
     for (const auto& targetName : skinRenderTargetNames())
