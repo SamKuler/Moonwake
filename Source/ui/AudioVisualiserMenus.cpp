@@ -34,9 +34,10 @@ juce::PopupMenu AudioVisualiserComponent::createSettingsMenu()
         juce::PopupMenu group;
         for (int n : values)
         {
-            const bool available = member != &VisualiserOptions::scopeMs || data.sampleRate <= 0
+            const bool observation = member == &VisualiserOptions::observationMs;
+            const bool available = (! observation && member != &VisualiserOptions::scopeMs) || data.sampleRate <= 0
                 || data.sampleRate * n / 1000 <= AudioVisualiserSnapshot::rawCapacity;
-            const auto selected = member == &VisualiserOptions::scopeMs ? scopeDuration() : opts.*member;
+            const auto selected = observation ? shared.observationMs() : member == &VisualiserOptions::scopeMs ? scopeDuration() : opts.*member;
             choice (group, juce::String (n) + suffix, selected == n, [=] (auto& next) { next.*member = n; }, available);
         }
         menu.addSubMenu (name, group);
@@ -171,11 +172,23 @@ juce::PopupMenu AudioVisualiserComponent::createSettingsMenu()
     {
         modes (&VisualiserOptions::stereo, { "Vectorscope (M / S)", "XY (L / R)", "Relative level fan", "3D time trail", "Polar Sample", "Polar Level" });
         if (opts.stereo == StereoMode::polarLevel)
+        {
             modes (&VisualiserOptions::polarDetection, { "Peak", "RMS", "Envelope" }, "Detection method");
+            modes (&VisualiserOptions::polarScale, { "Relative", "Linear (dBFS)" }, "Radius scale");
+        }
         if (opts.stereo == StereoMode::fan)
             modes (&VisualiserOptions::fanMeasure, { "Energy", "Peak", "RMS" }, "Detection method");
+        if (opts.stereo == StereoMode::lissajous)
+            modes (&VisualiserOptions::xyScale, { "Auto", "Absolute" }, "Scale");
+        range (opts.stereo == StereoMode::lissajous || opts.stereo == StereoMode::fan ? "Observation window" : "Correlation window",
+               &VisualiserOptions::observationMs, { 50, 80, 100, 200 }, " ms");
         if (opts.stereo == StereoMode::midSide || opts.stereo == StereoMode::polarSample)
-            range ("Persistence (half-life)", &VisualiserOptions::persistenceMs, { 100, 250, 450, 900 }, " ms");
+        {
+            const bool midSide = opts.stereo == StereoMode::midSide;
+            modes (midSide ? &VisualiserOptions::midSideScale : &VisualiserOptions::polarSampleScale, { "Auto", "Absolute" }, "Scale");
+            range ("Persistence (half-life)", midSide ? &VisualiserOptions::midSidePersistenceMs : &VisualiserOptions::persistenceMs,
+                   { 100, 250, 450, 900 }, " ms");
+        }
         if (opts.stereo == StereoMode::trail)
             range ("Trail length", &VisualiserOptions::trailMs, { 100, 500, 1000, 2000 }, " ms");
     }

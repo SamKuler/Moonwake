@@ -86,7 +86,7 @@ Skin API 1 · Moonwake 0.14.0
 
 ## 线条和透明度
 
-`colors.visualizer.reference` 控制波形零线、声像十字线和极坐标参考线。`colors.visualizer.marker` 控制三维坐标轴及极坐标的两条声道导线。两者默认沿用 `controlStyle.gridColour`。
+`colors.visualizer.reference` 控制波形零线、声像十字线和极坐标参考线。`colors.visualizer.marker` 控制三维坐标轴及极坐标的两条声道导线。两者默认沿用 `controlStyle.gridColour`。`colors.visualizer.clip` 控制 Polar Level、Polar Sample 外圈及 M/S 菱形边界的过载标记，默认红色。
 
 以下数值也使用 `metrics.visualizer.` 前缀。透明度按信号颜色自身的 alpha 相乘。长度、笔触与透明度仅影响绘制，频率、声道、峰值和历史衰减仍来自分析器。
 

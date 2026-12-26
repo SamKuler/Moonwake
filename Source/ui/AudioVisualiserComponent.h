@@ -60,6 +60,7 @@ private:
     float axisSpacing() const;
     float minimumFooterWidth (size_t plot);
     float axisTextWidth (const juce::String&) const;
+    juce::String stereoTick (double value) const;
     float axisLineHeight() const;
     void drawHistory (juce::Graphics&, juce::Rectangle<float>);
     void drawWaterfall (juce::Graphics&, juce::Rectangle<float>, int channel);
@@ -90,8 +91,8 @@ private:
     bool expanded = false;
     bool draggingTitle = false;
     static constexpr int textureBands = AudioVisualiserSnapshot::curveBands;
-    juce::Image spectrogram, sampleTraceImage;
-    uint64_t sampleTraceRevision = 0;
+    juce::Image spectrogram, sampleTraceImage, sampleClips;
+    uint64_t sampleTraceRevision = 0, sampleTraceEpoch = 0;
     std::vector<uint8_t> heights;
     std::array<juce::Colour, 256> historyPalette;
     bool paletteDirty = true;

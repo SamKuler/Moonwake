@@ -14,6 +14,7 @@ public:
         first.options.spectrumFrequency.scale = VisualiserScale::linear;
         first.options.spectrumFrequency.measure = BandMeasure::rms;
         first.options.historyFrequency.measure = BandMeasure::energy;
+        first.options.historySeconds = 8;
         first.options.waveformRms = true;
         first.options.palettes[1] = SignalPalette::ice;
         first.options.input = { { 4, 5 }, VisualiserChannelMode::midSide };
@@ -28,12 +29,18 @@ public:
         saved.visualiserWorkspace.panels = { first, second };
         auto a = makeVisualiserPanel (VisualiserPlot::stereo), b = makeVisualiserPanel (VisualiserPlot::stereo);
         a.options.stereo = StereoMode::polarSample;
+        a.options.polarSampleScale = TraceScale::absolute;
+        a.options.xyScale = TraceScale::absolute;
+        a.options.observationMs = 200;
         a.options.persistenceMs = 900;
         a.options.fanMeasure = FanMeasure::peak;
         a.options.tap = VisualiserTap::monitor;
         a.options.input.pair = { 6, 7 };
         b.options.stereo = StereoMode::polarLevel;
         b.options.polarDetection = PolarDetection::envelope;
+        b.options.polarScale = PolarScale::linear;
+        b.options.midSideScale = TraceScale::absolute;
+        b.options.midSidePersistenceMs = 250;
         b.options.input.pair = { 2, 3 };
         saved.visualiserWorkspace.windows = { { a, { "10 20 640 360", true } }, { b, { "700 40 440 480", false } } };
         const auto document = AppStateStore::toValueTree (saved).createXml();
@@ -42,6 +49,14 @@ public:
         const auto loaded = AppStateStore::fromValueTree (juce::ValueTree::fromXml (*document));
         expect (loaded.visualiserWorkspace == saved.visualiserWorkspace);
         expect (first.id != second.id && a.id != b.id && first.id != a.id);
+
+        beginTest ("A saved shared persistence survives migration without overriding the new Auto scales");
+        juce::ValueTree legacyScope ("Visualiser");
+        legacyScope.setProperty ("persistenceMs", 250, nullptr);
+        const auto restoredScope = readVisualiserPreferences (legacyScope);
+        expectEquals (restoredScope.midSidePersistenceMs, 250);
+        expectEquals (restoredScope.persistenceMs, 250);
+        expect (restoredScope.midSideScale == TraceScale::automatic && restoredScope.polarSampleScale == TraceScale::automatic);
 
         beginTest ("Nested splits and user proportions survive XML and disk state restoration");
         VisualiserWorkspaceState arranged;

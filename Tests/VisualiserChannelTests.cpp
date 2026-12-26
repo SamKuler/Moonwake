@@ -380,9 +380,29 @@ public:
         panel.setPlot (VisualiserPlot::stereo);
         expect (select ("Polar Level") && select ("Detection method", "Envelope")
                 && display.options().polarDetection == PolarDetection::envelope);
+        expect (select ("Radius scale", "Linear (dBFS)") && display.options().polarScale == PolarScale::linear);
         expect (select ("Polar Sample") && ! select ("Detection method", "Peak"));
+        expect (! select ("Radius scale", "Relative") && display.options().polarScale == PolarScale::linear);
+        expect (display.options().autoTraceScale());
+        expect (select ("Scale", "Absolute") && ! display.options().autoTraceScale());
+        expect (select ("Vectorscope (M / S)") && display.options().autoTraceScale());
+        expectEquals (display.options().tracePersistenceMs(), 900);
+        expect (select ("Persistence (half-life)", "100 ms") && display.options().tracePersistenceMs() == 100);
+        expect (select ("Scale", "Absolute") && ! display.options().autoTraceScale());
+        expect (select ("Polar Sample") && ! display.options().autoTraceScale());
+        expectEquals (display.options().tracePersistenceMs(), 450);
+        expect (select ("Scale", "Auto") && display.options().autoTraceScale());
+        expect (display.options().midSideScale == TraceScale::absolute);
         expect (select ("Persistence (half-life)", "250 ms") && display.options().persistenceMs == 250);
+        expectEquals (display.options().midSidePersistenceMs, 100);
         expect (select ("Relative level fan") && select ("Detection method", "RMS") && display.options().fanMeasure == FanMeasure::rms);
+        expect (! select ("Scale", "Absolute"));
+        expect (select ("Observation window", "100 ms") && display.observationMs() == 100);
+        expect (select ("XY (L / R)") && display.options().autoTraceScale());
+        expect (select ("Scale", "Absolute") && ! display.options().autoTraceScale());
+        expect (select ("Observation window", "50 ms") && display.observationMs() == 50);
+        expect (select ("Polar Sample") && display.options().autoTraceScale());
+        expect (select ("Correlation window", "80 ms") && display.observationMs() == 80);
         expect (display.isFrozen());
         host.setVisible (false); panel.refreshVisibility(); host.removeFromDesktop(); host.setLookAndFeel (nullptr);
     }
@@ -1036,6 +1056,30 @@ public:
                     if (signal.getPixelAt (x, y) != silence.getPixelAt (x, y)) ++pixels;
             expect (extent.getWidth() > 100 && extent.getHeight() > 100 && pixels < 64);
         }
+        beginTest ("Only channel overloads mark the edge, and Clear removes their pixels");
+        for (const auto mode : { StereoMode::midSide, StereoMode::polarSample, StereoMode::polarLevel })
+        {
+            auto options = display.options();
+            options.stereo = mode;
+            display.setOptions (options);
+            const auto redPixels = [&] (float amplitude)
+            {
+                pcm.clear();
+                std::fill_n (pcm.getWritePointer (0), pcm.getNumSamples(), amplitude);
+                const auto image = capture ({ 0, 1 });
+                int count = 0;
+                for (int y = 70; y < image.getHeight() / 2; ++y)
+                    for (int x = 45; x < image.getWidth() / 2; ++x)
+                    {
+                        const auto colour = image.getPixelAt (x, y);
+                        if (colour.getRed() > 150 && colour.getRed() > 2 * colour.getGreen()) ++count;
+                    }
+                return count;
+            };
+            expectEquals (redPixels (1.f), 0);
+            expect (redPixels (1.02f) > 0);
+            expectEquals (redPixels (0.f), 0);
+        }
         beginTest ("A narrow polar plot preserves the mono centre line");
         {
             auto options = display.options();
@@ -1056,8 +1100,45 @@ public:
                 expect (extent.getHeight() > 45 && extent.getWidth() == 1);
             }
         }
-        beginTest ("A 2x Polar Sample plot resolves close amplitudes on the mono axis");
+        beginTest ("Switching a frozen point trace reprojects the same samples without leaving the previous scale behind");
+        for (const auto mode : { StereoMode::midSide, StereoMode::polarSample })
         {
+            auto options = display.options();
+            options.stereo = mode;
+            auto& scale = mode == StereoMode::midSide ? options.midSideScale : options.polarSampleScale;
+            scale = TraceScale::automatic;
+            display.setOptions (options);
+            plot.setSize (680, 520);
+            pcm.clear();
+            const auto emptyAuto = capture ({ 0, 1 }, 128);
+            const auto snapshot = [&] { return plot.createComponentSnapshot (plot.getLocalBounds()); };
+            scale = TraceScale::absolute;
+            display.setOptions (options);
+            const auto emptyAbsolute = snapshot();
+            for (const auto channel : { 0, 1 })
+            {
+                pcm.setSample (channel, 126, 0.25f);
+                pcm.setSample (channel, 127, 0.125f);
+            }
+            const auto absolute = capture ({ 0, 1 }, 128);
+            const auto held = display.polarHistory().revision();
+            scale = TraceScale::automatic;
+            display.setOptions (options);
+            const auto automatic = snapshot();
+            const auto a = changedBounds (emptyAbsolute, absolute);
+            const auto b = changedBounds (emptyAuto, automatic);
+            expect (a.getHeight() > 5 && b.getWidth() == 1);
+            expectWithinAbsoluteError (b.getHeight() - 1, 4 * (a.getHeight() - 1), 4);
+            scale = TraceScale::absolute;
+            display.setOptions (options);
+            expect (changedBounds (absolute, snapshot()).isEmpty());
+            expectEquals (display.polarHistory().revision(), held);
+        }
+        beginTest ("A 2x Absolute Polar Sample plot resolves close amplitudes on the mono axis");
+        {
+            auto options = display.options();
+            options.polarSampleScale = TraceScale::absolute;
+            display.setOptions (options);
             plot.setSize (1240, 800);
             const auto mono = [&] (float amplitude)
             {

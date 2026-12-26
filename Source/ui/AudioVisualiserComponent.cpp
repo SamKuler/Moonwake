@@ -44,7 +44,7 @@ void AudioVisualiserComponent::setPlot (VisualiserPlot next)
         shared.setSpatial (next == VisualiserPlot::stereo);
         setName (visualiserPlotTitles[static_cast<size_t> (next)]);
         releaseSpectrogram();
-        sampleTraceImage = {};
+        sampleTraceImage = sampleClips = {};
         widestMeterLabel.reset();
         resized();
         repaint();
@@ -74,7 +74,7 @@ void AudioVisualiserComponent::refreshVisibility()
     if (! showing)
     {
         releaseSpectrogram();
-        sampleTraceImage = {};
+        sampleTraceImage = sampleClips = {};
     }
 }
 
@@ -103,23 +103,40 @@ void AudioVisualiserComponent::refreshStyles()
         tooltip += "\nSource pair  " + shared.pairCaption();
     if (currentPlot == VisualiserPlot::stereo && shared.signalCount() == 2)
     {
-        if (opts.stereo == StereoMode::midSide)
-            tooltip += "\nVertical: equal signals. Horizontal: opposite polarity. M = (first + second) / 2; S = (first - second) / 2. Positive S points left.";
+        if (opts.stereo == StereoMode::midSide || opts.stereo == StereoMode::polarSample)
+        {
+            tooltip += opts.stereo == StereoMode::midSide
+                ? "\nEqual signals run vertically. Opposite signals run horizontally. Positive Side points left."
+                : "\nDirection follows the channel sum and difference. Radius follows the larger channel magnitude.";
+            tooltip += opts.autoTraceScale()
+                ? "\nAuto scales each point to the recent channel peak."
+                : "\nAbsolute uses digital full scale as the outer boundary.";
+            tooltip += "\nEdge markers show channel peaks above 0 dBFS. Clear removes the history.";
+        }
         else if (opts.stereo == StereoMode::lissajous || opts.stereo == StereoMode::trail)
         {
             tooltip += "\nX: " + shared.signalLabel (0) + ". Y: " + shared.signalLabel (1) + ".";
             tooltip += opts.stereo == StereoMode::lissajous
                 ? " Equal signals: rising diagonal. Opposite polarity: falling diagonal."
                 : " Depth: sample age.";
+            if (opts.stereo == StereoMode::lissajous)
+                tooltip += opts.autoTraceScale() ? "\nAuto uses one peak for both axes over the observation window."
+                                                 : "\nAbsolute uses full scale on both axes.";
         }
-        else if (isPolarStereoMode (opts.stereo))
-            tooltip += "\n0 dBFS: equal full-scale signals. Inner arcs: -6 and -12 dBFS. M: equal signals. Outside the selected channel guides: opposite polarity.";
+        else if (opts.stereo == StereoMode::polarLevel)
+        {
+            tooltip += opts.polarScale == PolarScale::relative
+                ? "\nRelative radius grows with sustained level and recedes over time."
+                : "\nEqual full-scale signals reach 0 dBFS. Inner arcs mark -6 and -12 dBFS.";
+            tooltip += "\nM marks equal signals. Rim dots mark channel peaks above 0 dBFS.";
+        }
         else
             tooltip += opts.fanMeasure == FanMeasure::energy
                 ? "\nSector area shows energy relative to the strongest direction. The two Anti edges share one antiphase sector."
                 : "\nRadius shows level relative to the strongest direction. The two Anti edges share one antiphase sector.";
         if (opts.stereo == StereoMode::polarLevel)
             tooltip += "\nOutline: current level. Fill: decaying history.";
+        tooltip += "\nCorrelation window " + juce::String (shared.observationMs()) + " ms";
     }
     settings.setTooltip (tooltip);
     adapter.applyActionIcon (settings, *this, target, "plot.options", "plot.focus", "more");
@@ -144,11 +161,14 @@ void AudioVisualiserComponent::displayChanged()
         opts = next;
         // A new input or a recreated polar history can reuse the previous revision number.
         const bool streamChanged = cachedTap != shared.tap() || epoch != data.epoch;
+        const bool traceScaleChanged = cachedOptions.autoTraceScale() != opts.autoTraceScale();
         if (streamChanged || cachedOptions.input != opts.input || cachedOptions.stereo != opts.stereo
-            || cachedOptions.fanMeasure != opts.fanMeasure || ! juce::exactlyEqual (cachedRate, data.sampleRate))
+            || traceScaleChanged || cachedOptions.observationMs != opts.observationMs
+            || cachedOptions.fanMeasure != opts.fanMeasure || cachedOptions.polarScale != opts.polarScale
+            || ! juce::exactlyEqual (cachedRate, data.sampleRate))
             refreshStyles();
-        if (streamChanged || cachedOptions.stereo != opts.stereo || cachedOptions.input != opts.input)
-            sampleTraceImage = {};
+        if (streamChanged || traceScaleChanged || cachedOptions.stereo != opts.stereo || cachedOptions.input != opts.input)
+            sampleTraceImage = sampleClips = {};
         if (cachedOptions.palettes[0] != opts.palettes[0]) paletteDirty = true;
         if (! juce::exactlyEqual (cachedRate, data.sampleRate) || streamChanged || dropped != data.droppedFrames
             || cachedOptions.historyFrequency != opts.historyFrequency
@@ -161,7 +181,7 @@ void AudioVisualiserComponent::displayChanged()
                              o.overviewSeconds, o.scopeMs, o.waveformRms, o.polarDetection, o.fanMeasure, o.amplitude, o.stereo, o.input, o.overlay,
                              o.separateSpectrogramChannels, o.separateSpectrumChannels);
         };
-        const bool newLayout = onReadoutLayoutChanged && (streamChanged || ! juce::exactlyEqual (cachedRate, data.sampleRate)
+        const bool newLayout = onReadoutLayoutChanged && (streamChanged || traceScaleChanged || ! juce::exactlyEqual (cachedRate, data.sampleRate)
                                                            || geometry (cachedOptions) != geometry (opts));
         cachedRate = data.sampleRate;
         cachedOptions = opts;
@@ -435,6 +455,11 @@ float AudioVisualiserComponent::axisSpacing() const
     return appearance.axisGap;
 }
 
+juce::String AudioVisualiserComponent::stereoTick (double value) const
+{
+    return opts.autoTraceScale() ? visualiserNumberText (value * 100) + "%" : visualiserNumberText (value) + " FS";
+}
+
 float AudioVisualiserComponent::axisGutter (size_t plot, std::optional<float> height) const
 {
     const float line = axisLineHeight();
@@ -465,7 +490,7 @@ float AudioVisualiserComponent::axisGutter (size_t plot, std::optional<float> he
         const double limit = plot == 2 ? waveformRange() : 1.0;
         const float laneHeight = plot == 2 && ! opts.overlay ? signalBounds ({ 0, 0, 1, contentHeight }, 0).getHeight() : contentHeight;
         const float amplitudeHeight = laneHeight * (plot == 2 ? 0.96f : 0.9f);
-        const auto format = [] (double value) { return visualiserNumberText (value) + " FS"; };
+        const auto format = [this, plot] (double value) { return plot == 3 ? stereoTick (value) : visualiserNumberText (value) + " FS"; };
         if (! height) return widest (visualiserLinearTickCandidates (-limit, limit), format);
         const auto ticks = visualiserLinearTicks (-limit, limit, amplitudeHeight, axisSpacing(), true, format,
             [line] (const juce::String&) { return line; });
@@ -650,7 +675,7 @@ void AudioVisualiserComponent::drawPanel (juce::Graphics& g, int id)
         const auto ticks = visualiserLinearTicks (-1, 1, 2 * halfHeight, axisGap, true, visualiserNumberText,
             [lineHeight] (const juce::String&) { return lineHeight; });
         for (const auto& tick : ticks)
-            caption (visualiserNumberText (tick.value) + " FS", axis.withHeight (lineHeight).withCentre (
+            caption (stereoTick (tick.value), axis.withHeight (lineHeight).withCentre (
                 { axis.getCentreX(), area.getCentreY() + (1.f - 2.f * static_cast<float> (tick.position)) * halfHeight }));
     }
 
@@ -663,12 +688,13 @@ void AudioVisualiserComponent::drawPanel (juce::Graphics& g, int id)
         };
         const bool fan = opts.stereo == StereoMode::fan;
         const bool energy = fan && opts.fanMeasure == FanMeasure::energy;
-        levelTick (fan ? "100%" : "0 dBFS", 1.f);
-        if (fan) levelTick ("0%", 0.f);
+        const bool relative = fan || opts.autoTraceScale() || (opts.stereo == StereoMode::polarLevel && opts.polarScale == PolarScale::relative);
+        levelTick (relative ? "100%" : "0 dBFS", 1.f);
+        if (relative) levelTick ("0%", 0.f);
         if (polar.getHeight() * (energy ? std::sqrt (0.5f) - 0.5f : 0.25f) >= lineHeight + axisGap)
         {
-            levelTick (fan ? "50%" : "-6", energy ? std::sqrt (0.5f) : 0.5f);
-            levelTick (fan ? "25%" : "-12", energy ? 0.5f : 0.25f);
+            levelTick (relative ? "50%" : "-6", energy ? std::sqrt (0.5f) : 0.5f);
+            levelTick (relative ? "25%" : "-12", energy ? 0.5f : 0.25f);
         }
     }
 

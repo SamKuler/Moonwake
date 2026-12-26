@@ -344,11 +344,11 @@ void AudioVisualiserComponent::drawStereo (juce::Graphics& g, juce::Rectangle<fl
         label (shared.signalLabel (1), { centre.x, centre.y - h - axisLineHeight() * 0.6f });
     }
     const auto xTicks = visualiserLinearTicks (-1, 1, 2 * h, axisSpacing(), false,
-        [ms] (double value) { return visualiserNumberText (ms ? -value : value) + " FS"; },
+        [this, ms] (double value) { return stereoTick (ms ? -value : value); },
         [this] (const juce::String& text) { return axisTextWidth (text); });
     for (const auto& tick : xTicks)
     {
-        const auto text = visualiserNumberText (ms ? -tick.value : tick.value) + " FS";
+        const auto text = stereoTick (ms ? -tick.value : tick.value);
         const float x = centre.x - h + static_cast<float> (tick.position) * 2 * h;
         g.setColour (appearance.grid);
         g.drawLine (x, centre.y + h - 3, x, centre.y + h, appearance.gridWidth);
@@ -394,28 +394,63 @@ void AudioVisualiserComponent::drawSampleTrace (juce::Graphics& g, juce::Point<f
     const auto size = std::max (1, juce::roundToInt (radius * scale));
     const auto height = (folded ? size : 2 * size) + 1;
     const auto& history = shared.polarHistory();
-    const bool resize = sampleTraceImage.getWidth() != 2 * size + 1 || sampleTraceImage.getHeight() != height;
-    if (resize || sampleTraceRevision != history.revision())
+    const bool rebuild = sampleTraceImage.getWidth() != 2 * size + 1 || sampleTraceImage.getHeight() != height
+        || sampleTraceEpoch != history.sampleTraceEpoch();
+    if (rebuild || sampleTraceRevision != history.revision())
     {
-        if (resize)
+        if (rebuild)
+        {
             sampleTraceImage = juce::Image (juce::Image::SingleChannel, 2 * size + 1, height, true, juce::SoftwareImageType());
-        else
-            sampleTraceImage.clear (sampleTraceImage.getBounds());
+            sampleClips = {};
+            sampleTraceEpoch = history.sampleTraceEpoch();
+        }
         juce::Image::BitmapData pixels (sampleTraceImage, juce::Image::BitmapData::readWrite);
+        // Store faint history in the pixel mask, bounded by the display size.
+        const auto afterglow = static_cast<uint8_t> (folded ? 9 : 10);
+        if (! rebuild)
+            for (int y = 0; y < height; ++y)
+            {
+                auto* line = pixels.getLinePointer (y);
+                for (int x = 0; x < pixels.width; ++x) line[x] = std::min (line[x], afterglow);
+            }
+        std::optional<juce::Image::BitmapData> clips;
+        const auto automatic = opts.autoTraceScale();
+        const auto peak = folded ? 1.f : appearance.xyNew;
+        const auto trail = folded ? 0.7f : std::lerp (appearance.xyOld, appearance.xyNew, 0.75f);
         for (const auto& point : history.sampleTrace())
         {
-            const auto extent = static_cast<float> (folded && point.mid < 0.f ? -size : size);
-            const int x = size + juce::roundToInt (point.side * extent);
-            const int y = size - juce::roundToInt (point.mid * extent);
-            const auto brightness = folded ? point.intensity : std::lerp (appearance.xyOld, appearance.xyNew, point.intensity);
+            const auto [side, mid] = point.position (folded, automatic);
+            const int x = size + juce::roundToInt (side * static_cast<float> (size));
+            const int y = size - juce::roundToInt (mid * static_cast<float> (size));
+            if (point.clipped)
+            {
+                if (! clips)
+                {
+                    if (sampleClips.isNull())
+                        sampleClips = juce::Image (juce::Image::SingleChannel, pixels.width, height, true, juce::SoftwareImageType());
+                    clips.emplace (sampleClips, juce::Image::BitmapData::readWrite);
+                }
+                *clips->getPixelPointer (x, y) = 255;
+                continue;
+            }
+            // Fresh dots stand out briefly above the trail's exponential decay.
+            const auto flash = point.intensity * point.intensity;
+            const auto brightness = std::max (peak * flash * flash, trail * point.intensity);
             auto& alpha = *pixels.getPixelPointer (x, y);
-            alpha = std::max (alpha, static_cast<uint8_t> (juce::roundToInt (255.f * brightness)));
+            const auto value = std::lerp (static_cast<float> (afterglow), 255.f, brightness);
+            alpha = std::max (alpha, static_cast<uint8_t> (juce::roundToInt (value)));
         }
         sampleTraceRevision = history.revision();
     }
     const auto topLeft = (origin * scale).roundToInt().translated (-size, -size);
+    const auto transform = juce::AffineTransform::translation (topLeft).scaled (1.f / scale);
     g.setColour (traceColour (3));
-    g.drawImageTransformed (sampleTraceImage, juce::AffineTransform::translation (topLeft).scaled (1.f / scale), true);
+    g.drawImageTransformed (sampleTraceImage, transform, true);
+    if (sampleClips.isValid())
+    {
+        g.setColour (appearance.clip);
+        g.drawImageTransformed (sampleClips, transform, true);
+    }
 }
 
 juce::Rectangle<float> AudioVisualiserComponent::polarPlotBounds (juce::Rectangle<float> r) const
@@ -481,18 +516,17 @@ void AudioVisualiserComponent::drawPolar (juce::Graphics& g, juce::Rectangle<flo
         g.strokePath (fan, juce::PathStrokeType (appearance.traceWidth, juce::PathStrokeType::curved));
         return;
     }
+    const auto& history = shared.polarHistory();
+    constexpr auto step = pi / (VisualiserPolarHistory::bands - 1);
     if (opts.stereo == StereoMode::polarSample)
     {
         drawSampleTrace (g, origin, radius);
         return;
     }
-
-    const auto& history = shared.polarHistory();
     const auto contour = [&] (const VisualiserPolarHistory::Levels& levels)
     {
         juce::Path path;
         path.startNewSubPath (origin);
-        const auto step = pi / static_cast<float> (levels.size() - 1);
         auto previous = origin;
         for (size_t i = 0; i < levels.size(); ++i)
         {
@@ -508,9 +542,20 @@ void AudioVisualiserComponent::drawPolar (juce::Graphics& g, juce::Rectangle<flo
         return path;
     };
     g.setColour (ink.withMultipliedAlpha (appearance.polarLevelOpacity * 0.5f));
-    g.fillPath (contour (history.previousLevels()));
+    g.fillPath (contour (history.previousLevels (opts.polarScale)));
     g.setColour (ink.withMultipliedAlpha (appearance.polarLevelOpacity));
-    g.strokePath (contour (history.levels()), juce::PathStrokeType (appearance.traceWidth, juce::PathStrokeType::curved));
+    g.strokePath (contour (history.levels (opts.polarScale)), juce::PathStrokeType (appearance.traceWidth, juce::PathStrokeType::curved));
+
+    const auto& markers = history.clipMarkers();
+    const auto diameter = std::max (3.f, appearance.traceWidth * 4.f);
+    g.setColour (appearance.clip);
+    for (size_t i = 0; i < markers.size(); ++i)
+        if (markers[i] > 0.f)
+        {
+            const auto angle = static_cast<float> (i) * step - pi * 0.5f;
+            const auto edge = origin.getPointOnCircumference (radius, angle);
+            g.fillEllipse (juce::Rectangle<float> (diameter, diameter).withCentre (edge));
+        }
 }
 
 int AudioVisualiserComponent::cameraPanelAt (juce::Point<int> pt) const

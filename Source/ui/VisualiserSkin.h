@@ -68,6 +68,7 @@ struct VisualiserPlotStyle
           grid (controls.gridColour.value_or (juce::Colours::grey)),
           reference (skin.colour ("reference", grid)),
           marker (skin.colour ("marker", grid)),
+          clip (skin.colour ("clip", juce::Colours::red)),
           gridWidth (skin.metric ("gridWidth", 0.65f, 0.25f, 6)),
           referenceWidth (skin.metric ("referenceWidth", 1, 0.25f, 6)),
           markerWidth (skin.metric ("markerWidth", 0.8f, 0.25f, 6)),
@@ -100,7 +101,7 @@ struct VisualiserPlotStyle
 
     int headerHeight, actionGap, titleGap;
     float axisGap, legendGap, footerGap;
-    juce::Colour grid, reference, marker;
+    juce::Colour grid, reference, marker, clip;
     float gridWidth, referenceWidth, markerWidth, markerRadius, spokeWidth, traceWidth;
     float peakWidth, peakDash, peakOpacity, barPeakHeight, barTop, barBottom, curveFillTop, curveFillBottom;
     float envelopeWidth, envelopeFill, overlayFill, envelopeStroke;

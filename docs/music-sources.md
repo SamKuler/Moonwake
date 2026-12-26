@@ -187,8 +187,11 @@ Options 也可切换模式和配色。配色包括 Theme、Monochrome、Ice、Em
 - 频谱默认显示所选声道对的合成功率。三种刻度的连续曲线都使用 1024 个频带。选择 Discrete bands 后，Frequency bands 可设为 32、64 或 128。Channel arrangement → Separate channels 分别显示两路曲线或并列频带柱。Peak hold 独立记录每个频带的历史峰值。
 - 频谱和声谱图可分别用 Band measurement 选择 Peak（带内峰值）、RMS（均方根）或 Energy（频带能量）。Scale default 让线性和对数刻度使用 Peak，Mel 使用 Energy。
 - 波形总览可查看 1、5、15、30 或 60 秒的信号。Detection method 可选 Peak 或 RMS。Sample scope 显示毫秒级连续采样。Channel arrangement → Overlay channels 叠加两路波形，Separate channels 将两路分行显示。
-- 声像使用选中的原始声道对，显示 −1 到 +1 的相关系数。Vectorscope（M/S）使用菱形点云，同相信号竖直、反相信号水平。Polar Sample 将点迹折叠到上半圆。这两种模式可通过 Persistence (half-life) 调整余辉。XY（L/R）以第一路为横轴、第二路为纵轴，三维时间轨迹增加时间轴。两种三维图均支持拖动旋转和滚轮缩放。
-- Polar Level 的亮线表示当前方向电平，填充表示向中心收缩的历史电平，Detection method 可选 Peak、RMS 或 Envelope。Relative level fan 可选 Energy、Peak 或 RMS。Energy 用面积表示相对能量，Peak 和 RMS 用半径表示相对幅度，最强方向为 100%。两侧 Anti 各显示同一反相扇区的一半。
+- 声像使用选中的原始声道对，显示 −1 到 +1 的相关系数。Vectorscope（M/S）使用菱形点云，同相信号竖直、反相信号水平。Polar Sample 将点迹折叠到上半圆。XY（L/R）以第一路为横轴、第二路为纵轴，Scale → Auto 按观察窗内两路共同峰值缩放 XY，Absolute 使用满量程。三维时间轨迹增加时间轴，分段保留较早的峰谷和相邻采样。两种三维图均支持拖动旋转和滚轮缩放。
+- M/S 与 Polar Sample 默认使用 Scale → Auto，按近期声道峰值缩放。选择 Absolute 可读取绝对幅度。两种模式分别保存标尺。Persistence (half-life) 调整余辉半衰期。边界红点表示至少一路采样超过 0 dBFS。Clear 清除历史轨迹和过载标记。
+- Polar Level 的亮线表示当前声像，填充表示历史。Detection method 可选 Peak、RMS 或 Envelope。Radius scale → Relative 突出持续出现的方向，以半径百分比显示，信号移开后逐渐回落。Linear (dBFS) 用于读取绝对幅度。外圈的过载标记保持 0.5 秒。
+- XY 和 Relative level fan 用 Observation window 设置图表和相关系数的观察时长。其他声像模式用 Correlation window 调整相关系数。默认 80 ms。
+- Relative level fan 可选 Energy、Peak 或 RMS。Energy 用面积表示相对能量，Peak 和 RMS 用半径表示相对幅度，最强方向为 100%。两侧 Anti 各显示同一反相扇区的一半。
 
 声谱与频谱的双路合成在每个 FFT 频点上计算：LR 使用 `(P_L + P_R) / 2`，半和／半差定义的 MS 使用 `P_M + P_S`，随后按所选频率刻度聚合。两种输入基底表示相同的物理声道对能量，同相与反相信号均保留其能量。L、R、M、S 的单路选择显示该信号自身功率。声谱、频谱和波形分别保存各自的声道排列设置。
 

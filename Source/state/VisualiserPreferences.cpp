@@ -63,8 +63,14 @@ juce::ValueTree storeVisualiserPreferences (const VisualiserOptions& o)
     write ("waveform", static_cast<int> (o.waveform));
     write ("stereo", static_cast<int> (o.stereo));
     write ("polarDetection", static_cast<int> (o.polarDetection));
+    write ("polarScale", static_cast<int> (o.polarScale));
+    write ("polarSampleScale", static_cast<int> (o.polarSampleScale));
+    write ("midSideScale", static_cast<int> (o.midSideScale));
+    write ("xyScale", static_cast<int> (o.xyScale));
+    write ("observationMs", o.observationMs);
     write ("fanMeasure", static_cast<int> (o.fanMeasure));
     write ("persistenceMs", o.persistenceMs);
+    write ("midSidePersistenceMs", o.midSidePersistenceMs);
     write ("waveformRms", o.waveformRms);
     write ("history", o.historySeconds);
     write ("bands", o.bands);
@@ -116,8 +122,17 @@ VisualiserOptions readVisualiserPreferences (const juce::ValueTree& t)
     o.waveform = enumChoice (t, "waveform", o.waveform, 2);
     o.stereo = enumChoice (t, "stereo", o.stereo, 6);
     o.polarDetection = enumChoice (t, "polarDetection", o.polarDetection, 3);
+    o.polarScale = enumChoice (t, "polarScale", o.polarScale, 2);
+    o.polarSampleScale = enumChoice (t, "polarSampleScale", o.polarSampleScale, 2);
+    o.midSideScale = enumChoice (t, "midSideScale", o.midSideScale, 2);
+    o.xyScale = enumChoice (t, "xyScale", o.xyScale, 2);
+    o.observationMs = choice (t, "observationMs", o.observationMs, { 50, 80, 100, 200 });
     o.fanMeasure = enumChoice (t, "fanMeasure", o.fanMeasure, 3);
-    o.persistenceMs = choice (t, "persistenceMs", o.persistenceMs, { 100, 250, 450, 900 });
+    const auto durations = { 100, 250, 450, 900 };
+    o.persistenceMs = choice (t, "persistenceMs", o.persistenceMs, durations);
+    // Older panels stored one duration for both point displays.
+    const auto midSideDefault = t.hasProperty ("persistenceMs") ? o.persistenceMs : o.midSidePersistenceMs;
+    o.midSidePersistenceMs = choice (t, "midSidePersistenceMs", midSideDefault, durations);
     o.waveformRms = choice (t, "waveformRms", 0, { 0, 1 }) == 1;
     o.historySeconds = choice (t, "history", o.historySeconds, { 5, 8, 15, 30, 60 });
     o.bands = choice (t, "bands", o.bands, { 32, 64, 128 });

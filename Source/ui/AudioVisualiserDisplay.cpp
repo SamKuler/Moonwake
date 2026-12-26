@@ -88,7 +88,7 @@ void AudioVisualiserDisplay::updatePolar (bool optionsOnly)
     if (optionsOnly && (polar || visible.empty())) return;
     if (! polar) polar = std::make_unique<VisualiserPolarHistory>();
     const auto now = juce::Time::getMillisecondCounterHiRes() * 0.001;
-    polar->update (*frame, raw(), now, preferences.polarDetection, preferences.persistenceMs);
+    polar->update (*frame, raw(), now, preferences.polarDetection, preferences.tracePersistenceMs());
 }
 
 const VisualiserPolarHistory& AudioVisualiserDisplay::polarHistory() const
@@ -120,7 +120,8 @@ void AudioVisualiserDisplay::setOptions (const VisualiserOptions& next)
         || preferences.spectrumFrequency.maximumHz != next.spectrumFrequency.maximumHz;
     const auto previousInput = effectiveInput();
     const auto previousTap = tap();
-    const bool historyChanged = preferences.polarDetection != next.polarDetection || preferences.persistenceMs != next.persistenceMs;
+    const bool historyChanged = preferences.polarDetection != next.polarDetection
+        || preferences.tracePersistenceMs() != next.tracePersistenceMs();
     const bool reset = rebuild || preferences.peakHold != next.peakHold
         || preferences.separateSpectrumChannels != next.separateSpectrumChannels;
     preferences = next;
