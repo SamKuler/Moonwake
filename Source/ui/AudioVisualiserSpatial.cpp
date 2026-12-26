@@ -60,7 +60,7 @@ void drawStereoTrace (juce::Graphics& g, std::span<const juce::Point<float>> poi
 
 template <class Format, class Measure, class Draw>
 void projectedAxisTicks (juce::Graphics& g, juce::Rectangle<float> bounds, juce::Line<float> axis,
-                         float lineHeight, std::vector<juce::Rectangle<float>>& occupied,
+                         float lineHeight, float tickWidth, std::vector<juce::Rectangle<float>>& occupied,
                          Format format, Measure measure, Draw draw, bool outside = false)
 {
     const auto delta = axis.getEnd() - axis.getStart();
@@ -71,7 +71,7 @@ void projectedAxisTicks (juce::Graphics& g, juce::Rectangle<float> bounds, juce:
     for (const double position : { 0.0, 1.0, 0.5, 0.25, 0.75 })
     {
         const auto point = axis.getStart() + delta * static_cast<float> (position);
-        g.drawLine ({ point - normal * 2.f, point + normal * 2.f }, 0.65f);
+        g.drawLine ({ point - normal * 2.f, point + normal * 2.f }, tickWidth);
         const auto text = format (position);
         const float width = measure (text);
         if (width > bounds.getWidth() || lineHeight > bounds.getHeight()) continue;
@@ -95,12 +95,12 @@ void AudioVisualiserComponent::drawWaterfall (juce::Graphics& g, juce::Rectangle
     const int slices = std::min (columns, 100);
     const VisualiserBandAxis axis { opts.historyFrequency.scale, textureBands };
     const bool lightCanvas = colours (0)[0].getPerceivedBrightness() >= 0.5f;
-    g.setColour (style.gridColour.value_or (juce::Colours::grey));
+    g.setColour (appearance.grid);
     for (int i = 0; i <= 4; ++i)
     {
         const float t = static_cast<float> (i) * 0.5f - 1;
-        g.drawLine ({ project (-1, -0.8f, t), project (1, -0.8f, t) });
-        g.drawLine ({ project (t, -0.8f, -1), project (t, -0.8f, 1) });
+        g.drawLine ({ project (-1, -0.8f, t), project (1, -0.8f, t) }, appearance.referenceWidth);
+        g.drawLine ({ project (t, -0.8f, -1), project (t, -0.8f, 1) }, appearance.referenceWidth);
     }
     for (int s = 0; s < slices; ++s)
     {
@@ -137,17 +137,17 @@ void AudioVisualiserComponent::drawWaterfall (juce::Graphics& g, juce::Rectangle
         auto ink = energyColour (0, strongest);
         if (lightCanvas && (opts.palettes[0] == SignalPalette::inferno || opts.palettes[0] == SignalPalette::viridis))
             ink = ink.darker (0.6f);
-        g.setColour (ink.withMultipliedAlpha (0.16f + 0.72f * (z + 1) / 2));
-        g.strokePath (line, juce::PathStrokeType (style.traceWidth.value_or (1.05f) * 0.85f, juce::PathStrokeType::curved));
+        g.setColour (ink.withMultipliedAlpha (std::lerp (appearance.waterfallFar, appearance.waterfallNear, (z + 1) / 2)));
+        g.strokePath (line, juce::PathStrokeType (appearance.traceWidth * 0.85f, juce::PathStrokeType::curved));
     }
     std::vector<juce::Rectangle<float>> labels;
     const auto draw = [&] (const juce::String& text, juce::Rectangle<float> bounds) { drawCaption (g, "plot.axis", text, bounds); };
     const auto measure = [this] (const juce::String& text) { return axisTextWidth (text); };
     const auto drawAxis = [&] (juce::Line<float> line, auto format)
     {
-        g.setColour (style.gridColour.value_or (juce::Colours::grey));
-        g.drawLine (line, 0.8f);
-        projectedAxisTicks (g, r, line, axisLineHeight(), labels, format, measure, draw);
+        g.setColour (appearance.marker);
+        g.drawLine (line, appearance.markerWidth);
+        projectedAxisTicks (g, r, line, axisLineHeight(), appearance.gridWidth, labels, format, measure, draw);
     };
     drawAxis ({ project (-1, -0.8f, 1), project (1, -0.8f, 1) }, [&] (double position)
         { return visualiserFrequencyText (visualiserFrequency (position, maximumHz (opts.historyFrequency), opts.historyFrequency.scale)); });
@@ -164,7 +164,6 @@ void AudioVisualiserComponent::drawStereo (juce::Graphics& g, juce::Rectangle<fl
     auto square = r.withSizeKeepingCentre (std::min (r.getWidth(), r.getHeight()), std::min (r.getWidth(), r.getHeight()));
     auto centre = square.getCentre();
     float h = square.getHeight() * 0.45f;
-    const auto grid = style.gridColour.value_or (juce::Colours::grey);
     const auto ink = traceColour (3);
     if (opts.stereo == StereoMode::trail)
     {
@@ -173,8 +172,8 @@ void AudioVisualiserComponent::drawStereo (juce::Graphics& g, juce::Rectangle<fl
         const auto axes = std::array { juce::Line<float> (project (-1, -1, 1), project (1, -1, 1)),
                                       juce::Line<float> (project (-1, -1, edge), project (-1, 1, edge)),
                                       juce::Line<float> (project (1, -1, -1), project (1, -1, 1)) };
-        g.setColour (grid);
-        for (auto axis : axes) g.drawLine (axis, 0.8f);
+        g.setColour (appearance.marker);
+        for (auto axis : axes) g.drawLine (axis, appearance.markerWidth);
         const auto raw = shared.raw();
         const auto trail = shared.trail();
         const auto end = data.rawEndPosition();
@@ -213,16 +212,16 @@ void AudioVisualiserComponent::drawStereo (juce::Graphics& g, juce::Rectangle<fl
                 for (auto point = begin; point != stop; ++point) add (point->position, point->value);
             }
             const float age = 1.f - static_cast<float> (end - until) / static_cast<float> (span);
-            g.setColour (ink.withMultipliedAlpha (0.07f + 0.72f * age * age));
-            drawStereoTrace (g, std::span (points).first (used), style.traceWidth.value_or (1.05f) * 0.85f);
+            g.setColour (ink.withMultipliedAlpha (std::lerp (appearance.trailOld, appearance.trailNew, age * age)));
+            drawStereoTrace (g, std::span (points).first (used), appearance.traceWidth * 0.85f);
         }
         std::vector<juce::Rectangle<float>> labels;
         const auto measure = [this] (const juce::String& text) { return axisTextWidth (text); };
         const auto draw = [&] (const juce::String& text, juce::Rectangle<float> bounds) { drawCaption (g, "plot.axis", text, bounds); };
         for (size_t i = 0; i < axes.size(); ++i)
         {
-            g.setColour (grid);
-            projectedAxisTicks (g, r, axes[i], axisLineHeight(), labels, [&] (double position)
+            g.setColour (appearance.marker);
+            projectedAxisTicks (g, r, axes[i], axisLineHeight(), appearance.gridWidth, labels, [&] (double position)
                 { return i == 2 ? visualiserNumberText ((position - 1) * opts.trailMs) + " ms"
                     : shared.signalLabel (static_cast<int> (i)) + " " + visualiserNumberText (2 * position - 1) + " FS"; }, measure, draw, true);
         }
@@ -235,11 +234,12 @@ void AudioVisualiserComponent::drawStereo (juce::Graphics& g, juce::Rectangle<fl
         return;
     }
     const bool ms = opts.stereo == StereoMode::midSide;
-    g.setColour (grid);
+    g.setColour (appearance.grid);
     for (float d : { -1.f, 1.f })
-        g.drawLine (centre.x - h, centre.y - h * d, centre.x + h, centre.y + h * d);
-    g.drawLine (centre.x - h, centre.y, centre.x + h, centre.y);
-    g.drawLine (centre.x, centre.y - h, centre.x, centre.y + h);
+        g.drawLine (centre.x - h, centre.y - h * d, centre.x + h, centre.y + h * d, appearance.referenceWidth);
+    g.setColour (appearance.reference);
+    g.drawLine (centre.x - h, centre.y, centre.x + h, centre.y, appearance.referenceWidth);
+    g.drawLine (centre.x, centre.y - h, centre.x, centre.y + h, appearance.referenceWidth);
     const auto label = [&] (const juce::String& text, juce::Point<float> point)
     {
         drawCaption (g, "plot.axis", text,
@@ -265,8 +265,8 @@ void AudioVisualiserComponent::drawStereo (juce::Graphics& g, juce::Rectangle<fl
     {
         const auto text = visualiserNumberText (ms ? -tick.value : tick.value) + " FS";
         const float x = centre.x - h + static_cast<float> (tick.position) * 2 * h;
-        g.setColour (grid);
-        g.drawLine (x, centre.y + h - 3, x, centre.y + h, 0.65f);
+        g.setColour (appearance.grid);
+        g.drawLine (x, centre.y + h - 3, x, centre.y + h, appearance.gridWidth);
         label (text, { centre.x - h + tick.labelStart + tick.labelSize * 0.5f, centre.y + h + axisLineHeight() * 0.5f });
     }
     const auto position = [&] (const AudioVisualiserSnapshot::StereoSample& sample)
@@ -285,8 +285,8 @@ void AudioVisualiserComponent::drawStereo (juce::Graphics& g, juce::Rectangle<fl
         std::array<juce::Point<float>, sectionLength + 1> points;
         for (auto k = first; k <= last; ++k) points[k - first] = position (xy[k]);
         const auto age = static_cast<float> (last) / static_cast<float> (xy.size() - 1);
-        g.setColour (ink.withMultipliedAlpha (0.2f + 0.72f * age * age));
-        drawStereoTrace (g, std::span (points).first (last - first + 1), style.traceWidth.value_or (1.05f));
+        g.setColour (ink.withMultipliedAlpha (std::lerp (appearance.xyOld, appearance.xyNew, age * age)));
+        drawStereoTrace (g, std::span (points).first (last - first + 1), appearance.traceWidth);
     }
 }
 
@@ -299,26 +299,28 @@ juce::Rectangle<float> AudioVisualiserComponent::polarPlotBounds (juce::Rectangl
 void AudioVisualiserComponent::drawPolar (juce::Graphics& g, juce::Rectangle<float> r)
 {
     const auto ink = traceColour (3);
-    const auto grid = style.gridColour.value_or (juce::Colours::grey);
     const auto labelHeight = axisLineHeight();
     const auto plot = polarPlotBounds (r);
     const auto radius = plot.getHeight();
     const juce::Point<float> origin { plot.getCentreX(), plot.getBottom() };
     constexpr float pi = juce::MathConstants<float>::pi;
-    g.setColour (grid);
+    g.setColour (appearance.grid);
     for (float level : { 0.25f, 0.5f, 1.f })
     {
         const auto distance = radius * (opts.stereo == StereoMode::fan ? std::sqrt (level) : level);
         juce::Path arc;
         arc.addCentredArc (origin.x, origin.y, distance, distance, 0, -pi * 0.5f, pi * 0.5f, true);
-        g.strokePath (arc, juce::PathStrokeType (0.65f));
+        g.strokePath (arc, juce::PathStrokeType (appearance.gridWidth));
     }
     for (int i = 0; i <= 4; ++i)
     {
         const auto angle = (static_cast<float> (i) / 4.f - 0.5f) * pi;
         const auto edge = origin.getPointOnCircumference (radius, angle);
-        g.setColour (grid);
-        g.drawLine ({ origin, edge }, i == 1 || i == 3 ? 0.8f : 0.55f);
+        const bool channel = i == 1 || i == 3;
+        g.setColour (channel ? appearance.marker : appearance.reference);
+        g.drawLine ({ origin, edge }, channel ? appearance.markerWidth : appearance.spokeWidth);
+        if (channel && appearance.markerRadius > 0)
+            g.fillEllipse (juce::Rectangle<float> (2 * appearance.markerRadius, 2 * appearance.markerRadius).withCentre (edge));
         const auto label = i == 0 || i == 4 ? juce::String ("Anti") : i == 1 ? shared.signalLabel (0)
             : i == 3 ? shared.signalLabel (1) : juce::String ("M");
         const auto width = axisTextWidth (label);
@@ -344,10 +346,10 @@ void AudioVisualiserComponent::drawPolar (juce::Graphics& g, juce::Rectangle<flo
         }
         fan.closeSubPath();
         if (fan.getBounds().isEmpty()) return;
-        g.setColour (ink.withMultipliedAlpha (0.16f));
+        g.setColour (ink.withMultipliedAlpha (appearance.fanFill));
         g.fillPath (fan);
         g.setColour (ink);
-        g.strokePath (fan, juce::PathStrokeType (style.traceWidth.value_or (1.05f), juce::PathStrokeType::curved));
+        g.strokePath (fan, juce::PathStrokeType (appearance.traceWidth, juce::PathStrokeType::curved));
         return;
     }
     const auto& history = shared.polarHistory();
@@ -390,13 +392,13 @@ void AudioVisualiserComponent::drawPolar (juce::Graphics& g, juce::Rectangle<flo
     }
     else
     {
-        g.setColour (ink.withMultipliedAlpha (0.86f));
+        g.setColour (ink.withMultipliedAlpha (appearance.polarLevelOpacity));
         const auto& levels = history.levels();
         for (size_t i = 0; i < levels.size(); ++i)
         {
             const auto angle = (static_cast<float> (i) / static_cast<float> (levels.size() - 1) - 0.5f) * pi;
             const auto edge = origin.getPointOnCircumference (radius * std::min (1.f, levels[i]), angle);
-            g.drawLine ({ origin, edge }, std::max (0.75f, style.traceWidth.value_or (1.05f) * 0.8f));
+            g.drawLine ({ origin, edge }, std::max (0.75f, appearance.traceWidth * 0.8f));
         }
     }
 }
@@ -409,7 +411,7 @@ int AudioVisualiserComponent::cameraPanelAt (juce::Point<int> pt) const
 }
 void AudioVisualiserComponent::mouseMove (const juce::MouseEvent& e)
 {
-    const auto header = plotHeader (static_cast<size_t> (currentPlot)).withRight (settings.getX());
+    const auto header = plotHeader().withRight (settings.getX());
     setMouseCursor (onPanelDrag && header.contains (e.getPosition())
         ? juce::MouseCursor::DraggingHandCursor : juce::MouseCursor::NormalCursor);
 }
@@ -425,12 +427,12 @@ void AudioVisualiserComponent::mouseDown (const juce::MouseEvent& e)
         settingsMenu (static_cast<size_t> (currentPlot), e.getScreenPosition());
         return;
     }
-    if (onTitleDrag && e.mods.isLeftButtonDown() && point.y < 32)
+    if (onTitleDrag && e.mods.isLeftButtonDown() && point.y < plotHeader().getBottom())
     {
         if (onTitleDrag) onTitleDrag();
         return;
     }
-    if (onPanelDrag && e.mods.isLeftButtonDown() && plotHeader (static_cast<size_t> (currentPlot)).contains (point))
+    if (onPanelDrag && e.mods.isLeftButtonDown() && plotHeader().contains (point))
     {
         draggingTitle = true;
         return;

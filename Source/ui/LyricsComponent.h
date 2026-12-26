@@ -9,6 +9,7 @@
 #include <memory>
 #include <optional>
 
+class JuceSkinAdapter;
 class UiContentTransition;
 
 class LyricsComponent final : public juce::Component, private juce::Timer
@@ -21,7 +22,7 @@ public:
                       std::optional<double> initialPosition = {}, double endPosition = 0.0);
     void suspendPlaybackUpdates();
     void setPlaybackPosition (double lyricTimeSeconds, const juce::String& trackIdentity = {}, double endPosition = 0.0);
-    void setStatus (juce::String title, juce::String detail);
+    bool setStatus (juce::String title, juce::String detail);
     const juce::String& getStatusTitle() const noexcept { return statusTitle; }
     const juce::String& getStatusDetail() const noexcept { return statusDetail; }
     void setFollowing (bool);
@@ -34,6 +35,9 @@ public:
     void setContentOpacity (float);
     [[nodiscard]] LyricsAppearance getAppearance() const { return appearance; }
     [[nodiscard]] std::optional<AppearanceMetrics> getAppearanceMetrics() const;
+    [[nodiscard]] std::optional<AppearanceMetrics> getSkinMetrics (const JuceSkinAdapter&,
+                                                                  const juce::Component* playbackView = nullptr,
+                                                                  std::optional<double> playbackTime = {}) const;
     [[nodiscard]] const juce::String& getFontFamily() const noexcept { return appearance.fontFamily; }
     [[nodiscard]] bool isTranslationVisible() const noexcept { return showTranslation; }
     [[nodiscard]] bool isRomanizationVisible() const noexcept { return showRomanization; }
@@ -63,6 +67,8 @@ public:
 private:
     friend class LyricsComponentTests;
     friend class LyricsMultilingualTests;
+    friend class DesktopLyricsWindow;
+    friend class SkinReadingStyleTests;
     enum class Role { original, romanization, translation };
     struct Part
     {
@@ -71,12 +77,16 @@ private:
         float y = 0, height = 0;
         juce::Image blurredText {};
         bool requiresBatches = false;
+        float glyphOutset = 0;
     };
     struct Row { juce::String text; float y = 0, height = 0; std::vector<Part> parts; };
     [[nodiscard]] static const char* roleName (Role);
     [[nodiscard]] juce::String slotFor (Role) const;
     [[nodiscard]] juce::String rowText (int index) const;
     [[nodiscard]] bool compact() const;
+    [[nodiscard]] bool reduceMotion() const;
+    [[nodiscard]] SkinRenderContext baseContextFor (int index, juce::Rectangle<float>, int part,
+                                                    const char* presentation = nullptr) const;
     [[nodiscard]] SkinRenderContext contextFor (int index, juce::Rectangle<float>, int part = -1) const;
     [[nodiscard]] int rowAt (juce::Point<float>) const;
     [[nodiscard]] int visibleLineAt (double seconds) const;
@@ -106,10 +116,14 @@ private:
     std::optional<juce::Point<float>> mousePosition;
     float scrollPosition = 0, targetScroll = 0, documentHeight = 0;
     float padding = 0, lineGap = 0, followAnchor = 0, followDurationMs = 0;
+    float annotationGapRatio = 0.25f, wordLift = 2.0f, pendingOpacity = 0.52f;
+    float desktopLineHeightRatio = 1.28f, futureOpacity = 0.68f;
     float inactiveBlurRadius = 0, focusActivation = 0;
+    float blurDistance = 0.44f, blurContrastLoss = 0.36f, blurContrastRate = 6.0f;
     juce::Image topEdgeMask, bottomEdgeMask;
     float edgeFadeHeight = 0;
     int displayedCueCount = 0;
+    bool desktopLineOverflows = false;
     bool following = true, seekEnabled = true, playbackSuspended = false;
     bool showTranslation = true, showRomanization = true;
     std::unique_ptr<UiContentTransition> annotationTransition;

@@ -20,6 +20,7 @@ public:
     void open (std::optional<HelpTopics::Id>, bool welcome);
     void focusSearch();
     juce::Colour pageColour() const { return background; }
+    juce::Point<int> preferredSize() const { return windowSize; }
     void resized() override;
     void paint (juce::Graphics&) override;
     bool keyPressed (const juce::KeyPress&) override;
@@ -28,7 +29,7 @@ private:
     class Article final : public juce::Component
     {
     public:
-        void layout (int width, const juce::String& text, juce::Font body, juce::Font heading, juce::Colour ink);
+        void layout (int width, const juce::String& text, const HelpPanel&);
         void paint (juce::Graphics&) override;
     private:
         struct Run
@@ -65,9 +66,12 @@ private:
    #if ! JUCE_MAC
     juce::TextButton privacyLink, licencesLink;
    #endif
-    juce::Colour background, sidebar, border, text, muted;
+    juce::Colour background, sidebar, border, text, muted, titleColour, emphasisColour;
     juce::Font body { juce::FontOptions() }, medium { juce::FontOptions() }, heading { juce::FontOptions() };
-    int inset = 12;
+    juce::Point<int> windowSize;
+    int inset = 12, sidebarWidth = 0, readingWidth = 720, rowHeight = 34, groupHeight = 28;
+    int buttonHeight = 32, actionWidth = 172, titleHeight = 34, captionHeight = 22;
+    float lineSpacing = 3.6f, paragraphGap = 6.0f, columnGap = 24.0f, separatorWidth = 1.0f;
     juce::Rectangle<int> sidebarBounds, content, actions;
 };
 
@@ -86,5 +90,5 @@ private:
     HelpPanel panel;
     AppTooltipWindow tooltip { *this };
     SkinInputScope input { *this, false };
-    bool darkAppearance = false;
+    bool darkAppearance = false, initialSizeApplied = false;
 };

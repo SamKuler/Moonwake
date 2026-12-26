@@ -2,6 +2,7 @@
 #include "ui/SkinMenu.h"
 #include "NativeWindowAppearance.h"
 #include "SourcePanelActions.h"
+#include "VisualiserSkin.h"
 
 namespace
 {
@@ -36,6 +37,7 @@ AudioVisualiserToolbar::AudioVisualiserToolbar (AudioVisualiserFeed& display, Ju
                                                 const juce::Component* styleOwner, bool showTrack)
     : shared (display), adapter (skin), owner (styleOwner ? *styleOwner : *this), allowTrack (showTrack)
 {
+    setRepaintsOnMouseActivity (true);
     if (styleOwner == nullptr)
     {
         WindowDrag::enableFor (*this);
@@ -152,6 +154,22 @@ void AudioVisualiserToolbar::refresh()
     }
 }
 
+void AudioVisualiserToolbar::paint (juce::Graphics& graphics)
+{
+    if (&owner == this)
+        adapter.drawCustomComponent (graphics, *this, target, {});
+    else if (adapter.hasSlotStyle (owner, target, "toolbar.surface"))
+    {
+        SkinRenderContext context;
+        context.bounds = context.contentBounds = getLocalBounds().toFloat();
+        context.state.enabled = isEnabled();
+        context.state.hover = isMouseOver (true);
+        context.state.pressed = isMouseButtonDown();
+        adapter.drawCustomSlot (graphics, owner, target, "toolbar.surface", SkinRenderTarget::surface,
+                                context);
+    }
+}
+
 void AudioVisualiserToolbar::resized()
 {
     if (getParentComponent() == nullptr) return;
@@ -165,12 +183,16 @@ void AudioVisualiserToolbar::resized()
     if (trackLabel.isVisible()) adapter.applySlotStyle (trackLabel, owner, target, "toolbar.track");
     adapter.applySlotStyle (status, owner, target, "toolbar.status");
     const auto style = adapter.controlStyleFor (owner, target);
-    const int requestedGap = juce::roundToInt (style ? style->itemGap.value_or (8) : 8);
+    const VisualiserSkin skin (adapter, owner);
+    const int requestedGap = skin.pixels ("toolbarGap", juce::roundToInt (style ? style->itemGap.value_or (8) : 8), 0, 24);
     auto tool = getLocalBounds();
-    const int freezeWidth = sourceActionWidth (adapter, freeze, 32, "Resume");
-    const int clearWidth = sourceActionWidth (adapter, clear, 32);
-    const int windowWidth = sourceActionWidth (adapter, window, 32);
-    const int addWidth = sourceActionWidth (adapter, addPanel, 32);
+    const int inset = skin.pixels ("toolbarInset", 0, 0, 24);
+    tool = tool.reduced (inset, std::min (inset, std::max (0, (tool.getHeight() - 32) / 2)));
+    const int actionSize = skin.pixels ("toolbarActionSize", 32, 32, 72);
+    const int freezeWidth = sourceActionWidth (adapter, freeze, actionSize, "Resume");
+    const int clearWidth = sourceActionWidth (adapter, clear, actionSize);
+    const int windowWidth = sourceActionWidth (adapter, window, actionSize);
+    const int addWidth = sourceActionWidth (adapter, addPanel, actionSize);
     const int rateWidth = textWidth (adapter, status, SkinRenderTarget::label, rateText);
     const bool separateWindowAction = windowIcon != "openWindow" || ! add;
     window.setVisible (separateWindowAction && freezeWidth + clearWidth + windowWidth + addWidth + rateWidth <= tool.getWidth());
@@ -178,10 +200,10 @@ void AudioVisualiserToolbar::resized()
     int tapWidth = 0;
     if (shared.canSelectTap())
     {
-        tapWidth = sourceActionWidth (adapter, tapButton, 32, "Mixed");
+        tapWidth = sourceActionWidth (adapter, tapButton, actionSize, "Mixed");
         for (auto tap : visualiserTaps)
             if (shared.hasTap (tap))
-                tapWidth = std::max (tapWidth, sourceActionWidth (adapter, tapButton, 32, shared.tapName (tap)));
+                tapWidth = std::max (tapWidth, sourceActionWidth (adapter, tapButton, actionSize, shared.tapName (tap)));
     }
     tapButton.setVisible (tapWidth > 0 && pageActions + tapWidth + rateWidth <= tool.getWidth());
     const int buttonCount = 3 + static_cast<int> (window.isVisible()) + static_cast<int> (tapButton.isVisible());
@@ -209,7 +231,8 @@ void AudioVisualiserToolbar::resized()
     place (clear, clearWidth, 32);
     if (window.isVisible()) place (window, windowWidth, 32);
     if (tapButton.isVisible()) place (tapButton, tapWidth, 32);
-    actions.performLayout (tool.removeFromLeft (actionWidth));
+    auto actionBounds = tool.removeFromLeft (actionWidth);
+    actions.performLayout (actionBounds.withSizeKeepingCentre (actionWidth, std::min (actionSize, actionBounds.getHeight())));
     tool.removeFromLeft (gap);
     const int fullWidth = textWidth (adapter, status, SkinRenderTarget::label, fullStatus);
     const bool fullFits = fullWidth <= tool.getWidth();

@@ -19,6 +19,9 @@ public:
     void project (std::shared_ptr<const LyricsDocument>, const juce::String& trackID,
                   double lyricTime, double endTime, juce::String title, juce::String detail);
     void refreshSkin();
+    [[nodiscard]] std::optional<LyricsComponent::AppearanceMetrics> appearanceDefaults();
+    juce::BorderSize<int> getContentComponentBorder() const override;
+    void paint (juce::Graphics&) override;
     std::function<void()> onPreferencesChanged, onOpenSettings;
 
 private:
@@ -33,11 +36,14 @@ private:
     void fitToScreen();
     void recordPlacement();
     void applyAppearance();
+    void applySkinSlots();
     void applyInteraction();
     void changed();
 
+    JuceSkinAdapter& skin;
     DesktopLyricsPreferences prefs;
     LyricsComponent lyrics;
+    int margin = 0;
     juce::ComponentDragger dragger;
     std::shared_ptr<const LyricsDocument> projectedDocument;
     juce::String projectedTrack;

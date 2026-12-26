@@ -26,6 +26,7 @@ public:
     AudioVisualiserToolbar* toolbar();
     void setWindowAction (const juce::String&, const juce::String& tooltip, const juce::String& icon, std::function<void()>);
     void resized() override;
+    void paint (juce::Graphics&) override;
     void paintOverChildren (juce::Graphics&) override;
     void lookAndFeelChanged() override { resized(); repaint(); }
     void visibilityChanged() override { triggerAsyncUpdate(); }
@@ -76,6 +77,8 @@ private:
     std::vector<std::unique_ptr<Tile>> tiles;
     std::optional<VisualiserLayoutNode> splitLayout;
     std::vector<std::unique_ptr<Divider>> dividers;
+    int dividerWidth = 2, dividerHitWidth = 8;
+    float insertionOpacity = 0.25f;
     juce::String expandedId;
     juce::Point<int> gridPosition;
     bool restoring = false, layingOut = false;

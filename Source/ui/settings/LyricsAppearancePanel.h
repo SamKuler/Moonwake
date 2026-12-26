@@ -1,9 +1,12 @@
 #pragma once
 
 #include "skin/SkinComponentBindings.h"
+#include "skin/SkinLayoutDefinition.h"
 #include "LyricsFontPicker.h"
 #include "ui/LyricsComponent.h"
 #include <array>
+
+class SkinManager;
 
 class LyricsAppearancePanel final : private juce::Timer, private juce::MouseListener
 {
@@ -24,6 +27,10 @@ public:
     [[nodiscard]] juce::Label& headingControl() noexcept { return heading; }
     std::function<void (const LyricsAppearance&)> onAppearancePreview;
     std::function<juce::Result (const LyricsAppearance&)> onAppearanceChanged;
+    std::function<std::optional<LyricsComponent::AppearanceMetrics>()> playbackDefaults;
+    static std::optional<LyricsComponent::AppearanceMetrics> playerDefaults (
+        const LyricsComponent&, SkinManager&, juce::Rectangle<float>, WorkspaceMode, SkinLayoutState,
+        bool supportsSystemPlayback, std::optional<double> playbackTime = {});
 
 private:
     class SkinValueSlider final : public juce::Slider
@@ -62,6 +69,7 @@ private:
 
     const Location location;
     LyricsAppearance appearance, committed;
+    std::optional<LyricsComponent::AppearanceMetrics> defaults;
     juce::Label heading, textSizeLabel, textSizeValue, lineSpacingLabel, lineSpacingValue;
     juce::Label fontLabel;
     SkinValueSlider textSize, lineSpacing;

@@ -169,6 +169,12 @@ void DesktopIntegration::change (DesktopPreferences next)
     save();
     backend->refresh();
 }
+void DesktopIntegration::setMenuBarAppearance (MenuBarAppearance next)
+{
+    if (next == menuStyle) return;
+    menuStyle = std::move (next);
+    if (prefs.menuBar) backend->refresh();
+}
 void DesktopIntegration::update (DesktopSnapshot s, std::optional<double> lyricProgress)
 {
     const auto previousProgress = std::exchange (captionProgress, lyricProgress);

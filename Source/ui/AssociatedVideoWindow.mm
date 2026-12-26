@@ -1,10 +1,12 @@
 #include "AssociatedVideoWindow.h"
+#include "skin/SkinTokenStore.h"
 #if MOONWAKE_OBJECT_AUDIO
  #include "app/MoviePresentation.h"
 #endif
 #include <juce_gui_extra/juce_gui_extra.h>
 #import <AVFoundation/AVFoundation.h>
 #import <AppKit/AppKit.h>
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 
@@ -98,6 +100,33 @@ AssociatedVideoWindow::~AssociatedVideoWindow()
 {
     surface->releasePlayer();
     clearContentComponent();
+}
+
+void AssociatedVideoWindow::applySkin (const SkinTokenStore* tokens, bool dark)
+{
+    auto colour = juce::Colours::black;
+    int inset = 0;
+    if (tokens)
+    {
+        const auto* background = tokens->find<juce::Colour> (dark ? "colors.video.dark.background"
+                                                                   : "colors.video.light.background");
+        if (! background) background = tokens->find<juce::Colour> ("colors.video.background");
+        if (background) colour = background->withAlpha (1.0f);
+        if (const auto* value = tokens->find<double> ("metrics.video.inset"))
+            inset = juce::roundToInt (std::clamp (*value, 0.0, 64.0));
+    }
+    setBackgroundColour (colour);
+    surface->host.layer.backgroundColor = [NSColor colorWithSRGBRed:colour.getFloatRed() green:colour.getFloatGreen()
+                                                                   blue:colour.getFloatBlue() alpha:1.0].CGColor;
+    if (std::exchange (contentInset, inset) != inset) DocumentWindow::resized();
+}
+
+juce::BorderSize<int> AssociatedVideoWindow::getContentComponentBorder() const
+{
+    const auto border = DocumentWindow::getContentComponentBorder();
+    const auto area = border.subtractedFrom (getLocalBounds());
+    const auto inset = std::min (contentInset, std::max (0, std::min (area.getWidth(), area.getHeight()) / 4));
+    return juce::BorderSize<int> (inset).addedTo (border);
 }
 
 void AssociatedVideoWindow::update (const juce::String& trackKey, const std::optional<VideoAssociation>& association,

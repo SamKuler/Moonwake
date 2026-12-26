@@ -2,8 +2,9 @@
 #include "ui/SkinMenu.h"
 
 DesktopLyricsWindow::DesktopLyricsWindow (JuceSkinAdapter& adapter)
-    : ResizableWindow ("Desktop Lyrics", juce::Colours::transparentBlack, false)
+    : ResizableWindow ("Desktop Lyrics", juce::Colours::transparentBlack, false), skin (adapter)
 {
+    getProperties().set (JuceSkinAdapter::styleProperty, "lyrics.desktop");
     setLookAndFeel (&adapter);
     setUsingNativeTitleBar (false);
     setOpaque (false);
@@ -17,6 +18,7 @@ DesktopLyricsWindow::DesktopLyricsWindow (JuceSkinAdapter& adapter)
     lyrics.setWantsKeyboardFocus (false);
     setContentNonOwned (&lyrics, false);
     setResizable (true, true);
+    applySkinSlots();
     applyAppearance();
 }
 
@@ -37,19 +39,59 @@ int DesktopLyricsWindow::getDesktopWindowStyleFlags() const
 void DesktopLyricsWindow::project (std::shared_ptr<const LyricsDocument> doc, const juce::String& track,
                                    double time, double end, juce::String title, juce::String detail)
 {
-    if (projectedDocument != doc || projectedTrack != track)
+    const bool changedTrack = projectedDocument != doc || projectedTrack != track;
+    if (changedTrack)
     {
         projectedDocument = std::move (doc);
         projectedTrack = track;
         lyrics.setDocument (projectedDocument, track, time, end);
     }
     else lyrics.setPlaybackPosition (time, track, end);
-    lyrics.setStatus (std::move (title), std::move (detail));
+    const bool changedStatus = lyrics.setStatus (std::move (title), std::move (detail));
+    if ((changedTrack || changedStatus) && skin.hasSlotStyle (*this, SkinRenderTarget::lyrics, "desktop.surface"))
+        repaint();
+}
+
+void DesktopLyricsWindow::applySkinSlots()
+{
+    if (skin.hasSlotStyle (*this, SkinRenderTarget::lyrics, "desktop.content"))
+        skin.applySlotStyle (lyrics, *this, SkinRenderTarget::lyrics, "desktop.content");
+    else
+        lyrics.getProperties().set (JuceSkinAdapter::styleProperty, "lyrics.desktop");
+    const auto next = juce::roundToInt (juce::jlimit (0.0f, 64.0f,
+        skin.metricTokenFor (*this, SkinRenderTarget::lyrics, "metrics.lyrics.desktop.margin", 0.0f)));
+    if (margin != next)
+    {
+        margin = next;
+        ResizableWindow::resized();
+    }
+}
+
+std::optional<LyricsComponent::AppearanceMetrics> DesktopLyricsWindow::appearanceDefaults()
+{
+    applySkinSlots();
+    return lyrics.getSkinMetrics (skin);
+}
+
+juce::BorderSize<int> DesktopLyricsWindow::getContentComponentBorder() const
+{
+    const auto edge = ResizableWindow::getContentComponentBorder();
+    const auto inset = juce::jmin (margin, juce::jmax (0, (getHeight() - edge.getTopAndBottom() - 40) / 2));
+    return edge.addedTo (juce::BorderSize<int> (inset));
+}
+
+void DesktopLyricsWindow::paint (juce::Graphics& graphics)
+{
+    if (skin.hasSlotStyle (*this, SkinRenderTarget::lyrics, "desktop.surface"))
+        skin.drawCustomSlot (graphics, *this, SkinRenderTarget::lyrics, "desktop.surface", SkinRenderTarget::surface,
+                             lyrics.contextFor (-1, getLocalBounds().toFloat()));
+    else
+        ResizableWindow::paint (graphics);
 }
 
 void DesktopLyricsWindow::refreshSkin()
 {
-    lyrics.getProperties().set (JuceSkinAdapter::styleProperty, "lyrics.desktop");
+    applySkinSlots();
     sendLookAndFeelChange();
     repaint();
 }
@@ -119,11 +161,15 @@ void DesktopLyricsWindow::applyInteraction()
 
 void DesktopLyricsWindow::applyAppearance()
 {
+    const bool annotationsChanged = prefs.translation != lyrics.isTranslationVisible()
+                                 || prefs.romanization != lyrics.isRomanizationVisible();
     lyrics.setAppearance (prefs.appearance);
     lyrics.setAnnotationsVisible (prefs.translation, prefs.romanization);
     lyrics.setDisplayedCueCount (prefs.lines);
     setAlwaysOnTop (prefs.pinned);
     setAlpha (prefs.opacity);
+    if (annotationsChanged && skin.hasSlotStyle (*this, SkinRenderTarget::lyrics, "desktop.surface"))
+        repaint();
 }
 
 void DesktopLyricsWindow::changed()

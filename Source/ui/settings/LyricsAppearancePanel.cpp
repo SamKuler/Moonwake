@@ -1,5 +1,7 @@
 #include "LyricsAppearancePanel.h"
 #include "LyricsFontPreview.h"
+#include "skin/SkinLayoutEngine.h"
+#include "skin/SkinManager.h"
 
 LyricsAppearancePanel::LyricsAppearancePanel (JuceSkinAdapter& skin, Location placement)
     : location (placement), fontPicker (skin)
@@ -116,7 +118,7 @@ void LyricsAppearancePanel::setAppearance (LyricsAppearance next)
     stopTimer();
     next = next.normalised();
     appearance = committed = std::move (next);
-    updateControls();
+    refresh();
 }
 
 void LyricsAppearancePanel::setBlur (LyricsAppearance::Blur next)
@@ -139,30 +141,56 @@ void LyricsAppearancePanel::mouseExit (const juce::MouseEvent&)
     preview.setPlaybackPosition (0.999);
 }
 
+std::optional<LyricsComponent::AppearanceMetrics> LyricsAppearancePanel::playerDefaults (
+    const LyricsComponent& view, SkinManager& manager, juce::Rectangle<float> bounds,
+    WorkspaceMode workspace, SkinLayoutState state, bool supportsSystemPlayback, std::optional<double> playbackTime)
+{
+    // Settings and playback may independently fall back to Foundation.
+    constexpr float layoutScale = 1.0f;
+    const auto entry = state.fullscreen ? SkinLayoutEntry::immersive : SkinLayoutEntry::listening;
+    state.lyricsOpen = true;
+    const auto resolve = [&] { return manager.resolvePage (entry, bounds, workspace, state, supportsSystemPlayback); };
+    auto page = resolve();
+    const auto& layouts = page.session->compiledSkin()->layouts;
+    if (const auto current = layouts.find (entry); current != layouts.end()
+        && ! current->second.select (bounds, layoutScale, workspace, page.state).root.visibleComponent ("lyrics.view", page.state))
+    {
+        state.listeningView = ListeningView::lyrics;
+        page = resolve();
+    }
+
+    const auto skin = page.session->compiledSkin();
+    const auto found = skin->layouts.find (entry);
+    if (found == skin->layouts.end()) return std::nullopt;
+    SkinValidationReport report;
+    const auto layout = SkinLayoutEngine::resolve (found->second, bounds, layoutScale, report, workspace, skin.get(), page.state);
+    const auto* node = layout ? layout->component ("lyrics.view") : nullptr;
+    if (! node) return std::nullopt;
+    SkinRenderer renderer;
+    JuceSkinAdapter playback ([&] (const juce::Component&, SkinRenderTarget target, const juce::String& style)
+    {
+        const auto ancillary = layout->ancillaryStyles.find (skinRenderTargetName (target));
+        const auto& name = style == "default" && ancillary != layout->ancillaryStyles.end() ? ancillary->second : style;
+        return JuceSkinAdapter::RuntimeBinding { skin->resolveStyle (target, name), nullptr, nullptr, false, page.session.get() };
+    }, renderer);
+    // The parked view supplies the cue. The playback layout supplies the measured component's geometry and style.
+    juce::Component measurement;
+    measurement.setBounds (node->bounds.getSmallestIntegerContainer().withZeroOrigin());
+    measurement.getProperties().set (JuceSkinAdapter::styleProperty, node->style);
+    measurement.getProperties().set (JuceSkinAdapter::presentationProperty, node->presentation);
+    measurement.getProperties().set (JuceSkinAdapter::scaleFactorProperty, layoutScale);
+    return view.getSkinMetrics (playback, &measurement, playbackTime);
+}
+
 void LyricsAppearancePanel::updateControls()
 {
     fontPicker.setSelectedFamily (appearance.fontFamily);
-    std::optional<LyricsComponent::AppearanceMetrics> defaults;
-    if (auto* skin = dynamic_cast<JuceSkinAdapter*> (&preview.getLookAndFeel()))
-    {
-        // The preview uses its own colours and padding but inherits the playback surface's typography.
-        juce::Component surface;
-        surface.getProperties().set (JuceSkinAdapter::styleProperty,
-            location == Location::desktop ? "lyrics.desktop" : "lyrics.document");
-        SkinRenderContext context;
-        context.bounds = context.contentBounds = preview.getLocalBounds().toFloat();
-        context.state.selected = true;
-        const auto style = skin->slotTextStyleFor (surface, SkinRenderTarget::lyrics, "line.text", context);
-        const auto controls = skin->controlStyleFor (surface, SkinRenderTarget::lyrics, context);
-        if (style && controls && controls->lineGap)
-            defaults = LyricsComponent::AppearanceMetrics { style->font.getHeight(), *controls->lineGap };
-    }
     preview.setAppearance (appearance, defaults);
     const auto metrics = preview.getAppearanceMetrics();
     const auto display = [&] (juce::Label& label, juce::Slider& slider, std::optional<float> overrideValue, float resolved)
     {
         if (overrideValue || metrics) slider.setValue (overrideValue.value_or (resolved), juce::dontSendNotification);
-        label.setText (overrideValue || metrics ? slider.getTextFromValue (slider.getValue()) : "Auto", juce::dontSendNotification);
+        label.setText (overrideValue || metrics ? slider.getTextFromValue (overrideValue.value_or (resolved)) : "Auto", juce::dontSendNotification);
         label.setTooltip (overrideValue ? "Custom value" : "Follows skin");
     };
     display (textSizeValue, textSize, appearance.textSizePoints, metrics ? metrics->textSizePoints : 0);
@@ -170,7 +198,12 @@ void LyricsAppearancePanel::updateControls()
     reset.setEnabled (appearance != LyricsAppearance {});
 }
 
-void LyricsAppearancePanel::refresh() { updateControls(); }
+void LyricsAppearancePanel::refresh()
+{
+    if (playbackDefaults && (preview.isVisible() || textSize.isVisible() || lineSpacing.isVisible()))
+        defaults = playbackDefaults();
+    updateControls();
+}
 
 void LyricsAppearancePanel::refreshAppearance (LyricsAppearance next)
 {

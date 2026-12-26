@@ -1,6 +1,6 @@
 #pragma once
 
-#include "skin/SkinExpression.h"
+#include "skin/SkinRenderDefinition.h"
 #include "app/PlayerViewMode.h"
 #include "ui/UiValueAnimation.h"
 #include "ui/TapeMachineArtwork.h"
@@ -10,6 +10,7 @@
 #include <juce_gui_extra/juce_gui_extra.h>
 
 struct SkinRenderContext;
+class JuceSkinAdapter;
 
 class AlbumArtworkComponent final : public juce::Component, public PointerTooltipClient, private juce::Timer
 {
@@ -45,6 +46,7 @@ public:
     void focusGained (FocusChangeType) override { repaint(); }
     void focusLost (FocusChangeType) override { repaint(); }
     std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
+    bool hitTest (int x, int y) override;
     void mouseMove (const juce::MouseEvent&) override;
     void mouseExit (const juce::MouseEvent&) override;
     void mouseDown (const juce::MouseEvent&) override;
@@ -65,6 +67,7 @@ public:
 private:
     friend class AlbumArtworkTestAccess;
     friend class ArtworkAmbienceTestAccess;
+    friend class SkinArtworkStyleTests;
     juce::Image blendedAmbience (juce::Rectangle<float>) const;
     void setPlaybackPositionAt (juce::String, double positionSeconds, double durationSeconds, double now);
     void updatePlaybackMotion (double now);
@@ -73,6 +76,8 @@ private:
     static float tonearmAngleForProgress (double progress);
     static juce::Point<float> needlePosition (float angle);
     void updateRotationTimer();
+    void refreshMotionStyle (const JuceSkinAdapter*);
+    float armEase (double) const;
     void updatePlatter (double now);
     void timerCallback() override;
     void drawVinyl (juce::Graphics&, juce::Rectangle<float>, const SkinRenderContext&);
@@ -94,7 +99,7 @@ private:
     bool available (Part) const;
     void hover (Part);
     void cancelGesture();
-    void press (Point);
+    void press (Point, bool resetSleeve = false);
     void drag (Point, bool fine);
     void release (Point);
     void adjustVolume (double);
@@ -125,6 +130,12 @@ private:
     double rotation = 0.0, lastRotationTick = 0.0;
     double motorSpeed = 0.0, tapeRate = 0.0;
     double ambienceMotionSeconds = 0.0;
+    struct Motion
+    {
+        int armLift = 170, armSweep = 480, armMove = 720, tapeEngage = 80;
+        double ambienceDrift = 1, ambienceSpeed = 1;
+        std::optional<SkinAnimationEasing> armEasing;
+    } motion;
     juce::String playbackTrackId;
     double lastPlaybackPosition = 0.0, lastPlaybackUpdate = 0.0, lastMotionTick = 0.0;
     bool hasPlaybackPosition = false;

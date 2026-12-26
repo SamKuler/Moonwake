@@ -26,6 +26,7 @@ private:
     void visibilityChanged() override;
     bool keyPressed (const juce::KeyPress&, juce::Component*) override;
     void filter();
+    int popupMetric (const char* name, int fallback, int minimum, int maximum) const;
     void refreshPopup();
     void dismissPopup();
 

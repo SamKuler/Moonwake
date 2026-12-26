@@ -35,7 +35,10 @@ public:
     static constexpr float reelLabelRadius = 1.07f;
     // Maps each unit disc to the painted flange in the caller's coordinates.
     using ReelPlanes = std::array<juce::AffineTransform, 2>;
-    ReelPlanes draw (juce::Graphics&, juce::Rectangle<float>, const Frame&, const juce::Image& reelLabel = {});
+    enum class Surface { deck, head, reel, hub };
+    using SurfacePainter = std::function<bool (Surface, bool right, juce::Rectangle<float>, juce::AffineTransform)>;
+    ReelPlanes draw (juce::Graphics&, juce::Rectangle<float>, const Frame&, const juce::Image& reelLabel = {},
+                     const SurfacePainter& = {});
     [[nodiscard]] static double tapeRadius (double progress, bool supply);
 
 private:

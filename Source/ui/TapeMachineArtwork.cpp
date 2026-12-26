@@ -391,7 +391,8 @@ TapeMachineArtwork::ControlPanel TapeMachineArtwork::controlPanel() const
     return { layer.image, layer.description["layout"] };
 }
 
-TapeMachineArtwork::ReelPlanes TapeMachineArtwork::draw (juce::Graphics& g, Rect bounds, const Frame& frame, const juce::Image& reelLabel)
+TapeMachineArtwork::ReelPlanes TapeMachineArtwork::draw (juce::Graphics& g, Rect bounds, const Frame& frame,
+                                                        const juce::Image& reelLabel, const SurfacePainter& paint)
 {
     if (bounds.isEmpty()) return {};
     const auto& art = resources->forDrawing();
@@ -412,14 +413,39 @@ TapeMachineArtwork::ReelPlanes TapeMachineArtwork::draw (juce::Graphics& g, Rect
     const auto left = art.position ("reel_left"), right = art.position ("reel_right");
     const auto leftRadius = static_cast<float> (tapeRadius (frame.progress, true) * 10);
     const auto rightRadius = static_cast<float> (tapeRadius (frame.progress, false) * 10);
-    art.draw (g, "tape_deck_lower", frame.engagement);
+    const auto linear = [&] (Surface surface, const char* name)
+    {
+        // Projected extents stay fixed during the startup-to-full atlas swap.
+        if (paint)
+        {
+            const auto box = art.layer (name).description["worldProjectionBounds"];
+            const float x0 = box[0], y0 = box[1], x1 = box[2], y1 = box[3];
+            if (paint (surface, false, Rect (x0, -y1, x1 - x0, y1 - y0) * units, {})) return;
+        }
+        art.draw (g, name, frame.engagement);
+    };
+    const auto plateZ = art.dimension ("reel", "plateZ");
+    const auto radius = art.dimension ("reel", "radius");
+    const ReelPlanes reels { art.plane (left, plateZ), art.plane (right, plateZ) };
+    const auto rotating = [&] (Surface surface, bool takeup, const char* name)
+    {
+        const auto angle = takeup ? frame.takeupAngle : frame.supplyAngle;
+        if (paint)
+        {
+            const auto r = units * (surface == Surface::reel ? radius : reelLabelRadius * 316 / 512);
+            const auto pose = juce::AffineTransform::scale (1 / units).rotated (static_cast<float> (-angle))
+                .followedBy (reels[takeup ? 1 : 0]);
+            if (paint (surface, takeup, { -r, -r, 2 * r, 2 * r }, pose)) return;
+        }
+        art.draw (g, name, angle);
+    };
+    linear (Surface::deck, "tape_deck_lower");
     drawRearRun (g, art, left, art.position ("guide_short"), leftRadius, false);
     drawRearRun (g, art, right, art.position ("guide_short_right"), rightRadius, true);
     drawPack (g, art, left, leftRadius, false);
     drawPack (g, art, right, rightRadius, true);
-    art.draw (g, "tape_plate_left_atlas", frame.supplyAngle);
-    art.draw (g, "tape_plate_right_atlas", frame.takeupAngle);
-    const auto plateZ = art.dimension ("reel", "plateZ");
+    rotating (Surface::reel, false, "tape_plate_left_atlas");
+    rotating (Surface::reel, true, "tape_plate_right_atlas");
     if (reelLabel.isValid())
     {
         const auto half = static_cast<float> (reelLabel.getWidth()) * .5f;
@@ -427,12 +453,12 @@ TapeMachineArtwork::ReelPlanes TapeMachineArtwork::draw (juce::Graphics& g, Rect
             .scaled (reelLabelRadius / half).rotated (static_cast<float> (-frame.supplyAngle))
             .followedBy (art.plane (left, plateZ + .026f)));
     }
-    art.draw (g, "tape_hub_left_atlas", frame.supplyAngle);
-    art.draw (g, "tape_hub_right_atlas", frame.takeupAngle);
-    art.draw (g, "tape_front_kit", frame.engagement);
-    const auto radius = juce::AffineTransform::scale (art.dimension ("reel", "radius"));
-    return { radius.followedBy (art.plane (left, plateZ)).followedBy (placement),
-             radius.followedBy (art.plane (right, plateZ)).followedBy (placement) };
+    rotating (Surface::hub, false, "tape_hub_left_atlas");
+    rotating (Surface::hub, true, "tape_hub_right_atlas");
+    linear (Surface::head, "tape_front_kit");
+    const auto unitDisc = juce::AffineTransform::scale (radius);
+    return { unitDisc.followedBy (reels[0]).followedBy (placement),
+             unitDisc.followedBy (reels[1]).followedBy (placement) };
 }
 
 double TapeMachineArtwork::tapeRadius (double progress, bool supply)

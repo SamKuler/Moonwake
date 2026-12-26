@@ -18,6 +18,7 @@ public:
     void showAddPanelMenu (juce::Component* anchor = nullptr);
     void setWindowCreationAction (std::function<void (VisualiserPlot)>);
     void visibilityChanged() override { if (isShowing()) refresh(); }
+    void paint (juce::Graphics&) override;
     void resized() override;
     void lookAndFeelChanged() override { resized(); }
     void setWindowAction (const juce::String&, const juce::String& tooltip, const juce::String& icon, std::function<void()>);

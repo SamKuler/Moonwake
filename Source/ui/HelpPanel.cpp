@@ -1,24 +1,18 @@
 #include "HelpPanel.h"
 #include "NativeWindowAppearance.h"
+#include "skin/SkinHelpStyles.h"
 #include <algorithm>
 
 namespace
 {
 using Id = HelpTopics::Id;
-constexpr int rowHeight = 34;
-constexpr int groupHeight = 28;
-constexpr int buttonHeight = 32;
-
-void style (juce::Component& component, const juce::String& name)
-{
-    component.getProperties().set (JuceSkinAdapter::styleProperty, name);
-}
 }
 
 HelpPanel::HelpPanel (JuceSkinAdapter& skin, Section page, std::function<void (Action)> action, juce::File directory)
     : adapter (skin), perform (std::move (action)), section (page)
 {
     setComponentID ("help");
+    windowSize = { section == Section::privacy ? 720 : 880, 600 };
     setTitle (section == Section::guide ? "Moonwake Help" : section == Section::privacy ? "Privacy Policy" : "Third-Party Licences");
     setOpaque (true);
     setFocusContainerType (FocusContainerType::keyboardFocusContainer);
@@ -47,6 +41,7 @@ HelpPanel::HelpPanel (JuceSkinAdapter& skin, Section page, std::function<void (A
     topics.setScrollOnDragMode (juce::Viewport::ScrollOnDragMode::never);
     topics.setTitle (components ? "Licence components" : "Help topics");
     search.setTitle (components ? "Search components" : "Search help");
+    search.setTextToShowWhenEmpty (search.getTitle(), juce::Colours::transparentBlack);
     if (components)
     {
         licenceTopics = HelpTopics::licenceCatalogue (directory);
@@ -121,10 +116,13 @@ void HelpPanel::applySkin (const std::shared_ptr<SkinSession>& next, bool dark)
     if (! next || (next == session && isDark == dark)) return;
     session = next;
     isDark = dark;
-    const auto& tokens = session->compiledSkin()->tokens;
+    const auto skin = session->compiledSkin();
+    const auto& tokens = skin->tokens;
     const juce::String family = dark ? "studio" : "listening";
     const auto colour = [&] (const char* name, juce::Colour fallback)
     {
+        if (auto* c = tokens.find<juce::Colour> ("colors.help." + family + "." + name)) return *c;
+        if (auto* c = tokens.find<juce::Colour> ("colors.help." + juce::String (name))) return *c;
         if (auto* c = tokens.find<juce::Colour> ("colors." + family + "." + name)) return *c;
         if (auto* c = tokens.find<juce::Colour> ("colors." + juce::String (name))) return *c;
         return fallback;
@@ -134,34 +132,68 @@ void HelpPanel::applySkin (const std::shared_ptr<SkinSession>& next, bool dark)
     sidebar = colour ("sidebar", background.interpolatedWith (text, 0.04f));
     muted = colour ("muted", text.interpolatedWith (background, 0.32f));
     border = colour ("border", background.interpolatedWith (text, 0.14f));
-    const auto metric = [&] (const char* name, float fallback)
+    titleColour = colour ("title", text);
+    emphasisColour = colour ("emphasis", text);
+    const auto metric = [&] (const char* name, float fallback, float minimum, float maximum)
     {
-        if (auto* i = tokens.find<int64_t> (name)) return static_cast<float> (*i);
+        const auto* n = tokens.find<double> ("metrics.help." + juce::String (name));
+        return juce::jlimit (minimum, maximum, n ? static_cast<float> (*n) : fallback);
+    };
+    const auto dimension = [&] (const char* name, float fallback, float minimum, float maximum)
+    {
+        return juce::roundToInt (metric (name, fallback, minimum, maximum));
+    };
+    const auto inherited = [&] (const char* name, float fallback)
+    {
         if (auto* n = tokens.find<double> (name)) return static_cast<float> (*n);
         return fallback;
     };
-    const auto font = [&] (const char* name, float size, int flags)
+    const auto font = [&] (const char* role, const char* fallback, float size, int flags)
     {
-        if (const auto* face = tokens.find<SkinFontValue> (name)) return session->assets().makeFont (*face, size);
-        return juce::Font (juce::FontOptions (size, flags));
+        const auto key = "fonts.help." + juce::String (role);
+        return session->compiledSkin()->fontForToken (tokens.contains (key) ? key : juce::String (fallback),
+                                                      size, juce::Font (juce::FontOptions (size, flags)));
     };
-    inset = juce::jlimit (8, 18, juce::roundToInt (metric ("metrics.controlPaddingX", 12)));
-    body = font ("fonts.workspaceBody", metric ("metrics.textLead", 15), juce::Font::plain);
-    medium = font ("fonts.workspaceMedium", metric ("metrics.textLead", 15), juce::Font::bold);
-    heading = font ("fonts.workspaceTitle", metric ("metrics.textSettingsTitle", 22), juce::Font::bold);
-    style (search, "textEditor." + family);
+    const auto size = metric ("bodySize", inherited ("metrics.textLead", 15), 10, 32);
+    body = font ("body", "fonts.workspaceBody", size, juce::Font::plain);
+    medium = font ("emphasis", "fonts.workspaceMedium", metric ("emphasisSize", size, 10, 36), juce::Font::bold);
+    heading = font ("title", "fonts.workspaceTitle",
+        metric ("titleSize", inherited ("metrics.textSettingsTitle", 22), 12, 48), juce::Font::bold);
+    inset = dimension ("padding", juce::jlimit (8.0f, 18.0f, inherited ("metrics.controlPaddingX", 12)), 4, 28);
+    sidebarWidth = tokens.contains ("metrics.help.sidebarWidth") ? dimension ("sidebarWidth", 238, 200, 360) : 0;
+    readingWidth = dimension ("readingWidth", 720, 320, 1440);
+    rowHeight = dimension ("rowHeight", 34, 28, 72);
+    groupHeight = dimension ("groupHeight", 28, 20, 60);
+    buttonHeight = dimension ("buttonHeight", 32, 28, 64);
+    actionWidth = dimension ("actionWidth", 172, 112, 280);
+    titleHeight = juce::jmax (dimension ("titleHeight", 34, 22, 80), static_cast<int> (std::ceil (heading.getHeight())));
+    captionHeight = juce::jmax (dimension ("captionHeight", 22, 16, 56),
+        static_cast<int> (std::ceil (juce::jmax (medium.getHeight(), body.getHeight()))));
+    paragraphGap = metric ("paragraphGap", body.getHeight() * 0.4f, 0, 48);
+    lineSpacing = metric ("lineSpacing", body.getHeight() * 0.24f, 0, 32);
+    columnGap = metric ("columnGap", body.getHeight() * 1.6f, 4, 80);
+    separatorWidth = metric ("separatorWidth", 1, 0, 6);
+    windowSize = { section == Section::privacy ? dimension ("privacyWidth", 720, 720, 1600)
+                                               : dimension ("windowWidth", 880, 720, 1600),
+                   dimension ("windowHeight", 600, 460, 1200) };
+    const auto style = [&] (juce::Component& control, const SkinHelpStyles::Binding& binding)
+    {
+        control.getProperties().set (JuceSkinAdapter::styleProperty, binding.resolve (*skin, dark));
+    };
+    style (search, SkinHelpStyles::search);
     adapter.configureTextEditor (search);
-    search.setTextToShowWhenEmpty (search.getTitle(), muted);
-    style (licence, "textEditor." + family + "ReadOnlyNotice");
+    style (licence, SkinHelpStyles::licence);
     adapter.configureTextEditor (licence);
-    for (auto& label : headings) style (*label, "label." + family + "Section");
-    for (auto& row : rows) style (*row, "textButton." + family + "SettingsCategory");
-    style (primary, "textButton." + family + "Primary");
-    style (secondary, "textButton." + family);
+    for (auto& label : headings) style (*label, SkinHelpStyles::section);
+    for (auto& row : rows) style (*row, SkinHelpStyles::topic);
+    style (primary, SkinHelpStyles::primary);
+    style (secondary, SkinHelpStyles::secondary);
    #if ! JUCE_MAC
-    style (privacyLink, "textButton." + family);
-    style (licencesLink, "textButton." + family);
+    style (privacyLink, SkinHelpStyles::secondary);
+    style (licencesLink, SkinHelpStyles::secondary);
    #endif
+    topics.setScrollBarThickness (adapter.getDefaultScrollbarWidth());
+    reading.setScrollBarThickness (adapter.getDefaultScrollbarWidth());
     resized();
     repaint();
 }
@@ -332,7 +364,8 @@ void HelpPanel::resized()
     auto area = getLocalBounds();
     if (section != Section::privacy)
     {
-        sidebarBounds = area.removeFromLeft (juce::jlimit (238, 284, getWidth() / 4));
+        const auto desired = sidebarWidth > 0 ? sidebarWidth : juce::jlimit (238, 284, getWidth() / 4);
+        sidebarBounds = area.removeFromLeft (juce::jmin (desired, getWidth() / 2));
         auto side = sidebarBounds.reduced (inset);
         side.removeFromTop (inset);
         search.setBounds (side.removeFromTop (buttonHeight));
@@ -354,18 +387,19 @@ void HelpPanel::resized()
         topics.setBounds (side);
         layoutNavigation();
     }
-    content = area.withSizeKeepingCentre (juce::jmin (720, juce::jmax (1, area.getWidth() - 4 * inset)), area.getHeight());
+    content = area.withSizeKeepingCentre (juce::jmin (readingWidth, juce::jmax (1, area.getWidth() - 4 * inset)), area.getHeight());
     content.removeFromTop (2 * inset);
     content.removeFromBottom (2 * inset);
     auto page = content;
-    page.removeFromTop (section == Section::privacy ? 34 + inset : 56 + inset);
+    page.removeFromTop (titleHeight + (section == Section::privacy ? 0 : captionHeight) + inset);
     if (primary.isVisible())
     {
         actions = page.removeFromBottom (buttonHeight + 2 * inset);
         auto line = actions.withTrimmedTop (2 * inset);
-        primary.setBounds (line.removeFromLeft (172));
+        const auto width = juce::jmin (actionWidth, secondary.isVisible() ? (line.getWidth() - inset) / 2 : line.getWidth());
+        primary.setBounds (line.removeFromLeft (width));
         line.removeFromLeft (inset);
-        secondary.setBounds (line.removeFromLeft (172));
+        secondary.setBounds (line.removeFromLeft (width));
         page.removeFromBottom (inset);
     }
     licence.setBounds (page);
@@ -377,28 +411,27 @@ void HelpPanel::layoutArticle()
 {
     if (! reading.isVisible() || selection < 0 || reading.getWidth() <= 0) return;
     article.layout (juce::jmax (1, reading.getWidth() - reading.getScrollBarThickness() - inset),
-                    results[(size_t) selection]->body, body, medium, text);
+                    results[(size_t) selection]->body, *this);
 }
 
-void HelpPanel::Article::layout (int width, const juce::String& value, juce::Font normal,
-                                 juce::Font emphasis, juce::Colour colour)
+void HelpPanel::Article::layout (int width, const juce::String& value, const HelpPanel& page)
 {
     runs.clear();
-    const float gap = normal.getHeight() * 0.4f;
+    const float gap = page.paragraphGap;
     const auto lines = juce::StringArray::fromLines (value);
     float column = 0;
     for (const auto& line : lines)
         if (line.containsChar ('\t'))
-            column = juce::jmax (column, juce::GlyphArrangement::getStringWidth (emphasis,
-                                 line.upToFirstOccurrenceOf ("\t", false, false)) + gap * 4);
+            column = juce::jmax (column, juce::GlyphArrangement::getStringWidth (page.medium,
+                                 line.upToFirstOccurrenceOf ("\t", false, false)) + page.columnGap);
     column = juce::jmin (column, (float) width * 0.45f);
     float y = 0;
-    const auto place = [&] (const juce::String& copy, float x, float available, const juce::Font& font)
+    const auto place = [&] (const juce::String& copy, float x, float available, bool emphasis)
     {
         auto& run = runs.emplace_back();
         juce::AttributedString paragraph;
-        paragraph.setLineSpacing (gap * 0.6f);
-        paragraph.append (copy, font, colour);
+        paragraph.setLineSpacing (page.lineSpacing);
+        paragraph.append (copy, emphasis ? page.medium : page.body, emphasis ? page.emphasisColour : page.text);
         run.layout.createLayout (paragraph, available);
         run.bounds = { x, y, available, run.layout.getHeight() };
         return run.bounds.getHeight();
@@ -410,13 +443,13 @@ void HelpPanel::Article::layout (int width, const juce::String& value, juce::Fon
         const auto split = line.indexOfChar ('\t');
         if (split >= 0)
         {
-            const auto key = place (line.substring (0, split), 0, column - gap, emphasis);
-            const auto description = place (line.substring (split + 1), column, (float) width - column, normal);
+            const auto key = place (line.substring (0, split), 0, juce::jmax (1.0f, column - page.columnGap * 0.25f), true);
+            const auto description = place (line.substring (split + 1), column, (float) width - column, false);
             y += juce::jmax (key, description) + gap;
             continue;
         }
         const bool subheading = (i == 0 || lines[i - 1].isEmpty()) && i + 1 < lines.size() && lines[i + 1].isNotEmpty();
-        y += place (line, 0, (float) width, subheading ? emphasis : normal) + gap;
+        y += place (line, 0, (float) width, subheading) + gap;
     }
     setSize (width, juce::roundToInt (std::ceil (y)));
     repaint();
@@ -437,7 +470,7 @@ void HelpPanel::paint (juce::Graphics& g)
         g.setColour (sidebar);
         g.fillRect (sidebarBounds);
         g.setColour (border);
-        g.drawVerticalLine (sidebarBounds.getRight() - 1, 0.0f, (float) getHeight());
+        g.fillRect (sidebarBounds.toFloat().removeFromRight (separatorWidth));
     }
     const auto* current = selection >= 0 ? results[(size_t) selection] : nullptr;
     auto title = content;
@@ -445,31 +478,32 @@ void HelpPanel::paint (juce::Graphics& g)
     {
         g.setColour (muted);
         g.setFont (medium);
-        g.drawText (current ? current->group : "Search", title.removeFromTop (22), juce::Justification::centredLeft);
+        g.drawText (current ? current->group : "Search", title.removeFromTop (captionHeight), juce::Justification::centredLeft);
     }
-    g.setColour (text);
+    g.setColour (titleColour);
     g.setFont (heading);
     const auto name = current && introduction && current->id == Id::gettingStarted ? "Welcome to Moonwake"
                     : current ? current->title : section != Section::licences ? "No matching topics"
                     : catalogue.empty() ? "Licences unavailable" : "No matching components";
-    g.drawText (name, title.removeFromTop (34), juce::Justification::centredLeft);
+    g.drawText (name, title.removeFromTop (titleHeight), juce::Justification::centredLeft);
     if (current && section == Section::licences)
     {
         g.setFont (body);
         g.setColour (muted);
-        g.drawText (current->body, title.removeFromTop (22), juce::Justification::centredLeft);
+        g.drawText (current->body, title.removeFromTop (captionHeight), juce::Justification::centredLeft);
     }
     if (! current)
     {
         g.setColour (muted);
         g.setFont (body);
         g.drawText (catalogue.empty() ? "This installation has no readable licence files."
-                                      : "Try a shorter search or clear the search field.", title.removeFromTop (32), juce::Justification::centredLeft);
+                                      : "Try a shorter search or clear the search field.",
+                    title.removeFromTop (juce::jmax (buttonHeight, captionHeight)), juce::Justification::centredLeft);
     }
     if (primary.isVisible())
     {
         g.setColour (border);
-        g.drawHorizontalLine (actions.getY(), (float) actions.getX(), (float) actions.getRight());
+        g.fillRect (actions.toFloat().removeFromTop (separatorWidth));
     }
 }
 
@@ -516,7 +550,7 @@ HelpWindow::HelpWindow (JuceSkinAdapter& skin, HelpPanel::Section section, std::
     panel.setLookAndFeel (&skin);
     tooltip.setLookAndFeel (&skin);
     setContentNonOwned (&panel, false);
-    setSize (section == HelpPanel::Section::privacy ? 720 : 880, 600);
+    setSize (panel.preferredSize().x, panel.preferredSize().y);
 }
 
 HelpWindow::~HelpWindow()
@@ -531,6 +565,12 @@ HelpWindow::~HelpWindow()
 void HelpWindow::applySkin (const std::shared_ptr<SkinSession>& next, bool dark)
 {
     panel.applySkin (next, dark);
+    if (next && ! initialSizeApplied)
+    {
+        const auto size = panel.preferredSize();
+        setSize (size.x, size.y);
+        initialSizeApplied = true;
+    }
     darkAppearance = dark;
     setBackgroundColour (panel.pageColour());
    #if JUCE_MAC

@@ -125,13 +125,23 @@ public:
     }
     void paint (juce::Graphics& graphics) override
     {
-        owner.adapter.drawPopupMenuBackground (graphics, getWidth(), getHeight());
+        if (! owner.adapter.hasSlotStyle (owner, SkinRenderTarget::comboBox, "font.surface"))
+        {
+            owner.adapter.drawPopupMenuBackground (graphics, getWidth(), getHeight());
+            return;
+        }
+        SkinRenderContext context;
+        context.bounds = context.contentBounds = getLocalBounds().toFloat();
+        context.state.enabled = owner.isEnabled();
+        context.state.focused = JuceSkinAdapter::hasVisibleKeyboardFocus (*this, true);
+        owner.adapter.drawCustomSlot (graphics, owner, SkinRenderTarget::comboBox,
+                                      "font.surface", SkinRenderTarget::surface, std::move (context));
     }
     void resized() override
     {
-        auto area = getLocalBounds().reduced (12);
-        owner.search.setBounds (area.removeFromTop (32));
-        area.removeFromTop (8);
+        auto area = getLocalBounds().reduced (owner.popupMetric ("padding", 12, 0, 32));
+        owner.search.setBounds (area.removeFromTop (owner.popupMetric ("searchHeight", 32, 28, 64)));
+        area.removeFromTop (owner.popupMetric ("gap", 8, 0, 24));
         owner.list->setBounds (area);
     }
     void inputAttemptWhenModal() override { owner.dismissPopup(); }
@@ -266,6 +276,13 @@ void LyricsFontPicker::resized()
     refreshPopup();
 }
 
+int LyricsFontPicker::popupMetric (const char* name, int fallback, int minimum, int maximum) const
+{
+    const auto value = adapter.metricTokenFor (*this, SkinRenderTarget::comboBox,
+        "metrics.lyrics.fontPicker." + juce::String (name), static_cast<float> (fallback));
+    return juce::roundToInt (juce::jlimit (static_cast<float> (minimum), static_cast<float> (maximum), value));
+}
+
 void LyricsFontPicker::refreshPopup()
 {
     if (! uiRoot || ! popup || ! popup->isVisible()) return;
@@ -274,14 +291,17 @@ void LyricsFontPicker::refreshPopup()
     adapter.configureTextEditor (search);
     list->getViewport()->setScrollBarThickness (adapter.getDefaultScrollbarWidth());
     auto& window = *uiRoot->getTopLevelComponent();
-    const auto rootBounds = window.getLocalArea (uiRoot.getComponent(), uiRoot->getLocalBounds().reduced (12));
+    const auto rootBounds = window.getLocalArea (uiRoot.getComponent(),
+        uiRoot->getLocalBounds().reduced (popupMetric ("windowInset", 12, 0, 48)));
     const auto anchor = window.getLocalArea (this, getLocalBounds());
-    const auto width = juce::jmin (rootBounds.getWidth(), juce::jmax (300, anchor.getWidth()));
-    const auto height = juce::jmin (320, rootBounds.getHeight());
-    const auto below = anchor.getBottom() + 4;
-    const auto y = below + height <= rootBounds.getBottom() ? below : anchor.getY() - height - 4;
+    const auto width = juce::jmin (rootBounds.getWidth(), juce::jmax (popupMetric ("minWidth", 300, 220, 960), anchor.getWidth()));
+    const auto height = juce::jmin (popupMetric ("height", 320, 200, 880), rootBounds.getHeight());
+    const auto offset = popupMetric ("offset", 4, 0, 32);
+    const auto below = anchor.getBottom() + offset;
+    const auto y = below + height <= rootBounds.getBottom() ? below : anchor.getY() - height - offset;
     popup->setBounds (juce::Rectangle<int> (anchor.getX(), y, width, height).constrainedWithin (rootBounds));
     popup->resized();
+    popup->repaint();
     popup->toFront (false);
 }
 

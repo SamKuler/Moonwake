@@ -1,5 +1,7 @@
 #include "AudioVisualiserDashboard.h"
 #include "PointerTooltipClient.h"
+#include "SourcePanelActions.h"
+#include "VisualiserSkin.h"
 #include <numeric>
 #include <cmath>
 
@@ -32,6 +34,15 @@ struct AudioVisualiserDashboard::Divider final : juce::StretchableLayoutResizerB
         setWantsKeyboardFocus (true);
     }
     juce::Rectangle<int> tooltipArea() const override { return getLocalArea (&owner, owner.getLocalBounds()); }
+    bool hitTest (int x, int y) override
+    {
+        // The extended resize target shares the panel edges with title drags and actions.
+        const auto point = getPosition().translated (x, y);
+        for (const auto& tile : owner.tiles)
+            if (tile->view.isVisible() && tile->view.plotHeader().contains (point - tile->view.getPosition()))
+                return false;
+        return true;
+    }
     void hasBeenMoved() override
     {
         if (! isEnabled()) return;
@@ -72,7 +83,7 @@ struct AudioVisualiserDashboard::Divider final : juce::StretchableLayoutResizerB
     {
         SkinRenderContext context;
         context.bounds = context.contentBounds = getLocalBounds().withSizeKeepingCentre (
-            isVertical ? 2 : getWidth(), isVertical ? getHeight() : 2).toFloat();
+            isVertical ? owner.dividerWidth : getWidth(), isVertical ? getHeight() : owner.dividerWidth).toFloat();
         context.state.focused = JuceSkinAdapter::hasVisibleKeyboardFocus (*this);
         context.state.hover = isMouseOver();
         context.state.dragging = isMouseButtonDown() || owner.draggedId.isNotEmpty();
@@ -126,6 +137,7 @@ AudioVisualiserDashboard::AudioVisualiserDashboard (AudioVisualiserFeed& source,
     : feed (source), adapter (skin), navigationTools (navigation)
 {
     setName ("Audio visualizer");
+    setRepaintsOnMouseActivity (true);
     setFocusContainerType (FocusContainerType::focusContainer);
     content.setFocusContainerType (FocusContainerType::focusContainer);
     addAndMakeVisible (viewport);
@@ -388,13 +400,20 @@ void AudioVisualiserDashboard::timerCallback()
     if (dragInput && isDragAndDropActive()) updateDropPosition (dragInput->getScreenPosition().roundToInt());
 }
 
+void AudioVisualiserDashboard::paint (juce::Graphics& graphics)
+{
+    SkinRenderContext context;
+    context.state.dragging = draggedId.isNotEmpty();
+    adapter.drawCustomComponent (graphics, *this, target, context);
+}
+
 void AudioVisualiserDashboard::paintOverChildren (juce::Graphics& graphics)
 {
     if (insertionBounds.isEmpty()) return;
     SkinRenderContext context;
     context.bounds = context.contentBounds = insertionBounds.toFloat();
     context.state.dragging = true;
-    graphics.beginTransparencyLayer (0.25f);
+    graphics.beginTransparencyLayer (insertionOpacity);
     if (adapter.hasSlotStyle (*this, target, "panel.insertion"))
         adapter.drawCustomSlot (graphics, *this, target, "panel.insertion", SkinRenderTarget::surface, context);
     else
@@ -548,21 +567,31 @@ void AudioVisualiserDashboard::resized()
     if (layingOut) return;
     const juce::ScopedValueSetter<bool> guard (layingOut, true);
     const auto style = adapter.controlStyleFor (*this, target);
+    const VisualiserSkin skin (adapter, *this);
+    dividerWidth = skin.pixels ("dividerWidth", 2, 1, 8);
+    dividerHitWidth = skin.pixels ("dividerHitWidth", 8, 8, 24);
+    insertionOpacity = skin.metric ("insertionOpacity", 0.25f);
     const int gap = juce::roundToInt (style ? style->itemGap.value_or (8) : 8);
     auto area = getLocalBounds();
     auto* tools = toolbar();
     localTools->setVisible (tools == localTools.get());
     if (localTools->isVisible())
     {
-        localTools->setBounds (area.removeFromTop (32));
+        localTools->setBounds (area.removeFromTop (skin.pixels ("toolbarHeight", 32, 32, 72)));
         localTools->resized();
         area.removeFromTop (gap);
     }
     if (tools) tools->refresh();
     viewport.setBounds (area);
     emptyAdd.setVisible (tiles.empty());
-    adapter.applySlotStyle (emptyAdd, *this, target, "plot.focus");
-    emptyAdd.setBounds (area.withSizeKeepingCentre (std::min (180, area.getWidth()), 32));
+    if (emptyAdd.isVisible())
+    {
+        adapter.applySlotStyle (emptyAdd, *this, target, "panel.emptyAction", "plot.focus");
+        const int height = skin.pixels ("emptyActionHeight", 32, 32, 72);
+        const int preferred = std::max (skin.pixels ("emptyActionWidth", 180, 32, 480),
+                                        sourceActionWidth (adapter, emptyAdd, height));
+        emptyAdd.setBounds (area.withSizeKeepingCentre (std::min (preferred, area.getWidth()), height));
+    }
     // Reserve the scrollbar gutter before measuring columns so scrolling keeps chart widths stable.
     const int width = std::max (0, area.getWidth() - viewport.getScrollBarThickness());
     std::vector<Tile*> shown;
@@ -738,14 +767,18 @@ void AudioVisualiserDashboard::layoutSplit (const VisualiserLayoutNode& node, ju
     const int firstMin = horizontal ? firstMinimum.x : firstMinimum.y;
     const int secondMin = horizontal ? secondMinimum.x : secondMinimum.y;
     const int preferred = std::clamp (juce::roundToInt (node.ratio * available), firstMin, available - secondMin);
+    // JUCE reserves at least one pixel per item. Centre the full handle over the
+    // requested gap so even touching panels keep their exact sizes and ratio.
+    const int hitWidth = std::max (dividerHitWidth, gap);
+    const auto resizeArea = bounds.withSizeKeepingCentre (
+        horizontal ? available + hitWidth : bounds.getWidth(),
+        horizontal ? bounds.getHeight() : available + hitWidth);
     divider.manager.setItemLayout (0, firstMin, -1, preferred);
-    divider.manager.setItemLayout (1, gap, gap, gap);
+    divider.manager.setItemLayout (1, hitWidth, hitWidth, hitWidth);
     divider.manager.setItemLayout (2, secondMin, -1, available - preferred);
     juce::Component* components[] { nullptr, &divider, nullptr };
-    divider.manager.layOutComponents (components, 3, bounds.getX(), bounds.getY(), bounds.getWidth(), bounds.getHeight(), ! horizontal, true);
-    // Keep the hit target usable even when the skin requests touching panels.
-    divider.setBounds (divider.getBounds().withSizeKeepingCentre (
-        horizontal ? std::max (8, gap) : bounds.getWidth(), horizontal ? bounds.getHeight() : std::max (8, gap)));
+    divider.manager.layOutComponents (components, 3, resizeArea.getX(), resizeArea.getY(),
+                                     resizeArea.getWidth(), resizeArea.getHeight(), ! horizontal, true);
     auto firstBounds = horizontal ? bounds.removeFromLeft (divider.manager.getItemCurrentAbsoluteSize (0))
                                   : bounds.removeFromTop (divider.manager.getItemCurrentAbsoluteSize (0));
     if (horizontal) bounds.removeFromLeft (gap);

@@ -15,6 +15,17 @@ struct DesktopShortcut
     int key = -1, mods = 0;
     bool operator== (const DesktopShortcut&) const = default;
 };
+struct MenuBarAppearance
+{
+    juce::String symbol = "waveform";
+    double tracking = 0, scrollSpeed = 30, pauseSeconds = 1.5, lyricEnd = 0.85;
+    bool operator== (const MenuBarAppearance& other) const
+    {
+        return symbol == other.symbol && juce::exactlyEqual (tracking, other.tracking)
+            && juce::exactlyEqual (scrollSpeed, other.scrollSpeed) && juce::exactlyEqual (pauseSeconds, other.pauseSeconds)
+            && juce::exactlyEqual (lyricEnd, other.lyricEnd);
+    }
+};
 struct DesktopPreferences
 {
     enum class Caption { icon, song, lyric };
@@ -61,6 +72,8 @@ public:
     juce::String recordingError() const { return captureError; }
     bool supportsShortcutRecording() const { return backend->supportsRecording(); }
     void change (DesktopPreferences);
+    void setMenuBarAppearance (MenuBarAppearance);
+    const MenuBarAppearance& menuBarAppearance() const { return menuStyle; }
     const DesktopPreferences& preferences() const { return prefs; }
     const DesktopSnapshot& snapshot() const { return state; }
     std::optional<double> lyricProgress() const { return captionProgress; }
@@ -79,6 +92,7 @@ private:
     UpdateService updates;
     std::function<void(DesktopAction)> dispatch;
     DesktopPreferences prefs;
+    MenuBarAppearance menuStyle;
     DesktopSnapshot state;
     std::optional<double> captionProgress;
     UpdateService::Result result;

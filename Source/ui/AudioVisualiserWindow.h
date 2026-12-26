@@ -15,6 +15,7 @@ public:
     bool keyPressed (const juce::KeyPress&) override;
     void refreshVisibility();
     void applySkin (std::shared_ptr<SkinSession>, SkinLayoutState);
+    void paint (juce::Graphics&) override;
     void resized() override;
     void moved() override;
     void minimisationStateChanged (bool) override { refreshVisibility(); }
@@ -31,7 +32,7 @@ public:
 
 private:
     juce::BorderSize<int> getContentComponentBorder() const override;
-    static constexpr int contentInset = 12;
+    int contentInset = 12;
     VisualiserWindowState saved;
     AudioVisualiserDisplay display;
     std::shared_ptr<SkinSession> session;

@@ -4,6 +4,7 @@
 #include "ui/AudioVisualiserDisplay.h"
 #include "ui/JuceSkinAdapter.h"
 #include "ui/UiContentTransition.h"
+#include "ui/VisualiserSkin.h"
 
 class AudioVisualiserComponent final : public juce::Component,
                                       private AudioVisualiserDisplay::Consumer,
@@ -28,6 +29,7 @@ public:
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
     bool keyPressed (const juce::KeyPress&) override;
     void refreshVisibility();
+    [[nodiscard]] juce::Rectangle<int> plotHeader() const;
     juce::Point<int> minimumPlotSize();
     [[nodiscard]] juce::ScaledImage createPanelDragImage (const juce::Array<juce::Displays::Display>&);
     void setTitleLeadingInset (int inset);
@@ -44,7 +46,7 @@ private:
     void updateSpectrogram();
     void releaseSpectrogram();
     void settingsMenu (size_t, std::optional<juce::Point<int>> screenPoint = std::nullopt);
-    juce::Rectangle<int> plotHeader (size_t) const;
+    int minimumPlotHeight() const;
     void drawPanel (juce::Graphics&, int);
     void drawCaption (juce::Graphics&, juce::StringRef, const juce::String&, juce::Rectangle<float>);
     struct Footer
@@ -90,6 +92,8 @@ private:
     uint64_t polarImageRevision = 0;
     juce::Colour polarImageColour;
     std::vector<uint8_t> heights;
+    std::array<juce::Colour, 256> historyPalette;
+    bool paletteDirty = true;
     VisualiserFilterBank historyBank;
     VisualiserOptions cachedOptions;
     VisualiserTap cachedTap = VisualiserTap::output;
@@ -99,6 +103,7 @@ private:
     PlotCamera dragOrigin;
     bool active = false;
     SkinResolvedControlStyle style;
+    VisualiserPlotStyle appearance;
     std::optional<JuceSkinAdapter::TextStyle> axisStyle;
     std::optional<float> widestMeterLabel;
     UiContentTransition contentTransition { *this, adapter, SkinRenderTarget::visualizer };

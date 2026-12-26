@@ -9,6 +9,8 @@ using Point = juce::Point<float>;
 constexpr float diameter = 300.f;
 constexpr float scale = 1000.f / diameter;
 constexpr float reach = length * scale;
+// Shared texture coordinates. The pivot is (0, 0) and the needle is (0, reach).
+inline const juce::Rectangle<float> skinBounds { -100, -190, 280, 1000 };
 
 // Use thousandths of a record diameter for the drawing and stroke tessellation.
 inline juce::Path tube()

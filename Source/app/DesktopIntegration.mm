@@ -134,6 +134,7 @@ public:
                 ? NSSquareStatusItemLength : prefs.captionWidth;
             if (! juce::exactlyEqual (item.length, length)) item.length = length;
             const auto progress = showLyric ? service.lyricProgress() : std::nullopt;
+            [caption applyAppearance:service.menuBarAppearance()];
             [caption updateText:text reduceMotion:NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion
                   lyricProgress:progress ? @(*progress) : nil atTime:CACurrentMediaTime()];
             auto menu = item.menu;
@@ -206,7 +207,6 @@ private:
     void createItem()
     {
         item = [[NSStatusBar systemStatusBar] statusItemWithLength:NSVariableStatusItemLength];
-        item.button.image = [NSImage imageWithSystemSymbolName:@"waveform" accessibilityDescription:@"Moonwake"];
         caption = [[MWMenuBarCaption alloc] initWithButton:item.button];
         NSMenu* menu = [NSMenu new];
         menu.autoenablesItems = NO;

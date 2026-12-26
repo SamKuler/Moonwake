@@ -1,5 +1,6 @@
 #include "AudioVisualiserWindow.h"
 #include "SkinLayoutHost.h"
+#include "VisualiserSkin.h"
 #if JUCE_MAC
 #include "NativeWindowAppearance.h"
 #endif
@@ -72,6 +73,18 @@ void AudioVisualiserWindow::applySkin (std::shared_ptr<SkinSession> next, SkinLa
     resolveSkin();
 }
 
+void AudioVisualiserWindow::paint (juce::Graphics& graphics)
+{
+    {
+        juce::Graphics::ScopedSaveState savedGraphics (graphics);
+        DocumentWindow::paint (graphics);
+    }
+    SkinRenderContext context;
+    context.bounds = DocumentWindow::getContentComponentBorder().subtractedFrom (getLocalBounds()).toFloat();
+    context.contentBounds = panel.getBounds().toFloat();
+    adapter.drawCustomComponent (graphics, *this, SkinRenderTarget::visualizer, context);
+}
+
 void AudioVisualiserWindow::resized()
 {
     DocumentWindow::resized();
@@ -90,8 +103,16 @@ void AudioVisualiserWindow::resolveSkin()
     auto selection = layout.select (bounds, resolvedScale, WorkspaceMode::listening, state);
     const auto* plotNode = selection.root.visibleComponent ("visualizer.view", state);
     ancillary = std::move (selection.ancillary);
-    panel.getProperties().set (JuceSkinAdapter::styleProperty, plotNode ? plotNode->common.style : juce::String ("default"));
+    auto style = plotNode ? plotNode->common.style : juce::String ("default");
+    if (const auto* owner = session->compiledSkin()->resolveStyle (SkinRenderTarget::visualizer, style))
+        if (const auto window = owner->slotStyles.find ("plot.window"); window != owner->slotStyles.end())
+            style = window->second;
+    getProperties().set (JuceSkinAdapter::styleProperty, style);
+    panel.getProperties().set (JuceSkinAdapter::styleProperty, style);
+    const auto inset = VisualiserSkin (adapter, *this).pixels ("windowInset", 12, 0, 48);
+    if (std::exchange (contentInset, inset) != inset) DocumentWindow::resized();
     setBackgroundColour (SkinLayoutHost::resolveBackdrop (*session, selection.root.common.style, bounds, resolvedScale));
+    repaint();
     tooltip.hideTip();
     panel.sendLookAndFeelChange();
    #if JUCE_MAC

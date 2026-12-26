@@ -29,13 +29,13 @@ Rect fit (Rect bounds, float aspect)
     return bounds.withSizeKeepingCentre (w, w / aspect);
 }
 
-void shadow (juce::Graphics& g, Rect bounds, float depth)
+void shadow (juce::Graphics& g, Rect bounds, float depth, juce::Colour tint)
 {
     // Two soft contact shadows follow the support surface at any render scale.
     const auto cast = [&] (float opacity, float radius, float offset)
     {
         const auto blur = juce::jmax (1, juce::roundToInt (depth * radius));
-        juce::DropShadow (juce::Colours::black.withAlpha (opacity), blur, { 0, juce::roundToInt (depth * offset) })
+        juce::DropShadow (tint.withMultipliedAlpha (opacity), blur, { 0, juce::roundToInt (depth * offset) })
             .drawForRectangle (g, bounds.toNearestInt());
     };
     cast (.20f, 1.45f, .67f);
@@ -50,7 +50,8 @@ void turn (juce::Graphics& g, const juce::Image& image, Point centre, float radi
         .rotated (angle).scaled (1, squash).translated (centre));
 }
 
-juce::Image printedLabel (juce::Colour stock, const juce::String& title, const juce::String& artist, bool tape, bool fast = false)
+juce::Image printedLabel (juce::Colour stock, const std::optional<juce::Colour>& inkColour,
+                          const juce::String& title, const juce::String& artist, bool tape, bool fast = false)
 {
     juce::Image paper (juce::Image::ARGB, 512, 512, true);
     juce::Graphics g (paper);
@@ -60,8 +61,8 @@ juce::Image printedLabel (juce::Colour stock, const juce::String& title, const j
     disc.addEllipse (1, 1, 510, 510);
     if (tape) disc.addEllipse (98, 98, 316, 316);
     g.fillPath (disc);
-    const auto ink = stock.contrasting();
-    g.setColour (ink.withAlpha (0.72f));
+    const auto ink = inkColour.value_or (stock.contrasting());
+    g.setColour (ink.withMultipliedAlpha (0.72f));
     g.drawEllipse (12, 12, 488, 488, 2.6f);
     g.drawEllipse (20, 20, 472, 472, 1.4f);
     g.setColour (ink);
@@ -107,6 +108,15 @@ juce::Image printedLabel (juce::Colour stock, const juce::String& title, const j
     }
     return paper;
 }
+}
+
+void ArtworkScene::setMaterials (const Materials& next)
+{
+    if (materials == next) return;
+    if (materials.shadow != next.shadow) turntableBase = {};
+    materials = next;
+    sleeveCache = {};
+    label = reel = {};
 }
 
 void ArtworkScene::setSource (juce::String name, juce::Image image)
@@ -157,7 +167,8 @@ juce::Colour ArtworkScene::colour()
 
 const juce::Image& ArtworkScene::reelLabel()
 {
-    if (reel.isNull()) reel = printedLabel (colour(), album.isEmpty() ? title : album, artist, true);
+    if (reel.isNull()) reel = printedLabel (materials.paper.value_or (colour()), materials.ink,
+                                          album.isEmpty() ? title : album, artist, true);
     return reel;
 }
 
@@ -335,12 +346,12 @@ void ArtworkScene::renderSleeve (int pixels, bool box)
         const auto alpha = (.04f + .16f * std::abs (cy)) * std::exp (-9.f * lift);
         juce::Graphics::ScopedSaveState shadowState (g);
         g.addTransform (Transform::scale (spread, spread * .32f).translated (projected));
-        g.setGradientFill ({ juce::Colours::black.withAlpha (alpha), {}, juce::Colours::transparentBlack,
+        g.setGradientFill ({ materials.shadow.withMultipliedAlpha (alpha), {}, materials.shadow.withAlpha (0.f),
                              Point (1, 0), true });
         g.fillEllipse (-1, -1, 2, 2);
     }
 
-    const auto stock = colour();
+    const auto stock = materials.paper.value_or (colour());
     g.setColour (stock.darker (.75f));
     g.fillPath (cache.outline);
     const auto drawEdge = [&] (const SleeveFace& face, bool vertical)
@@ -360,7 +371,7 @@ void ArtworkScene::renderSleeve (int pixels, bool box)
             if (vertical && box && binding)
             {
                 paint.addTransform (Transform::rotation (pi / 2).translated (area.getWidth(), 0));
-                paint.setColour (base.contrasting().withAlpha (.88f));
+                paint.setColour (materials.ink.value_or (base.contrasting()).withMultipliedAlpha (.88f));
                 paint.setFont (juce::FontOptions (.38f * area.getWidth(), juce::Font::bold));
                 paint.drawText ((album.isEmpty() ? title : album).toUpperCase(),
                                 Rect (size, area.getWidth()).reduced (size * .08f, 0), juce::Justification::centred);
@@ -385,29 +396,29 @@ void ArtworkScene::renderSleeve (int pixels, bool box)
         cache.print = juce::Image (juce::Image::ARGB, pixels, pixels, true, juce::SoftwareImageType());
         juce::Graphics paint (cache.print);
         drawPrint (paint, size, back);
-        paint.setColour (juce::Colours::black.withAlpha (.23f));
+        paint.setColour (materials.shadow.withMultipliedAlpha (.23f));
         paint.fillRect (size * (back ? .978f : .019f), 0.f, size * .003f, size);
     }
     drawPrintFace (g, paper, cache.print);
     const auto shade = .34f * (1 - std::abs (cy) * cp);
-    g.setGradientFill ({ juce::Colours::white.withAlpha (.095f), paper[0].point,
-                         juce::Colours::black.withAlpha (.04f + shade), paper[2].point, false });
+    g.setGradientFill ({ materials.reflection.withMultipliedAlpha (.095f), paper[0].point,
+                         materials.shadow.withMultipliedAlpha (.04f + shade), paper[2].point, false });
     g.fillPath (facePath (paper));
 }
 
 void ArtworkScene::drawPrint (juce::Graphics& g, float side, bool back)
 {
-    const auto stock = colour();
+    const auto stock = materials.paper.value_or (colour());
     const auto caption = album.isEmpty() ? title : album;
     const auto area = Rect (side, side);
     if (back)
     {
         const auto paper = stock.darker (.97f);
-        const auto ink = paper.contrasting();
+        const auto ink = materials.ink.value_or (paper.contrasting());
         g.setColour (paper);
         g.fillRect (area);
         const auto content = area.reduced (side * .087f);
-        g.setColour (ink.withAlpha (.94f));
+        g.setColour (ink.withMultipliedAlpha (.94f));
         g.setFont (juce::FontOptions (side * .085f, juce::Font::bold));
         g.drawFittedText (caption, content.withHeight (.21f * side).toNearestInt(), juce::Justification::topLeft, 2);
         g.setFont (juce::FontOptions (side * .039f));
@@ -417,10 +428,10 @@ void ArtworkScene::drawPrint (juce::Graphics& g, float side, bool back)
         {
             const auto n = static_cast<float> (i);
             const auto r = side * (.101f + n * .0067f);
-            g.setColour (ink.withAlpha (.16f + n * .014f));
+            g.setColour (ink.withMultipliedAlpha (.16f + n * .014f));
             g.drawEllipse (centred (area.getRelativePoint (.72f, .64f), r * 2), side * .0016f);
         }
-        g.setColour (ink.withAlpha (.8f));
+        g.setColour (ink.withMultipliedAlpha (.8f));
         g.setFont (juce::FontOptions (side * .024f, juce::Font::bold));
         g.drawText ("M O O N W A K E", content.withTrimmedTop (content.getHeight() - side * .035f), juce::Justification::centredLeft);
     }
@@ -438,7 +449,7 @@ void ArtworkScene::drawPrint (juce::Graphics& g, float side, bool back)
     {
         g.setColour (stock.darker (.88f));
         g.fillRect (area);
-        g.setColour (stock.darker (.88f).contrasting());
+        g.setColour (materials.ink.value_or (stock.darker (.88f).contrasting()));
         g.setFont (juce::FontOptions (side * .065f, juce::Font::bold));
         g.drawFittedText (title.isEmpty() ? "Moonwake" : title, area.reduced (side * .08f).toNearestInt(),
                           juce::Justification::centred, 3);
@@ -542,7 +553,7 @@ struct TapeHeadProfile
     }
 };
 
-void drawTapeHead (juce::Graphics& g, Point centre, juce::Colour indicator, juce::Colour tape)
+void drawTapeHead (juce::Graphics& g, Point centre, juce::Colour tape)
 {
     static const TapeHeadProfile profile;
     juce::Graphics::ScopedSaveState save (g);
@@ -604,11 +615,9 @@ void drawTapeHead (juce::Graphics& g, Point centre, juce::Colour indicator, juce
     g.fillEllipse (centred (lamp, 15));
     g.setColour (enamel);
     g.fillEllipse (centred (lamp, 13));
-    g.setColour (indicator);
-    g.fillEllipse (centred (lamp, 8));
 }
 
-void drawGauge (juce::Graphics& g, float x, float ratio, const char* channel, juce::Colour accent)
+void drawGauge (juce::Graphics& g, float x, float ratio, const char* channel, juce::Colour accent, juce::Colour scaleInk)
 {
     const Point pivot (x, 119);
     const auto angle = [] (float value) { return juce::degreesToRadians (-55.f + 72.212f * value); };
@@ -619,14 +628,14 @@ void drawGauge (juce::Graphics& g, float x, float ratio, const char* channel, ju
     {
         juce::Path path;
         path.addCentredArc (x, pivot.y, 73, 73, 0, angle (over ? 1.0f : 0.0f), angle (over ? maximum : 1.0f), true);
-        g.setColour (over ? red : engraving);
+        g.setColour (over ? red : scaleInk);
         g.strokePath (path, juce::PathStrokeType (over ? 3.4f : 1.35f));
     }
     for (const int db : { -20, -10, -7, -5, -3, -2, -1, 0, 1, 2, 3 })
     {
         const auto value = juce::Decibels::decibelsToGain (static_cast<float> (db));
         const bool major = db == -20 || db == -10 || db == -5 || db == 0 || db == 3;
-        const auto ink = db >= 0 ? red : engraving;
+        const auto ink = db >= 0 ? red : scaleInk;
         g.setColour (ink);
         g.drawLine ({ point (value, 73), point (value, major ? 63 : 68) }, 1.35f);
         if (major) typeset (g, (db > 0 ? "+" : "") + juce::String (db), centred (point (value, 86), 24), 11.5f, ink);
@@ -634,10 +643,10 @@ void drawGauge (juce::Graphics& g, float x, float ratio, const char* channel, ju
     g.setColour (accent);
     g.drawLine ({ pivot, point (std::clamp (ratio, 0.f, maximum), 78) }, 2.2f);
     g.fillEllipse (centred (pivot, 10));
-    typeset (g, channel, centred (pivot.translated (0, 25), 34), 13, engraving);
+    typeset (g, channel, centred (pivot.translated (0, 25), 34), 13, scaleInk);
 }
 
-void drawLevel (juce::Graphics& g, Rect knob, const Panel& panel, juce::Colour accent)
+void drawLevel (juce::Graphics& g, Rect knob, const Panel& panel, juce::Colour accent, juce::Colour scaleInk, bool custom)
 {
     const auto centre = knob.getCentre();
     const auto radius = knob.getWidth() * .5f;
@@ -646,15 +655,18 @@ void drawLevel (juce::Graphics& g, Rect knob, const Panel& panel, juce::Colour a
     {
         const auto a = juce::degreesToRadians (static_cast<float> (i) * 8.8f);
         const auto major = i % 3 == 0;
-        g.setColour (a <= angle ? accent : engraving.withAlpha (.46f));
+        g.setColour (a <= angle ? accent : scaleInk.withMultipliedAlpha (.46f));
         g.drawLine ({ centre.getPointOnCircumference (radius + 5, a),
                       centre.getPointOnCircumference (radius + (major ? 14 : 10), a) }, major ? 2.1f : 1.35f);
     }
-    g.setColour (panel.hover == Part::volume || panel.pressed == Part::volume ? juce::Colours::white : paper);
-    g.fillEllipse (knob);
+    if (! custom)
+    {
+        g.setColour (panel.hover == Part::volume || panel.pressed == Part::volume ? juce::Colours::white : paper);
+        g.fillEllipse (knob);
+    }
     g.setColour (graphite);
     g.drawLine ({ centre.getPointOnCircumference (.49f * radius, angle), centre.getPointOnCircumference (.94f * radius, angle) }, 3.6f);
-    typeset (g, "VOLUME", Rect (96, 18).withCentre (centre.translated (0, 67)), 12, engraving);
+    typeset (g, "VOLUME", Rect (96, 18).withCentre (centre.translated (0, 67)), 12, scaleInk);
 }
 
 void drawSymbol (juce::Graphics& g, Point centre, float size, Part part, bool playing)
@@ -676,39 +688,11 @@ void drawSymbol (juce::Graphics& g, Point centre, float size, Part part, bool pl
     g.fillPath (symbol, Transform::scale (size).translated (centre));
 }
 
-void drawKey (juce::Graphics& g, Rect key, Part part, const Panel& panel, bool playing, juce::Colour accent)
-{
-    const bool over = panel.hover == part;
-    const bool down = panel.pressed == part && over;
-    const bool primary = part == Part::play;
-    const auto face = key.reduced (2, 0).translated (0, down ? 2.f : 0.f);
-    const auto fill = primary ? accent : juce::Colour (0xff383c40);
-    g.setColour (down ? fill.darker (.25f) : over ? fill.brighter (.22f) : fill);
-    g.fillRoundedRectangle (face, 6);
-    g.setColour (primary ? enamel : paper);
-    drawSymbol (g, face.getCentre(), 9.5f, part, playing);
-}
-
-void drawAuxiliary (juce::Graphics& g, Rect area, Part part, const char* icon, const Panel& panel,
-                    bool enabled, bool selected, juce::Colour accent)
-{
-    const auto centre = area.getCentre();
-    if (panel.hover == part || selected)
-    {
-        g.setColour (selected ? accent.withAlpha (.16f) : paper.withAlpha (.12f));
-        g.fillRoundedRectangle (area.reduced (2, 0), 6);
-    }
-    g.setColour ((selected ? accent : paper).withAlpha (enabled ? 1.f : .35f));
-    if (const auto path = PlayerComponentCatalog::fallbackIconPath (icon))
-        g.strokePath (*path, juce::PathStrokeType (1.9f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded),
-                      Transform::translation (centre.x - 12, centre.y - 12 + (panel.pressed == part ? 2.f : 0.f)));
-}
-
-void drawReference (juce::Graphics& g, Rect area, const Panel& panel, juce::Colour accent)
+void drawReference (juce::Graphics& g, Rect area, const Panel& panel, juce::Colour accent, juce::Colour scaleInk)
 {
     const auto x = area.getCentreX();
-    typeset (g, "0 VU", centred ({ x, 31 }, 44), 12, engraving);
-    typeset (g, "dBFS", centred ({ x, 146 }, 44), 11, engraving);
+    typeset (g, "0 VU", centred ({ x, 31 }, 44), 12, scaleInk);
+    typeset (g, "dBFS", centred ({ x, 146 }, 44), 11, scaleInk);
     for (int i = 0; i < 3; ++i)
     {
         const auto item = area.withHeight (area.getHeight() / 3).translated (0, static_cast<float> (i) * area.getHeight() / 3);
@@ -718,10 +702,47 @@ void drawReference (juce::Graphics& g, Rect area, const Panel& panel, juce::Colo
             g.setColour (accent);
             g.fillRoundedRectangle (item.reduced (4, 1), 5);
         }
-        typeset (g, juce::String (vuReferenceLevelsDb[static_cast<size_t> (i)]), item, 13, active ? enamel : engraving);
+        typeset (g, juce::String (vuReferenceLevelsDb[static_cast<size_t> (i)]), item, 13, active ? enamel : scaleInk);
     }
 }
 
+}
+
+bool ArtworkScene::drawTapeButton (juce::Graphics& g, Rect area, Part part, const char* icon, bool enabled,
+                                   bool selected, juce::Colour highlight, bool physical)
+{
+    const bool over = panel.hover == part;
+    const bool down = panel.pressed == part && over;
+    const bool primary = part == Part::play;
+    const bool transport = primary || part == Part::previous || part == Part::next;
+    const auto face = (physical ? area : area.reduced (2, 0)).translated (0, transport && down ? 2.f : 0.f);
+    const bool custom = drawLayer (g, { "tape.control", icon, part, down ? 1. : 0., selected }, face);
+    if (physical && ! custom) return false;
+    if (transport)
+    {
+        if (! custom)
+        {
+            const auto fill = primary ? highlight : juce::Colour (0xff383c40);
+            g.setColour (down ? fill.darker (.25f) : over ? fill.brighter (.22f) : fill);
+            g.fillRoundedRectangle (face, 6);
+        }
+        g.setColour (primary ? enamel : paper);
+        drawSymbol (g, face.getCentre(), 9.5f, part, selected);
+    }
+    else
+    {
+        const auto centre = area.getCentre();
+        if (! custom && (over || selected))
+        {
+            g.setColour (selected ? highlight.withMultipliedAlpha (.16f) : paper.withAlpha (.12f));
+            g.fillRoundedRectangle (face, 6);
+        }
+        g.setColour ((selected ? highlight : paper).withMultipliedAlpha (enabled ? 1.f : .35f));
+        if (const auto path = PlayerComponentCatalog::fallbackIconPath (icon))
+            g.strokePath (*path, juce::PathStrokeType (1.9f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded),
+                          Transform::translation (centre.x - 12, centre.y - 12 + (panel.pressed == part ? 2.f : 0.f)));
+    }
+    return true;
 }
 
 juce::Point<float> ArtworkScene::Geometry::onDisc (Part part, Point p) const
@@ -732,6 +753,7 @@ juce::Point<float> ArtworkScene::Geometry::onDisc (Part part, Point p) const
 
 ArtworkScene::Part ArtworkScene::Geometry::partAt (Point p) const
 {
+    if (! insideClip (p)) return Part::none;
     if (sleeve.contains (p)) return Part::sleeve;
     if (previous.contains (p)) return Part::previous;
     if (play.contains (p)) return Part::play;
@@ -763,7 +785,8 @@ ArtworkScene::Part ArtworkScene::Geometry::partAt (Point p) const
 ArtworkScene::Rect ArtworkScene::drawTapeDisplay (juce::Graphics& g, Rect window,
                                                    const TapeMachineArtwork::Frame& frame, bool physical)
 {
-    const auto amber = physical ? juce::Colour (0xffffd395) : printColour (colour());
+    drawLayer (g, { "tape.display", "display", Part::ruler, frame.progress, frame.playing }, window);
+    const auto amber = materials.tapeIndicator.value_or (physical ? juce::Colour (0xffffd395) : printColour (colour()));
     const auto active = panel.hover == Part::ruler || panel.pressed == Part::ruler;
     auto display = physical ? window.reduced (5) : window;
     const auto ruler = display.removeFromBottom (physical ? 18.0f : 14.0f);
@@ -772,7 +795,7 @@ ArtworkScene::Rect ArtworkScene::drawTapeDisplay (juce::Graphics& g, Rect window
     {
         const auto x = ruler.getX() + ruler.getWidth() * static_cast<float> (i) / 50;
         const auto height = i % 5 == 0 ? 7.0f : 4.0f;
-        g.setColour (frame.hasPosition && x <= marker ? amber : amber.withAlpha (.46f));
+        g.setColour (frame.hasPosition && x <= marker ? amber : amber.withMultipliedAlpha (.46f));
         g.fillRect (x, ruler.getBottom() - 3 - height, 1.35f, height);
     }
     if (frame.hasPosition)
@@ -790,19 +813,19 @@ ArtworkScene::Rect ArtworkScene::drawTapeDisplay (juce::Graphics& g, Rect window
     g.drawFittedText (value, time.removeFromTop (physical ? 30.0f : 21.0f).toNearestInt(), juce::Justification::centredRight, 1);
     if (frame.hasPosition)
     {
-        g.setColour (amber.withAlpha (.76f));
+        g.setColour (amber.withMultipliedAlpha (.76f));
         g.setFont (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), physical ? 16.0f : 14.0f, juce::Font::plain));
         g.drawFittedText ("/ " + timeText (panel.duration), time.toNearestInt(), juce::Justification::centredRight, 1);
     }
     display.removeFromRight (6);
     const auto byline = artist.isNotEmpty() ? artist : album;
     const auto song = title.isNotEmpty() ? title : juce::String ("Moonwake");
-    g.setColour (physical ? juce::Colour (0xffffebc9) : paper);
+    g.setColour (materials.tapeText.value_or (physical ? juce::Colour (0xffffebc9) : paper));
     g.setFont (juce::FontOptions (physical ? 21.0f : 19.5f, juce::Font::bold));
     g.drawText (song, byline.isEmpty() ? display : display.removeFromTop (physical ? 28.0f : 26.0f), juce::Justification::centredLeft);
     if (byline.isNotEmpty())
     {
-        g.setColour (physical ? amber.withAlpha (.9f) : engraving);
+        g.setColour (materials.tapeText.value_or (physical ? amber.withMultipliedAlpha (.9f) : engraving));
         g.setFont (juce::FontOptions (physical ? 17.0f : 15.5f));
         g.drawText (byline, display, juce::Justification::centredLeft);
     }
@@ -842,13 +865,26 @@ void ArtworkScene::drawTape (juce::Graphics& g, Rect bounds, TapeMachineArtwork&
     const auto controls = fascia.followedBy (placement);
     if (physical)
     {
-        shadow (g, front.reduced (14, 4), 17);
+        shadow (g, front.reduced (14, 4), 17, materials.shadow);
         {
             juce::Graphics::ScopedSaveState face (g);
             g.addTransform (fascia);
             drawPhysicalPanel (g, machine.controlPanel(), frame, levels, controls);
         }
-        geometry.reels = machine.draw (g, tapeArea, frame, reelLabel());
+        using Surface = TapeMachineArtwork::Surface;
+        geometry.reels = machine.draw (g, tapeArea, frame, reelLabel(),
+            [&] (Surface surface, bool right, Rect area, Transform pose)
+        {
+            if (surface == Surface::deck || surface == Surface::head)
+            {
+                const bool body = surface == Surface::deck;
+                return drawLayer (g, { body ? "tape.body" : "tape.head", body ? "body" : "head",
+                                       Part::none, frame.engagement, frame.playing }, area, pose);
+            }
+            return drawLayer (g, { surface == Surface::reel ? "tape.reel" : "tape.hub",
+                                   right ? "takeup" : "supply", right ? Part::takeup : Part::supply,
+                                   frame.progress, frame.playing }, area, pose);
+        });
     }
     else
     {
@@ -863,7 +899,8 @@ void ArtworkScene::drawTape (juce::Graphics& g, Rect bounds, TapeMachineArtwork&
     if (physical) return;
 
     g.addTransform (fascia);
-    const auto highlight = printColour (colour());
+    drawLayer (g, { "tape.panel", "panel", Part::none, frame.progress, frame.playing }, front.withZeroOrigin());
+    const auto highlight = materials.tapeIndicator.value_or (printColour (colour()));
     g.setColour (juce::Colour (0xff424549));
     for (const float x : { 141.f, 591.f, 911.f })
         g.drawVerticalLine (static_cast<int> (x), 26, 150);
@@ -879,7 +916,7 @@ void ArtworkScene::drawTape (juce::Graphics& g, Rect bounds, TapeMachineArtwork&
     const auto smallKey = [&] (Part part, const char* icon, bool enabled, bool selected)
     {
         const auto area = aux.removeFromLeft (39);
-        drawAuxiliary (g, area, part, icon, panel, enabled, selected, highlight);
+        drawTapeButton (g, area, part, icon, enabled, selected, highlight, false);
         return area.transformedBy (controls);
     };
     geometry.shuffle = smallKey (Part::shuffle, "shuffle", panel.canShuffle, panel.shuffled);
@@ -890,22 +927,25 @@ void ArtworkScene::drawTape (juce::Graphics& g, Rect bounds, TapeMachineArtwork&
         geometry.queue = smallKey (Part::queue, "queue", panel.canOpen, panel.queueOpen);
 
     const auto keyWidth = bank.getWidth() / 3;
-    const auto key = [&] (Part part)
+    const auto key = [&] (Part part, const char* name)
     {
         const auto cap = bank.removeFromLeft (keyWidth);
-        drawKey (g, cap, part, panel, frame.playing, highlight);
+        drawTapeButton (g, cap, part, name, true, part == Part::play && frame.playing, highlight, false);
         return cap.transformedBy (controls);
     };
-    geometry.previous = key (Part::previous);
-    geometry.play = key (Part::play);
-    geometry.next = key (Part::next);
-    drawGauge (g, 678, levels.x, "L", highlight);
-    drawGauge (g, 830, levels.y, "R", highlight);
+    geometry.previous = key (Part::previous, "previous");
+    geometry.play = key (Part::play, "play");
+    geometry.next = key (Part::next, "next");
+    const auto needle = materials.tapeNeedle.value_or (highlight);
+    drawGauge (g, 678, levels.x, "L", needle, materials.tapeEngraving);
+    drawGauge (g, 830, levels.y, "R", needle, materials.tapeEngraving);
     const Rect lever (926, 47, 58, 83);
-    drawReference (g, lever, panel, highlight);
+    drawLayer (g, { "tape.control", "reference", Part::reference, .5 * panel.reference }, lever);
+    drawReference (g, lever, panel, highlight, materials.tapeEngraving);
     geometry.reference = lever.transformedBy (controls);
     const auto dial = centred ({ 72, 77 }, 76);
-    drawLevel (g, dial, panel, highlight);
+    const auto customDial = drawLayer (g, { "tape.control", "volume", Part::volume, panel.gain }, dial);
+    drawLevel (g, dial, panel, highlight, materials.tapeEngraving, customDial);
     geometry.volume = dial.expanded (9).transformedBy (controls);
 }
 
@@ -918,10 +958,13 @@ void ArtworkScene::drawRecordSpindle (juce::Graphics& g, Rect disc, bool playing
     const auto down = panel.pressed == Part::play;
     const auto pin = hover ? geometry.play.reduced (down ? size * .07f : 0.f)
                            : centred (centre, disc.getWidth() * .024f);
-    g.setColour (enamel.withAlpha (hover ? .9f : 1.f));
-    g.fillEllipse (pin);
-    g.setColour (engraving.withAlpha (.65f));
-    g.drawEllipse (pin, hover ? 1.f : .5f);
+    if (! drawLayer (g, { "vinyl.spindle", "spindle", Part::play, panel.progress, playing }, pin))
+    {
+        g.setColour (enamel.withAlpha (hover ? .9f : 1.f));
+        g.fillEllipse (pin);
+        g.setColour (engraving.withAlpha (.65f));
+        g.drawEllipse (pin, hover ? 1.f : .5f);
+    }
     if (hover)
     {
         g.setColour (paper);
@@ -948,58 +991,73 @@ void ArtworkScene::drawTurntable (juce::Graphics& g, Rect bounds, float rotation
         g.setOpacity (1);
         g.drawImage (image, Rect (width, height).withCentre (at), juce::RectanglePlacement::stretchToFit);
     };
-    if (turntableBase.isNull())
+    const auto customPlinth = drawLayer (g, { "vinyl.plinth", "plinth" }, Rect (500, 420).withCentre ({}));
+    if (! customPlinth && turntableBase.isNull())
     {
         const auto base = juce::ImageFileFormat::loadFrom (MoonwakeArtworkData::plinth_png, MoonwakeArtworkData::plinth_pngSize);
         const auto pressing = juce::ImageFileFormat::loadFrom (MoonwakeArtworkData::pressing_png, MoonwakeArtworkData::pressing_pngSize);
         turntableBase = juce::Image (juce::Image::ARGB, 2000, 1680, true, juce::SoftwareImageType());
         juce::Graphics layers (turntableBase);
-        juce::DropShadow (juce::Colours::black.withAlpha (.45f), 25, { 0, 20 }).drawForImage (layers, base);
+        juce::DropShadow (materials.shadow.withMultipliedAlpha (.45f), 25, { 0, 20 }).drawForImage (layers, base);
         layers.setOpacity (1);
         layers.drawImageAt (base, 0, 0);
         const auto origin = (centre * 4).roundToInt()
             + turntableBase.getBounds().getCentre() - pressing.getBounds().getCentre();
         layers.drawImageAt (pressing, origin.x, origin.y);
     }
-    sprite (turntableBase, {}, 500, 420);
+    if (customPlinth)
+    {
+        const auto pressing = juce::ImageCache::getFromMemory (MoonwakeArtworkData::pressing_png, MoonwakeArtworkData::pressing_pngSize);
+        const auto side = static_cast<float> (pressing.getWidth()) * .25f;
+        sprite (pressing, centre, side, side);
+    }
+    else sprite (turntableBase, {}, 500, 420);
     geometry.vinyl = true;
     geometry.record = Transform::scale (150, 150 * squash).translated (centre).followedBy (placement);
     if (label.isNull() || fastLabel != deck.vinyl.fast)
     {
         fastLabel = deck.vinyl.fast;
-        label = printedLabel (colour(), album.isEmpty() ? title : album, artist, false, fastLabel);
+        label = printedLabel (materials.paper.value_or (colour()), materials.ink,
+                              album.isEmpty() ? title : album, artist, false, fastLabel);
     }
     {
         // The dead-wax marks travel under the stationary reflection.
         juce::Graphics::ScopedSaveState rotating (g);
         g.addTransform (Transform::rotation (rotation).scaled (1, squash).translated (centre));
-        g.setColour (juce::Colours::white.withAlpha (.19f));
+        drawLayer (g, { "vinyl.record", "record", Part::record, panel.progress }, centred ({}, 300));
+        g.setColour (materials.reflection.withMultipliedAlpha (.19f));
         for (int i = -1; i <= 1; ++i)
             g.fillRect (static_cast<float> (i) * 2.2f, -57.f, .85f, 2.45f);
-        g.setColour (juce::Colours::white.withAlpha (.08f));
+        g.setColour (materials.reflection.withMultipliedAlpha (.08f));
         g.drawEllipse (centred ({ .7f, 0 }, 112), .58f);
     }
     turn (g, label, centre, 50, rotation, squash);
-    g.setColour (juce::Colour (0xff191918));
-    g.fillEllipse (centred (centre, 9.2f));
-    g.setGradientFill ({ juce::Colours::white, centre.translated (-3, -5),
-                         juce::Colour (0xff67696b), centre.translated (3, 1), false });
-    g.fillEllipse (centred (centre.translated (0, -1.7f), 7.3f));
+    const auto pin = centred (centre, 9.2f);
+    if (! drawLayer (g, { "vinyl.spindle", "spindle", Part::none, panel.progress, panel.playing }, pin))
+    {
+        g.setColour (juce::Colour (0xff191918));
+        g.fillEllipse (pin);
+        g.setGradientFill ({ juce::Colours::white, centre.translated (-3, -5),
+                             juce::Colour (0xff67696b), centre.translated (3, 1), false });
+        g.fillEllipse (centred (centre.translated (0, -1.7f), 7.3f));
+    }
 
     const auto pressed = [&] (Part part) { return panel.pressed == part && panel.hover == part; };
-    const auto control = [&] (Point origin, int width, int height, Point delta, float turnBy = 0.f)
+    const auto control = [&] (Layer layer, Point origin, int width, int height, Point delta, float turnBy = 0.f)
     {
+        const auto area = Rect (static_cast<float> (width), static_cast<float> (height)).withCentre (origin);
+        if (drawLayer (g, layer, area, Transform::rotation (turnBy, origin.x, origin.y).translated (delta))) return;
         const auto crop = juce::Rectangle<int> (width * 4, height * 4)
             .withCentre (((origin + Point (250, 210)) * 4).roundToInt());
         const auto image = controls.getClippedImage (crop);
         const auto matrix = Transform::scale (.25f).translated (crop.getPosition().toFloat() * .25f - Point (250, 210))
             .rotated (turnBy, origin.x, origin.y).translated (delta);
-        g.setColour (juce::Colours::black.withAlpha (.28f));
+        g.setColour (materials.shadow.withMultipliedAlpha (.28f));
         g.drawImageTransformed (image, matrix.translated (1.15f, 2.1f), true);
         g.setOpacity (1);
         g.drawImageTransformed (image, matrix);
     };
-    const auto orange = juce::Colour (0xffff8357);
+    const auto orange = materials.vinylIndicator;
     geometry.play = hit (start, 56, 51);
     geometry.rpm = hit (rpm.translated (13.8f, 3), 52, 30);
     geometry.pitch = hit (pitch, 34, 150);
@@ -1009,33 +1067,40 @@ void ArtworkScene::drawTurntable (juce::Graphics& g, Rect bounds, float rotation
     geometry.volume = hit (level, 37, 36);
     const auto slide = -deck.vinyl.pitch * (68.16f / 8) * squash;
     geometry.carriage = hit (pitch.translated (0, slide), 34, 19);
-    control (start, 47, 45, { 0, 1.7f * deck.key });
+    control ({ "vinyl.control", "play", Part::play, deck.key, panel.playing }, start, 47, 45, { 0, 1.7f * deck.key });
     juce::Path arc;
     arc.addCentredArc (ring.x, ring.y, 24.2f, 24.2f * squash, 0, pi * .606f, pi * 1.394f, true);
-    g.setColour (orange.withAlpha (.9f * deck.pilot));
+    g.setColour (orange.withMultipliedAlpha (.9f * deck.pilot));
     g.strokePath (arc, juce::PathStrokeType (1.65f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     const auto ease = [] (float x) { return x * x * (3.f - 2.f * x); };
-    control (rpm, 17, 19, { 27.6f * ease (deck.selector), 0 });
-    control (pitch, 34, 24, { 0, slide });
-    control (lock, 21, 22, { 0, pressed (Part::lock) ? 1.8f : deck.latch });
+    control ({ "vinyl.control", "rpm", Part::rpm, deck.selector, deck.vinyl.fast }, rpm, 17, 19, { 27.6f * ease (deck.selector), 0 });
+    control ({ "vinyl.control", "pitch", Part::pitch, .5 + deck.vinyl.pitch / 16. }, pitch, 34, 24, { 0, slide });
+    control ({ "vinyl.control", "lock", Part::lock, deck.latch, deck.vinyl.locked },
+             lock, 21, 22, { 0, pressed (Part::lock) ? 1.8f : deck.latch });
     g.setColour (deck.vinyl.locked || std::abs (deck.vinyl.pitch) < .01f ? orange : graphite);
     g.fillEllipse (centred (led, 3.45f));
     if (deck.latch > 0)
     {
-        g.setColour (orange.withAlpha (deck.latch));
+        g.setColour (orange.withMultipliedAlpha (deck.latch));
         g.drawEllipse (centred (lock, 18.7f), 1.45f);
     }
     const auto dial = (panel.gain - .5f) * pi * 1.5f;
     const Point direction { std::sin (dial), -std::cos (dial) * squash };
+    drawLayer (g, { "vinyl.control", "volume", Part::volume, panel.gain }, centred (level, 22));
     g.setColour (orange);
     g.drawLine ({ level + direction * 1.6f, level + direction * 8.4f }, 2.15f);
-    control (lever.translated (7, 4), 24, 22, { 0, -lift * 4.7f }, -.68f * lift);
+    control ({ "vinyl.control", "cue", Part::cue, lift, panel.playing },
+             lever.translated (7, 4), 24, 22, { 0, -lift * 4.7f }, -.68f * lift);
     if (deck.lamp > 0)
     {
         const auto glow = lamp.translated (-20, -34);
-        g.setGradientFill ({ juce::Colour (0xffffdf9c).withAlpha (.29f * deck.lamp), glow,
-                             juce::Colour (0x00ffd790), glow.translated (48, 0), true });
-        g.fillEllipse (centred (glow, 96));
+        const auto area = centred (glow, 96);
+        if (! drawLayer (g, { "vinyl.lampGlow", "lampGlow", Part::lamp, deck.lamp, deck.illuminated }, area))
+        {
+            g.setGradientFill ({ juce::Colour (0xffffdf9c).withAlpha (.29f * deck.lamp), glow,
+                                 juce::Colour (0x00ffd790), glow.translated (48, 0), true });
+            g.fillEllipse (area);
+        }
     }
     {
         juce::Graphics::ScopedSaveState clip (g);
@@ -1047,9 +1112,11 @@ void ArtworkScene::drawTurntable (juce::Graphics& g, Rect bounds, float rotation
         socket.lineTo (lamp.translated (9, -22));
         socket.closeSubPath();
         g.reduceClipRegion (socket);
-        control (lamp.translated (0, -7), 17, 30, { 0, travel * (1 - ease (deck.lamp)) });
+        control ({ "vinyl.control", "lamp", Part::lamp, deck.lamp, deck.illuminated },
+                 lamp.translated (0, -7), 17, 30, { 0, travel * (1 - ease (deck.lamp)) });
     }
-    control (lightSwitch, 12, 14, { 0, pressed (Part::lamp) ? 1.4f : 0.f });
+    control ({ "vinyl.control", "lampSwitch", Part::lamp, deck.lamp, deck.illuminated },
+             lightSwitch, 12, 14, { 0, pressed (Part::lamp) ? 1.4f : 0.f });
 
     // Rotate on the record plane, then project height. Pivot and needle stay
     // registered to the same groove in the 2D drawing and the tilted camera.
@@ -1066,36 +1133,54 @@ void ArtworkScene::drawTurntable (juce::Graphics& g, Rect bounds, float rotation
     if ((panel.hover == Part::pickup || panel.pressed == Part::pickup) && tip.getDistanceFromOrigin() < 150)
     {
         const auto diameter = tip.getDistanceFromOrigin() * 2;
-        g.setColour (orange.withAlpha (.68f));
+        g.setColour (orange.withMultipliedAlpha (.68f));
         g.drawEllipse (Rect (diameter, diameter * squash).withCentre (centre), .9f);
     }
-    g.setColour (juce::Colours::black.withAlpha (.22f));
-    g.drawImageTransformed (arm, armPlacement.translated (2, 4 + 5 * lift), true);
-    g.setOpacity (1);
-    g.drawImageTransformed (arm, armPlacement);
     const auto localToView = Transform::fromTargetPoints (0, 0, hinge.x, hinge.y,
         0, VinylArm::reach, end.x, end.y, -VinylArm::reach, 0, cross.x, cross.y);
+    if (! drawLayer (g, { "vinyl.arm", "arm", Part::pickup, lift }, VinylArm::skinBounds, localToView))
+    {
+        g.setColour (materials.shadow.withMultipliedAlpha (.22f));
+        g.drawImageTransformed (arm, armPlacement.translated (2, 4 + 5 * lift), true);
+        g.setOpacity (1);
+        g.drawImageTransformed (arm, armPlacement);
+    }
     VinylArm::pickup (geometry.pickup, localToView.followedBy (placement));
 
     const auto active = panel.pressed != Part::none ? panel.pressed : panel.hover;
-    juce::String value;
+    Layer readout { "vinyl.readout", "readout", active };
+    auto& value = readout.labelText;
     if (active == Part::pitch || active == Part::rpm || active == Part::lock)
     {
+        readout.name = active == Part::pitch ? "pitch" : active == Part::rpm ? "rpm" : "lock";
+        readout.value = active == Part::pitch ? .5 + deck.vinyl.pitch / 16.
+                      : active == Part::rpm ? deck.selector : deck.latch;
         value = deck.vinyl.fast ? "45 RPM" : "33 1/3 RPM";
         if (deck.vinyl.locked) value += "   LOCK";
         else value += juce::String ("   ") + (deck.vinyl.pitch > 0 ? "+" : "") + juce::String (deck.vinyl.pitch, 2) + "%";
         if (! deck.speedEnabled) value += "   /   Visual only";
     }
-    if (active == Part::volume)
+    else if (active == Part::volume)
+    {
+        readout.name = "volume";
+        readout.value = panel.gain;
         value = juce::Decibels::toString (juce::Decibels::gainToDecibels (panel.gain), 1);
-    if (active == Part::pickup || active == Part::record)
-        value = panel.duration > 0 ? timeText (panel.duration * panel.progress) : juce::String();
+    }
+    else if ((active == Part::pickup || active == Part::record) && panel.duration > 0)
+    {
+        readout.name = active == Part::pickup ? "pickup" : "record";
+        readout.value = panel.progress;
+        value = timeText (panel.duration * panel.progress);
+    }
     if (value.isNotEmpty())
     {
         const auto pill = Rect (static_cast<float> (value.length()) * 6.25f + 20, 23).withCentre (centre.translated (0, 75));
-        g.setColour (juce::Colour (0xe217191b));
-        g.fillRoundedRectangle (pill, 8);
-        typeset (g, value, pill, 11, paper);
+        if (! drawLayer (g, readout, pill))
+        {
+            g.setColour (juce::Colour (0xe217191b));
+            g.fillRoundedRectangle (pill, 8);
+            typeset (g, value, pill, 11, paper);
+        }
     }
 }
 
@@ -1108,16 +1193,26 @@ void ArtworkScene::drawFlatTape (juce::Graphics& g, Rect area, const TapeMachine
     const auto dark = panel.surface.getPerceivedBrightness() < .5f;
     const auto ink = dark ? engraving : graphite;
     const Rect shell (0, 0, 1000, deckHeight + flatPanelHeight);
-    g.setColour (panel.surface.interpolatedWith (ink, .25f).withAlpha (.48f));
-    g.fillRoundedRectangle (shell, 19);
-    g.setColour (ink.withAlpha (.14f));
-    g.drawRoundedRectangle (shell.reduced (.6f), 18.4f, 1.2f);
-    const auto highlight = printColour (colour());
-    const auto oxide = juce::Colour (0xff6e4839);
-    typeset (g, "M O O N W A K E", { 420, 39, 160, 22 }, 14, ink);
+    if (! drawLayer (g, { "tape.body", "body", Part::none, frame.engagement, frame.playing }, shell))
+    {
+        g.setColour (panel.surface.interpolatedWith (ink, .25f).withAlpha (.48f));
+        g.fillRoundedRectangle (shell, 19);
+        g.setColour (ink.withAlpha (.14f));
+        g.drawRoundedRectangle (shell.reduced (.6f), 18.4f, 1.2f);
+        typeset (g, "M O O N W A K E", { 420, 39, 160, 22 }, 14, ink);
+    }
+    const auto highlight = materials.tapeIndicator.value_or (printColour (colour()));
+    const auto oxide = materials.tapeOxide.value_or (juce::Colour (0xff6e4839));
     const auto rollerY = 333 - 8 * frame.engagement;
-    const auto tape = dark ? juce::Colour (0xffcf9e83) : oxide;
-    drawTapeHead (g, { 500, rollerY }, frame.playing ? highlight : engraving.withAlpha (.44f), tape);
+    const auto tape = materials.tapeOxide.value_or (dark ? juce::Colour (0xffcf9e83) : oxide);
+    if (! drawLayer (g, { "tape.head", "head", Part::none, frame.engagement, frame.playing }, { 336, rollerY - 24, 328, 59 }))
+        drawTapeHead (g, { 500, rollerY }, tape);
+    const auto lamp = centred ({ 500, rollerY - 11 }, 8);
+    if (! drawLayer (g, { "tape.indicator", "play", Part::none, frame.engagement, frame.playing }, lamp))
+    {
+        g.setColour (frame.playing ? highlight : engraving.withAlpha (.44f));
+        g.fillEllipse (lamp);
+    }
     const auto roller = [&] (Point c)
     {
         g.setColour (enamel);
@@ -1126,7 +1221,7 @@ void ArtworkScene::drawFlatTape (juce::Graphics& g, Rect area, const TapeMachine
         g.fillEllipse (centred (c, 30));
 
         const auto cap = centred (c, 22);
-        g.setColour (juce::Colour (0xff3f4143));
+        g.setColour (materials.tapeRoller);
         g.fillEllipse (cap);
         g.setGradientFill ({ steelHighlight, c.translated (-3.5f, -10),
                              steelHighlight.withAlpha (0.f), c.translated (-1, -3), false });
@@ -1141,6 +1236,12 @@ void ArtworkScene::drawFlatTape (juce::Graphics& g, Rect area, const TapeMachine
         geometry.reels[supply ? 0 : 1] = Transform::scale (plateRadius).translated (reelCentre).followedBy (placement);
         const auto radius = static_cast<float> (TapeMachineArtwork::tapeRadius (frame.progress, supply)) * 788;
         const auto angle = static_cast<float> (supply ? -frame.supplyAngle : -frame.takeupAngle);
+        const auto orient = Transform::rotation (angle, reelCentre.x, reelCentre.y);
+        const auto rotating = [&] (const char* slot, float diameter)
+        {
+            return drawLayer (g, { slot, supply ? "supply" : "takeup", supply ? Part::supply : Part::takeup,
+                                   frame.progress, frame.playing }, centred (reelCentre, diameter), orient);
+        };
         const auto delta = guide - reelCentre;
         const auto theta = std::atan2 (delta.y, delta.x) - direction * std::acos ((radius - 16) / delta.getDistanceFromOrigin());
         const Point normal { std::cos (theta), std::sin (theta) };
@@ -1157,28 +1258,31 @@ void ArtworkScene::drawFlatTape (juce::Graphics& g, Rect area, const TapeMachine
         g.fillEllipse (centred (reelCentre, 2 * plateRadius));
         g.setColour (oxide);
         g.fillEllipse (centred (reelCentre, 2 * radius));
-        juce::Path plate;
-        plate.setUsingNonZeroWinding (false);
-        plate.addEllipse (centred (reelCentre, 2 * plateRadius - 2));
-        for (int i = 0; i < 3; ++i)
+        if (! rotating ("tape.reel", 2 * plateRadius))
         {
-            const auto a = angle + static_cast<float> (i) * 2 * pi / 3;
-            juce::Path opening, slot;
-            opening.addCentredArc (reelCentre.x, reelCentre.y, 115, 115, 0, a - .43f, a + .43f, true);
-            juce::PathStrokeType (44, juce::PathStrokeType::curved, juce::PathStrokeType::rounded)
-                .createStrokedPath (slot, opening);
-            plate.addPath (slot);
-        }
-        g.setColour (juce::Colour (0xff2d3033));
-        g.fillPath (plate);
-        g.setColour (juce::Colour (0xff6b6d6e));
-        g.drawEllipse (centred (reelCentre, 2 * plateRadius - 11), 1);
-        for (int i = 0; i < 60; ++i)
-        {
-            const auto a = angle + static_cast<float> (i) * pi / 30;
-            g.setColour (i % 5 == 0 ? paper : engraving.withAlpha (.52f));
-            g.drawLine ({ reelCentre.getPointOnCircumference (plateRadius - 12, a),
-                          reelCentre.getPointOnCircumference (plateRadius - (i % 5 == 0 ? 19 : 15), a) }, i % 5 == 0 ? 1.75f : 1.f);
+            juce::Path plate;
+            plate.setUsingNonZeroWinding (false);
+            plate.addEllipse (centred (reelCentre, 2 * plateRadius - 2));
+            for (int i = 0; i < 3; ++i)
+            {
+                const auto a = angle + static_cast<float> (i) * 2 * pi / 3;
+                juce::Path opening, slot;
+                opening.addCentredArc (reelCentre.x, reelCentre.y, 115, 115, 0, a - .43f, a + .43f, true);
+                juce::PathStrokeType (44, juce::PathStrokeType::curved, juce::PathStrokeType::rounded)
+                    .createStrokedPath (slot, opening);
+                plate.addPath (slot);
+            }
+            g.setColour (juce::Colour (0xff2d3033));
+            g.fillPath (plate);
+            g.setColour (juce::Colour (0xff6b6d6e));
+            g.drawEllipse (centred (reelCentre, 2 * plateRadius - 11), 1);
+            for (int i = 0; i < 60; ++i)
+            {
+                const auto a = angle + static_cast<float> (i) * pi / 30;
+                g.setColour (i % 5 == 0 ? paper : materials.tapeEngraving.withMultipliedAlpha (.52f));
+                g.drawLine ({ reelCentre.getPointOnCircumference (plateRadius - 12, a),
+                              reelCentre.getPointOnCircumference (plateRadius - (i % 5 == 0 ? 19 : 15), a) }, i % 5 == 0 ? 1.75f : 1.f);
+            }
         }
         if (supply) turn (g, reelLabel(), reelCentre, 81, angle);
         else
@@ -1188,13 +1292,13 @@ void ArtworkScene::drawFlatTape (juce::Graphics& g, Rect area, const TapeMachine
             g.setColour (engraving.withAlpha (.5f));
             for (auto r : { 137.f, 151.f }) g.drawEllipse (centred (reelCentre, r), 1.2f);
         }
+        if (rotating ("tape.hub", 84)) continue;
         g.setColour (paper);
         g.fillEllipse (centred (reelCentre, 84));
         g.setColour (graphite);
         g.fillEllipse (centred (reelCentre, 71));
         juce::Path key;
         key.addRoundedRectangle (Rect (48, 10).withCentre (reelCentre), 3);
-        const auto orient = Transform::rotation (angle, reelCentre.x, reelCentre.y);
         g.setColour (paper);
         g.fillPath (key, orient);
         g.setColour (highlight);

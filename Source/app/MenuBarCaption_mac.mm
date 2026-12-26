@@ -1,10 +1,30 @@
 #import "MenuBarCaption_mac.h"
+#include "DesktopIntegration.h"
+#include "skin/SkinTokenStore.h"
 #include <algorithm>
 #include <cmath>
+
+MenuBarAppearance resolveMenuBarAppearance (const SkinTokenStore* tokens)
+{
+    MenuBarAppearance result;
+    if (! tokens) return result;
+    if (const auto* symbol = tokens->find<juce::String> ("strings.menuBar.symbol"); symbol && symbol->isNotEmpty())
+        result.symbol = *symbol;
+    if (const auto* value = tokens->find<double> ("metrics.menuBar.tracking"))
+        result.tracking = std::clamp (*value, -0.5, 3.0);
+    if (const auto* value = tokens->find<double> ("metrics.menuBar.scrollSpeed"))
+        result.scrollSpeed = std::clamp (*value, 6.0, 90.0);
+    if (const auto* value = tokens->find<double> ("metrics.menuBar.lyricEnd"))
+        result.lyricEnd = std::clamp (*value, 0.5, 1.0);
+    if (const auto* value = tokens->find<int64_t> ("durations.menuBar.pause"))
+        result.pauseSeconds = static_cast<double> (std::min<int64_t> (*value, 5000)) / 1000.0;
+    return result;
+}
 
 @implementation MWMenuBarCaption
 {
     NSButton* button;
+    MenuBarAppearance appearance;
     NSImage* symbol;
     NSSize previousSize;
     NSFont* previousFont;
@@ -22,9 +42,25 @@
     {
         button = owner;
         symbol = button.image;
+        if (! symbol) symbol = [NSImage imageWithSystemSymbolName:@"waveform" accessibilityDescription:@"Moonwake"];
+        button.imageScaling = NSImageScaleProportionallyDown;
         button.cell.lineBreakMode = NSLineBreakByTruncatingTail;
     }
     return self;
+}
+
+- (void)applyAppearance:(const MenuBarAppearance&)style
+{
+    if (appearance == style) return;
+    if (appearance.symbol != style.symbol)
+    {
+        NSString* name = [NSString stringWithUTF8String:style.symbol.toRawUTF8()];
+        symbol = [NSImage imageWithSystemSymbolName:name accessibilityDescription:@"Moonwake"];
+        if (! symbol) symbol = [NSImage imageWithSystemSymbolName:@"waveform" accessibilityDescription:@"Moonwake"];
+        [symbol setTemplate:YES];
+    }
+    appearance = style;
+    previousText = nil;
 }
 
 - (void)updateText:(NSString*)text reduceMotion:(BOOL)reduceMotion
@@ -54,18 +90,21 @@
     button.image = symbol;
     button.title = text;
     button.imagePosition = text.length ? NSImageLeft : NSImageOnly;
+    if (text.length && ! juce::exactlyEqual (appearance.tracking, 0.0))
+        button.attributedTitle = [[NSAttributedString alloc] initWithString:text attributes:@{
+            NSFontAttributeName:font, NSKernAttributeName:@(appearance.tracking) }];
     if (reduceMotion || ! text.length) return;
 
     const auto title = [button.cell titleRectForBounds:button.bounds];
-    auto* attributed = [[NSAttributedString alloc] initWithString:text attributes:@{
-        NSFontAttributeName:font, NSForegroundColorAttributeName:NSColor.blackColor }];
+    NSMutableAttributedString* attributed = [button.attributedTitle mutableCopy];
+    [attributed addAttribute:NSForegroundColorAttributeName value:NSColor.blackColor range:NSMakeRange (0, text.length)];
     const auto width = std::ceil (attributed.size.width);
     if (NSWidth (title) <= 0 || width <= NSWidth (title)) return;
 
     // A live NSTextField inside a status item can invalidate AppKit's own snapshot
     // as it switches appearance to draw menu bars on different displays.
     const auto icon = [button.cell imageRectForBounds:button.bounds];
-    const auto height = std::ceil (std::max (NSHeight (icon), attributed.size.height));
+    const auto height = std::min (size.height, std::ceil (std::max (NSHeight (icon), attributed.size.height)));
     iconRect = NSMakeRect (0, (height - NSHeight (icon)) / 2, NSWidth (icon), NSHeight (icon));
     viewport = NSMakeRect (NSMinX (title) - NSMinX (icon), 0, NSWidth (title), height);
     line = attributed;
@@ -84,13 +123,13 @@
     if (timed)
     {
         // Leave the tail visible before playback advances to the next cue.
-        distance = std::clamp (progress.doubleValue / 0.85, 0.0, 1.0) * overflowDistance;
+        distance = std::clamp (progress.doubleValue / appearance.lyricEnd, 0.0, 1.0) * overflowDistance;
     }
     else
     {
         elapsed += time - lastTime;
         lastTime = time;
-        constexpr double speed = 30.0, pause = 1.5;
+        const auto speed = appearance.scrollSpeed, pause = appearance.pauseSeconds;
         const auto halfCycle = pause + overflowDistance / speed;
         const auto phase = std::fmod (elapsed, 2 * halfCycle);
         const auto travel = std::max (0.0, std::fmod (phase, halfCycle) - pause) * speed;
