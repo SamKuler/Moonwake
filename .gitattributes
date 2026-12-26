@@ -2,3 +2,5 @@
 ThirdParty/patches/juce/*.patch text eol=lf whitespace=-blank-at-eol
 # Preserve the pinned upstream headers byte-for-byte.
 ThirdParty/signalsmith-stretch/** whitespace=-blank-at-eol
+# Keep the original line endings and final blank lines in libwebm notices.
+ThirdParty/libwebm/*.TXT -text whitespace=-blank-at-eof
