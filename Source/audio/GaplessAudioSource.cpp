@@ -31,6 +31,22 @@ struct GaplessAudioSource::PlaybackBuffer
     using Timeline = std::shared_ptr<const ObjectAudio::SceneTimeline>;
     mutable std::mutex sceneMutex;
     std::map<uint64_t, Timeline> scenes;
+    struct Overlap
+    {
+        uint64_t token;
+        int frames;
+        double length;
+        SongTransitionPlan plan;
+    };
+    std::map<uint64_t, Overlap> overlaps;
+
+    void bindOverlap (uint64_t occurrence, uint64_t token, const RenderedSongTransition& transition)
+    {
+        const std::lock_guard lock (sceneMutex);
+        overlaps.erase (overlaps.begin(), overlaps.lower_bound (sequence.load()));
+        overlaps.insert_or_assign (occurrence, Overlap { token, transition.incoming.getNumSamples(),
+            static_cast<double> (transition.incomingFrames) / transition.incomingRate, transition.plan });
+    }
 
     void bindScene (uint64_t occurrence, Timeline timeline)
     {
@@ -87,6 +103,7 @@ struct GaplessAudioSource::PlaybackBuffer
     void reset (uint64_t nextGeneration, double rate, juce::int64 firstFrame, Boundary first)
     {
         scenes.clear();
+        overlaps.clear();
         std::fill (pages.begin(), pages.end(), nullptr);
         audioFifo.reset();
         boundaryFifo.reset();
@@ -742,6 +759,9 @@ void GaplessAudioSource::activateTransition (Decoder& track, int count)
     const auto audible = rendering->queue->sequence.load();
     std::erase_if (rendering->activeTransitions,[audible] (const auto& entry) { return entry.first < audible; });
     rendering->activeTransitions[track.boundary.sequence] = track.transition;
+    const auto partner = indexForSequence (track.boundary.sequence + 1);
+    rendering->queue->bindOverlap (track.boundary.sequence, rendering->plan.items[static_cast<size_t> (partner)].token,
+                                   *track.transition);
 }
 
 bool GaplessAudioSource::NativeStream::fill (int minimumFrames, long double throughOutputFrame, bool preparedOnly)
@@ -1055,6 +1075,8 @@ bool GaplessAudioSource::setUpcoming (std::vector<AudioPlaybackItem> upcoming,
     boundary.normalizationGain = rendering->plan.items[static_cast<size_t> (index)].normalizationGain.get();
     boundary.sequence = 0;
     next.reset (nextAudioPlaybackGeneration(), deviceSampleRate, current.frame, boundary);
+    if (samePartner && activeTransition)
+        next.bindOverlap (0, newPartner->token, *activeTransition);
     if (auto timeline = previous.sceneFor (current.progress.sequence))
         next.bindScene (0, std::move (timeline));
     const auto preserved = static_cast<int> (juce::jmax (juce::int64{}, preservedEnd - current.frame));
@@ -1637,6 +1659,24 @@ AudioPlaybackProgress GaplessAudioSource::progress() const noexcept
 {
     auto result = playbackBuffer()->snapshot().progress;
     result.finished = isLoaded() && result.finished;
+    return result;
+}
+
+PlaybackDisplayClock GaplessAudioSource::displayClock() const
+{
+    const auto* queue = playbackBuffer();
+    const auto clock = queue->snapshot();
+    PlaybackDisplayClock result { clock.progress };
+    const std::lock_guard lock (queue->sceneMutex);
+    const auto found = queue->overlaps.find (clock.progress.sequence);
+    if (found == queue->overlaps.end()) return result;
+    const auto& mix = found->second;
+    const auto elapsed = clock.frame - (std::llround (clock.boundary.renderedEnd) - mix.frames);
+    if (elapsed <= 0) return result;
+    result.incomingToken = mix.token;
+    result.incomingLength = mix.length;
+    result.incomingPosition = mix.plan.sourceTime (static_cast<double> (elapsed) / queue->sampleRate);
+    result.overlap = std::min (1., static_cast<double> (elapsed) / mix.frames);
     return result;
 }
 

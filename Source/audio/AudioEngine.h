@@ -163,6 +163,10 @@ public:
     bool setUpcomingPlayback (std::vector<AudioPlaybackItem> items, int repeatFrom = -1,
                               std::optional<AudioPlaybackProgress> expected = {});
     [[nodiscard]] AudioPlaybackProgress getPlaybackProgress() const;
+    [[nodiscard]] PlaybackDisplayClock displayClock() const
+    {
+        return isSystemPlaybackActive() ? PlaybackDisplayClock { systemPlayback.progress() } : playbackSource.displayClock();
+    }
     [[nodiscard]] ObjectAudio::Scene getObjectScene() const;
     Spatial::HeadTracking& headTracking() { return playbackSource.headTracking(); }
     [[nodiscard]] bool supportsHeadTracking() const;

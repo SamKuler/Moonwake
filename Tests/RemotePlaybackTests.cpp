@@ -1513,8 +1513,12 @@ private:
         expect (player.setPlaying (false));
         for (int i = 1; i < 3; ++i)
         {
+            const auto before = player.displayPlayback().selectionRevision;
             expect (player.nextTrack());
+            const auto selected = player.displayPlayback().selectionRevision;
+            expect (selected != before);
             expect (pumpUntil ([&] { player.synchronizePlayback(); return ! player.getViewState().loading; }));
+            expect (player.displayPlayback().selectionRevision == selected);
             expectEquals (player.getPlaylist().getSelectedTrack()->libraryId, ids[static_cast<size_t> (i)]);
         }
         const auto calls = resolutions.load();
@@ -1529,8 +1533,10 @@ private:
         }
         for (int i = 1; i >= 0; --i)
         {
+            const auto before = player.displayPlayback().selectionRevision;
             expect (player.previousTrack());
             expect (pumpUntil ([&] { return ! player.getViewState().loading; }));
+            expect (player.displayPlayback().selectionRevision != before);
             expect (player.getViewState().remotePlaybackError.isEmpty(), player.getViewState().remotePlaybackError);
             expectEquals (player.getPlaylist().getSelectedTrack()->libraryId, ids[static_cast<size_t> (i)]);
             expectWithinAbsoluteError (player.getCurrentPositionSeconds(), 0.0, 0.001);
@@ -2473,11 +2479,13 @@ public:
         auto second = first;
         second.track.id = juce::Uuid().toString();
         second.track.title = "Recording B";
+        second.track.album = "Incoming album";
         second.track.source.itemId = "b";
         player.importPreparedTracks ({first, second}, "all");
         player.setSongTransitionSettings ({SongTransitionMode::crossfade, 2., 0.});
-        for (bool repeated : {true, false})
+        for (int pass = 0; pass < 3; ++pass)
         {
+            const auto repeated = pass == 0;
             expect (player.playLibraryTracks ({first.track.id, repeated ? first.track.id : second.track.id}));
             const auto& occurrences = player.getPlaylist().getTracks();
             expectEquals (static_cast<int> (occurrences.size()), 2);
@@ -2485,16 +2493,35 @@ public:
             const auto current = occurrences[0].id, next = occurrences[1].id;
             expect (current != next);
             expect (pumpUntil ([&] { return player.isPlaying() && player.getLoadedTrackId() == current; }));
+            const auto selection = player.displayPlayback().selectionRevision;
             juce::AudioBuffer<float> pcm (2, 256);
+            bool switched = false;
             const auto deadline = juce::Time::getMillisecondCounterHiRes() + 12000.;
             while (player.getLoadedTrackId() == current && juce::Time::getMillisecondCounterHiRes() < deadline)
             {
                 device->render (pcm);
                 player.synchronizePlayback();
+                const auto display = player.displayPlayback();
+                if (! switched && display.track() && display.track()->id == next && player.getLoadedTrackId() == current)
+                {
+                    switched = true;
+                    expect (display.track()->album == second.track.album);
+                    expectWithinAbsoluteError (display.position, 1., .02);
+                    expectWithinAbsoluteError (display.duration, 7., .02);
+                    expectWithinAbsoluteError (player.getCurrentPositionSeconds(), 6., .02);
+                    if (pass == 2)
+                    {
+                        expect (player.seekDisplayedTrack (3., next));
+                        expect (pumpUntil ([&] { return player.getLoadedTrackId() == next && ! player.getViewState().loading; }));
+                        break;
+                    }
+                }
                 juce::Thread::sleep (1);
             }
+            expect (switched != repeated);
             expectEquals (player.getLoadedTrackId(), next);
-            expectWithinAbsoluteError (player.getCurrentPositionSeconds(), repeated ? 0. : 2., .02);
+            if (pass != 2) expect (player.displayPlayback().selectionRevision == selection);
+            expectWithinAbsoluteError (player.getCurrentPositionSeconds(), repeated ? 0. : pass == 2 ? 3. : 2., .02);
             expect (player.setPlaying (false));
         }
     }

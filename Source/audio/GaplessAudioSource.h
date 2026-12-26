@@ -71,6 +71,15 @@ struct AudioPlaybackProgress
     OutputLayout sourceLayout = OutputLayout::stereo;
 };
 
+// The transport owns the outgoing occurrence until the mix finishes. The deck
+// also needs the incoming source clock during the audible overlap.
+struct PlaybackDisplayClock
+{
+    AudioPlaybackProgress current;
+    uint64_t incomingToken = 0;
+    double incomingPosition = 0, incomingLength = 0, overlap = 0;
+};
+
 struct AudioPreparationFailure
 {
     uint64_t generation = 0;
@@ -126,6 +135,7 @@ public:
     double outputSampleRate() const { return deviceSampleRate; }
     [[nodiscard]] bool isLoaded() const noexcept;
     [[nodiscard]] AudioPlaybackProgress progress() const noexcept;
+    [[nodiscard]] PlaybackDisplayClock displayClock() const;
     // Presentation thread, using the same consumed PCM snapshot as progress().
     [[nodiscard]] ObjectAudio::Scene objectScene() const;
     // Audio thread, immediately after rendering and inside the playback edit gate.

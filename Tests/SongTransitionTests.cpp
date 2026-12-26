@@ -234,6 +234,9 @@ public:
         juce::Thread::sleep (500);
         const auto initial = source.progress();
         expectEquals (initial.positionSeconds,0.);
+        expect (source.displayClock().incomingToken == 0);
+        double lastIncoming = 0, lastWeight = 0, midpoint = 0;
+        bool monotonic = true;
         const auto deadline = juce::Time::getMillisecondCounterHiRes()+9000.;
         while (!source.progress().finished && frames+256<=rendered.getNumSamples() && juce::Time::getMillisecondCounterHiRes()<deadline)
         {
@@ -242,13 +245,24 @@ public:
             const auto consumed = static_cast<int> (source.getNextReadPosition()-before);
             for (int ch = 0; ch < 2; ++ch) rendered.copyFrom (ch,frames,block,ch,0,consumed);
             frames += consumed;
-            const auto progress = source.progress();
+            const auto clock = source.displayClock();
+            const auto progress = clock.current;
+            if (clock.incomingToken != 0)
+            {
+                monotonic &= clock.incomingToken == 2 && progress.token == 1 && clock.incomingLength > 15.99
+                    && clock.incomingPosition >= lastIncoming && clock.overlap >= lastWeight;
+                if (lastWeight < .5 && clock.overlap >= .5) midpoint = progress.positionSeconds;
+                lastIncoming = clock.incomingPosition;
+                lastWeight = clock.overlap;
+            }
             if (progress.token != token) { ++handoffs; resumed = progress.positionSeconds; token = progress.token; }
             if (consumed < 256 && !progress.finished) ++underruns;
             juce::Thread::sleep(1);
         }
         expect (source.progress().finished);
         expectEquals (handoffs,1);
+        expect (monotonic && lastWeight > .99 && midpoint > 13.4 && midpoint < 14.6);
+        expectWithinAbsoluteError (lastIncoming, resumed, .02);
         expectEquals (underruns,0);
         expect (resumed > 2. && resumed < 5.5);
         expectWithinAbsoluteError (frames/testRate,32.-resumed,.025);
@@ -269,9 +283,16 @@ public:
         while (source.progress().positionSeconds < 14. && juce::Time::getMillisecondCounterHiRes()<until)
         { source.getNextAudioBlock({&block,0,256}); juce::Thread::sleep(1); }
         const auto beforeEdit = source.progress();
+        const auto beforeDisplay = source.displayClock();
+        expect (beforeDisplay.incomingToken == 2);
+        expectWithinAbsoluteError (beforeDisplay.overlap, .5, .01);
+        expect (source.setUpcoming ({{second, 5}}, -1, beforeEdit));
+        expect (source.displayClock().incomingToken == 5);
+        expectWithinAbsoluteError (source.displayClock().incomingPosition, beforeDisplay.incomingPosition, .001);
         const auto lastSample = block.getSample(0,255);
         AudioPlaybackItem replacement {first,3,std::make_shared<std::atomic<float>>(0.f)};
-        expect(source.setUpcoming({replacement},-1,beforeEdit));
+        expect(source.setUpcoming({replacement},-1,source.progress()));
+        expect (source.displayClock().incomingToken == 0);
         expect(source.setUpcoming({replacement,{second,4}},-1,source.progress()));
         expectWithinAbsoluteError(source.progress().positionSeconds,beforeEdit.positionSeconds,.001);
         source.getNextAudioBlock({&block,0,256});

@@ -142,6 +142,17 @@ public:
     juce::String addFiles (const juce::Array<juce::File>& files);
     juce::String addPreparedTracks (std::vector<TrackMetadataResult> tracks);
     [[nodiscard]] std::vector<PlaybackQueueEntry> getPlaybackQueue() const;
+    struct DisplayPlayback
+    {
+        const TrackItem* outgoing = nullptr;
+        const TrackItem* incoming = nullptr;
+        double position = 0, duration = 0, overlap = 0;
+        uint64_t sequence = 0;
+        uint64_t selectionRevision = 0;
+        const TrackItem* track() const { return overlap >= .5 ? incoming : outgoing; }
+    };
+    [[nodiscard]] DisplayPlayback displayPlayback() const;
+    bool seekDisplayedTrack (double seconds, const juce::String& id);
     [[nodiscard]] auto getPlaybackQueueVersion() const
     { return std::make_tuple (playbackGeneration, playbackSequence, playbackFailureRevision, playbackCoordinator.getLoadedTrackId()); }
     [[nodiscard]] const MusicLibrary& getLibrary() const noexcept { return library; }
@@ -613,6 +624,7 @@ private:
     std::unordered_map<uint64_t, uint64_t> failedPlaybackItems;
     uint64_t playbackGeneration = 0;
     uint64_t playbackSequence = 0;
+    uint64_t selectionRevision = 0;
     uint64_t playbackFailureRevision = 0;
     bool upcomingPlaybackDirty = false;
     juce::StringArray restoreDiagnostics;

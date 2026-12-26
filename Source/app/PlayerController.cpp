@@ -503,6 +503,52 @@ PlayerController::PublishedQueue PlayerController::publishedQueueFrom (uint64_t 
     return result;
 }
 
+PlayerController::DisplayPlayback PlayerController::displayPlayback() const
+{
+    if (isLiveInputSelected()) return {};
+    const auto* selected = playlist.getSelectedTrack();
+    if (pendingRemote || ! selected)
+        return { selected, nullptr, getCurrentPositionSeconds(), getLengthInSeconds(), 0, 0, selectionRevision };
+    const auto clock = audioEngine.displayClock();
+    DisplayPlayback display { selected, nullptr, clock.current.positionSeconds, clock.current.lengthSeconds };
+    display.selectionRevision = selectionRevision;
+    if (clock.current.generation != playbackGeneration) return display;
+    display.sequence = clock.current.sequence;
+    const auto lookup = [&] (uint64_t token) -> const TrackItem*
+    {
+        const auto found = playbackTracks.find (token);
+        if (found == playbackTracks.end()) return nullptr;
+        if (found->second.id == selected->id) return selected;
+        return playlist.getTrack (playlist.indexOfId (found->second.id));
+    };
+    if (const auto* playing = lookup (clock.current.token)) display.outgoing = playing;
+    if (clock.incomingToken != 0)
+        if (const auto* incoming = lookup (clock.incomingToken))
+        {
+            display.incoming = incoming;
+            display.overlap = clock.overlap;
+            if (display.track() == incoming)
+            {
+                display.position = clock.incomingPosition;
+                display.duration = clock.incomingLength;
+            }
+        }
+    return display;
+}
+
+bool PlayerController::seekDisplayedTrack (double seconds, const juce::String& id)
+{
+    const auto display = displayPlayback();
+    if (! display.track() || display.track()->id != id || ! std::isfinite (seconds)) return false;
+    if (display.track() != display.incoming) return seekToSeconds (seconds, id);
+    // A seek into the incoming recording commits the same queue occurrence as
+    // the natural handoff, without applying its position to the outgoing song.
+    const auto tail = publishedQueueFrom (display.sequence + 1);
+    if (tail.navigation.trackIds.empty() || tail.navigation.trackIds.front() != id) return false;
+    return loadTrackById (id, playbackCoordinator.getIntent() == TransportIntent::playing, {},
+                          &tail.navigation, juce::jlimit (0., display.duration, seconds));
+}
+
 std::vector<PlaybackQueueEntry> PlayerController::getPlaybackQueue() const
 {
     // The decoder only needs the remaining tracks. In playlist order, earlier
@@ -2886,11 +2932,18 @@ bool PlayerController::loadTrackById (const juce::String& trackId, bool shouldPl
     const auto path = track->file.getFullPathName();
     returnToMusicLibrary (false);
     upcomingPlaybackDirty = false;
+    // Direct loads start a selection. Automatic handoffs advance within the
+    // same selection even if a queue edit republishes the playback plan.
+    const auto startSelection = [&]
+    {
+        ++selectionRevision;
+        playbackCoordinator.trackStarted (trackId, shouldPlay ? TransportIntent::playing : TransportIntent::paused);
+    };
     const auto prepareSelection = [&]
     {
         const auto previousSelection = getSelectedTrackId();
         playlist.previewTrack (index, publishedTail ? std::optional (PlaylistNavigation::manualNext) : navigation);
-        playbackCoordinator.trackStarted (trackId, shouldPlay ? TransportIntent::playing : TransportIntent::paused);
+        startSelection();
         prepareRemote (*track, startSeconds, false, publishedTail, expectedPresentation (*track));
         pendingRemote->selectionOrigin = previousSelection;
         pendingRemote->retryNavigation = navigation;
@@ -2919,7 +2972,7 @@ bool PlayerController::loadTrackById (const juce::String& trackId, bool shouldPl
         if (! playlist.commitPlayback (trackId, *navigation)) playlist.recordPlayback (trackId);
     }
     else playlist.selectTrack (index);
-    playbackCoordinator.trackStarted (trackId, shouldPlay ? TransportIntent::playing : TransportIntent::paused);
+    startSelection();
     if (! refreshUpcomingPlayback (publishedTail))
     {
         audioEngine.unload();
