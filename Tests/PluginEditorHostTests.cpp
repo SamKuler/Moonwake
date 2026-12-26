@@ -5,6 +5,7 @@
 #if JUCE_MAC
  #import <AppKit/AppKit.h>
  #import <QuartzCore/QuartzCore.h>
+ #include "ui/AppTooltipWindow.h"
  #include "ui/SkinLayoutHost.h"
  #include "fixtures/SkinTestControl.h"
 #endif
@@ -138,6 +139,61 @@ public:
         host.applySkin (original);
         expect (host.findColour (colour) == previous);
         expect (processor.getActiveEditor() == editor && processor.creations == 1);
+
+        beginTest ("Expanded racks use the Studio insert well and keep padding around the native editor");
+        host.setLookAndFeel (&original);
+        host.fitToRack (850);
+        host.setSize (850, host.requiredHeight (850));
+        expect (viewport->getY() > 0 && viewport->getBottom() < host.getHeight());
+        expect (viewport->getWidth() == editor->getWidth() && ! viewport->getHorizontalScrollBar().isVisible());
+        host.setLookAndFeel (nullptr);
+        for (const auto dark : { false, true })
+        {
+            juce::Component rack;
+            rack.getProperties().set (JuceSkinAdapter::styleProperty, dark ? "effectChain.studio" : "effectChain.listening");
+            const auto* well = skin->tokens.find<juce::Colour> (dark ? "colors.console.dark.well" : "colors.console.light.well");
+            juce::Image image (juce::Image::ARGB, 850, host.getHeight(), true);
+            juce::Graphics g (image);
+            SkinRenderContext context;
+            context.bounds = context.contentBounds = image.getBounds().toFloat();
+            expect (original.drawCustomSlot (g, rack, SkinRenderTarget::effectChain, "editor.background",
+                                             SkinRenderTarget::surface, context, "editor"));
+            expect (well && image.getPixelAt (50, image.getHeight() / 2) == *well);
+        }
+
+        beginTest ("The format at the end of a manufacturer byline remains readable at both rack widths");
+        for (const auto width : { 850, 1036 })
+        for (const auto dark : { false, true })
+        {
+            juce::Component rack;
+            rack.getProperties().set (JuceSkinAdapter::styleProperty, dark ? "effectChain.studio" : "effectChain.listening");
+            rack.setSize (width, 400);
+            const auto row = original.rowLayoutFor (rack, SkinRenderTarget::effectChain);
+            if (! row || ! row->slots.contains ("slot.name")) { expect (false, "Missing rack name"); return; }
+            const auto label = row->slots.at ("slot.name").toNearestInt();
+            const auto paint = [&] (const juce::String& format)
+            {
+                juce::Image result (juce::Image::ARGB, label.getWidth(), label.getHeight(), true);
+                juce::Graphics graphics (result);
+                SkinRenderContext context;
+                context.bounds = context.contentBounds = result.getBounds().toFloat();
+                context.extraLookup = [&] (std::string_view key) -> std::optional<SkinExpressionValue>
+                {
+                    if (key == "slot.name") return SkinExpressionValue (juce::String ("Room"));
+                    if (key == "slot.byline") return SkinExpressionValue (juce::String ("Studio Sound Research Group  /  ") + format);
+                    return std::nullopt;
+                };
+                expect (original.drawCustomSlot (graphics, rack, SkinRenderTarget::effectChain, "slot.name",
+                                                 SkinRenderTarget::label, context, "name"));
+                return result;
+            };
+            const auto full = paint ("AudioUnit"), prefix = paint ("AudioUni");
+            int differingPixels = 0;
+            for (int y = 0; y < label.getHeight(); ++y)
+                for (int x = 0; x < label.getWidth(); ++x)
+                    if (full.getPixelAt (x, y) != prefix.getPixelAt (x, y)) ++differingPixels;
+            expect (differingPixels > 0, "The final format glyph was clipped at " + juce::String (width));
+        }
     }
 };
 SkinDockedEditorTests skinDockedEditorTests;
@@ -284,6 +340,8 @@ public:
                 expect (layout.apply (SkinLayoutEntry::studio, page.getLocalBounds(), 1, report, WorkspaceMode::studio, state), report.toText());
                 dock.fitToRack (dock.getWidth()); dock.setOccludingOverlay (layout.occludingOverlay());
             };
+            AppTooltipWindow tooltip (page);
+            layout.occludingOverlay()->watchTooltip (tooltip);
             auto check = [&] (juce::String stage, PluginEditorOcclusion* extra = nullptr)
             {
                 auto* view = static_cast<NSView*> (native->getView());
@@ -298,6 +356,7 @@ public:
                 [[clip layer] displayIfNeeded];
                 [CATransaction flush];
                 const int y = 64;
+                const auto tipImage = tooltip.isShowing() ? tooltip.createComponentSnapshot (tooltip.getLocalBounds()) : juce::Image{};
                 int insideHits = 0, excluded = 0;
                 for (int x = visible.getX() + 8; x < visible.getRight() - 2; x += 23)
                 {
@@ -305,7 +364,10 @@ public:
                     const auto pagePoint = window.getLocalPoint (&dock, pt);
                     const auto local = [clip convertPoint:NSMakePoint (pagePoint.x + 0.5, pagePoint.y + 0.5) fromView:rootView];
                     const bool blocked = overlay->isShowing() && overlay->getRegions().containsPoint (overlay->getLocalPoint (&dock, pt));
-                    if (blocked && NSPointInRect (local, [clip bounds])) ++excluded;
+                    const auto tipPoint = tooltip.getLocalPoint (&dock, pt);
+                    const bool coveredByTip = tipImage.getBounds().contains (tipPoint)
+                        && tipImage.getPixelAt (tipPoint.x, tipPoint.y).getAlpha() >= 128;
+                    if ((blocked || coveredByTip) && NSPointInRect (local, [clip bounds])) ++excluded;
                     const bool expected = ! blocked && NSPointInRect (local, [clip bounds]);
                     const auto hit = [clip hitTest:[clip convertPoint:local toView:[clip superview]]];
                     if (hit != nil) ++insideHits;
@@ -315,13 +377,13 @@ public:
                         const auto ptInLayer = [clip convertPointToLayer:local];
                         const auto origin = [[clip layer] bounds].origin;
                         expect (CGPathContainsPoint ([mask path], nullptr, CGPointMake (ptInLayer.x - origin.x,
-                            ptInLayer.y - origin.y), false) == expected, stage + " drawing mask at x=" + juce::String (x)
+                            ptInLayer.y - origin.y), false) == (expected && ! coveredByTip), stage + " drawing mask at x=" + juce::String (x)
                             + " in " + juce::String (dock.getWidth()) + " px rack, overlay x="
                             + juce::String (dock.getLocalArea (overlay, overlay->getLocalBounds()).getX()));
                     }
                 }
                 if (excluded > 0) expect ([[clip layer] mask] != nil, stage + " partial occlusion requires a drawing mask");
-                if (extra) expect (excluded > 0, stage + " samples the excluded native region");
+                if (extra || tooltip.isShowing()) expect (excluded > 0, stage + " samples the excluded native region");
                 expect (insideHits > 0, stage + " editor remains interactive");
             };
             apply (false); layout.finishAnimations();
@@ -335,6 +397,17 @@ public:
             check ("partial native coverage", &partial);
             dock.setOccludingOverlay (layout.occludingOverlay());
             partial.setVisible (false);
+            beginTest ("A tooltip masks native drawing while preserving editor input and restores pixels on move and hide");
+            tooltip.displayTip (dock.localPointToGlobal (juce::Point<int> (24, 24)), "Enable effect");
+            expect (tooltip.isShowing());
+            // Include a transparent corner and the opaque centre in the native mask samples.
+            const auto tip = page.getLocalPoint (&dock, juce::Point<int> (31, 64));
+            tooltip.setBounds (tip.x, tip.y, 120, 32);
+            check ("tooltip over editor");
+            tooltip.setTopLeftPosition (tip.translated (138, 0));
+            check ("tooltip moved");
+            tooltip.hideTip();
+            check ("tooltip dismissed");
             apply (true); juce::MessageManager::getInstance()->runDispatchLoopUntil (30); check ("opening");
             layout.finishAnimations(); check ("open");
             expect (dock.getWidth() < closedWidth);

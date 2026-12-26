@@ -46,6 +46,8 @@ public:
 class LayoutFocusTraverser final : public juce::KeyboardFocusTraverser
 {
 public:
+    explicit LayoutFocusTraverser (juce::Component* layoutRoot) : root (layoutRoot) {}
+
     std::vector<juce::Component*> getAllComponents (juce::Component* parent) override
     {
         auto components = juce::KeyboardFocusTraverser::getAllComponents (parent);
@@ -77,6 +79,9 @@ public:
 
     juce::Component* getNextComponent (juce::Component* current) override
     {
+        // A removed launcher can leave focus on the page root. Nested focus
+        // containers still occupy their own place in the page's tab order.
+        if (current == root.getComponent()) return getDefaultComponent (current);
         const auto components = getAllComponents (current->findKeyboardFocusContainer());
         const auto found = std::find (components.begin(), components.end(), current);
         return found != components.end() && std::next (found) != components.end()
@@ -85,11 +90,16 @@ public:
 
     juce::Component* getPreviousComponent (juce::Component* current) override
     {
-        const auto components = getAllComponents (current->findKeyboardFocusContainer());
+        const auto entering = current == root.getComponent();
+        const auto components = getAllComponents (entering ? current : current->findKeyboardFocusContainer());
+        if (entering) return components.empty() ? nullptr : components.back();
         const auto found = std::find (components.begin(), components.end(), current);
         return found != components.end() && found != components.begin()
                    ? *std::prev (found) : nullptr;
     }
+
+private:
+    juce::Component::SafePointer<juce::Component> root;
 };
 
 class PaintLayer final : public juce::Component,
@@ -222,7 +232,7 @@ public:
 
     std::unique_ptr<juce::ComponentTraverser> createKeyboardFocusTraverser() override
     {
-        return std::make_unique<LayoutFocusTraverser>();
+        return std::make_unique<LayoutFocusTraverser> (getParentComponent());
     }
 };
 

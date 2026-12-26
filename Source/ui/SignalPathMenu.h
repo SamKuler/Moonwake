@@ -16,6 +16,11 @@ public:
     void paint (juce::Graphics&) override;
     juce::String getTooltip() override;
     std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
+    // This read-only link follows the enclosing layout's tab order.
+    std::unique_ptr<juce::ComponentTraverser> createKeyboardFocusTraverser() override
+    {
+        return juce::Component::createKeyboardFocusTraverser();
+    }
 };
 
 enum Action { audioSettings = 1, studio };

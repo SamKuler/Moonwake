@@ -3346,6 +3346,39 @@ class ConsoleMixerTests final : public juce::UnitTest
             repeat ("Return from effects", [&] { library.showPlayer(); });
             expect (! main.effectsDrawerOpen);
         }
+        beginTest ("Tab enters and leaves Effects in skin order when the launcher or Back button disappears");
+        main.setWorkspaceMode (WorkspaceMode::studio);
+        host.finishAnimations();
+        const auto tab = [&] (bool reverse)
+        {
+            window.getPeer()->handleKeyPress (juce::KeyPress (
+                juce::KeyPress::tabKey, reverse ? juce::ModifierKeys::shiftModifier : 0, 0));
+            return juce::Component::getCurrentlyFocusedComponent();
+        };
+        for (const auto reverse : { false, true })
+        {
+            main.effectsButton.grabKeyboardFocus();
+            expect (main.effectsButton.hasKeyboardFocus (false));
+            main.effectsButton.setToggleState (true, juce::sendNotificationSync);
+            host.finishAnimations();
+            expect (main.effectsDrawerOpen && ! main.effectsButton.isShowing());
+            const auto order = main.createKeyboardFocusTraverser()->getAllComponents (&main);
+            if (order.size() < 2) { expect (false, "Missing Effects controls"); return; }
+            expect (tab (reverse) == (reverse ? order.back() : order.front()), "Enter Effects");
+            expect (tab (reverse) == (reverse ? order[order.size() - 2] : order[1]), "Continue in layout order");
+            expect (tab (! reverse) == (reverse ? order.back() : order.front()), "Reverse direction");
+            expect (tab (! reverse) == (reverse ? order.front() : order.back()), "Wrap at the page boundary");
+
+            main.effectsCloseButton.grabKeyboardFocus();
+            main.effectsCloseButton.onClick();
+            host.finishAnimations();
+            const auto studio = main.createKeyboardFocusTraverser()->getAllComponents (&main);
+            expect (! main.effectsDrawerOpen && main.consoleMixer.isShowing());
+            expect (! studio.empty() && tab (reverse) == (reverse ? studio.back() : studio.front()), "Return to Studio");
+        }
+        main.setWorkspaceMode (WorkspaceMode::listening);
+        host.finishAnimations();
+
         beginTest ("A pending playback change leaves the clicked queue occurrence in place until selection dispatch returns");
         main.appliedSkinSession->animations().setReduceMotionEnabled (true);
         main.setQueueOpen (true);

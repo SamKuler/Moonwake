@@ -7,41 +7,11 @@
       "type": "text",
       "frame": {
         "x": 0,
-        "y": 6,
-        "width": {
-          "$expr": "bounds.width - 172"
-        },
-        "height": 20
-      },
-      "text": {
-        "$context": "slot.name"
-      },
-      "font": {
-        "$ref": "fonts.workspaceSemibold"
-      },
-      "fontSize": {
-        "$ref": "metrics.textBody"
-      },
-      "color": {
-        "$ref": "colors.studio.text"
-      },
-      "align": "left",
-      "maxLines": 1,
-      "overflow": "ellipsis",
-      "visible": {
-        "$expr": "bounds.width >= 332"
-      }
-    },
-    {
-      "id": "name-compact",
-      "type": "text",
-      "frame": {
-        "x": 0,
-        "y": 6,
+        "y": 0,
         "width": {
           "$context": "bounds.width"
         },
-        "height": 20
+        "height": 16
       },
       "text": {
         "$context": "slot.name"
@@ -57,21 +27,18 @@
       },
       "align": "left",
       "maxLines": 1,
-      "overflow": "ellipsis",
-      "visible": {
-        "$expr": "bounds.width < 332"
-      }
+      "overflow": "ellipsis"
     },
     {
       "id": "format",
       "type": "text",
       "frame": {
-        "x": {
-          "$expr": "bounds.width - 160"
+        "x": 0,
+        "y": 16,
+        "width": {
+          "$context": "bounds.width"
         },
-        "y": 6,
-        "width": 160,
-        "height": 20
+        "height": 16
       },
       "text": {
         "$context": "slot.byline"
@@ -87,10 +54,7 @@
       },
       "align": "left",
       "maxLines": 1,
-      "overflow": "ellipsis",
-      "visible": {
-        "$expr": "bounds.width >= 332"
-      }
+      "overflow": "ellipsis"
     }
   ]
 }

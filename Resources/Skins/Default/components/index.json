@@ -1083,7 +1083,9 @@
     "lightRoomAddHeading": "components/appearance/surface-lightRoomAddHeading.json",
     "darkRoomAddHeading": "components/appearance/surface-darkRoomAddHeading.json",
     "lightRoomRackFace": "components/appearance/surface-lightRoomRackFace.json",
+    "lightRoomRackWell": "components/appearance/surface-lightRoomRackWell.json",
     "darkRoomRackFace": "components/appearance/surface-darkRoomRackFace.json",
+    "darkRoomRackWell": "components/appearance/surface-darkRoomRackWell.json",
     "listeningCompareWell": "components/listeningCompareWell.json",
     "studioCompareWell": "components/studioCompareWell.json",
     "listeningRoomDrawer": "components/listeningRoomDrawer.json",
@@ -1247,6 +1249,7 @@
       "renderer": "components/listening-effect-chain.json",
       "slots": {
         "slot.surface": "surface.lightRoomRackFace",
+        "editor.background": "surface.lightRoomRackWell",
         "slot.name": "label.listeningRackName",
         "slot.bypass": "textButton.listeningActionPower",
         "slot.editor": "textButton.listeningActionEditor",
@@ -1261,6 +1264,7 @@
       "renderer": "components/studio-effect-chain.json",
       "slots": {
         "slot.surface": "surface.darkRoomRackFace",
+        "editor.background": "surface.darkRoomRackWell",
         "slot.name": "label.studioRackName",
         "slot.bypass": "textButton.studioActionPower",
         "slot.editor": "textButton.studioActionEditor",

@@ -1,0 +1,20 @@
+{
+  "apiVersion": 1,
+  "target": "surface",
+  "layers": [
+    {
+      "id": "well",
+      "type": "roundedRect",
+      "frame": {
+        "anchor": "bounds",
+        "inset": {
+          "left": {"$ref": "metrics.workspaceRadius"},
+          "right": {"$ref": "metrics.workspaceRadius"},
+          "bottom": {"$ref": "metrics.workspaceRadius"}
+        }
+      },
+      "radius": {"$ref": "metrics.workspaceRadius"},
+      "fill": {"$ref": "colors.console.light.well"}
+    }
+  ]
+}

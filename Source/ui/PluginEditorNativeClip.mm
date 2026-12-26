@@ -6,9 +6,10 @@
 @interface MoonwakePluginClipView : NSClipView
 {
     juce::RectangleList<int> visibleRegions;
+    juce::RectangleList<int> hitRegions;
     CAShapeLayer* occlusionMask;
 }
-- (void)setVisibleRegions:(const juce::RectangleList<int>&)regions;
+- (void)setVisibleRegions:(const juce::RectangleList<int>&)regions tooltip:(const juce::RectangleList<int>&)tip;
 @end
 
 @implementation MoonwakePluginClipView
@@ -21,9 +22,12 @@
     [super dealloc];
 }
 
-- (void)setVisibleRegions:(const juce::RectangleList<int>&)regions
+- (void)setVisibleRegions:(const juce::RectangleList<int>&)regions tooltip:(const juce::RectangleList<int>&)tip
 {
+    // The JUCE tooltip paints above the native view but passes input through it.
+    hitRegions = regions;
     visibleRegions = regions;
+    if (! tip.isEmpty()) visibleRegions.subtract (tip);
     [self setNeedsDisplay:YES];
 }
 
@@ -67,7 +71,7 @@
 {
     // AppKit supplies hit-test points in the superview's coordinate system.
     const auto local = [self convertPoint:point fromView:[self superview]];
-    for (const auto& rectangle : visibleRegions)
+    for (const auto& rectangle : hitRegions)
         if (NSPointInRect (local, NSMakeRect (rectangle.getX(), rectangle.getY(), rectangle.getWidth(), rectangle.getHeight())))
             return [super hitTest:point];
     return nil;
@@ -216,8 +220,8 @@ private:
         for (auto* parent = getParentComponent(); parent != nullptr; parent = parent->getParentComponent())
             visible = visible.getIntersection (getLocalArea (parent, parent->getLocalBounds()));
         juce::RectangleList<int> visibleRegions (visible);
-        if (auto* overlay = occludingOverlay.getComponent(); overlay != nullptr
-            && overlay->isShowing() && overlay->getPeer() == peer)
+        auto* overlay = occludingOverlay.getComponent();
+        if (overlay != nullptr && overlay->isShowing() && overlay->getPeer() == peer)
             for (const auto& region : overlay->getRegions())
                 visibleRegions.subtract (getLocalArea (overlay, region));
         visibleRegions.consolidate();
@@ -226,7 +230,8 @@ private:
                                       visible.getWidth(), visible.getHeight());
         [clip setFrame:frame];
         [clip setBounds:NSMakeRect (visible.getX(), visible.getY(), visible.getWidth(), visible.getHeight())];
-        [clip setVisibleRegions:visibleRegions];
+        const auto tooltip = overlay != nullptr ? overlay->tooltipRegionsIn (*this) : juce::RectangleList<int>{};
+        [clip setVisibleRegions:visibleRegions tooltip:tooltip];
         [clip setHidden:! isShowing() || visible.isEmpty()];
         [CATransaction commit];
     }

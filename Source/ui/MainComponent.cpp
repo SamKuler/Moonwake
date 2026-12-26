@@ -668,6 +668,9 @@ MainComponent::MainComponent (std::unique_ptr<IAudioDeviceBackend> device, std::
     setLookAndFeel (&skinAdapter);
     tooltipWindow.setLookAndFeel (&skinAdapter);
     tooltipWindow.setOpaque (false);
+   #if JUCE_MAC
+    skinLayoutHost.occludingOverlay()->watchTooltip (tooltipWindow);
+   #endif
     if (skinReady)
     {
         skinManager.setPersistenceCallback ([this] (const SkinSelection& selection)
