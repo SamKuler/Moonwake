@@ -151,6 +151,7 @@ juce::ValueTree trackToTree (const TrackItem& track)
     tree.setProperty (sampleRateProperty, track.sampleRate, nullptr);
     tree.setProperty (channelCountProperty, track.channelCount, nullptr);
     tree.setProperty (bitDepthProperty, track.bitDepth, nullptr);
+    if (track.bitrateKbps > 0) tree.setProperty ("bitrateKbps", track.bitrateKbps, nullptr);
     tree.setProperty (formatNameProperty, track.formatName, nullptr);
     if (track.inspectedPresentation) tree.setProperty ("inspectedPresentation", true, nullptr);
     if (track.hasVideo || (track.inspectedPresentation && ! track.source.isRemote() && track.file.hasFileExtension ("mkv;mp4;mov")))
@@ -211,6 +212,7 @@ TrackItem trackFromTree (const juce::ValueTree& tree)
     track.sampleRate = static_cast<double> (tree.getProperty (sampleRateProperty, 0.0));
     track.channelCount = static_cast<int> (tree.getProperty (channelCountProperty, 0));
     track.bitDepth = juce::jmax (0, static_cast<int> (tree.getProperty (bitDepthProperty, 0)));
+    track.bitrateKbps = juce::jmax (0, static_cast<int> (tree.getProperty ("bitrateKbps", 0)));
     track.formatName = tree.getProperty (formatNameProperty).toString();
     track.inspectedPresentation = static_cast<bool> (tree.getProperty ("inspectedPresentation", false));
     track.hasVideo = static_cast<bool> (tree.getProperty ("hasVideo", false));

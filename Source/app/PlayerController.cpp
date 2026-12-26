@@ -2753,6 +2753,7 @@ PlayerViewState PlayerController::getViewState() const
         {
             const auto format = pendingRemote ? pendingRemote->expected
                                               : observedPresentation (*track, audioEngine.getPlaybackProgress());
+            state.selectedTrackEstimatedKbps = format.estimatedKbps;
             if (format.presentation && format.frames > 0 && format.sampleRate > 0)
             {
                 state.selectedTrackChannelCount = format.sourceChannels;

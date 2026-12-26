@@ -405,6 +405,9 @@ public:
             expectWithinAbsoluteError (result.track.sampleRate, 44100.0, 0.001);
             expectEquals (result.track.channelCount, 2);
             expectEquals (result.track.bitDepth, 16);
+           #if JUCE_MAC
+            expectEquals (result.track.bitrateKbps, 1411);
+           #endif
             expectEquals (result.track.formatName, juce::String ("WAV"));
             expectEquals (result.track.title, juce::String ("Dawn Current"));
             expectEquals (result.track.artist, juce::String ("Sam Kuler"));

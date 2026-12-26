@@ -318,6 +318,7 @@ private:
         expect (reference.reader != nullptr, reference.error);
         expect (local.reader != nullptr, local.error);
         if (! reference.reader || ! local.reader) return;
+        expect (reference.hasVideo, "Streamed movies must not use the whole container size for audio bitrate");
         expect (local.hasVideo && local.objectScene && local.timeline);
         if (! local.timeline) return;
 

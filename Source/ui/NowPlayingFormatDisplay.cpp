@@ -5,9 +5,9 @@
 
 namespace
 {
-juce::String resolveDisplayFormat (const TrackItem& track)
+juce::String resolveDisplayFormat (const TrackItem& track, const juce::String& formatName)
 {
-    const auto trimmedFormat = track.formatName.trim();
+    const auto trimmedFormat = formatName.trim();
     if (trimmedFormat == "E-AC-3 JOC" || trimmedFormat == "E-AC-3" || trimmedFormat == "AC-3")
         return trimmedFormat;
 
@@ -33,37 +33,45 @@ juce::String playbackSpeedText (double ratio, int decimals)
 
 NowPlayingTechnicalPresentation buildTrackTechnicalPresentation (const TrackItem& track, const PlayerViewState* playback)
 {
-    if (playback && track.id == playback->selectedTrackId && playback->selectedTrackChannelCount > 0
-        && (playback->selectedTrackFormat != track.formatName || playback->selectedTrackChannelCount != track.channelCount
-            || ! juce::exactlyEqual (playback->selectedTrackSampleRate, track.sampleRate)))
+    const bool selected = playback && track.id == playback->selectedTrackId;
+    const bool active = selected && playback->selectedTrackChannelCount > 0;
+    const auto format = resolveDisplayFormat (track, active ? playback->selectedTrackFormat : track.formatName);
+    const auto depth = active ? playback->selectedTrackBitDepth : track.bitDepth;
+    const auto sampleRate = active ? playback->selectedTrackSampleRate : track.sampleRate;
+    const auto channels = active ? playback->selectedTrackChannelCount : track.channelCount;
+    int kbps = 0;
+    if (! track.hasVideo && ! track.cueRange)
     {
-        TrackItem active;
-        active.file = track.file;
-        active.formatName = playback->selectedTrackFormat;
-        active.sampleRate = playback->selectedTrackSampleRate;
-        active.channelCount = playback->selectedTrackChannelCount;
-        active.bitDepth = playback->selectedTrackBitDepth;
-        return buildTrackTechnicalPresentation (active);
+        if (track.source.isRemote())
+            kbps = selected ? playback->selectedTrackEstimatedKbps : 0;
+        else if (track.bitrateKbps > 0)
+            kbps = track.bitrateKbps;
+        else
+            kbps = estimateAudioBitrateKbps (track.fileSizeBytes, track.durationSeconds);
     }
-    const auto format = resolveDisplayFormat (track);
+    const bool approximate = kbps > 0 && (track.source.isRemote() || ! track.bitrateKbps);
     const auto separator = juce::String::fromUTF8 (" \xc2\xb7 ");
 
     juce::StringArray details;
     if (format.isNotEmpty())
         details.add (format);
-    if (track.bitDepth > 0)
-        details.add (juce::String (track.bitDepth) + "-bit");
-    if (track.sampleRate > 0.0)
-        details.add (juce::String (track.sampleRate / 1000.0, 1) + " kHz");
-    if (track.channelCount > 0)
-        details.add (juce::String (track.channelCount)
-                     + (track.channelCount == 1 ? " channel" : " channels"));
+    if (kbps > 0)
+        details.add ((approximate ? juce::String::fromUTF8 ("≈") : juce::String {})
+                     + juce::String (kbps) + " kbps");
+    if (depth > 0)
+        details.add (juce::String (depth) + "-bit");
+    if (sampleRate > 0.0)
+        details.add (juce::String (sampleRate / 1000.0, 1) + " kHz");
+    if (channels > 0)
+        details.add (juce::String (channels) + (kbps > 0 ? " ch" : channels == 1 ? " channel" : " channels"));
 
     const auto text = details.joinIntoString (separator);
     if (text.isEmpty())
         return {};
 
     auto tooltip = "Source audio: " + text;
+    if (approximate)
+        tooltip += "\nAverage bitrate estimated from source size and duration.";
     if (format == "E-AC-3 JOC")
         tooltip += "\nObject-based spatial audio (base channel layout shown)";
 

@@ -38,6 +38,7 @@ struct TrackItem
     double sampleRate = 0.0;
     int channelCount = 0;
     int bitDepth = 0;
+    int bitrateKbps = 0;
     juce::String formatName;
     bool inspectedPresentation = false;
     bool hasVideo = false;

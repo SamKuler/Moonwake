@@ -1418,7 +1418,7 @@ Settings 布局可声明 `settingsSections` 数组，至少包含 audio、plugin
 | transport.artist | label | 播放底栏的艺术家 |
 | transport.artwork | artwork | 播放底栏的真实封面缩略图，复用 artwork renderer |
 | nowPlaying.album | label | 当前专辑 |
-| nowPlaying.format | label | 实际音频格式，点击查看 Signal Path |
+| nowPlaying.format | label | 源音频格式、可用的码率（kbps）、位深、采样率与声道数。≈ 表示按大小和时长估算的平均码率。点击查看 Signal Path |
 | nowPlaying.position | label | 本地曲目的序号与总数；System audio 模式下显示系统媒体会话的只读已播时间与总时长 |
 | nowPlaying.favourite | toggleButton | 收藏当前曲目，缺少曲库关联时 disabled |
 | library.breadcrumb | label | 一级入口显示名称，详情页显示 Library / 集合名称 |
@@ -1566,7 +1566,7 @@ Online 的歌曲表格显示页内序号、歌名、歌手、专辑与时长。�
 | artwork.sourceStatus | textButton | 0.14.0 起，可选 | 设备页隐藏底栏速率时，页头显示实际播放倍率并提供快捷调节。最小 80 × 28，建议 92 × 28 |
 | artwork.sourceBypass | textButton | 0.14.0 起，可选 | 隐藏底栏时启用、旁路或恢复播放源处理，最小 28 × 28 |
 | artwork.actions | textButton | 0.13.0 起，可选 | Focused Artwork 的设备、2D / 3D 和 Show Cover 菜单；icon.more；最小尺寸 28 × 28，建议 32 × 32，焦点顺序在视图切换之后 |
-| artwork.metadata | label | 可选 | 位深、采样率和声道摘要，点击查看 Signal Path |
+| artwork.metadata | label | 可选 | 源音频格式、可用的码率、位深、采样率和声道摘要，点击查看 Signal Path |
 | nowPlaying.eyebrow | label | 可选 | NOW PLAYING 等提示 |
 | nowPlaying.title | label | 可选 | 当前曲目标题 |
 | nowPlaying.metadata | label | 可选 | 当前曲目来源或状态 |

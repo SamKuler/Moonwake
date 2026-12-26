@@ -588,6 +588,8 @@ struct RemotePlaybackService::Worker
             if (const auto error = input.status->getError(); error.isNotEmpty()) { failure (error); return; }
             if (result.failed()) { failure (result.getErrorMessage()); return; }
         }
+        // The stream length is the complete representation after any leading ID3 tags, independent of cache progress.
+        const auto sourceBytes = isLocalFile ? 0 : input.stream->getTotalLength();
         const auto locationHint = input.representation.url.isNotEmpty() ? input.representation.url : resolvedLocationHint;
         const auto sniffedFormat = isLocalFile
             ? juce::String {}
@@ -616,6 +618,8 @@ struct RemotePlaybackService::Worker
             : sniffedFormat;
         const auto sourceFormat = resolvePlaybackFormatName (raw->getFormatName(), fallbackFormat);
         PreparedAudioFormat meta { ChannelMappedAudioSource::getUsableSourceLayout (*raw), raw->sampleRate, raw->lengthInSamples, opened.objectScene, opened.programme, sourceFormat, opened.sourceChannels };
+        if (! opened.hasVideo && opened.presentation.tracks.size() <= 1)
+            meta.estimatedKbps = estimateAudioBitrateKbps (sourceBytes, static_cast<double> (raw->lengthInSamples) / raw->sampleRate);
         if (! opened.presentation.tracks.empty() || opened.presentation.hasObjects)
             meta.presentation = std::make_shared<ObjectAudio::Presentation> (std::move (opened.presentation));
         {

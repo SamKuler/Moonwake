@@ -16,6 +16,7 @@ struct PreparedAudioFormat
     juce::String programme {}, sourceFormatName {};
     int sourceChannels = 0;
     std::shared_ptr<const ObjectAudio::Presentation> presentation {};
+    int estimatedKbps = 0;
 };
 enum class PreparedRead { ready, pending, failed };
 

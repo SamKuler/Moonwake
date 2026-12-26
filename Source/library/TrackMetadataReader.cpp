@@ -69,6 +69,7 @@ struct MacAudioMetadata
     juce::StringArray artists;
     juce::MemoryBlock artwork;
     int sourceBitDepth = 0;
+    int bitrateKbps = 0;
 };
 
 juce::String stringFromCFString (CFStringRef value)
@@ -188,6 +189,11 @@ MacAudioMetadata readMacAudioMetadata (const juce::File& file,
         result.sourceBitDepth = juce::jlimit (0, 256,
                                              std::abs (static_cast<int> (sourceBitDepth)));
 
+    UInt32 bitsPerSecond = 0;
+    UInt32 rateSize = sizeof (bitsPerSecond);
+    if (AudioFileGetProperty (audioFile, kAudioFilePropertyBitRate, &rateSize, &bitsPerSecond) == noErr)
+        result.bitrateKbps = juce::roundToInt (bitsPerSecond / 1000.0);
+
     AudioFileClose (audioFile);
     if (includeArtwork)
         result.artwork = readMacEmbeddedArtwork (file);
@@ -210,6 +216,7 @@ bool TrackMetadataReader::retainDeclaredPresentation (TrackItem& read, const Tra
     read.channelCount = saved.channelCount;
     read.sampleRate = saved.sampleRate;
     read.bitDepth = saved.bitDepth;
+    read.bitrateKbps = saved.bitrateKbps;
     read.formatName = saved.formatName;
     read.inspectedPresentation = saved.inspectedPresentation;
     read.hasVideo = saved.hasVideo;
@@ -278,6 +285,7 @@ TrackMetadataResult TrackMetadataReader::read (const juce::File& file,
     }
 #if JUCE_MAC
     const auto macMetadata = readMacAudioMetadata (file, includeArtwork);
+    result.track.bitrateKbps = macMetadata.bitrateKbps;
     const auto macKeys = macMetadata.values.getAllKeys();
     const auto macValues = macMetadata.values.getAllValues();
     for (int index = 0; index < macKeys.size(); ++index)

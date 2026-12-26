@@ -705,7 +705,7 @@ static Opened openInput (juce::AudioFormatManager& formats, std::unique_ptr<juce
     try
     {
         auto media = std::make_unique<Input> (*stream, std::move (cancelled), file, selection.stream);
-        result.hasVideo = file && media->hasVideo();
+        result.hasVideo = media->hasVideo();
         if (media->supportedCodec())
         {
             auto& presentation = result.presentation;

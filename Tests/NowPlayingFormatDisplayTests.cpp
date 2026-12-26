@@ -1,6 +1,7 @@
 #include <juce_core/juce_core.h>
 
 #include "ui/NowPlayingFormatDisplay.h"
+#include "app/PlayerViewState.h"
 
 namespace
 {
@@ -12,6 +13,50 @@ public:
     void runTest() override
     {
         const auto middot = juce::String::fromUTF8 (" \xc2\xb7 ");
+
+        beginTest ("A library file with no codec rate uses its average payload rate, never the decoded PCM rate");
+        {
+            TrackItem track;
+            track.formatName = "MP3";
+            track.fileSizeBytes = 7200000;
+            track.durationSeconds = 180.0;
+            track.sampleRate = 44100.0;
+            track.channelCount = 2;
+            const auto summary = buildTrackTechnicalPresentation (track);
+            expectEquals (summary.text, "MP3" + middot + juce::String::fromUTF8 ("≈320 kbps") + middot + "44.1 kHz" + middot + "2 ch");
+            track.hasVideo = true;
+            const auto movie = buildTrackTechnicalPresentation (track);
+            track.hasVideo = false;
+            track.cueRange = AudioTrackRange { 0, 44100, 44100.0 };
+            const auto cue = buildTrackTechnicalPresentation (track);
+            track.cueRange.reset();
+            track.fileSizeBytes = 0;
+            const auto unknown = buildTrackTechnicalPresentation (track);
+            expectEquals (movie.text, unknown.text);
+            expectEquals (cue.text, unknown.text);
+        }
+
+        beginTest ("An audio stream rate wins over file size including artwork");
+        {
+            TrackItem track;
+            track.formatName = "AAC";
+            track.bitrateKbps = 256;
+            track.fileSizeBytes = 10000000;
+            track.durationSeconds = 200;
+            expectEquals (buildTrackTechnicalPresentation (track).text, "AAC" + middot + "256 kbps");
+        }
+
+        beginTest ("Only the current remote occurrence can supply its measured average");
+        {
+            TrackItem track;
+            track.source.kind = TrackSource::Kind::catalog;
+            track.formatName = "MP3";
+            PlayerViewState playing;
+            playing.selectedTrackEstimatedKbps = 192;
+            expectEquals (buildTrackTechnicalPresentation (track, &playing).text, juce::String ("MP3"));
+            playing.selectedTrackId = track.id;
+            expectEquals (buildTrackTechnicalPresentation (track, &playing).text, "MP3" + middot + juce::String::fromUTF8 ("≈192 kbps"));
+        }
 
         beginTest ("formats local lossless tracks with bit depth, sample rate, channels and source tooltip");
         {

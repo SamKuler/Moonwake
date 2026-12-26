@@ -453,6 +453,10 @@ public:
             auto reader = service.reference (track) (stereo);
             expect (pumpUntil ([&] { return reader->format().frames > 0 || reader->error().isNotEmpty(); }));
             expectEquals (reader->format().sourceFormatName, juce::String ("MP3"));
+            // The short 32 kbps stream includes a VBR header. Counting the picture
+            // would put it orders of magnitude above the encoded audio.
+            const auto rate = reader->format().estimatedKbps;
+            expect (rate > 0 && rate < 64);
             expect (pumpUntil ([&] { return reader->read (pcm, 2048, 512) == PreparedRead::ready; }), reader->error());
             expectWithinAbsoluteError (reader->format().sampleRate, 44100.0, .01);
             expect (tagged.bytes.load() < 2 * RemoteAudioDownload::blockSize,

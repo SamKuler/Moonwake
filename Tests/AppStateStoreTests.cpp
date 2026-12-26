@@ -984,6 +984,7 @@ public:
             first.sampleRate = 48000.0;
             first.channelCount = 2;
             first.bitDepth = 24;
+            first.bitrateKbps = 924;
             first.formatName = "WAV";
             first.artworkCacheKey = "first-id";
             state.playlist.addTrack (std::move (first));
@@ -1045,6 +1046,7 @@ public:
             expectWithinAbsoluteError (restored.playlist.getTrack (0)->sampleRate, 48000.0, 0.001);
             expectEquals (restored.playlist.getTrack (0)->channelCount, 2);
             expectEquals (restored.playlist.getTrack (0)->bitDepth, 24);
+            expectEquals (restored.playlist.getTrack (0)->bitrateKbps, 924);
             expectEquals (restored.playlist.getTrack (0)->formatName, juce::String ("WAV"));
             expectEquals (restored.playlist.getTrack (0)->artworkCacheKey,
                           juce::String ("first-id"));

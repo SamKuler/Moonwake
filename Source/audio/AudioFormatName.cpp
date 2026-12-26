@@ -4,9 +4,17 @@
 #include <array>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <optional>
 #include <span>
 #include <vector>
+
+int estimateAudioBitrateKbps (juce::int64 bytes, double durationSeconds)
+{
+    if (bytes <= 0 || durationSeconds <= 0) return 0;
+    const auto rate = static_cast<double> (bytes) * 8.0 / (1000.0 * durationSeconds);
+    return rate > 0 && rate <= std::numeric_limits<int>::max() ? juce::roundToInt (rate) : 0;
+}
 
 namespace
 {

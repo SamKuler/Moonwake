@@ -1196,6 +1196,7 @@ moonwake.register({name:'Recording texts',providers:[{id:'recordings',name:'Reco
         expect (playing.isPlaying && playing.selectedTrackFormat.isNotEmpty());
         expectEquals (playing.selectedTrackChannelCount, 1);
         expectWithinAbsoluteError (playing.selectedTrackSampleRate, 48000.0, 0.001);
+        expectEquals (playing.selectedTrackEstimatedKbps, 768);
         api.search (native, "performances", "renamed");
         if (! completed() || ! api.view().page || api.view().page->items.empty()) return;
         expect (api.useTracks ({ 0 }, CatalogTrackAction::enqueue).wasOk());
@@ -1256,6 +1257,7 @@ lx.send(lx.EVENT_NAMES.inited, {sources:{performances:{type:'music',name:'Record
         const auto replaced = player.getViewState();
         expect (replaced.isPlaying && replaced.remotePlaybackError.isEmpty(), replaced.remotePlaybackError);
         expectWithinAbsoluteError (replaced.selectedTrackSampleRate, 32000.0, 0.001);
+        expectEquals (replaced.selectedTrackEstimatedKbps, 512);
         beginTest ("Quality changes retain paused position and the final choice during rapid switching");
         expect (player.setPlaying (false));
         expect (player.seekToSeconds (3));

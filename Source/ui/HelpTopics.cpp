@@ -24,12 +24,15 @@ std::span<const Topic> guides()
               "Library and queue\n"
               "Double-click a song in Library to play it. Open the queue to see which tracks play next. "
               "Select a track and press Return to jump to it.\n\n"
+              "Source quality\n"
+              "Now Playing shows the source bitrate in kbps when available. The ≈ symbol marks an average estimated "
+              "from size and duration. Compare bitrates within the same codec. Click the format for Signal Path.\n\n"
               "Favourites\n"
               "Click the heart to save a song to Favourites. Matching releases share a heart. "
               "Open a song’s menu and choose Play from to hear another saved version.\n\n"
               "Daily Mix\n"
               "Find Daily Mix in Library → Playlists. Moonwake picks up to 20 songs on this device using your favourites and play history."),
-          "favorites daily mix playlist playback queue" },
+          "favorites daily mix playlist playback queue quality bitrate kbps" },
 
        #if JUCE_MAC
         { Id::musicSources, "Music sources", "Getting Started",

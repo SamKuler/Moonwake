@@ -27,6 +27,7 @@ struct PlayerViewState
     int selectedTrackNumber = 0;
     int selectedTrackDiscNumber = 0;
     int selectedTrackBitDepth = 0;
+    int selectedTrackEstimatedKbps = 0;
     int selectedTrackChannelCount = 0;
     double selectedTrackSampleRate = 0.0;
     double selectedTrackDurationSeconds = 0.0;

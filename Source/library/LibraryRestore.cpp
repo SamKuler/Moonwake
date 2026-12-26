@@ -134,6 +134,7 @@ bool prepareTracks (std::vector<TrackItem>& tracks,
                 restored.sampleRate = metadata.track.sampleRate;
                 restored.channelCount = metadata.track.channelCount;
                 restored.bitDepth = metadata.track.bitDepth;
+                restored.bitrateKbps = metadata.track.bitrateKbps;
                 restored.formatName = metadata.track.formatName;
                 restored.inspectedPresentation = metadata.track.inspectedPresentation;
                 restored.hasVideo = metadata.track.hasVideo;

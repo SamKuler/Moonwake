@@ -7,6 +7,9 @@
 /** Persisted format name when decoding succeeds and the codec is unknown. */
 inline constexpr auto unresolvedAudioFormatName = "Audio";
 
+/** Average encoded rate in decimal kilobits per second, or zero if unknown. */
+int estimateAudioBitrateKbps (juce::int64 bytes, double durationSeconds);
+
 /** Normalises JUCE/decoder format strings into concise names and strips generic platform labels. */
 juce::String normaliseAudioFormatName (const juce::String& rawFormatName);
 
