@@ -24,7 +24,9 @@ Library → Playlists → Play history 按时间倒序显示最近 500 次播放
 
 选中要更新的扩展，打开 **Actions → Replace extension…** 并确认安装。**Roll back extension** 可恢复上一版。替换脚本后需要重新登录个人目录。已保存到 Library 的歌单会保留。扩展详情中的 **Homepage** 和 **Update link** 可打开作者提供的页面。
 
-选中扩展后，可在右侧“…”菜单中勾选 **Allow HTTP**。该权限默认关闭，适用于扩展发出的请求及其返回的音频地址；HTTP 流量以明文传输，仅对可信扩展开启。权限随扩展保存，重启、替换和回退后保留。HTTPS 继续校验证书，WebDAV 使用连接自身的网络设置。
+如果播放服务把 HTTPS 地址重定向到 HTTP，请在 **Extensions** 中选中对应的 **Playback source** 扩展，打开右侧“…”菜单并勾选 **Allow HTTP**，再重新播放。该开关默认关闭，适用于所选扩展发出的请求和它返回的音频地址。HTTP 会明文传输音频和地址中的查询参数，仅对可信扩展开启。
+
+重启、替换和回退后保留该扩展的权限。HTTPS 连接继续校验证书。账号授权始终使用 HTTPS，WebDAV 使用连接自身的网络设置。
 
 在 **Online Sources** 里先选 **Provider**。同一个提供方下可以组合多份扩展，也可以让一份扩展承担多项功能。
 

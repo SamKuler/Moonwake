@@ -300,7 +300,11 @@ try {
 
 请求可指定 `method`、字符串 `headers` 和毫秒 `timeout`。请求体选用 `body`、URL 编码 `form` 或 multipart `formData`。原始 body 支持字符串、字节和 JSON 对象。multipart 字段支持文本、字节或 `{ value, options: { filename, contentType } }`。Moonwake API 的响应按 Content-Type 解析，JSON 转为对象或值，文本、XML 和无类型响应按 UTF-8 解码，其他类型返回 Uint8Array。兼容 API 将正文解码为 UTF-8 字符串，尝试 JSON 解析，无法解析时保留文本，与兼容脚本的返回约定一致。兼容脚本的 `timeout` 指定响应等待时间；未指定时请求覆盖宿主的剩余工作期限，整项工作仍限制为 20 秒。扩展自行处理 HTTP 状态，最终执行失败时附上最近一次失败响应的 HTTP 状态码。
 
-HTTPS 连接使用独立的 NSURLSession 临时会话，执行系统 ATS 与证书校验。扩展请求默认遵循系统 ATS（含本地网络规则）；用户在 Settings → Music Sources → Extensions 的已选扩展“…”菜单中勾选 Allow HTTP 后，该扩展的 HTTP 请求通过 macOS 系统 curl 传输，其返回的 HTTP 音频地址也获准使用。HTTP 流量以明文传输，宜仅对可信扩展开启。开关按扩展保存，默认关闭；宿主在执行任务前确定权限，脚本清单、请求 options 和返回结果中的同名字段均无法授予权限。新包检查使用默认权限，替换与回退保留用户设置。该开关仅影响所选扩展；HTTPS 仍校验证书，WebDAV 使用连接自身的网络策略，内置元数据请求遵循系统 ATS 并允许本地网络。安全重定向规则由 Moonwake 的 HTTP 传输统一实施。HTTP 兼容路径使用系统手动 HTTP/SOCKS 代理及其例外列表；系统自动代理（PAC 或自动发现）会返回明确的不支持提示。HTTPS 保留 NSURLSession 的原生代理支持。
+HTTPS 使用独立的 NSURLSession 临时会话，遵循系统 ATS、证书校验和代理设置。扩展的网络权限默认遵循系统 ATS（含本地网络规则）。在 Settings → Music Sources → Extensions 选中扩展，打开“…”菜单并勾选 **Allow HTTP**，即可为该扩展的请求和音频地址启用 HTTP，包括从 HTTPS 重定向到 HTTP 的情况。HTTP 会明文传输地址中的查询参数和响应内容，仅对可信扩展开启。
+
+Moonwake 最多跟随 10 次重定向，HTTP 和 HTTPS 共用这一上限。协议、主机名或有效端口发生变化时，下一跳只允许 GET 或 HEAD，并且只从上一跳沿用 `Accept`、`Accept-Encoding`、`Range` 和 `If-Range`。例如，POST 收到 302 后可转为 GET，收到 307 后若需要向另一来源转发请求体，Moonwake 会终止请求。
+
+**Allow HTTP** 默认关闭。宿主在执行任务前按扩展读取权限，脚本清单、请求选项和返回结果均无法授予权限。检查新包时使用默认权限，替换和回退时保留已有设置。WebDAV 使用连接自身的网络策略，内置元数据请求遵循系统 ATS 并允许本地网络。获准的 HTTP 请求通过 macOS 系统 curl 传输，支持系统手动 HTTP/SOCKS 代理及其例外列表。配置自动代理（PAC 或自动发现）时，HTTP 兼容路径会返回相应的错误提示。
 
 ### 数据工具
 

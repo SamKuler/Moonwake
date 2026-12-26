@@ -22,7 +22,7 @@ if (APPLE)
     set(MOONWAKE_SOURCE_HTTP_LIBRARIES "${MOONWAKE_SYSTEM_CURL}" "-framework CFNetwork")
     set(MOONWAKE_SOURCE_CREDENTIALS Source/sources/SourceCredentials_mac.mm)
     set(MOONWAKE_SOURCE_RESULT Source/sources/SourceScriptResult.mm)
-    set_source_files_properties(Source/sources/SourceHttp.cpp
+    set_source_files_properties(Source/sources/SourceHttp.cpp Tests/SourceHttpTests.cpp
         PROPERTIES LANGUAGE OBJCXX COMPILE_FLAGS "-fobjc-arc")
     set_source_files_properties(${MOONWAKE_SOURCE_CREDENTIALS} ${MOONWAKE_SOURCE_RESULT}
         PROPERTIES COMPILE_FLAGS "-fobjc-arc")

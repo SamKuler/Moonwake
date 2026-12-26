@@ -2,7 +2,39 @@
 #include "fixtures/LoopbackHttp.h"
 
 #if JUCE_MAC
+#include "sources/SourceHttp_mac.h"
 #include <sys/socket.h>
+
+// Simulate the HTTPS origin within one session. Only the HTTP transport can reach the loopback server.
+@interface MoonwakeRedirectOrigin : NSURLProtocol
+@end
+
+@implementation MoonwakeRedirectOrigin
++ (BOOL)canInitWithRequest:(NSURLRequest*)request { return request.URL != nil; }
++ (NSURLRequest*)canonicalRequestForRequest:(NSURLRequest*)request { return request; }
+- (void)startLoading
+{
+    NSURL* url = self.request.URL;
+    if (! [url.scheme isEqualToString:@"https"])
+    {
+        [self.client URLProtocol:self didFailWithError:[NSError errorWithDomain:NSURLErrorDomain
+                       code:NSURLErrorAppTransportSecurityRequiresSecureConnection userInfo:nil]];
+        return;
+    }
+    auto* destination = [NSURLComponents componentsWithURL:url resolvingAgainstBaseURL:NO];
+    destination.scheme = @"http";
+    NSString* location = destination.string;
+    auto* response = [[NSHTTPURLResponse alloc] initWithURL:url statusCode:302 HTTPVersion:@"HTTP/1.1"
+                                              headerFields:@{ @"Location": location }];
+    NSMutableURLRequest* proposed = [self.request mutableCopy];
+    proposed.URL = destination.URL;
+    [self.client URLProtocol:self wasRedirectedToRequest:proposed redirectResponse:response];
+    [self.client URLProtocol:self didReceiveResponse:response cacheStoragePolicy:NSURLCacheStorageNotAllowed];
+    [self.client URLProtocolDidFinishLoading:self];
+}
+- (void)stopLoading {}
+@end
+
 namespace
 {
 SourceHttpRequest httpRequest (const juce::String& address)
@@ -77,6 +109,7 @@ public:
         {
             methodsAndStreams();
             redirects();
+            @autoreleasepool { httpsRedirects(); }
             boundsAndCancellation();
         }).get();
     }
@@ -259,7 +292,60 @@ private:
             expect (next.endsWith ("payload") == preserveBody);
         }
 
-        beginTest ("HTTP redirect chains allow ten hops and reject an eleventh");
+        beginTest ("Redirects to non-HTTP schemes are rejected");
+        LoopbackHttp invalid (LoopbackHttp::reply ("302 Found", {}, "Location: file:///etc/hosts\r\n"));
+        expect (SourceHttp::request (httpRequest (invalid.address())).error.contains ("unsupported redirect"));
+    }
+
+    void httpsRedirects()
+    {
+        auto* configuration = [NSURLSessionConfiguration ephemeralSessionConfiguration];
+        configuration.protocolClasses = @[ MoonwakeRedirectOrigin.class ];
+        beginTest ("Only opt-in HTTPS redirects reach HTTP and stream the final range without private headers");
+        {
+            LoopbackHttp cdn (LoopbackHttp::reply ("206 Partial Content", "cde", "Content-Range: bytes 2-4/10\r\n"));
+            const auto path = "/audio?sig=a%2Bb%3D&x=1&x=2";
+            auto request = httpRequest (cdn.address().replace ("http://", "https://") + path);
+            request.headers.set ("Range", "bytes=2-4");
+            request.headers.set ("If-Range", "\"recording\"");
+            request.headers.set ("Authorization", "private");
+            request.headers.set ("Cookie", "private");
+            request.headers.set ("X-Source-Key", "private");
+            int starts = 0;
+            juce::MemoryBlock body;
+            const auto fetch = [&]
+            {
+                return sourceHttp::requestWithConfiguration (request, configuration, [] { return false; }, {
+                    [&] (const SourceHttpResponse& head)
+                    {
+                        ++starts;
+                        expectEquals (head.status, 206);
+                        return juce::String {};
+                    },
+                    [&] (const void* data, size_t size) { body.append (data, size); return juce::String {}; }
+                });
+            };
+            request.allowInsecureHttp = false;
+            const auto blocked = fetch();
+            expect (blocked.status == 302 && blocked.error.isNotEmpty());
+            request.allowInsecureHttp = true;
+            request.rejectRedirects = true;
+            const auto direct = fetch();
+            expect (direct.status == 302 && direct.error.isNotEmpty());
+            expectEquals (starts, 0);
+            request.rejectRedirects = false;
+            const auto response = fetch();
+            expect (response.error.isEmpty(), response.error);
+            expectEquals (starts, 1);
+            expectEquals (body.toString(), juce::String ("cde"));
+            expectEquals (response.representationUrl.toString (true), cdn.address() + path);
+            const auto sent = cdn.waitForRequest();
+            expect (sent.startsWith ("GET " + juce::String (path) + " HTTP/"), sent);
+            expect (sent.containsIgnoreCase ("Range: bytes=2-4\r\n") && sent.containsIgnoreCase ("If-Range: \"recording\"\r\n"));
+            expect (! sent.contains ("private"), sent);
+        }
+
+        beginTest ("HTTP and HTTPS redirects share a ten-hop limit");
         for (const auto hops : { 10, 11 })
         {
             LoopbackHttp last (LoopbackHttp::reply ("200 OK", "done"));
@@ -267,10 +353,15 @@ private:
             std::vector<std::unique_ptr<LoopbackHttp>> chain;
             for (int i = 0; i < hops; ++i)
             {
+                if (i == hops / 2)
+                {
+                    address = address.replace ("http://", "https://");
+                    continue;
+                }
                 chain.push_back (std::make_unique<LoopbackHttp> (LoopbackHttp::reply ("302 Found", {}, "Location: " + address + "\r\n")));
                 address = chain.back()->address();
             }
-            const auto resolved = SourceHttp::request (httpRequest (address));
+            const auto resolved = sourceHttp::requestWithConfiguration (httpRequest (address), configuration, [] { return false; }, {});
             if (hops == 10)
             {
                 expect (resolved.error.isEmpty(), resolved.error);
@@ -278,14 +369,10 @@ private:
             }
             else
             {
-                expect (resolved.error.contains ("unsupported redirect"), resolved.error);
+                expect (resolved.error.isNotEmpty() && resolved.bytes.isEmpty());
                 expect (last.waitForRequest().isEmpty());
             }
         }
-
-        beginTest ("Redirects to non-HTTP schemes are rejected");
-        LoopbackHttp invalid (LoopbackHttp::reply ("302 Found", {}, "Location: file:///etc/hosts\r\n"));
-        expect (SourceHttp::request (httpRequest (invalid.address())).error.contains ("unsupported redirect"));
     }
 
     void boundsAndCancellation()
