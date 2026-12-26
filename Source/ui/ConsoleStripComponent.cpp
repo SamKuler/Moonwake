@@ -311,11 +311,27 @@ class ConsoleStripComponent::Fader final : public juce::Slider
     {
         if (auto* skin = dynamic_cast<JuceSkinAdapter*>(&getLookAndFeel()))
         {
+            if (!strip.owner.rowLabels.isEmpty())
+            {
+                const ConsolePalette palette(*this);
+                const auto track = getLocalBounds().reduced(0, 17);
+                const int axis = track.getCentreX();
+                const auto tick = [&](int db, bool major)
+                {
+                    const int end = juce::jmin(axis, db == 0 ? 16 : major ? 14 : 11);
+                    const int y = meterY(track, db);
+                    g.setColour(db == 0 ? palette.ink2 : major ? palette.tick : palette.grid);
+                    g.fillRect(axis - end, y, end - 6, 1);
+                };
+                for (int db : labelledTicks) tick(db, true);
+                for (int db : {3, -3, -9, -18, -30, -48}) tick(db, false);
+            }
             SkinRenderContext ctx;
             ctx.bounds = ctx.contentBounds = getLocalBounds().toFloat();
             ctx.normalisedValue = valueToProportionOfLength(getValue());
             ctx.minimum = -60;
             ctx.maximum = 6;
+            ctx.state.enabled = isEnabled();
             ctx.state.focused = JuceSkinAdapter::hasVisibleKeyboardFocus(*this);
             ctx.state.hover = isMouseOver();
             ctx.state.pressed = isMouseButtonDown();
