@@ -534,6 +534,8 @@ class ConsoleStripComponent::InsertRow final : public juce::Component
         more.onClick = [this]
         {
             juce::PopupMenu menu;
+            if (!open.isEnabled())
+                menu.addItem(6, "Retry", !strip.owner.controller.isPresetApplyRunning());
             menu.addItem(3, "Open in window", open.isEnabled());
             menu.addItem(4, power.getToggleState() ? "Enable" : "Bypass", open.isEnabled());
             menu.addSeparator();
@@ -546,6 +548,11 @@ class ConsoleStripComponent::InsertRow final : public juce::Component
                                    if (!safe)
                                        return;
                                    auto& s = safe->strip;
+                                   if (item == 6)
+                                   {
+                                       s.owner.changed(s.owner.controller.retryPluginInChannel(s.id, safe->slotId));
+                                       return;
+                                   }
                                    if (item == 3) return safe->open.floatEditor();
                                    if (item == 4) return safe->power.onClick();
                                    if (item == 5)

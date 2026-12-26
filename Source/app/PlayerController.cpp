@@ -79,6 +79,7 @@ PlayerController::PlayerController (std::unique_ptr<IAudioDeviceBackend> backend
 PlayerController::~PlayerController()
 {
     lifetimeFlag->store (false);
+    restoreGuard.finish (false);
     sourceActions.reset();
     cancelRemotePlayback();
     loudnessScan.cancel();
@@ -2414,7 +2415,7 @@ bool PlayerController::loadState (const juce::File& stateFile, const juce::File&
         stateFile, pluginListFile, artworkStore.root()));
 }
 
-bool PlayerController::applyPreparedState (StateRestoreResult result)
+bool PlayerController::applyPreparedState (StateRestoreResult result, bool skipPlugins)
 {
     if (publishingInserts) { lastStatusMessage = "An insert is being configured."; return false; }
     if (result.cancelled)
@@ -2444,7 +2445,7 @@ bool PlayerController::applyPreparedState (StateRestoreResult result)
     for (const auto& track : library.getTracks()) artworkCandidates.add (track.artworkCacheKey);
     for (const auto& track : playlist.getTracks()) artworkCandidates.add (track.artworkCacheKey);
     for (const auto& saved : library.getPlaylists()) artworkCandidates.add (saved.artworkCacheKey);
-    if (! restoreStateSnapshot (std::move (*result.state)))
+    if (! restoreStateSnapshot (std::move (*result.state), result.pluginRecoveryDirectory, skipPlugins))
     {
         if (! restoreDiagnostics.isEmpty())
             lastStatusMessage += " " + restoreDiagnostics.joinIntoString (" ");
@@ -3060,7 +3061,7 @@ bool PlayerController::captureStateSnapshot (PlayerAppState& state,
     return true;
 }
 
-bool PlayerController::restoreStateSnapshot (PlayerAppState state)
+bool PlayerController::restoreStateSnapshot (PlayerAppState state, juce::File recoveryDirectory, bool skipPlugins)
 {
     const auto previousFormats = pluginManager.getFormatPreferences();
     if (! pluginManager.setFormatPreferences (state.pluginFormats))
@@ -3103,6 +3104,7 @@ bool PlayerController::restoreStateSnapshot (PlayerAppState state)
     { lastStatusMessage = error; return false; }
     audioEngine.setPluginReconfigurationMode (state.pluginReconfigurationMode);
     ++effectRestoreGeneration;
+    restoreGuard.reset (std::move (recoveryDirectory), skipPlugins);
     restoringEffects = false;
     activeEffectPresetId.clear();
     activeListeningPresetId.clear();
@@ -3266,15 +3268,51 @@ bool PlayerController::restoreStateSnapshot (PlayerAppState state)
         }
     ++effectChainRevision;
     lastStatusMessage = "Saved session restored.";
+    startChannelRestore (std::move (slots));
     if (! restoreDiagnostics.isEmpty())
         lastStatusMessage += " " + restoreDiagnostics.joinIntoString (" ");
-    startChannelRestore (std::move (slots));
     ++stateRevision;
     return true;
 }
 
-void PlayerController::startChannelRestore (std::vector<RestoreSlot> slots)
+juce::Result PlayerController::retryPluginInChannel (const ConsoleChannelId& id, int slotId)
 {
+    if (restoringEffects || publishingInserts)
+        return juce::Result::fail ("Wait for the effect chain operation to finish.");
+    auto* channel = console.findChannel (id);
+    auto* slot = channel ? channel->inserts.getSlotById (slotId) : nullptr;
+    if (! slot || slot->available || ! channelActive (*channel, audioEngine.getOutputLayout()))
+        return juce::Result::fail ("This insert is no longer available to retry.");
+    if (! pluginManager.findPluginByIdentifier (slot->pluginIdentifier))
+        return juce::Result::fail ("Plug-in not found. Scan plug-ins in Settings first.");
+    channel->inserts.setAvailability (slotId, false, "Restoring plug-in...");
+    ++effectChainRevision;
+    startChannelRestore ({ { id, *slot } }, true);
+    return juce::Result::ok();
+}
+
+void PlayerController::startChannelRestore (std::vector<RestoreSlot> slots, bool retry)
+{
+    if (! retry)
+    {
+        juce::StringArray interrupted;
+        std::erase_if (slots, [&] (const RestoreSlot& request)
+        {
+            const auto& saved = request.slot;
+            if (! restoreGuard.safeMode() && ! restoreGuard.interrupted (saved.pluginIdentifier)) return false;
+            if (! restoreGuard.safeMode()) interrupted.addIfNotAlreadyThere (saved.pluginName);
+            auto& chain = console.findChannel (request.channelId)->inserts;
+            chain.setAvailability (saved.id, false, restoreGuard.safeMode()
+                ? "Safe mode. Choose Retry from the insert menu to load this plug-in."
+                : "Previous load interrupted. Choose Retry from the insert menu after checking the plug-in.");
+            return true;
+        });
+        if (restoreGuard.safeMode())
+            restoreDiagnostics.addIfNotAlreadyThere ("Safe mode: saved inserts skipped. Choose Retry in an insert menu to load one.");
+        else if (! interrupted.isEmpty())
+            restoreDiagnostics.add ("Skipped after an interrupted load: " + interrupted.joinIntoString (", ")
+                                    + ". Choose Retry in the insert menu to load again.");
+    }
     if (slots.empty()) return;
     restoringEffects = true;
     restoreNextEffect (std::make_shared<std::vector<RestoreSlot>> (std::move (slots)), 0, ++effectRestoreGeneration);
@@ -3305,9 +3343,11 @@ void PlayerController::restoreNextEffect (std::shared_ptr<std::vector<RestoreSlo
     const auto [id, savedSlot] = (*slots)[index];
     auto& chain = console.findChannel (id)->inserts;
     auto description = pluginManager.findPluginByIdentifier (savedSlot.pluginIdentifier);
-    if (description == nullptr)
+    if (description == nullptr || ! restoreGuard.begin (savedSlot.pluginIdentifier))
     {
-        const juce::String error = "Plug-in is not installed or the cache needs to be rescanned.";
+        const juce::String error = description == nullptr
+            ? "Plug-in is not installed or the cache needs to be rescanned."
+            : "Could not save plug-in recovery information. Check the application data folder.";
         chain.setAvailability (savedSlot.id, false, error);
         restoreDiagnostics.add (savedSlot.pluginName + ": " + error);
         ++effectChainRevision;
@@ -3335,6 +3375,7 @@ void PlayerController::restoreNextEffect (std::shared_ptr<std::vector<RestoreSlo
             auto* channel = console.findChannel (id);
             if (channel == nullptr || channel->inserts.getSlotById (savedSlot.id) == nullptr)
             {
+                restoreGuard.finish (false);
                 restoreNextEffect (std::move (restoreSlots), index + 1, generation);
                 return;
             }
@@ -3351,6 +3392,7 @@ void PlayerController::restoreNextEffect (std::shared_ptr<std::vector<RestoreSlo
                     channel = console.findChannel (id);
                     if (! channel || ! channel->inserts.getSlotById (savedSlot.id))
                     {
+                        restoreGuard.finish (false);
                         restoreNextEffect (std::move (restoreSlots), index + 1, generation);
                         return;
                     }
@@ -3391,6 +3433,8 @@ void PlayerController::restoreNextEffect (std::shared_ptr<std::vector<RestoreSlo
                 restoreDiagnostics.add (savedSlot.pluginName + ": " + error);
             }
 
+            if (! restoreGuard.finish (installed))
+                restoreDiagnostics.add ("Could not clear the recovery record for " + savedSlot.pluginName + ".");
             ++effectChainRevision;
             restoreNextEffect (std::move (restoreSlots), index + 1, generation);
         });

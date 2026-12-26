@@ -291,6 +291,7 @@ void PlayerWindow::importCommandLine (const juce::String& commandLine)
     juce::Array<juce::File> files;
     for (const auto& token : juce::StringArray::fromTokens (commandLine, true))
     {
+        if (token.trim().unquoted() == "--safe-mode") continue;
         const juce::File file (token.trim().unquoted());
         if (file.exists()) files.addIfNotAlreadyThere (file);
     }

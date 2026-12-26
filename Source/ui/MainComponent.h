@@ -278,7 +278,7 @@ private:
                                    const juce::String& errorMessage);
     void enableVisualizerWindows();
     void showVisualizerWindowsMenu();
-    void finishStateRestore (StateRestoreResult);
+    void finishStateRestore (StateRestoreResult, bool skipPlugins);
     void setRestoreControlsEnabled (bool);
     [[nodiscard]] juce::File getStateDirectory() const;
     [[nodiscard]] juce::File getStateFile() const;

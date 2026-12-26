@@ -14,7 +14,7 @@ class LibraryFileAccess;
 struct StateRestoreResult
 {
     std::optional<PlayerAppState> state;
-    juce::File presetFile;
+    juce::File presetFile, pluginRecoveryDirectory;
     std::optional<ListeningPresetLibrary> presets;
     std::unique_ptr<juce::XmlElement> pluginCache;
     juce::String errorMessage;

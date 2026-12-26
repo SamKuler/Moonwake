@@ -107,6 +107,7 @@ StateRestoreResult StateRestoreService::prepare (
     juce::ignoreUnused (access);
    #endif
     result.presetFile = stateFile.getSiblingFile ("presets.xml");
+    result.pluginRecoveryDirectory = stateFile.getSiblingFile ("Plugin Recovery");
     if (result.presetFile.existsAsFile() || ListeningPresetStore::backupFileFor (result.presetFile).existsAsFile())
     {
         ListeningPresetLibrary library;

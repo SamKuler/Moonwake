@@ -103,9 +103,12 @@ std::span<const Topic> guides()
               "The scan scope controls what Moonwake scans. Filters control what you see.\n\n"
               "In Effects, select the channel, choose Add effect and double-click a plug-in. "
               "For a surround Master, choose a plug-in that supports the mix layout.\n\n"
+              "Hold Shift while opening Moonwake to skip saved plug-ins for one session. "
+              "If loading a plug-in was interrupted, Moonwake skips it on later starts. "
+              "Choose Retry in the insert menu to load it with its saved settings.\n\n"
               "If the effect sounds unchanged, check the insert and rack bypass controls. "
               "For music, turn off Use system playback in Settings → Audio."),
-          "troubleshooting plugins plugin plug ins effects scanner install missing incompatible format" },
+          "troubleshooting plugins plugin plug ins effects scanner install missing incompatible format safe mode recovery retry crash" },
 
         { Id::noSound, "No sound", "Troubleshooting",
           juce::String::fromUTF8 (

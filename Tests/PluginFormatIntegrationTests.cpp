@@ -294,6 +294,74 @@ public:
                     const auto stateFile = temporary.directory.getChildFile ("state.xml");
                     const auto cacheFile = temporary.directory.getChildFile ("plugins.xml");
                     expect (controller.saveState (stateFile, cacheFile), controller.getLastStatusMessage());
+                    beginTest ("A session interrupted before the VST3 callback keeps its slot and can be retried");
+                    {
+                        const auto profile = temporary.directory.getChildFile ("interrupted");
+                        const auto state = profile.getChildFile ("state.xml");
+                        const auto cache = profile.getChildFile ("plugins.xml");
+                        const auto saved = *snapshot.effectChain.getSlot (0);
+                        PlayerController pendingRestore (std::make_unique<ScopeOfflineBackend>());
+                        expect (pendingRestore.loadState (stateFile, cacheFile));
+                        expect (pendingRestore.isPresetApplyRunning());
+                        // Snapshot the actual recovery record before JUCE dispatches the factory callback.
+                        expect (profile.createDirectory().wasOk());
+                        expect (stateFile.copyFileTo (state) && cacheFile.copyFileTo (cache));
+                        const auto records = stateFile.getSiblingFile ("Plugin Recovery");
+                        expect (records.copyDirectoryTo (profile.getChildFile ("Plugin Recovery")));
+                        expect (dispatchScopeUntil ([&] { return ! pendingRestore.isPresetApplyRunning(); }));
+                        expect (pendingRestore.getEffectPluginForEditor (0) != nullptr);
+                        PlayerController recovery (std::make_unique<ScopeOfflineBackend>());
+                        expect (recovery.loadState (state, cache));
+                        expect (! recovery.isPresetApplyRunning() && ! recovery.getRestoreDiagnostics().isEmpty());
+                        expect (recovery.getEffectPluginForEditor (0) == nullptr);
+                        const auto* skipped = recovery.getEffectChain().getSlot (0);
+                        expect (skipped && ! skipped->available && skipped->id == saved.id
+                                && skipped->bypassed && skipped->scope == mono);
+                        expect (recovery.saveState (state, cache));
+                        PlayerController nextLaunch (std::make_unique<ScopeOfflineBackend>());
+                        expect (nextLaunch.loadState (state, cache));
+                        expect (! nextLaunch.isPresetApplyRunning() && nextLaunch.getEffectPluginForEditor (0) == nullptr);
+                        const auto* retained = nextLaunch.getEffectChain().getSlot (0);
+                        expect (retained && retained->serializedState == saved.serializedState
+                                && retained->serializedState.getSize() > 0);
+                        expect (nextLaunch.retryPluginInChannel ("master", saved.id).wasOk());
+                        expect (dispatchScopeUntil ([&] { return nextLaunch.getEffectPluginForEditor (0) != nullptr; }));
+                        expect (nextLaunch.getEffectChain().getSlot (0)->bypassed);
+                        expect (nextLaunch.getEffectChain().getSlot (0)->scope == mono);
+                        PlayerController normal (std::make_unique<ScopeOfflineBackend>());
+                        expect (normal.loadState (state, cache));
+                        expect (dispatchScopeUntil ([&] { return normal.getEffectPluginForEditor (0) != nullptr; }));
+                    }
+                    beginTest ("Safe mode skips even bypassed inserts without disabling the next normal launch");
+                    {
+                        PlayerController safe (std::make_unique<ScopeOfflineBackend>());
+                        expect (safe.applyPreparedState (StateRestoreService::prepare (stateFile, cacheFile, {}), true));
+                        expect (! safe.isPresetApplyRunning() && ! safe.getRestoreDiagnostics().isEmpty());
+                        const auto* slot = safe.getEffectChain().getSlot (0);
+                        expect (slot && ! slot->available && slot->bypassed && slot->scope == mono);
+                        expect (safe.getEffectPluginForEditor (0) == nullptr);
+                        expect (safe.removeEffectAtIndex (0));
+                        expectEquals (safe.getEffectChain().size(), 0);
+                    }
+                    beginTest ("A recovery record only blocks that plug-in while the other VST3 loads");
+                    {
+                        auto state = StateRestoreService::prepare (stateFile, cacheFile, {});
+                        if (! state.state) { expect (false, state.errorMessage); return; }
+                        const juce::String interrupted = "Interrupted plug-in";
+                        PluginRestoreGuard guard;
+                        guard.reset (state.pluginRecoveryDirectory, false);
+                        expect (guard.begin (interrupted));
+                        auto& chain = state.state->console.findChannel ("master")->inserts;
+                        const auto id = chain.addSlot (interrupted, interrupted, "VST3");
+                        PlayerController partial (std::make_unique<ScopeOfflineBackend>());
+                        expect (partial.applyPreparedState (std::move (state)));
+                        expect (! partial.getRestoreDiagnostics().isEmpty());
+                        expect (dispatchScopeUntil ([&] { return partial.getEffectPluginForEditor (0) != nullptr; }));
+                        const auto* skipped = partial.getEffectChain().getSlotById (id);
+                        expect (skipped && ! skipped->available && guard.interrupted (interrupted));
+                        expect (guard.finish (true));
+                    }
+                    beginTest ("The bypassed VST3 restores normally after safe mode");
                     PlayerController restored (std::make_unique<ScopeOfflineBackend>());
                     expect (restored.loadState (stateFile, cacheFile), restored.getLastStatusMessage());
                     expect (! restored.getPluginFormatPreferences().vst3);

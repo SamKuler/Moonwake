@@ -1617,11 +1617,15 @@ MainComponent::MainComponent (std::unique_ptr<IAudioDeviceBackend> device, std::
     setRestoreControlsEnabled (false);
 
     const juce::Component::SafePointer<MainComponent> safeThis (this);
+    // Sample Shift before the background library load. The key can be released
+    // as soon as the window appears.
+    const bool skipPlugins = juce::ModifierKeys::getCurrentModifiersRealtime().isShiftDown()
+        || juce::JUCEApplicationBase::getCommandLineParameterArray().contains ("--safe-mode");
     if (! stateRestoreService.start (getStateFile(), getPluginListFile(),
-            [safeThis] (StateRestoreResult result) mutable
+            [safeThis, skipPlugins] (StateRestoreResult result) mutable
             {
                 if (safeThis != nullptr)
-                    safeThis->finishStateRestore (std::move (result));
+                    safeThis->finishStateRestore (std::move (result), skipPlugins);
             }))
     {
         restoreStatus = RestoreStatus::failed;
@@ -1697,9 +1701,9 @@ void MainComponent::setRestoreControlsEnabled (bool enabled)
         component->setEnabled (enabled);
 }
 
-void MainComponent::finishStateRestore (StateRestoreResult result)
+void MainComponent::finishStateRestore (StateRestoreResult result, bool skipPlugins)
 {
-    const auto restoredState = controller.applyPreparedState (std::move (result));
+    const auto restoredState = controller.applyPreparedState (std::move (result), skipPlugins);
     if (restoredState && desktopLyrics) desktopLyrics->restore (controller.getDesktopLyricsPreferences());
     if (controller.getArtworkStyle() == ArtworkStyle::tapeMachine && controller.getArtworkPresentation().threeDimensional)
         albumArtwork.prepareTapeArtwork();

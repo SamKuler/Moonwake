@@ -517,6 +517,8 @@ struct ConsoleInspectorComponent::Controls
         const int index = indexOfSlot (c, slot);
         if (index < 0) return;
         juce::PopupMenu menu;
+        if (! c->inserts.getSlot (index)->available)
+            menu.addItem (6, "Retry", ! player.isPresetApplyRunning());
         menu.addItem (1, juce::String::fromUTF8 ("Replace…"), owner.onReplaceInsert != nullptr);
         menu.addItem (5, "Duplicate", r.name.isEnabled());
         menu.addItem (2, "Move up", index > 0);
@@ -531,6 +533,13 @@ struct ConsoleInspectorComponent::Controls
                 auto& controller = panel.player;
                 const auto targetIndex = indexOfSlot (controller.getConsoleState().findChannel (id), slot);
                 if (targetIndex < 0) return;
+                if (command == 6)
+                {
+                    const auto result = controller.retryPluginInChannel (id, slot);
+                    if (result.failed() && safe->onError) safe->onError (result.getErrorMessage());
+                    safe->refresh();
+                    return;
+                }
                 if (command == 1)
                 {
                     if (safe->onReplaceInsert) safe->onReplaceInsert (id, slot);

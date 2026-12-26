@@ -15,6 +15,7 @@
 #include "state/AppStateStore.h"
 #include "state/ListeningPresetStore.h"
 #include "state/StateRestoreService.h"
+#include "state/PluginRestoreGuard.h"
 #include "library/ArtworkStore.h"
 #include "library/MusicDirectoryScanService.h"
 #include "library/LoudnessScanService.h"
@@ -87,6 +88,7 @@ public:
     void replacePluginInChannelAsync (const ConsoleChannelId&, int stableSlotId,
                                       const juce::String& identifier, PluginInsertionCallback);
     bool removePluginFromChannel (const ConsoleChannelId&, int index);
+    juce::Result retryPluginInChannel (const ConsoleChannelId&, int slotId);
     bool movePluginInChannel (const ConsoleChannelId&, int fromIndex, int toIndex);
     enum class InsertTransfer { move, copy };
     void movePluginBetweenChannels (const ConsoleChannelId& from, int index, const ConsoleChannelId& to,
@@ -344,7 +346,7 @@ public:
     void acknowledgeSavedArtwork (juce::StringArray references);
     bool saveState (const juce::File& stateFile, const juce::File& pluginListFile);
     bool loadState (const juce::File& stateFile, const juce::File& pluginListFile);
-    bool applyPreparedState (StateRestoreResult result);
+    bool applyPreparedState (StateRestoreResult result, bool skipPlugins = false);
 
     juce::String takeAudioOutputError();
     [[nodiscard]] const juce::String& getAudioInitialisationError() const noexcept { return audioInitialisationError; }
@@ -474,7 +476,7 @@ private:
     juce::Result editChannel (const ConsoleChannelId&, const std::function<void (ConsoleChannelState&)>&,
                               bool virtualOnly = false, bool mixChanged = true);
     struct RestoreSlot { ConsoleChannelId channelId; EffectSlotState slot; };
-    void startChannelRestore (std::vector<RestoreSlot>);
+    void startChannelRestore (std::vector<RestoreSlot>, bool retry = false);
     static bool channelActive (const ConsoleChannelState&, OutputLayout);
     LoudnessPreferences loudnessPreferences;
     LoudnessScanService loudnessScan;
@@ -593,6 +595,7 @@ private:
     uint64_t capturedPluginStateRevision = 0;
     uint64_t synchronizedPluginStateRevision = 0;
     void synchronizeNativeEffectBypass();
+    PluginRestoreGuard restoreGuard;
     bool restoringEffects = false;
     uint64_t effectRestoreGeneration = 0;
     AudioPlaybackPlan playbackPlan;
@@ -630,7 +633,7 @@ private:
     juce::String preloadPlanKey;
     bool synchronizePlayback (const AudioPlaybackProgress&, bool finishQueue, bool* preparationFailed);
     [[nodiscard]] juce::String getSelectedTrackId() const;
-    [[nodiscard]] bool restoreStateSnapshot (PlayerAppState state);
+    [[nodiscard]] bool restoreStateSnapshot (PlayerAppState, juce::File recoveryDirectory, bool skipPlugins);
     void restoreNextEffect (std::shared_ptr<std::vector<RestoreSlot>> slots, size_t index,
                             uint64_t generation);
     [[nodiscard]] std::vector<int> getAvailableEffectSlotIds (const ConsoleChannelId&) const;
