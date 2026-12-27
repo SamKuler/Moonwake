@@ -1259,7 +1259,7 @@ public:
         const auto area = getLocalBounds().withTrimmedRight (dialWidth);
         look.drawPopupMenuItem (g, area.expanded (look.getPopupMenuBorderSize(), 0), false, isEnabled(),
             isItemHighlighted(), false, false, separate ? title : title + "   " + value,
-            separate ? value : juce::String {}, nullptr, nullptr);
+            separate ? value : juce::String {}, getItem() ? getItem()->image.get() : nullptr, nullptr);
     }
 private:
     int dialWidth = 54;
@@ -1273,8 +1273,9 @@ void addSpeedOptions (juce::PopupMenu& menu, const SourceEffects& fx, SourceDeck
 {
     const auto add = [&] (int action, const juce::String& text, bool ticked = false)
     {
-        if (edit) menu.addItem (text, true, ticked, [edit, action] { edit (action); });
-        else menu.addItem (action, text, true, ticked);
+        const auto glyph = action == resetSpeed ? "reset" : "";
+        if (edit) SkinMenu::add (menu, glyph, text, true, ticked, [edit, action] { edit (action); });
+        else SkinMenu::add (menu, glyph, action, text, true, ticked);
     };
     if (deck == SourceDeck::vinyl)
     {
@@ -1425,8 +1426,8 @@ juce::PopupMenu MainComponent::sourceEffectsMenu (juce::Component& anchor)
             if (available()) safe->applySourceEffects (changeSpeed (safe->controller.getSourceEffects(), deck, action));
         });
     }
-    menu.addSubMenu ("Vinyl settings", std::move (vinylOptions));
-    if (! fx.active (SourceDeck::tape)) menu.addSubMenu ("Tape settings", std::move (tapeOptions));
+    SkinMenu::subMenu (menu, "settings", "Vinyl settings", std::move (vinylOptions));
+    if (! fx.active (SourceDeck::tape)) SkinMenu::subMenu (menu, "settings", "Tape settings", std::move (tapeOptions));
     return menu;
 }
 
@@ -1480,13 +1481,14 @@ void MainComponent::showArtworkActions()
         {
             menu.addSeparator();
             if (! systemSource)
-                menu.addItem (queueAction, queueOpen ? "Hide play queue" : "Show play queue", queueToggleButton.isEnabled());
+                SkinMenu::add (menu, "queue", queueAction, queueOpen ? "Hide play queue" : "Show play queue", queueToggleButton.isEnabled());
             auto& shuffle = systemSource ? systemShuffleButton : shuffleButton;
             auto& repeat = systemSource ? systemRepeatButton : repeatButton;
-            menu.addItem (shuffleAction, "Shuffle", shuffle.isEnabled(), shuffle.getToggleState());
-            menu.addItem (repeatAction, repeat.getButtonText(), repeat.isEnabled(), repeat.getToggleState());
+            SkinMenu::add (menu, "shuffle", shuffleAction, "Shuffle", shuffle.isEnabled(), shuffle.getToggleState());
+            SkinMenu::add (menu, "repeat", repeatAction, repeat.getButtonText(), repeat.isEnabled(), repeat.getToggleState());
             if (systemSource)
-                menu.addItem (processingAction, playPauseButton.getTooltip(), playPauseButton.isEnabled());
+                SkinMenu::add (menu, playPauseButton.getProperties()[SkinComponentBindings::iconNameProperty].toString(),
+                               processingAction, playPauseButton.getTooltip(), playPauseButton.isEnabled());
             menu.addSeparator();
         }
         juce::PopupMenu reference;
@@ -1498,8 +1500,8 @@ void MainComponent::showArtworkActions()
         menu.addSubMenu ("0 VU", reference);
     }
     menu.addSeparator();
-    menu.addItem (8, juce::String::fromUTF8 ("Signal Path…"));
-    menu.addItem (4, juce::String::fromUTF8 ("Video for Current Song…"));
+    SkinMenu::add (menu, "routing", 8, juce::String::fromUTF8 ("Signal Path…"));
+    SkinMenu::add (menu, "video", 4, juce::String::fromUTF8 ("Video for Current Song…"));
     SkinMenu::show (std::move (menu), juce::PopupMenu::Options().withTargetComponent (&artworkActionsButton),
         [safe = juce::Component::SafePointer<MainComponent> (this), style, presentation, systemSource, deck] (int action) mutable
         {
@@ -1549,16 +1551,16 @@ void MainComponent::showArtworkActions()
 void MainComponent::showMiniOptions()
 {
     juce::PopupMenu menu;
-    menu.addItem (1, miniExpanded ? "Compact player" : "Expand artwork");
+    SkinMenu::add (menu, miniExpanded ? "mini" : "restore", 1, miniExpanded ? "Compact player" : "Expand artwork");
     menu.addItem (2, "Keep on top", true, pinPlayerButton.getToggleState());
     menu.addItem (3, "Dark appearance", true, controller.isDarkAppearance());
     menu.addSeparator();
-    menu.addItem (4, "Open lyrics");
+    SkinMenu::add (menu, "lyrics", 4, "Open lyrics");
     menu.addItem (12, "Desktop Lyrics", true, desktopLyrics && desktopLyrics->preferences().open);
-    menu.addItem (13, juce::String::fromUTF8 ("Desktop Lyrics Settings…"));
-    menu.addItem (14, juce::String::fromUTF8 ("Song Transitions…"));
-    menu.addItem (15, juce::String::fromUTF8 ("Associated Video…"));
-    menu.addItem (16, juce::String::fromUTF8 ("Signal Path…"));
+    SkinMenu::add (menu, "settings", 13, juce::String::fromUTF8 ("Desktop Lyrics Settings…"));
+    SkinMenu::add (menu, "transitions", 14, juce::String::fromUTF8 ("Song Transitions…"));
+    SkinMenu::add (menu, "video", 15, juce::String::fromUTF8 ("Associated Video…"));
+    SkinMenu::add (menu, "routing", 16, juce::String::fromUTF8 ("Signal Path…"));
     SkinMenu::show (std::move (menu), juce::PopupMenu::Options().withTargetComponent (&miniOptionsButton),
         [safe = juce::Component::SafePointer<MainComponent> (this)] (int action)
         {
@@ -1608,7 +1610,7 @@ void MainComponent::showLyricsActions()
         addSource (Source::system, "System player");
         addSource (Source::lrclib, "LRCLIB");
         if (MusicSourceRuntime::available) addSource (Source::external, "Music source extensions");
-        menu.addSubMenu ("Lyrics source", sources);
+        SkinMenu::subMenu (menu, "globe", "Lyrics source", sources);
         menu.addSeparator();
     }
     menu.addItem (9, "Show translation", true, lyricsService->isTranslationVisible());
@@ -1622,30 +1624,30 @@ void MainComponent::showLyricsActions()
                                        { LyricsAppearance::Blur::deep, "Deep" } })
         blurMenu.addItem (firstBlur + static_cast<int> (level), name, true, level == blur);
     menu.addSubMenu ("Background lyrics blur", blurMenu);
-    menu.addItem (11, juce::String::fromUTF8 ("Lyrics Appearance…"));
+    SkinMenu::add (menu, "settings", 11, juce::String::fromUTF8 ("Lyrics Appearance…"));
     menu.addSeparator();
     const bool synced = lyricsDocument && lyricsDocument->isSynced();
     juce::PopupMenu timing;
-    timing.addItem (5, "Show lyrics earlier (+0.25 s)", synced);
-    timing.addItem (6, "Show lyrics later (-0.25 s)", synced);
-    timing.addItem (7, "Reset timing", ! juce::exactlyEqual (offset, 0.0));
-    menu.addSubMenu ("Timing  " + juce::String (offset, 2) + " s", timing, synced || ! juce::exactlyEqual (offset, 0.0));
+    SkinMenu::add (timing, "back", 5, "Show lyrics earlier (+0.25 s)", synced);
+    SkinMenu::add (timing, "forward", 6, "Show lyrics later (-0.25 s)", synced);
+    SkinMenu::add (timing, "reset", 7, "Reset timing", ! juce::exactlyEqual (offset, 0.0));
+    SkinMenu::subMenu (menu, "history", "Timing  " + juce::String (offset, 2) + " s", timing, synced || ! juce::exactlyEqual (offset, 0.0));
     if (preferred == Source::automatic || preferred == Source::lrclib)
-        menu.addItem (1, juce::String::fromUTF8 ("Search LRCLIB…"));
+        SkinMenu::add (menu, "search", 1, juce::String::fromUTF8 ("Search LRCLIB…"));
     if (preferred == Source::automatic)
-        menu.addItem (2, juce::String::fromUTF8 ("Import LRC or text…"));
-    menu.addItem (3, "Reload lyrics", ! lyricsLoading);
+        SkinMenu::add (menu, "import", 2, juce::String::fromUTF8 ("Import LRC or text…"));
+    SkinMenu::add (menu, "reload", 3, "Reload lyrics", ! lyricsLoading);
     if (preferred == Source::automatic || preferred == Source::lrclib)
-        menu.addItem (4, systemAudio ? "Clear saved lyrics for this song" : "Use automatic lyrics");
+        SkinMenu::add (menu, systemAudio ? "remove" : "reset", 4, systemAudio ? "Clear saved lyrics for this song" : "Use automatic lyrics");
     if (preferred != Source::system)
         menu.addItem (8, "Find online automatically", true, lyricsService->isOnlineLookupEnabled());
     menu.addSeparator();
     juce::PopupMenu desktopMenu;
     desktopMenu.addItem (12, "Show desktop lyrics", true, desktopLyrics && desktopLyrics->preferences().open);
     if (desktopLyrics && (desktopLyrics->preferences().locked || desktopLyrics->preferences().clickThrough))
-        desktopMenu.addItem (14, "Unlock desktop lyrics");
-    desktopMenu.addItem (13, juce::String::fromUTF8 ("Desktop Lyrics Settings…"));
-    menu.addSubMenu ("Desktop Lyrics", desktopMenu, desktopLyrics != nullptr);
+        SkinMenu::add (desktopMenu, "unlock", 14, "Unlock desktop lyrics");
+    SkinMenu::add (desktopMenu, "settings", 13, juce::String::fromUTF8 ("Desktop Lyrics Settings…"));
+    SkinMenu::subMenu (menu, "lyrics", "Desktop Lyrics", desktopMenu, desktopLyrics != nullptr);
     SkinMenu::show (std::move (menu), juce::PopupMenu::Options().withTargetComponent (&lyricsActionsButton),
         [safe = juce::Component::SafePointer<MainComponent> (this), track, offset, lookup] (int action)
         {
@@ -1769,7 +1771,7 @@ void MainComponent::showVisualizerWindowsMenu()
     for (auto plot : visualiserPlots)
         create.addItem (visualiserPlotTitles[static_cast<size_t> (plot)], [safe, plot]
             { if (safe) safe->visualizerWindows.requestOpen (plot); });
-    menu.addSubMenu ("New window", create);
+    SkinMenu::subMenu (menu, "openWindow", "New window", create);
     const auto records = visualizerWindows.records();
     if (! records.empty()) menu.addSeparator();
     std::array<int, visualiserPlots.size()> totals {}, ordinals {};
@@ -1780,13 +1782,13 @@ void MainComponent::showVisualizerWindowsMenu()
         auto title = juce::String (visualiserPlotTitles[plot]);
         if (totals[plot] > 1) title += " " + juce::String (++ordinals[plot]);
         juce::PopupMenu item;
-        item.addItem ("Open", true, visualizerWindows.isOpen (record.panel.id), [safe, record]
+        SkinMenu::add (item, "openWindow", "Open", true, visualizerWindows.isOpen (record.panel.id), [safe, record]
         {
             if (! safe || safe->controller.isSystemPlaybackActive()) return;
             const auto session = safe->skinManager.sessionForListeningView (SkinLayoutEntry::listening, ListeningView::visualizer);
             if (session) safe->visualizerWindows.open (record, session, safe->layoutState());
         });
-        item.addItem ("Remove saved window", [safe, id = record.panel.id]
+        SkinMenu::add (item, "remove", "Remove saved window", [safe, id = record.panel.id]
             { if (safe) safe->visualizerWindows.forget (id); });
         menu.addSubMenu (title, item);
     }

@@ -45,14 +45,14 @@ void MainComponent::appendDopActions (juce::PopupMenu& menu, juce::Component& an
     if (const auto status = controller.singleTrackDop().progress(); status.carrierRate > 0)
     {
         menu.addSeparator();
-        menu.addItem (status.playing ? "Pause DoP" : "Resume DoP", [safe, playing = status.playing]
+        SkinMenu::add (menu, status.playing ? "pause" : "play", status.playing ? "Pause DoP" : "Resume DoP", [safe, playing = status.playing]
         {
             if (! safe) return;
             auto& dop = safe->controller.singleTrackDop();
             safe->reportDopAction (playing ? dop.pause() : dop.resume());
         });
         for (const auto seconds : { -10, 10 })
-            menu.addItem (seconds < 0 ? "Back 10 seconds" : "Forward 10 seconds",
+            SkinMenu::add (menu, seconds < 0 ? "back" : "forward", seconds < 0 ? "Back 10 seconds" : "Forward 10 seconds",
                           seconds < 0 ? status.positionSeconds > 0 : status.positionSeconds + seconds < status.lengthSeconds,
                           false, [safe, seconds]
             {
@@ -60,7 +60,7 @@ void MainComponent::appendDopActions (juce::PopupMenu& menu, juce::Component& an
                 auto& dop = safe->controller.singleTrackDop();
                 safe->reportDopAction (dop.seek (juce::jmax (0.0, dop.progress().positionSeconds + seconds)));
             });
-        menu.addItem ("Stop DoP", [safe] { if (safe) safe->reportDopAction (safe->controller.singleTrackDop().stop()); });
+        SkinMenu::add (menu, "stop", "Stop DoP", [safe] { if (safe) safe->reportDopAction (safe->controller.singleTrackDop().stop()); });
         return;
     }
    #if JUCE_MAC
@@ -78,7 +78,7 @@ void MainComponent::appendDopActions (juce::PopupMenu& menu, juce::Component& an
         });
     }
     menu.addSeparator();
-    if (devices.getNumItems() > 0) menu.addSubMenu ("Play this track via DoP", devices);
+    if (devices.getNumItems() > 0) SkinMenu::subMenu (menu, "play", "Play this track via DoP", devices);
     else
     {
         menu.addSectionHeader ("DoP requires a separate, idle USB DAC");
@@ -95,13 +95,13 @@ void MainComponent::confirmDop (juce::Component& anchor, const DopOutput::Device
 {
     juce::PopupMenu menu;
     menu.addSectionHeader ("DSD over PCM  /  " + device.name);
-    menu.addItem (1, "Cancel");
+    SkinMenu::add (menu, "close", 1, "Cancel");
     menu.addSeparator();
     menu.addItem (2, "An incompatible DAC may play loud noise.", false);
     menu.addItem (3, "DoP bypasses software volume, EQ and all DSP.", false);
     menu.addItem (4, "Turn down the hardware volume before playback.", false);
     menu.addSeparator();
-    menu.addItem (5, "My DAC supports DoP and hardware volume is low. Play this track.");
+    SkinMenu::add (menu, "play", 5, "My DAC supports DoP and hardware volume is low. Play this track.");
     SkinMenu::show (std::move (menu), juce::PopupMenu::Options().withTargetComponent (&anchor).withInitiallySelectedItem (1),
         [safe = juce::Component::SafePointer<MainComponent> (this), device, id] (int action)
         {

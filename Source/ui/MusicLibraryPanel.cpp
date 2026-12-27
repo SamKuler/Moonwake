@@ -117,8 +117,8 @@ MusicLibraryPanel::MusicLibraryPanel (PlayerController& owner, JuceSkinAdapter& 
     {
         finishRename (true);
         juce::PopupMenu menu;
-        menu.addItem (20, "Playlist");
-        menu.addItem (42, "Smart playlist...");
+        SkinMenu::add (menu, "playlistAdd", 20, "Playlist");
+        SkinMenu::add (menu, "smartPlaylist", 42, "Smart playlist...");
         SkinMenu::show (std::move (menu), juce::PopupMenu::Options().withTargetComponent (&create),
             [safe = juce::Component::SafePointer<juce::ComboBox> (&collections), this] (int result)
             { if (safe != nullptr && result != 0) performAction (result, {}, {}, collectionId); });
@@ -888,11 +888,11 @@ bool MusicLibraryPanel::handleKey (const juce::KeyPress& key)
 void MusicLibraryPanel::addMaintenanceActions (juce::PopupMenu& menu)
 {
     menu.addSeparator();
-    menu.addItem (showDuplicatesAction, "Review possible duplicates");
+    SkinMenu::add (menu, "copy", showDuplicatesAction, "Review possible duplicates");
     if (cancelRelocation)
-        menu.addItem (cancelLocateAction, "Cancel missing file search", ! cancelRelocation->load());
+        SkinMenu::add (menu, "close", cancelLocateAction, "Cancel missing file search", ! cancelRelocation->load());
     else
-        menu.addItem (locateSongsAction, juce::String::fromUTF8 ("Locate missing songs in folder…"));
+        SkinMenu::add (menu, "folderSearch", locateSongsAction, juce::String::fromUTF8 ("Locate missing songs in folder…"));
 }
 
 void MusicLibraryPanel::chooseRelocationFolder()
@@ -967,10 +967,10 @@ void MusicLibraryPanel::showActions()
     juce::PopupMenu menu;
     if (! create.isShowing() || ! create.isEnabled() || create.getBounds().isEmpty())
     {
-        menu.addItem (20, "New playlist");
-        menu.addItem (42, "New smart playlist...");
+        SkinMenu::add (menu, "playlistAdd", 20, "New playlist");
+        SkinMenu::add (menu, "smartPlaylist", 42, "New smart playlist...");
     }
-    menu.addItem (40, juce::String::fromUTF8 ("Import playlist…"));
+    SkinMenu::add (menu, "import", 40, juce::String::fromUTF8 ("Import playlist…"));
     addMaintenanceActions (menu);
     SkinMenu::show (std::move (menu), options,
         [safe = juce::Component::SafePointer<juce::ComboBox> (&collections), this] (int result)
@@ -991,21 +991,21 @@ bool MusicLibraryPanel::showTrackActions (const std::vector<TrackItem>& selected
     const auto queue = origin == "queue";
     const auto* saved = origin.startsWith ("playlist:") ? controller.getLibrary().getPlaylist (origin.substring (9)) : nullptr;
     juce::PopupMenu menu;
-    menu.addItem (1, "Play selected");
+    SkinMenu::add (menu, "play", 1, "Play selected");
     if (! queue)
     {
-        menu.addItem (2, "Play next");
-        menu.addItem (3, "Add to end of queue");
+        SkinMenu::add (menu, "playNext", 2, "Play next");
+        SkinMenu::add (menu, "queue", 3, "Add to end of queue");
     }
 
     menu.addSeparator();
     if (origin == "favourites")
-        menu.addItem (6, "Remove from favourites");
+        SkinMenu::add (menu, "unfavourite", 6, "Remove from favourites");
     else
     {
         const auto allFavourite = std::all_of (libraryIds.begin(), libraryIds.end(),
             [this] (const auto& id) { return controller.getLibrary().isFavourite (id); });
-        menu.addItem (allFavourite ? 5 : 4, allFavourite ? "Remove from favourites" : "Add to favourites");
+        SkinMenu::add (menu, allFavourite ? "unfavourite" : "favourite", allFavourite ? 5 : 4, allFavourite ? "Remove from favourites" : "Add to favourites");
     }
 
     juce::PopupMenu playlists;
@@ -1045,16 +1045,16 @@ bool MusicLibraryPanel::showTrackActions (const std::vector<TrackItem>& selected
         const auto removable = std::any_of (entryIds.begin(), entryIds.end(),
             [this] (const auto& id) { return id != controller.getLoadedTrackId(); });
         menu.addSeparator();
-        menu.addItem (52, "Move up", entryIds.size() == 1 && controller.canMoveUpcomingQueueEntry (entryIds.front(), -1));
-        menu.addItem (53, "Move down", entryIds.size() == 1 && controller.canMoveUpcomingQueueEntry (entryIds.front(), 1));
-        menu.addItem (6, "Remove from play queue", removable);
+        SkinMenu::add (menu, "moveUp", 52, "Move up", entryIds.size() == 1 && controller.canMoveUpcomingQueueEntry (entryIds.front(), -1));
+        SkinMenu::add (menu, "moveDown", 53, "Move down", entryIds.size() == 1 && controller.canMoveUpcomingQueueEntry (entryIds.front(), 1));
+        SkinMenu::add (menu, "remove", 6, "Remove from play queue", removable);
     }
 
     if (std::all_of (selected.begin(), selected.end(), [] (const auto& track) { return track.inLibrary; }))
-        menu.addItem (editSongDetailsAction, juce::String::fromUTF8 ("Edit song details…"));
+        SkinMenu::add (menu, "edit", editSongDetailsAction, juce::String::fromUTF8 ("Edit song details…"));
     if (selected.size() == 1 && ! selected.front().source.isRemote())
         if (const auto* track = controller.getLibrary().getTrack (libraryIds.front()); track != nullptr && ! track->available)
-            menu.addItem (8, juce::String::fromUTF8 ("Locate missing file…"));
+            SkinMenu::add (menu, "folderSearch", 8, juce::String::fromUTF8 ("Locate missing file…"));
 
     auto& sources = controller.musicSources();
     const auto canSave = std::any_of (selected.begin(), selected.end(), [&] (const auto& item)
@@ -1063,11 +1063,11 @@ bool MusicLibraryPanel::showTrackActions (const std::vector<TrackItem>& selected
     if (canSave || singleSaved.isNotEmpty())
     {
         menu.addSeparator();
-        if (canSave) menu.addItem (saveOfflineAction, selected.size() == 1 ? "Save offline" : "Save selected WebDAV tracks offline");
+        if (canSave) SkinMenu::add (menu, "import", saveOfflineAction, selected.size() == 1 ? "Save offline" : "Save selected WebDAV tracks offline");
         if (singleSaved.isNotEmpty())
-            menu.addItem (removeOfflineAction, "Remove offline copy", ! sources.view().offlineBusy);
+            SkinMenu::add (menu, "remove", removeOfflineAction, "Remove offline copy", ! sources.view().offlineBusy);
     }
-    if (sources.view().offlineProgress >= 0) menu.addItem (cancelOfflineAction, "Cancel offline download");
+    if (sources.view().offlineProgress >= 0) SkinMenu::add (menu, "stop", cancelOfflineAction, "Cancel offline download");
 
     SkinMenu::show (std::move (menu), options,
         [safe = juce::Component::SafePointer<juce::ComboBox> (&collections), this, origin, singleSaved,
@@ -1540,29 +1540,29 @@ void MusicLibraryPanel::showCollectionActions (const juce::String& id, const juc
         const auto canSave = id == collectionId && ! filter.query().isEmpty()
             ? hasUnsaved (collectionTracks (id))
             : hasUnsaved (rows);
-        if (canSave) menu.addItem (saveOfflineAction, "Save WebDAV tracks in collection offline");
-        if (sources.view().offlineProgress >= 0) menu.addItem (cancelOfflineAction, "Cancel offline download");
+        if (canSave) SkinMenu::add (menu, "import", saveOfflineAction, "Save WebDAV tracks in collection offline");
+        if (sources.view().offlineProgress >= 0) SkinMenu::add (menu, "stop", cancelOfflineAction, "Cancel offline download");
     }
     if (hasSavedPlaylist)
     {
         menu.addSeparator();
-        menu.addItem (21, "Rename");
-        menu.addItem (22, "Duplicate");
-        menu.addItem (27, "Change cover...");
-        menu.addItem (28, "Use automatic cover", saved->artworkCacheKey.isNotEmpty());
+        SkinMenu::add (menu, "edit", 21, "Rename");
+        SkinMenu::add (menu, "copy", 22, "Duplicate");
+        SkinMenu::add (menu, "image", 27, "Change cover...");
+        SkinMenu::add (menu, "reset", 28, "Use automatic cover", saved->artworkCacheKey.isNotEmpty());
         if (saved->smartRules)
         {
-            menu.addItem (43, "Edit rules...");
-            menu.addItem (44, "Save as regular playlist");
+            SkinMenu::add (menu, "edit", 43, "Edit rules...");
+            SkinMenu::add (menu, "save", 44, "Save as regular playlist");
         }
-        if (saved->catalogPlaylistId.isNotEmpty()) menu.addItem (45, "Refresh from catalogue");
-        menu.addItem (25, "Move playlist up", saved != playlists.begin());
-        menu.addItem (26, "Move playlist down", std::next (saved) != playlists.end());
+        if (saved->catalogPlaylistId.isNotEmpty()) SkinMenu::add (menu, "reload", 45, "Refresh from catalogue");
+        SkinMenu::add (menu, "moveUp", 25, "Move playlist up", saved != playlists.begin());
+        SkinMenu::add (menu, "moveDown", 26, "Move playlist down", std::next (saved) != playlists.end());
     }
 
     menu.addSeparator();
     if (queue || (hasSavedPlaylist && ! saved->smartRules) || id == "favourites")
-        menu.addItem (7, "Undo list edit", controller.canUndoCollectionEdit (id));
+        SkinMenu::add (menu, "undo", 7, "Undo list edit", controller.canUndoCollectionEdit (id));
     if (queue || (hasSavedPlaylist && ! saved->smartRules))
     {
         juce::PopupMenu sorting;
@@ -1570,7 +1570,7 @@ void MusicLibraryPanel::showCollectionActions (const juce::String& id, const juc
         sorting.addItem (31, "Artist");
         sorting.addItem (32, "Album");
         sorting.addItem (33, "Duration");
-        menu.addSubMenu ("Sort by", sorting, rows.size() > 1);
+        SkinMenu::subMenu (menu, "sort", "Sort by", sorting, rows.size() > 1);
     }
     if (queue) menu.addItem (24, "Save queue as playlist", ! rows.empty());
     menu.addItem (41, juce::String::fromUTF8 (queue ? "Export queue…" : "Export playlist…"), ! rows.empty());

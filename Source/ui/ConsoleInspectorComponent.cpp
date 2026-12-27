@@ -1,3 +1,4 @@
+#include "ui/SkinMenu.h"
 #include "ConsoleInspectorComponent.h"
 #include "ConsoleKnob.h"
 #include "ConsoleLayout.h"
@@ -679,13 +680,13 @@ struct ConsoleInspectorComponent::Controls
         if (index < 0) return;
         juce::PopupMenu menu;
         if (! c->inserts.getSlot (index)->available)
-            menu.addItem (6, "Retry", ! player.isPresetApplyRunning());
-        menu.addItem (1, juce::String::fromUTF8 ("Replace…"), owner.onChooseInsert != nullptr);
-        menu.addItem (5, "Duplicate", r.name.isEnabled());
-        menu.addItem (2, "Move up", index > 0);
-        menu.addItem (3, "Move down", index + 1 < c->inserts.size());
+            SkinMenu::add (menu, "reload", 6, "Retry", ! player.isPresetApplyRunning());
+        SkinMenu::add (menu, "replace", 1, juce::String::fromUTF8 ("Replace…"), owner.onChooseInsert != nullptr);
+        SkinMenu::add (menu, "copy", 5, "Duplicate", r.name.isEnabled());
+        SkinMenu::add (menu, "moveUp", 2, "Move up", index > 0);
+        SkinMenu::add (menu, "moveDown", 3, "Move down", index + 1 < c->inserts.size());
         menu.addSeparator();
-        menu.addItem (4, "Remove");
+        SkinMenu::add (menu, "remove", 4, "Remove");
         SkinMenu::show (std::move (menu), juce::PopupMenu::Options().withTargetComponent (&r.options),
             [safe = juce::Component::SafePointer<ConsoleInspectorComponent> (&owner), id = c->id, slot,
              anchor = juce::Component::SafePointer<juce::Component> (&r.options)] (int command)

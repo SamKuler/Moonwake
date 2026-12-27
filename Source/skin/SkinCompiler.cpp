@@ -908,6 +908,11 @@ std::shared_ptr<const CompiledSkin> SkinCompiler::compile (
                 || renderer.renderer.target == SkinRenderTarget::musicSources)
                 requireFeatureVersion (skinRenderTargetName (renderer.renderer.target), "0.13.0");
             if (renderer.renderer.target == SkinRenderTarget::popupMenu
+                && (renderer.renderer.contextPaths.contains ("icon.path")
+                    || renderer.renderer.contextPaths.contains ("menu.leadingWidth")
+                    || renderer.renderer.contextPaths.contains ("menu.hasSubMenu")))
+                requireFeatureVersion ("Popup-menu action icons", "0.14.0");
+            if (renderer.renderer.target == SkinRenderTarget::popupMenu
                 && renderer.renderer.controlStyle
                 && renderer.renderer.controlStyle->properties.contains ("padding"))
                 requireFeatureVersion ("Popup-menu padding");

@@ -362,27 +362,27 @@ void MainComponent::showVideoOptions()
     const auto association = currentVideoAssociation (key);
     const bool visible = associatedVideo && associatedVideo->isVisible();
     juce::PopupMenu menu;
-    const auto add = [&] (Action action, const char* text, bool enabled = true)
+    const auto add = [&] (Action action, juce::StringRef glyph, const char* text, bool enabled = true)
     {
-        menu.addItem (text, enabled, false, [safe = juce::Component::SafePointer<MainComponent> (this), key, action]
+        SkinMenu::add (menu, glyph, text, enabled, false, [safe = juce::Component::SafePointer<MainComponent> (this), key, action]
         {
             if (safe) safe->performVideoAction (key, action);
         });
     };
-    add (Action::associate, "Associate a local video...", key.isNotEmpty());
-    add (Action::show, "Show video", association.has_value());
-    add (Action::hide, "Hide video", visible);
-    add (Action::fullScreen, visible && associatedVideo->isFullScreen() ? "Exit full screen" : "Full screen",
+    add (Action::associate, "folderOpen", "Associate a local video...", key.isNotEmpty());
+    add (Action::show, "video", "Show video", association.has_value());
+    add (Action::hide, "close", "Hide video", visible);
+    add (Action::fullScreen, "fullscreen", visible && associatedVideo->isFullScreen() ? "Exit full screen" : "Full screen",
          association.has_value());
     menu.addSeparator();
     menu.addItem (90, "Video audio is muted. Music uses the Moonwake audio chain.", false);
     if (association)
     {
         menu.addItem (91, "Video offset: " + juce::String (association->offsetSeconds, 2) + " s", false);
-        add (Action::earlier, "Video earlier (+0.25 s)");
-        add (Action::later, "Video later (-0.25 s)");
-        add (Action::reset, "Reset video timing");
-        if (! association->embedded) add (Action::remove, "Remove association");
+        add (Action::earlier, "back", "Video earlier (+0.25 s)");
+        add (Action::later, "forward", "Video later (-0.25 s)");
+        add (Action::reset, "reset", "Reset video timing");
+        if (! association->embedded) add (Action::remove, "unlink", "Remove association");
     }
     SkinMenu::show (std::move (menu), juce::PopupMenu::Options().withTargetComponent (this));
    #endif

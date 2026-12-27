@@ -479,7 +479,9 @@ Token 引用：
 | text.secondary | string | 次文本 |
 | text.align | string | 应用提供的语义文字对齐；九个值见下文 |
 | icon.name | string | 应用提供的语义图标名 |
-| icon.path | string | 应用为该语义名提供的 24 × 24 fallback SVG path；只对 textButton 及其 icon slot 开放 |
+| icon.path | string | 应用提供的 24 × 24 SVG 图标路径。适用于 textButton 及其 icon slot，0.14.0 起也适用于 popupMenu |
+| menu.leadingWidth | number | popupMenu 当前层级的图标或勾选列宽，单位为逻辑像素，0.14.0 起可用 |
+| menu.hasSubMenu | boolean | popupMenu 当前项是否带子菜单，0.14.0 起可用 |
 
 未被某个组件提供的路径不能引用；编译器根据 renderer target 检查。
 
@@ -656,7 +658,7 @@ Style 的完整名称为 target.variant，例如 textButton.primary。布局绑�
 | rotarySlider | 每帧一次 | value.*、state.dragging、rotary.*（见 [EQ](EQ.md)） | 无 |
 | progressBar | 每帧一次 | value.normalized、value.display、progress.* | 无 |
 | scrollBar | 每个原生滚动条一次 | scroll.orientation、scroll.thumbStart、scroll.thumbSize、scroll.part、state.* | 无 |
-| popupMenu | 背景、item、separator 或 sectionHeader 各一次 | menu.part、menu.itemIndex、text.primary、text.secondary、text.align、icon.name、state.enabled、state.selected、state.hover | 无 |
+| popupMenu | 背景、item、separator 或 sectionHeader 各一次 | menu.part、menu.itemIndex、menu.leadingWidth、menu.hasSubMenu、text.primary、text.secondary、text.align、icon.name、icon.path、state.enabled、state.selected、state.hover | 无 |
 | tooltip | 每个原生 tooltip 一次 | text.primary、text.align | 无 |
 | surface | 每个 container 或 visual 节点一次 | bounds.* | 无 |
 | table | 表主体一次 | table.rowCount、table.columnCount | header.surface、header.text、row.surface、cell.title、cell.location、cell.duration、cell.artist、cell.album、cell.index |
@@ -679,6 +681,12 @@ scrollBar、popupMenu 和 tooltip 是 JuceSkinAdapter 使用的 ancillary target
 `combo.popupOpen` 表示原生弹出菜单已打开，`combo.hasSelection` 表示有有效选项；两者要求应用 `0.5.0` 或更高。菜单会根据可用空间定位，这两个字段不表示菜单是否覆盖触发控件。内置皮肤在菜单打开时保持按钮、文字与箭头可见。
 
 scroll.orientation 为 `horizontal` 或 `vertical`；scroll.thumbStart 与 scroll.thumbSize 是 target 本地轴上的逻辑像素；scroll.part 为 `bar`、`buttonStart` 或 `buttonEnd`。`bar` 一次绘制轨道与 thumb，两个 button part 分别绘制可选箭头。menu.part 为 `background`、`item`、`separator` 或 `sectionHeader`；普通 item 的 menu.itemIndex 是当次菜单绘制中从 0 开始、跳过 separator 与 sectionHeader 的稳定视觉序号，非 item 调用固定为 -1。禁用菜单项的 `state.enabled` 为 false，renderer 的 disabled 变体应同时减弱文字、勾选标记和子菜单箭头，并将高亮背景隐藏。table 的 row.surface 接收整行 bounds，cell.* 分别接收其实际列 bounds；不要假定 cell slot 共享整行几何。tooltip 使用应用提供的 text.primary，皮肤不能替换其可访问性内容。
+
+应用 0.14.0 起，`popupMenu` 可使用以下字段。每一级菜单单独排版。
+
+- `menu.leadingWidth` 是当前菜单为图标或勾选标记预留的列宽，单位为逻辑像素。纯文字命令列表为 0，带图标或勾选的菜单和下拉选择器为 22。内置皮肤的文字左缩进使用 `10 + menu.leadingWidth`，与菜单外边距分别计算。
+- `icon.path` 提供 24 × 24 坐标系内的操作图标路径。没有图标或已勾选时路径为空。使用 `path` 图层的 `data` 绑定此字段，随文字颜色绘制描边。`icon.name` 在勾选时为 `checked`，未勾选的子菜单为 `submenu`，其他操作项为对应图标名。
+- `menu.hasSubMenu` 表示当前项具有子菜单，用于控制右侧箭头。左侧的操作图标或勾选标记可以与箭头同时显示。禁用时同步降低图标、文字和箭头的不透明度。
 
 scrollBar 的 bounds 与 contentBounds 表示轨道绘制区域。滑块沿对应轴使用 scroll.thumbStart 与 scroll.thumbSize 定位，主轴尺寸与原生拖动命中区域一致；视觉留白放在交叉轴，thumbSize 为 0 时隐藏滑块。内置样式的 thickness 为 12、minThumbLength 为 24，水平与垂直滚动条遵循同一规则。
 

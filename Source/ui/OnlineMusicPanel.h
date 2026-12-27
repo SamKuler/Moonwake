@@ -34,7 +34,7 @@ private:
         enum class Scope { panel, page, selection };
         using Callback = std::function<void (OnlineMusicPanel&)>;
         struct Action { Scope scope; Callback invoke; };
-        void add (juce::PopupMenu&, juce::String, Callback, bool enabled = true, Scope = Scope::selection, bool ticked = false);
+        void add (juce::PopupMenu&, juce::StringRef glyph, juce::String, Callback, bool enabled = true, Scope = Scope::selection, bool ticked = false);
         std::vector<Action> actions;
     };
     class ArtistAlbumListModel final : public juce::ListBoxModel

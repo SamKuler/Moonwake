@@ -233,23 +233,23 @@ void PresetControls::showActions (bool secondaryClick)
     juce::PopupMenu menu;
     if (pendingAction)
     {
-        menu.addItem (20, "Save name");
-        menu.addItem (21, "Edit name...");
-        menu.addItem (22, "Cancel name edit");
+        SkinMenu::add (menu, "save", 20, "Save name");
+        SkinMenu::add (menu, "edit", 21, "Edit name...");
+        SkinMenu::add (menu, "close", 22, "Cancel name edit");
     }
     else
     {
         const auto saved = selectedName().isNotEmpty();
-        menu.addItem (1, "Save as...");
-        menu.addItem (2, "Update current", saved);
-        menu.addItem (8, "Revert to saved", saved && dirty);
+        SkinMenu::add (menu, "save", 1, "Save as...");
+        SkinMenu::add (menu, "save", 2, "Update current", saved);
+        SkinMenu::add (menu, "undo", 8, "Revert to saved", saved && dirty);
         menu.addSeparator();
-        menu.addItem (3, "Rename...", saved);
-        menu.addItem (4, "Duplicate...", saved);
-        menu.addItem (5, "Delete", saved);
+        SkinMenu::add (menu, "edit", 3, "Rename...", saved);
+        SkinMenu::add (menu, "copy", 4, "Duplicate...", saved);
+        SkinMenu::add (menu, "remove", 5, "Delete", saved);
         menu.addSeparator();
-        menu.addItem (6, "Import...");
-        menu.addItem (7, "Export...", saved);
+        SkinMenu::add (menu, "import", 6, "Import...");
+        SkinMenu::add (menu, "export", 7, "Export...", saved);
     }
     const auto safe = lifetime;
     SkinMenu::show (std::move (menu), juce::PopupMenu::Options().withTargetComponent (&actions), [this, safe] (int result)

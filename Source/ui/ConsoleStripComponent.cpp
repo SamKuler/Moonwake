@@ -588,13 +588,13 @@ class ConsoleStripComponent::InsertRow final : public juce::Component
         {
             juce::PopupMenu menu;
             if (!open.isEnabled())
-                menu.addItem(6, "Retry", !strip.owner.controller.isPresetApplyRunning());
-            menu.addItem(3, "Open in window", open.isEnabled());
-            menu.addItem(4, power.getToggleState() ? "Enable" : "Bypass", open.isEnabled());
+                SkinMenu::add (menu, "reload", 6, "Retry", !strip.owner.controller.isPresetApplyRunning());
+            SkinMenu::add (menu, "openWindow", 3, "Open in window", open.isEnabled());
+            SkinMenu::add (menu, "power", 4, power.getToggleState() ? "Enable" : "Bypass", open.isEnabled());
             menu.addSeparator();
-            menu.addItem(1, juce::String::fromUTF8("Replace…"));
-            menu.addItem(5, "Duplicate", open.isEnabled());
-            menu.addItem(2, "Remove");
+            SkinMenu::add (menu, "replace", 1, juce::String::fromUTF8("Replace…"));
+            SkinMenu::add (menu, "copy", 5, "Duplicate", open.isEnabled());
+            SkinMenu::add (menu, "remove", 2, "Remove");
             SkinMenu::show (std::move (menu), popupAt(*this),
                                [safe = juce::Component::SafePointer<InsertRow>(this)](int item)
                                {
@@ -1058,17 +1058,17 @@ void ConsoleStripComponent::showRackActions()
         menu.addItem(6, "Speaker map", true, owner.showSpeakerMeters && !owner.grouped);
         menu.addItem(7, "Grouped speaker levels", true, owner.showSpeakerMeters && owner.grouped);
     }
-    if (config.showInsertsRack && !inserts.empty()) menu.addItem(9, "Show inserts");
+    if (config.showInsertsRack && !inserts.empty()) SkinMenu::add (menu, "effects", 9, "Show inserts");
     if (config.showSendsRack && id != "master")
-        menu.addItem(2, "Add send", sends.size() < maximumConsoleSends);
+        SkinMenu::add (menu, "add", 2, "Add send", sends.size() < maximumConsoleSends);
     if (config.showPreRack && !pre.isVisible())
-        menu.addItem(3, pre.getTooltip());
+        SkinMenu::add (menu, "edit", 3, pre.getTooltip());
     if (config.showEqMiniRack && !miniEq->isVisible())
-        menu.addItem(4, "Edit parametric EQ");
+        SkinMenu::add (menu, "effects", 4, "Edit parametric EQ");
     if (id != "master" && config.showRoutingRack && !route.isVisible())
-        menu.addItem(5, route.getTitle());
+        SkinMenu::add (menu, "routing", 5, route.getTitle());
     menu.addSeparator();
-    menu.addSubMenu("Reset channel", owner.channelResetMenu(id));
+    SkinMenu::subMenu (menu, "reset", "Reset channel", owner.channelResetMenu(id));
     SkinMenu::show (std::move (menu), popupAt(rackActions), [safe = juce::Component::SafePointer<ConsoleStripComponent>(this)](int item)
     {
         if (!safe || item <= 0)
@@ -2102,10 +2102,10 @@ void ConsoleStripComponent::channelMenu()
         return;
     }
     juce::PopupMenu menu, formats, colours;
-    menu.addItem(1, "Rename");
-    menu.addItem(2, "Duplicate");
-    menu.addItem(3, "Move left");
-    menu.addItem(4, "Move right");
+    SkinMenu::add (menu, "edit", 1, "Rename");
+    SkinMenu::add (menu, "copy", 2, "Duplicate");
+    SkinMenu::add (menu, "back", 3, "Move left");
+    SkinMenu::add (menu, "forward", 4, "Move right");
     for (int n = 0; n < 3; ++n)
         formats.addItem(10 + n,
                         ConsoleLayout::busFormatName(ConsoleLayout::busFormats[static_cast<size_t>(n)], owner.layout), true,
@@ -2119,8 +2119,8 @@ void ConsoleStripComponent::channelMenu()
         colours.addItem(20 + i, names[static_cast<size_t>(i)]);
     menu.addSubMenu("Channel colour", colours);
     menu.addSeparator();
-    menu.addSubMenu("Reset channel", owner.channelResetMenu(id));
-    menu.addItem(5, "Delete channel");
+    SkinMenu::subMenu (menu, "reset", "Reset channel", owner.channelResetMenu(id));
+    SkinMenu::add (menu, "remove", 5, "Delete channel");
     SkinMenu::show (std::move (menu),
         popupAt(*name),
         [safe = juce::Component::SafePointer<ConsoleStripComponent>(this), keys](int item)
@@ -2284,7 +2284,7 @@ void ConsoleStripComponent::routeMenu(const juce::String& sendId, bool newSend)
                 else if (mixer.onChanged) mixer.onChanged();
             });
         }
-        menu.addSubMenu("New Aux", create);
+        SkinMenu::subMenu (menu, "add", "New Aux", create);
     }
     if (!isSend)
         addChoice(menu, "none", "None (sends only)");
@@ -2392,8 +2392,8 @@ void ConsoleStripComponent::routeMenu(const juce::String& sendId, bool newSend)
                              });
             }
         if (c->sends.size() < maximumConsoleSends)
-            menu.addItem("Add send", [safe] { if (safe) safe->routeMenu({}, true); });
-        menu.addItem("Remove send",
+            SkinMenu::add (menu, "add", "Add send", [safe] { if (safe) safe->routeMenu({}, true); });
+        SkinMenu::add (menu, "remove", "Remove send",
                      [safe, sendId]
                      {
                          if (safe)

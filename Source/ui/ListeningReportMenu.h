@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ui/SkinMenu.h"
 #include "library/ListeningStats.h"
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -71,7 +72,7 @@ inline void append (juce::PopupMenu& menu, const MusicLibrary& library, juce::Ti
         detail (juce::String::fromUTF8 ("12–18   ") + juce::String (times[2]) + dot
                 + juce::String::fromUTF8 ("18–24   ") + juce::String (times[3]));
         report.addSeparator();
-        report.addItem ("Copy report", [copyReport, text = lines.joinIntoString ("\n")] { copyReport (text); });
+        SkinMenu::add (report, "copy", "Copy report", [copyReport, text = lines.joinIntoString ("\n")] { copyReport (text); });
         menu.addSubMenu (title, std::move (report));
     };
     addPeriod ("Last 7 days", ListeningPeriod::last7Days);

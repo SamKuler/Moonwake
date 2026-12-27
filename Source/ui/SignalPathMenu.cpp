@@ -1,3 +1,4 @@
+#include "ui/SkinMenu.h"
 #include "SignalPathMenu.h"
 #include "SignalPath.h"
 #include "JuceSkinAdapter.h"
@@ -380,10 +381,10 @@ juce::PopupMenu menu (juce::Component& anchor, Report report, juce::PopupMenu re
     result.addCustomItem (3, std::make_unique<Diagram> (anchor, report, View::overview, time), nullptr, "Signal Path");
     details.addCustomItem (3, std::make_unique<Diagram> (anchor, report, View::details, time), nullptr, "All stages");
     result.addSeparator();
-    result.addSubMenu ("All stages", std::move (details));
-    result.addSubMenu ("Reset stage", std::move (resets));
-    result.addItem (audioSettings, "Audio settings");
-    result.addItem (studio, "Open Studio B");
+    SkinMenu::subMenu (result, "routing", "All stages", std::move (details));
+    SkinMenu::subMenu (result, "reset", "Reset stage", std::move (resets));
+    SkinMenu::add (result, "settings", audioSettings, "Audio settings");
+    SkinMenu::add (result, "effects", studio, "Open Studio B");
     return result;
 }
 }

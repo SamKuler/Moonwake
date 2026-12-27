@@ -225,8 +225,8 @@ void DesktopLyricsWindow::showOptions (juce::Component* anchor)
                   [safe] { if (safe) safe->setLocked (! safe->prefs.locked); });
     menu.addItem ("Pass mouse clicks through", true, prefs.clickThrough,
                   [safe] { if (safe) safe->setClickThrough (! safe->prefs.clickThrough); });
-    menu.addItem ("Appearance settings...", [safe] { if (safe && safe->onOpenSettings) safe->onOpenSettings(); });
-    menu.addItem ("Hide desktop lyrics", [safe] { if (safe) safe->setOpen (false); });
+    SkinMenu::add (menu, "settings", "Appearance settings...", [safe] { if (safe && safe->onOpenSettings) safe->onOpenSettings(); });
+    SkinMenu::add (menu, "close", "Hide desktop lyrics", [safe] { if (safe) safe->setOpen (false); });
     auto options = juce::PopupMenu::Options().withTargetComponent (anchor ? anchor : this);
     if (! anchor) options = options.withTargetScreenArea (juce::Rectangle<int> (1, 1).withPosition (juce::Desktop::getMousePosition()));
     SkinMenu::show (std::move (menu), options);

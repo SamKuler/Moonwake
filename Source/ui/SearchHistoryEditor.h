@@ -45,12 +45,14 @@ public:
         {
             juce::PopupMenu submenu;
             populate (submenu);
-            menu.addSubMenu ("Recent searches", submenu);
+            SkinMenu::subMenu (menu, "history", "Recent searches", std::move (submenu));
+            SkinMenu::alignColumns (menu);
         }
     }
 private:
     [[nodiscard]] juce::String scopeName() const
     {
+        if (historyScope == "global") return "global";
         if (historyScope == "online") return "online";
         if (historyScope == "queue") return "queue";
         return "library";
@@ -79,16 +81,16 @@ private:
         menu.addSeparator();
         if (hasEntries)
         {
-            menu.addItem ("Clear " + scopeName() + " searches", [safe, scope = historyScope]
+            SkinMenu::add (menu, "remove", "Clear " + scopeName() + " searches", [safe, scope = historyScope]
                 { if (safe) safe->report (safe->history->clear (scope)); });
         }
         if (history->needsRepair())
-            menu.addItem ("Repair search history", [safe]
+            SkinMenu::add (menu, "reload", "Repair search history", [safe]
                 { if (safe) safe->report (safe->history->setEnabled (safe->history->enabled())); });
         else
         {
             const auto enabled = history->enabled();
-            menu.addItem (enabled ? "Pause recording in all views" : "Resume recording in all views", [safe, enabled]
+            SkinMenu::add (menu, enabled ? "pause" : "play", enabled ? "Pause recording in all views" : "Resume recording in all views", [safe, enabled]
                 { if (safe) safe->report (safe->history->setEnabled (! enabled)); });
         }
     }

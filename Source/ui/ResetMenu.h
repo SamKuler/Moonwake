@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ui/SkinMenu.h"
 #include <juce_gui_basics/juce_gui_basics.h>
 
 namespace ResetMenu
@@ -9,12 +10,12 @@ inline void add (juce::PopupMenu& menu, const juce::String& title, bool enabled,
 {
     if (! enabled || confirmation.isEmpty())
     {
-        menu.addItem (title, enabled, false, std::move (apply));
+        SkinMenu::add (menu, "reset", title, enabled, false, std::move (apply));
         return;
     }
 
     juce::PopupMenu confirm;
-    confirm.addItem (confirmation, std::move (apply));
-    menu.addSubMenu (title, std::move (confirm));
+    SkinMenu::add (confirm, "reset", confirmation, std::move (apply));
+    SkinMenu::subMenu (menu, "reset", title, std::move (confirm));
 }
 }

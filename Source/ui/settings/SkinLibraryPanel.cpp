@@ -670,7 +670,7 @@ juce::PopupMenu SkinLibraryPanel::createActionsMenu (bool recoveryOnly, CopyDeta
     if (! recoveryOnly)
     {
         const auto folder = manager.developerDirectory();
-        menu.addItem (juce::String::fromUTF8 (folder == juce::File()
+        SkinMenu::add (menu, folder == juce::File() ? "folderOpen" : "reload", juce::String::fromUTF8 (folder == juce::File()
             ? "Choose developer folder…" : "Reload developer folder"), [this, safe, folder]
         {
             if (safe && safe->isShowing() && manager.developerDirectory() == folder)
@@ -679,7 +679,7 @@ juce::PopupMenu SkinLibraryPanel::createActionsMenu (bool recoveryOnly, CopyDeta
         if (! removeButton.isVisible())
         {
             const auto selected = library->selected();
-            menu.addItem ("Remove selected skin version", removeButton.isEnabled(), false, [this, safe, selected]
+            SkinMenu::add (menu, "remove", "Remove selected skin version", removeButton.isEnabled(), false, [this, safe, selected]
             {
                 if (safe && safe->isShowing() && selected == library->selected() && removeButton.isEnabled())
                     removeSelected();
@@ -693,7 +693,7 @@ juce::PopupMenu SkinLibraryPanel::createActionsMenu (bool recoveryOnly, CopyDeta
         for (const auto& page : manager.pageFallbacks())
             pages.addItem (juce::PopupMenu::Item (fallbackSummary (page)).setEnabled (false));
         pages.addSeparator();
-        pages.addItem ("Copy page details", [write = copyDetails, details = fallbackDetails (manager)]
+        SkinMenu::add (pages, "copy", "Copy page details", [write = copyDetails, details = fallbackDetails (manager)]
         {
             write (details);
         });
@@ -706,15 +706,15 @@ juce::PopupMenu SkinLibraryPanel::createActionsMenu (bool recoveryOnly, CopyDeta
         {
             return safe && failure && failure->sequence == sequence;
         };
-        menu.addItem (failure->retryLabel, canRetry (failure->operation), false, [this, stillCurrent]
+        SkinMenu::add (menu, "reload", failure->retryLabel, canRetry (failure->operation), false, [this, stillCurrent]
         {
             if (stillCurrent()) retryFailedOperation();
         });
-        menu.addItem ("Copy error details", [write = std::move (copyDetails), details = failure->details]
+        SkinMenu::add (menu, "copy", "Copy error details", [write = std::move (copyDetails), details = failure->details]
         {
             write (details);
         });
-        menu.addItem ("Dismiss error", [this, stillCurrent]
+        SkinMenu::add (menu, "close", "Dismiss error", [this, stillCurrent]
         {
             if (stillCurrent()) dismissError();
         });

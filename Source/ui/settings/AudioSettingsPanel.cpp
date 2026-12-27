@@ -398,17 +398,17 @@ AudioSettingsPanel::AudioSettingsPanel (PlayerController& controllerToUse,
         addMonitoringChoices (monitoring, controller.getOutputLayout(), controller.getMonitorMode(),
                               device.availableOutputChannels, firstMonitorAction, controller.getSpatialSettings().monitorBypassed,
                               controller.isLiveInputSelected() && ! controller.isSpatialSourceAvailable());
-        menu.addSubMenu ("Speakers and headphones", std::move (monitoring));
+        SkinMenu::subMenu (menu, "headphones", "Speakers and headphones", std::move (monitoring));
         menu.addSeparator();
-        menu.addItem (1, saved ? "Update device profile" : "Save as device profile", device.currentDeviceIdentifier.isNotEmpty());
-        if (saved) menu.addItem (2, "Stop restoring this profile");
+        SkinMenu::add (menu, "save", 1, saved ? "Update device profile" : "Save as device profile", device.currentDeviceIdentifier.isNotEmpty());
+        if (saved) SkinMenu::add (menu, "unlink", 2, "Stop restoring this profile");
         menu.addSeparator();
         menu.addItem (3, "High-quality resampling", true, policy.highQuality);
        #if JUCE_MAC
         menu.addItem (4, "Exclusive output during playback", ! controller.isLiveInputSelected(), policy.exclusive);
        #endif
         menu.addSeparator();
-        menu.addItem (5, juce::String::fromUTF8 ("Configure audio device…"));
+        SkinMenu::add (menu, "settings", 5, juce::String::fromUTF8 ("Configure audio device…"));
         SkinMenu::show (std::move (menu), juce::PopupMenu::Options().withTargetComponent (&deviceConfigurationButton),
             [this, owner = juce::Component::SafePointer<juce::TextButton> (&deviceConfigurationButton),
              uid = device.currentDeviceIdentifier] (int action)

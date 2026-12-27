@@ -358,7 +358,7 @@ void SpatialControls::showHrtfs()
     for (int i = 0; i < ids.size(); ++i)
         menu.addItem (i + 3, Spatial::HrtfProfile::name (ids[i]), true, settings.hrtfId == ids[i]);
     menu.addSeparator();
-    menu.addItem (2, juce::String::fromUTF8 ("Import SOFA…"));
+    SkinMenu::add (menu, "import", 2, juce::String::fromUTF8 ("Import SOFA…"));
     SkinMenu::show (std::move (menu), juce::PopupMenu::Options().withTargetComponent (&hrtf),
                         [safe = juce::Component::SafePointer<SpatialControls> (this), ids] (int selected)
     {
@@ -585,13 +585,13 @@ void SpatialControls::showPaths()
     }
     menu.addSeparator();
     if (canSave)
-        menu.addItem (juce::String::fromUTF8 ("Save path as…"), [safe, selected]
+        SkinMenu::add (menu, "save", juce::String::fromUTF8 ("Save path as…"), [safe, selected]
         {
             if (safe && safe->paths.isShowing() && safe->motionTarget() == selected) safe->editPathName ({}, {});
         });
-    if (replace.getNumItems() > 0) menu.addSubMenu ("Replace saved path", std::move (replace));
-    menu.addSubMenu ("Rename path", std::move (rename));
-    menu.addSubMenu ("Delete saved path", std::move (remove));
+    if (replace.getNumItems() > 0) SkinMenu::subMenu (menu, "replace", "Replace saved path", std::move (replace));
+    SkinMenu::subMenu (menu, "edit", "Rename path", std::move (rename));
+    SkinMenu::subMenu (menu, "remove", "Delete saved path", std::move (remove));
     SkinMenu::show (std::move (menu), juce::PopupMenu::Options().withTargetComponent (&paths));
 }
 

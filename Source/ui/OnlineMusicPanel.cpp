@@ -830,7 +830,7 @@ void OnlineMusicPanel::addEntityActions (juce::PopupMenu& menu, MenuActions& ite
         else if (std::count_if (targets.begin(), targets.end(), [&] (const auto& other)
                  { return other.name.equalsIgnoreCase (target.name); }) > 1)
             name += " (" + target.id + ")";
-        items.add (destination, name, [artist, direct, target, trackId] (auto& panel)
+        items.add (destination, nested ? "" : artist ? "artist" : "album", name, [artist, direct, target, trackId] (auto& panel)
         {
             if (artist) panel.openArtist (target, trackId);
             else if (! direct) panel.searchCatalog (target.name, songsOnly);
@@ -838,7 +838,7 @@ void OnlineMusicPanel::addEntityActions (juce::PopupMenu& menu, MenuActions& ite
         }, true, scope);
     }
     if (nested && choices.getNumItems() > 0)
-        menu.addSubMenu ("View artist", choices);
+        SkinMenu::subMenu (menu, "artist", "View artist", choices);
 }
 
 void OnlineMusicPanel::openArtist (const CatalogEntityRef& artist, const juce::String& trackId)
@@ -968,20 +968,20 @@ void OnlineMusicPanel::addSelectionToNewPlaylist()
     addSelectionToPlaylist (created);
 }
 
-void OnlineMusicPanel::MenuActions::add (juce::PopupMenu& menu, juce::String text, Callback invoke,
+void OnlineMusicPanel::MenuActions::add (juce::PopupMenu& menu, juce::StringRef glyph, juce::String text, Callback invoke,
                                           bool enabled, Scope scope, bool ticked)
 {
     actions.push_back ({ scope, std::move (invoke) });
-    menu.addItem (static_cast<int> (actions.size()), std::move (text), enabled, ticked);
+    SkinMenu::add (menu, glyph, static_cast<int> (actions.size()), std::move (text), enabled, ticked);
 }
 
 void OnlineMusicPanel::addPlaylistMenuItems (juce::PopupMenu& menu, MenuActions& items) const
 {
     for (const auto& saved : controller.getLibrary().getPlaylists())
         if (! saved.smartRules)
-            items.add (menu, saved.name, [id = saved.id] (auto& panel) { panel.addSelectionToPlaylist (id); });
+            items.add (menu, "", saved.name, [id = saved.id] (auto& panel) { panel.addSelectionToPlaylist (id); });
     if (menu.getNumItems() > 0) menu.addSeparator();
-    items.add (menu, juce::String::fromUTF8 ("New playlist…"), [] (auto& panel) { panel.addSelectionToNewPlaylist(); });
+    items.add (menu, "playlistAdd", juce::String::fromUTF8 ("New playlist…"), [] (auto& panel) { panel.addSelectionToNewPlaylist(); });
 }
 
 void OnlineMusicPanel::addTrackMenuItems (juce::PopupMenu& menu, bool includeDirectButtons, MenuActions& items) const
@@ -989,16 +989,16 @@ void OnlineMusicPanel::addTrackMenuItems (juce::PopupMenu& menu, bool includeDir
     if (results.getNumSelectedRows() == 0) return;
     const auto includePlayback = includeDirectButtons || ! play.isVisible();
     if (includePlayback)
-        items.add (menu, play.getTitle(), [] (auto& panel) { if (panel.play.isEnabled()) panel.play.onClick(); }, play.isEnabled());
-    items.add (menu, "Play next", [] (auto& panel) { panel.playSelection (CatalogTrackAction::playNext); });
+        items.add (menu, "play", play.getTitle(), [] (auto& panel) { if (panel.play.isEnabled()) panel.play.onClick(); }, play.isEnabled());
+    items.add (menu, "playNext", "Play next", [] (auto& panel) { panel.playSelection (CatalogTrackAction::playNext); });
     if (includePlayback)
-        items.add (menu, enqueue.getButtonText(), [] (auto& panel) { if (panel.enqueue.isEnabled()) panel.enqueue.onClick(); }, enqueue.isEnabled());
+        items.add (menu, "queue", enqueue.getButtonText(), [] (auto& panel) { if (panel.enqueue.isEnabled()) panel.enqueue.onClick(); }, enqueue.isEnabled());
     menu.addSeparator();
-    items.add (menu, "Add to library", [] (auto& panel) { panel.playSelection (CatalogTrackAction::library); });
-    items.add (menu, "Add to favourites", [] (auto& panel) { panel.playSelection (CatalogTrackAction::favourite); });
+    items.add (menu, "libraryAdd", "Add to library", [] (auto& panel) { panel.playSelection (CatalogTrackAction::library); });
+    items.add (menu, "favourite", "Add to favourites", [] (auto& panel) { panel.playSelection (CatalogTrackAction::favourite); });
     juce::PopupMenu playlists;
     addPlaylistMenuItems (playlists, items);
-    menu.addSubMenu ("Add to playlist", playlists);
+    SkinMenu::subMenu (menu, "playlistAdd", "Add to playlist", playlists);
 
     if (const auto* item = selectedCatalogTrack())
     {
@@ -1010,7 +1010,7 @@ void OnlineMusicPanel::addTrackMenuItems (juce::PopupMenu& menu, bool includeDir
     if (link.isEnabled())
     {
         menu.addSeparator();
-        items.add (menu, link.getButtonText(), [] (auto& panel) { if (panel.link.isEnabled()) panel.link.onClick(); });
+        items.add (menu, "externalLink", link.getButtonText(), [] (auto& panel) { if (panel.link.isEnabled()) panel.link.onClick(); });
     }
 }
 
@@ -1060,17 +1060,17 @@ void OnlineMusicPanel::showCompactActions()
         const auto albumsMode = showingArtistAlbums();
         if (isCollection() && ! playAll.isVisible())
         {
-            items.add (menu, playAll.getButtonText(), [] (auto& panel) { panel.playCollection (false); },
+            items.add (menu, "play", playAll.getButtonText(), [] (auto& panel) { panel.playAll.onClick(); },
                        playAll.isEnabled(), MenuActions::Scope::page);
-            items.add (menu, shuffleAll.getButtonText(), [] (auto& panel) { panel.playCollection (true); },
+            items.add (menu, "shuffle", shuffleAll.getButtonText(), [] (auto& panel) { panel.playCollection (true); },
                        shuffleAll.isEnabled(), MenuActions::Scope::page);
         }
         if (displayedPage->action == "artist" && displayedPage->entityId.isNotEmpty() && (! artistSongs.isVisible() || ! artistAlbumsTab.isVisible()))
         {
             if (menu.getNumItems() > 0) menu.addSeparator();
-            items.add (menu, "Show artist songs", [] (auto& panel) { panel.showArtistSection (false); },
+            items.add (menu, "song", "Show artist songs", [] (auto& panel) { panel.showArtistSection (false); },
                 true, MenuActions::Scope::page, ! albumsMode);
-            items.add (menu, "Show artist albums", [] (auto& panel) { panel.showArtistSection (true); },
+            items.add (menu, "album", "Show artist albums", [] (auto& panel) { panel.showArtistSection (true); },
                 true, MenuActions::Scope::page, albumsMode);
         }
         if (displayedPage->action == "album" && ((! displayedPage->artistRefs.empty() && supports ("artist")) || (! displayedPage->artists.isEmpty() && supports ("search"))))
@@ -1078,22 +1078,22 @@ void OnlineMusicPanel::showCompactActions()
             if (menu.getNumItems() > 0) menu.addSeparator();
             const auto targets = artistTargets (displayedPage->artistRefs, displayedPage->artists);
             if (targets.size() == 1)
-                items.add (menu, "View album artist: " + targets.front().name,
+                items.add (menu, "artist", "View album artist: " + targets.front().name,
                     [target = targets.front()] (auto& panel) { panel.openArtist (target); }, true, MenuActions::Scope::page);
             else
             {
                 juce::PopupMenu artists;
                 addEntityActions (artists, items, true, targets, false);
-                menu.addSubMenu ("View album artist", artists);
+                SkinMenu::subMenu (menu, "artist", "View album artist", artists);
             }
         }
         if (displayedPage->action == "playlist")
         {
             if (! save.isVisible())
-                items.add (menu, save.getButtonText(), [] (auto& panel) { if (panel.save.isEnabled()) panel.save.onClick(); },
+                items.add (menu, "bookmark", save.getButtonText(), [] (auto& panel) { if (panel.save.isEnabled()) panel.save.onClick(); },
                     save.isEnabled(), MenuActions::Scope::page);
             if (! update.isVisible() && ! matchingPlaylists.isEmpty())
-                items.add (menu, update.getButtonText(), [] (auto& panel) { if (panel.update.isEnabled()) panel.updatePlaylist (panel.more); },
+                items.add (menu, "reload", update.getButtonText(), [] (auto& panel) { if (panel.update.isEnabled()) panel.updatePlaylist (panel.more); },
                     update.isEnabled(), MenuActions::Scope::page);
         }
         const auto selected = results.getNumSelectedRows();
@@ -1108,9 +1108,9 @@ void OnlineMusicPanel::showCompactActions()
    #if JUCE_MAC && ! MOONWAKE_DISTRIBUTION_APPSTORE
     juce::PopupMenu account;
     addAccountMenuItems (account, items);
-    if (account.getNumItems() > 0) menu.addSubMenu ("Account", account);
+    if (account.getNumItems() > 0) SkinMenu::subMenu (menu, "artist", "Account", account);
    #endif
-    items.add (menu, manage.getButtonText(), [] (auto& panel) { if (panel.onManageSources) panel.onManageSources (false); },
+    items.add (menu, "settings", manage.getButtonText(), [] (auto& panel) { if (panel.onManageSources) panel.onManageSources (false); },
         true, MenuActions::Scope::panel);
     showMenu (menu, juce::PopupMenu::Options().withTargetComponent (&more), std::move (items));
 }
@@ -1131,7 +1131,7 @@ void OnlineMusicPanel::updatePlaylist (juce::Button& anchor)
     MenuActions items;
     for (const auto& id : matchingPlaylists)
         if (const auto* p = controller.getLibrary().getPlaylist (id))
-            items.add (menu, p->name, [id] (auto& panel) { panel.savePlaylist (id); }, true, MenuActions::Scope::page);
+            items.add (menu, "", p->name, [id] (auto& panel) { panel.savePlaylist (id); }, true, MenuActions::Scope::page);
     showMenu (menu, juce::PopupMenu::Options().withTargetComponent (&anchor), std::move (items));
 }
 void OnlineMusicPanel::updateActions (LayoutScope layoutScope)
@@ -1279,7 +1279,7 @@ void OnlineMusicPanel::updateActions (LayoutScope layoutScope)
     const bool failedAppend = browsable && displayedCollections && v.collectionAppendError.isNotEmpty();
     retryCollections.setVisible (failedAppend);
     retryCollections.setEnabled (! v.busy && ! v.appending);
-    retryCollections.setTooltip (v.collectionAppendError);
+    retryCollections.setTooltip (retryCollections.getTitle() + "\n" + v.collectionAppendError);
     const auto collectionMessage = failedAppend ? "Could not load more" : v.busy ? "" : ! displayedCollections ? "Refresh to load collections."
         : collectionList.getNumRowsInTree() == 0 && displayedCollections->nextCursor.isNotEmpty() ? "Loading collections…"
         : personalCollections && displayedCollections->items.empty() ? "No playlists."
@@ -1422,22 +1422,22 @@ void OnlineMusicPanel::addAccountMenuItems (juce::PopupMenu& menu, MenuActions& 
             if (! panel.personalCollections) panel.switchCollectionScope (true);
             panel.openPlaylistWebsite (change, manual);
         };
-        items.add (menu, websiteConnected ? "Refresh my playlists" : "Sign in to " + serviceHost,
+        items.add (menu, websiteConnected ? "reload" : "login", websiteConnected ? "Refresh my playlists" : "Sign in to " + serviceHost,
             [open] (auto& panel) { open (panel, false, false); }, true, scope);
-        items.add (menu, juce::String::fromUTF8 ("Browse website…"), [open] (auto& panel) { open (panel, false, true); }, true, scope);
+        items.add (menu, "externalLink", juce::String::fromUTF8 ("Browse website…"), [open] (auto& panel) { open (panel, false, true); }, true, scope);
         if (websiteConnected || (personalCollections && displayedCollections))
         {
             menu.addSeparator();
             if (websiteConnected)
-                items.add (menu, switchAccount, [open] (auto& panel) { open (panel, true, false); }, true, scope);
+                items.add (menu, "replace", switchAccount, [open] (auto& panel) { open (panel, true, false); }, true, scope);
             juce::PopupMenu confirm;
-            items.add (confirm, "Remove local access to " + serviceHost, [] (auto& panel)
+            items.add (confirm, "unlink", "Remove local access to " + serviceHost, [] (auto& panel)
             {
                 if (! panel.personalCollections) panel.switchCollectionScope (true);
                 panel.sources.disconnectAccount (panel.sourceId, panel.providerId);
                 panel.refresh();
             }, true, scope);
-            menu.addSubMenu (websiteConnected ? "Sign out" : "Clear playlist links", confirm);
+            SkinMenu::subMenu (menu, websiteConnected ? "logout" : "unlink", websiteConnected ? "Sign out" : "Clear playlist links", confirm);
         }
         return;
     }
@@ -1446,18 +1446,18 @@ void OnlineMusicPanel::addAccountMenuItems (juce::PopupMenu& menu, MenuActions& 
         if (displayedCollections && displayedCollections->accountName.isNotEmpty())
             menu.addSectionHeader (displayedCollections->accountName);
         if (! showingAccountSetup)
-            items.add (menu, displayedCollections ? switchAccount : "Sign in", [] (auto& panel)
+            items.add (menu, displayedCollections ? "replace" : "login", displayedCollections ? switchAccount : "Sign in", [] (auto& panel)
             {
                 panel.sources.connectAccount (panel.sourceId, panel.providerId);
                 panel.refresh();
             }, true, scope);
         juce::PopupMenu confirm;
-        items.add (confirm, "Disconnect from " + serviceHost, [] (auto& panel)
+        items.add (confirm, "unlink", "Disconnect from " + serviceHost, [] (auto& panel)
         {
             panel.sources.disconnectAccount (panel.sourceId, panel.providerId);
             panel.refresh();
         }, true, scope);
-        menu.addSubMenu ("Disconnect account", confirm);
+        SkinMenu::subMenu (menu, "unlink", "Disconnect account", confirm);
     }
 }
 
@@ -2196,7 +2196,7 @@ void OnlineMusicPanel::applyStyles()
     icon (moreArtistAlbums, "loadMore");
     icon (play, "play"); icon (enqueue, "queue"); icon (addToPlaylist, "playlistAdd"); icon (more, "more");
     icon (save, "bookmark"); icon (update, "reload");
-    adapter.applySlotStyle (retryCollections, *this, target, "action.secondary", "action");
+    icon (retryCollections, "reload");
     icon (reloadCollections, personalCollections && collectionList.isVisible() && sources.accountRequestPending() ? "stop" : "reload");
     icon (import, "import"); icon (manage, "settings");
    #if JUCE_MAC && ! MOONWAKE_DISTRIBUTION_APPSTORE
