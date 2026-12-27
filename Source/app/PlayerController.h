@@ -480,6 +480,8 @@ private:
     void refreshQueueMetadata();
     void setLibraryTrackAvailable (const juce::String& occurrenceId, bool available);
     bool finishQueueEdit();
+    bool insertLibraryTracks (const std::vector<juce::String>& ids, int beforeIndex, bool playNext = false,
+                              const juce::String& sourceCollection = {}, std::vector<juce::String>* queuedOccurrenceIds = nullptr);
     bool makeQueueOccurrences (const std::vector<juce::String>&, std::vector<TrackItem>&,
                                const juce::String& sourceCollection);
     ListeningPresetLibrary presetLibrary;

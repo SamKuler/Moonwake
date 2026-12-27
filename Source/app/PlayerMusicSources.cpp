@@ -1456,6 +1456,9 @@ struct PlayerMusicSources::Impl
     {
         bool shuffled;
         int row;
+        int earlyRow = -1;
+        juce::String earlyId;
+        bool randomStart() const { return shuffled && row < 0; }
     };
     struct PlaybackContext
     {
@@ -1521,6 +1524,8 @@ struct PlayerMusicSources::Impl
         juce::String last;
         Binding binding;
         bool loading = false, failed = false;
+        // An out-of-page first track stays at the tail until its original position arrives.
+        int earlyRow = -1;
     };
     std::optional<Continuation> continuation;
     bool appendingToQueue = false;
@@ -1543,7 +1548,7 @@ struct PlayerMusicSources::Impl
         return continuation && player.playlist.size() == continuation->count
             && ! tracks.empty() && tracks.back().id == continuation->last;
     }
-    void followCollection (std::shared_ptr<const CatalogPage> page, juce::StringArray cursors, size_t bytes)
+    void followCollection (std::shared_ptr<const CatalogPage> page, juce::StringArray cursors, size_t bytes, int earlyRow = -1)
     {
         if (page->nextCursor.isEmpty() || cursors.size() >= collectionPageLimit || bytes >= collectionByteLimit) return;
         const auto& config = state.configuration;
@@ -1552,6 +1557,7 @@ struct PlayerMusicSources::Impl
         const auto& queue = player.playlist;
         continuation = Continuation { page, std::move (cursors), bytes, queue.size(), queue.getTracks().back().id,
             sourceBinding (*installed, config, page->provider) };
+        continuation->earlyRow = earlyRow;
         continuation->failed = page == state.page && state.appendError.isNotEmpty();
     }
     void extendPage (bool detached);
@@ -2730,14 +2736,19 @@ void PlayerMusicSources::Impl::appendToQueue (std::shared_ptr<const CatalogPage>
     if (next.page->items.size() > first)
     {
         publicInfo->extendQueue (*next.page, first);
-        std::vector<juce::String> ids;
+        // Match the occurrence by position. Two entries may refer to the same recording.
+        std::vector<juce::String> before, after;
         for (size_t i = first; i < next.page->items.size(); ++i)
         {
+            if (static_cast<int> (i) == next.earlyRow) continue;
             auto track = next.page->items[i].track;
             track.inLibrary = false;
+            auto& ids = static_cast<int> (i) < next.earlyRow ? before : after;
             ids.push_back (player.library.upsertTrack (std::move (track)));
         }
-        if (! player.enqueueLibraryTracks (ids, false)) { report (Status::fail (player.getLastStatusMessage())); return; }
+        if ((! before.empty() && ! player.insertLibraryTracks (before, static_cast<int> (first)))
+            || (! after.empty() && ! player.enqueueLibraryTracks (after, false)))
+        { report (Status::fail (player.getLastStatusMessage())); return; }
         next.count = player.playlist.size();
         next.last = player.playlist.getTracks().back().id;
     }
@@ -2987,7 +2998,13 @@ void PlayerMusicSources::Impl::collectPlaylist (Collection collection, juce::Str
         int startIndex = -1;
         size_t bytes = current ? pageBytes (*current) : 0;
         Status status = Status::ok();
-        while (! current || current->nextCursor.isNotEmpty())
+        std::vector<CatalogTrack> early;
+        if (play && play->earlyId.isNotEmpty())
+        {
+            status = service.catalogue.details (source, provider, { play->earlyId }, *flag, early, OnlineMusicCatalog::DetailPurpose::playback);
+            if (status.wasOk() && early.empty()) status = Status::fail ("The selected track is unavailable.");
+        }
+        while (status.wasOk() && early.empty() && (! current || current->nextCursor.isNotEmpty()))
         {
             if (*flag) return;
             const auto cursor = current ? current->nextCursor : juce::String {};
@@ -3025,26 +3042,32 @@ void PlayerMusicSources::Impl::collectPlaylist (Collection collection, juce::Str
             }
             current = extended.get();
             post (flag, [this, count = current->items.size()] { state.processed = static_cast<int> (count); ++state.revision; });
-            if (play && ! current->items.empty() && (play->row < 0 || startIndex >= 0)) break;
+            if (play && ! play->randomStart() && ! current->items.empty() && (play->row < 0 || startIndex >= 0)) break;
         }
         if (*flag) return;
         std::vector<TrackItem> tracks;
         if (status.wasOk())
         {
             if (! play) staged->remember (*current);
-            tracks.reserve (current->items.size());
-            for (const auto& item : current->items)
+            tracks.reserve (current->items.size() + early.size());
+            const auto stage = [&] (const CatalogTrack& item)
             {
                 if (play && ! item.publicMusicInfo.isVoid())
                     staged->queue.values[item.track.source.identity()] = item.publicMusicInfo;
                 tracks.push_back (item.track);
+            };
+            for (const auto& item : current->items) stage (item);
+            if (! early.empty())
+            {
+                startIndex = static_cast<int> (tracks.size());
+                stage (early.front());
             }
         }
         post (flag, [this, status, sourceId = source.id, provider, remoteId, name = current ? current->name : juce::String {},
                      savedId, staged, publish, accountBinding, imported = std::move (tracks), play, startIndex, displayed,
                      extended, starts = std::move (added), bytes, reuse, visited = std::move (cursors)] () mutable
         {
-            if (reuse && state.page == displayed)
+            if (reuse && state.page == displayed && (! play || play->earlyId.isEmpty()))
             {
                 if (extended)
                 {
@@ -3081,7 +3104,7 @@ void PlayerMusicSources::Impl::collectPlaylist (Collection collection, juce::Str
                 player.setShuffleEnabled (play->shuffled);
                 if (! player.playLibraryTracks (ids, startIndex))
                 { publish (Status::fail (player.getLastStatusMessage())); return; }
-                followCollection (extended ? extended : displayed, std::move (visited), bytes);
+                followCollection (extended ? extended : displayed, std::move (visited), bytes, play->earlyRow);
                 publish (Status::ok());
                 return;
             }
@@ -3125,13 +3148,37 @@ void PlayerMusicSources::playCollection (bool shuffled, int startRow)
     { impl->finish (Status::fail ("Choose a track on this page.")); return; }
     if (! OnlineMusicCatalog::canPlay (impl->state.configuration, page->provider))
     { impl->finish (Status::fail ("Choose an enabled playback source for " + page->provider + ".")); return; }
-    if (page->cursor.isEmpty() && ! page->items.empty())
+    Impl::CollectionStart start { shuffled, startRow, -1, {} };
+    if (start.randomStart() && page->cursor.isEmpty() && page->nextCursor.isNotEmpty())
+    {
+        const auto* order = page->orderedTrackIds.get();
+       #if JUCE_MAC && ! MOONWAKE_DISTRIBUTION_APPSTORE
+        if (! order && page->accountBinding.isNotEmpty() && page->action == "playlist")
+        {
+            const auto& installed = impl->state.configuration.importedSources;
+            const auto source = byId (installed, page->sourceId);
+            if (source != installed.end()) order = WebsiteTrackPage::orderFor (*source, *page);
+        }
+       #endif
+        if (order)
+        {
+            const auto selected = juce::Random::getSystemRandom().nextInt (order->size());
+            if (selected < static_cast<int> (page->items.size()))
+                start.row = selected;
+            else
+            {
+                start.earlyRow = selected;
+                start.earlyId = (*order)[selected];
+            }
+        }
+    }
+    if (page->cursor.isEmpty() && ! page->items.empty() && (! start.randomStart() || page->nextCursor.isEmpty()))
     {
         const auto displayed = page;
         std::vector<int> rows;
         rows.reserve (displayed->items.size());
         for (size_t i = 0; i < displayed->items.size(); ++i) rows.push_back (static_cast<int> (i));
-        const int index = startRow >= 0 ? startRow
+        const int index = start.row >= 0 ? start.row
             : shuffled ? juce::Random::getSystemRandom().nextInt (static_cast<int> (rows.size())) : 0;
         impl->stopContinuation();
         impl->player.setShuffleEnabled (shuffled);
@@ -3140,7 +3187,7 @@ void PlayerMusicSources::playCollection (bool shuffled, int startRow)
         return;
     }
     impl->collectPlaylist ({ page->sourceId, page->provider, page->entityId, page->accountBinding },
-                           {}, {}, Impl::CollectionStart { shuffled, startRow });
+                           {}, {}, start);
 }
 
 void PlayerMusicSources::importPlaylist (juce::String saved, PlaylistCompletion completed)

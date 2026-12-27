@@ -800,6 +800,12 @@ bool PlayerController::enqueueLibraryTracks (const std::vector<juce::String>& id
                                              const juce::String& sourceCollection,
                                              std::vector<juce::String>* queuedOccurrenceIds)
 {
+    return insertLibraryTracks (ids, -1, playNext, sourceCollection, queuedOccurrenceIds);
+}
+
+bool PlayerController::insertLibraryTracks (const std::vector<juce::String>& ids, int beforeIndex, bool playNext,
+                                           const juce::String& sourceCollection, std::vector<juce::String>* queuedOccurrenceIds)
+{
     std::vector<TrackItem> occurrences;
     if (! makeQueueOccurrences (ids, occurrences, sourceCollection))
     {
@@ -807,7 +813,8 @@ bool PlayerController::enqueueLibraryTracks (const std::vector<juce::String>& id
         return false;
     }
     synchronizePlayback();
-    const auto index = playNext && playlist.getSelectedIndex() >= 0 ? playlist.getSelectedIndex() + 1 : playlist.size();
+    const auto index = beforeIndex >= 0 ? beforeIndex
+                     : playNext && playlist.getSelectedIndex() >= 0 ? playlist.getSelectedIndex() + 1 : playlist.size();
     const auto prioritise = playNext && ! playlist.isEmpty();
     const auto count = static_cast<int> (occurrences.size());
     if (! playlist.insertTracks (index, std::move (occurrences)))

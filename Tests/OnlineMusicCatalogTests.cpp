@@ -1753,6 +1753,12 @@ moonwake.register({name:'Live sets',providers:[
         if (params.id === 'preparing') return {url:'PREPARING_URL'};
         return {url:'AUDIO_URL'};
     }
+    if (action === 'playlist' && params.input === 'large') {
+        if (params.cursor) throw Error('The full track order was supplied on the first page');
+        const order = Array.from({length:3389}, (_,n) => 'N' + n);
+        return {id:'large',name:'Favourites',orderedTrackIds:order,total:order.length,
+                items:order.slice(0,50).map(track),nextCursor:'more'};
+    }
     if (action === 'playlist' && ['throttled','snapshot','mismatch'].includes(params.input)) {
         if (params.cursor) throw Error('406: too many playlist requests');
         const first = ['10','11','12','13','14','15'];
@@ -1941,10 +1947,55 @@ moonwake.register({name:'Live sets',providers:[
         const auto published = player.getPlaybackQueue();
         expect (std::ranges::equal (preview, published, [] (const auto& a, const auto& b) { return a.track.id == b.track.id; }));
 
-        beginTest ("Shuffle starts on available tracks and a pause defers the next album page");
+        beginTest ("Shuffle draws from all 3389 positions before the remaining pages are loaded");
+        api.playlist (source, "shelf", "large");
+        if (! done()) return;
+        expect (view.page->items.size() == 50 && view.page->total == 3389);
+        // Advance to a draw in the unloaded suffix without replacing the thread's random seed.
+        const auto nextUnloadedRow = [] (int count, int first)
+        {
+            auto& random = juce::Random::getSystemRandom();
+            for (;;)
+            {
+                const auto row = juce::Random (random.getSeed()).nextInt (count);
+                if (row >= first) return row;
+                random.nextInt();
+            }
+        };
+        const auto expectedRow = nextUnloadedRow (3389, 100);
+        api.playCollection (true);
+        if (! done() || ! playing()) return;
+        expect (queue.isShuffleEnabled() && queue.getSelectedTrack() != nullptr);
+        if (! queue.getSelectedTrack()) return;
+        const auto seedId = queue.getSelectedTrack()->id;
+        expectEquals (queue.getSelectedTrack()->source.itemId, "N" + juce::String (expectedRow));
+        expect (player.getLoadedTrackId() == seedId && view.page->items.size() < 3389);
+        expect (player.setPlaying (false));
+        if (! view.appending) api.appendPage();
+        expect (await ([&] { return ! view.appending; }));
+        expect (queue.getSelectedTrack() && queue.getSelectedTrack()->id == seedId
+            && queue.getTrack (50) && queue.getTrack (50)->source.itemId == "N50");
+        expect (player.setPlaying (true));
+
+        beginTest ("An incomplete shuffle cannot silently replace playback with only the loaded prefix");
+        api.playlist (source, "sets", "broken");
+        if (! done()) return;
+        const auto beforeFailure = ids (true);
+        api.playCollection (true);
+        if (! done (false)) return;
+        expect (ids (true) == beforeFailure && player.getLoadedTrackId() == seedId);
+
+        beginTest ("Without a track order, shuffle collects the full set before drawing the first track");
         api.album (source, "sets", "concert");
         if (! done()) return;
         api.playCollection (true);
+        if (! done() || ! playing()) return;
+        expect (queue.isShuffleEnabled() && queue.size() == 3 && view.page->nextCursor.isEmpty());
+
+        beginTest ("An explicit row starts immediately with shuffle on and a pause defers the next album page");
+        api.album (source, "sets", "concert");
+        if (! done()) return;
+        api.playCollection (true, 0);
         expect (queue.size() == 1 && queue.isShuffleEnabled() && ! view.busy);
         if (! playing()) return;
         expect (player.setPlaying (false));
@@ -1978,7 +2029,20 @@ moonwake.register({name:'Live sets',providers:[
         saved.add ("1");
         const auto binding = juce::Uuid().toString();
         const auto digest = view.configuration.importedSources.front().digest;
-        expect (api.saveWebsitePlaylists (source, "shelf", digest, { { "7", "Weekly", saved } }, binding).wasOk());
+        auto repeated = saved;
+        for (int i = 2; i <= 50; ++i) repeated.add (juce::String (i));
+        expect (api.saveWebsitePlaylists (source, "shelf", digest,
+            { { "7", "Weekly", saved }, { "8", "Repeated", repeated } }, binding).wasOk());
+        api.accountPlaylist (source, "shelf", "8");
+        if (! done()) return;
+        const auto picked = nextUnloadedRow (repeated.size(), 50);
+        api.playCollection (true);
+        if (! done() || ! playing() || ! filled (repeated.size())) return;
+        expect (ids() == repeated && queue.getSelectedIndex() == picked);
+        expect (queue.getTrack (picked)->id == player.getLoadedTrackId()
+                && queue.getTrack (picked - 50)->id != player.getLoadedTrackId());
+        player.setShuffleEnabled (false);
+        expect (queue.getSelectedIndex() == picked && ids() == repeated);
         api.accountPlaylist (source, "shelf", "7");
         if (! done()) return;
         api.playCollection (false, 1);

@@ -20,6 +20,19 @@ juce::String snapshotPrefix (const ImportedMusicSource& source, const juce::Stri
 }
 }
 
+const juce::StringArray* WebsiteTrackPage::orderFor (const ImportedMusicSource& source, const CatalogPage& page)
+{
+    const auto provider = source.providers.find (page.provider);
+    if (provider == source.providers.end()) return nullptr;
+    const auto& website = provider->second.account.website;
+    if (website.profileID != page.accountBinding) return nullptr;
+    for (const auto& item : website.saved)
+        if (item.id == page.playlistId && ! item.tracks.isEmpty()
+            && page.nextCursor == snapshotPrefix (source, page.provider, page.accountBinding, item) + juce::String (page.items.size()))
+            return &item.tracks;
+    return nullptr;
+}
+
 juce::Result WebsiteTrackPage::load (const OnlineMusicCatalog& catalogue, const ImportedMusicSource& source,
                                      const juce::String& provider, const juce::String& playlistId,
                                      const juce::String& cursor, const juce::String& binding,
