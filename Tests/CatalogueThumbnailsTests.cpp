@@ -108,6 +108,17 @@ public:
             expect (covers.cached (file.getFullPathName()) == image);
             expectEquals (image.getWidth(), 128);
             expectEquals (image.getHeight(), 64);
+            const auto large = [&] { return covers.getLocal (file, {}, CatalogueThumbnails::Size::cover); };
+            expect (dispatchUntil ([&] { return large().isValid(); }));
+            expectEquals (large().getWidth(), 448);
+            expectEquals (large().getHeight(), 224);
+            expect (covers.getLocal (file) == large());
+            covers.clear();
+            expect (file.deleteFile());
+            juce::File missing;
+            covers.onLocalMiss = [&] (const auto& path) { missing = path; };
+            expect (covers.getLocal (file).isNull());
+            expect (dispatchUntil ([&] { return missing == file; }));
             expectEquals (requests.load(), 0);
         }
 

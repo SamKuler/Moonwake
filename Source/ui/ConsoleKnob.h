@@ -19,6 +19,14 @@ public:
     static void configureInput (juce::Slider&, juce::String unit);
     [[nodiscard]] double getValue() const { return dial.getValue(); }
     void setAccent (juce::Colour);
+    void makeReadoutReadOnly (const juce::String& hint)
+    {
+        readout.setReadOnly (true);
+        readout.setWantsKeyboardFocus (false);
+        readout.setMouseCursor (juce::MouseCursor::NormalCursor);
+        readout.setDescription (hint);
+        readout.setTooltip (hint);
+    }
     void setHelp (const juce::String& text)
     {
         setDescription (text);

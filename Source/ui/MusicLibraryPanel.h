@@ -21,7 +21,7 @@ class LibraryMetadataEditor;
 class MusicLibraryPanel final : private juce::TableListBoxModel, private juce::MouseListener
 {
 public:
-    enum class Page { overview, collection, player, online };
+    enum class Page { overview, collection, player, online, home, search };
     MusicLibraryPanel (PlayerController&, JuceSkinAdapter&);
     ~MusicLibraryPanel() override;
     void addTo (juce::Component&);
@@ -29,7 +29,14 @@ public:
     void refresh();
     [[nodiscard]] juce::Image cachedArtwork (const juce::File&, const juce::String& fallbackUrl = {}) const;
     void prepareArtwork (const juce::File& file) { static_cast<void> (rowCovers.getLocal (file)); }
-    void clearThumbnails() { rowCovers.clear(); }
+    void clearThumbnails()
+    {
+        rowCovers.clear();
+        grid.clearArtwork();
+        ++artworkGeneration;
+        detailArtworkKey.clear();
+        detailCover.setImage ({}, {}, {});
+    }
     void updateVisibility();
     void updatePlayback();
     void repaintPlaybackIndicators();
@@ -40,6 +47,8 @@ public:
     void configureCollectionHistory (SearchHistoryEditor&);
     void setQuery (const juce::String&);
     void selectCollection (const juce::String&);
+    void showSearch() { navigate (Page::search); }
+    void showHome() { navigate (Page::home); }
     void showLibrary();
     void showOnline();
     void goBack() { moveInHistory (false); }
@@ -95,7 +104,7 @@ private:
     void playFromRow (int);
     void prunePlaybackOrigins();
     void recordPlaybackOrigins (const juce::String&, const std::vector<juce::String>&,
-                                const std::unordered_set<std::string>& previousQueueIds = {});
+                                const std::vector<juce::String>* inserted = nullptr);
     void showActions();
     void addMaintenanceActions (juce::PopupMenu&);
     void chooseRelocationFolder();

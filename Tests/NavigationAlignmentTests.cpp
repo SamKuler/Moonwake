@@ -196,8 +196,12 @@ public:
         const auto morePathData = PlayerComponentCatalog::fallbackIconPathData ("more");
         const auto morePath = PlayerComponentCatalog::fallbackIconPath ("more");
         expect (morePath != nullptr && morePathData.isNotEmpty());
+        struct ButtonCase { const char* suffix; juce::String glyph; };
         for (const auto* theme : { "listening", "studio" })
-            for (const auto* suffix : { "ActionBack", "RoomBack", "AmbientBack", "ActionMore", "ActionPreset", "TaskIcon" })
+            for (const auto& [suffix, glyph] : { ButtonCase { "TaskIcon", "back" }, ButtonCase { "TaskIcon", "forward" },
+                                                ButtonCase { "RoomBack", {} }, ButtonCase { "AmbientBack", {} },
+                                                ButtonCase { "ActionMore", "more" }, ButtonCase { "ActionPreset", "more" },
+                                                ButtonCase { "TaskIcon", "more" } })
                 for (int state : { 0, 1, 2 })
                 {
                     const auto name = "textButton." + juce::String (theme) + suffix;
@@ -210,16 +214,16 @@ public:
                     juce::Graphics graphics (image);
                     graphics.addTransform (juce::AffineTransform::scale (2));
                     SkinRenderContext context;
-                    const bool isCenteredIcon = juce::String (suffix).contains ("Action") || juce::String (suffix) == "TaskIcon";
+                    const bool isCenteredIcon = glyph.isNotEmpty();
                     context.bounds = context.contentBounds = { 0, 0, isCenteredIcon ? 32.f : 64.f, 32 };
                     context.scaleFactor = 2;
                     context.state.enabled = state != 2;
                     context.state.focused = state == 1;
-                    if (juce::String (suffix) == "ActionMore" || juce::String (suffix) == "ActionPreset" || juce::String (suffix) == "TaskIcon")
+                    if (isCenteredIcon)
                     {
-                        context.iconName = "more";
-                        context.iconPathData = morePathData;
-                        context.iconPath = morePath;
+                        context.iconName = glyph;
+                        context.iconPathData = PlayerComponentCatalog::fallbackIconPathData (glyph);
+                        context.iconPath = PlayerComponentCatalog::fallbackIconPath (glyph);
                     }
                     renderer.setAssetCache (style->assets);
                     renderer.draw (graphics, definition, context, false, sink);
@@ -228,9 +232,7 @@ public:
                     expectWithinAbsoluteError (pixels.getCentreY(), 32, 1, name + " vertical centre");
                     const auto expectedX = isCenteredIcon ? 32 : 20;
                     expectWithinAbsoluteError (pixels.getCentreX(), expectedX, 1, name + " horizontal centre");
-                    if (juce::String (suffix) == "ActionMore"
-                        || juce::String (suffix) == "ActionPreset"
-                        || juce::String (suffix) == "TaskIcon")
+                    if (glyph == "more")
                         expectCircularMoreDots (glyphs, name);
                 }
         struct IconSurfaceCase
@@ -264,6 +266,30 @@ public:
             expectWithinAbsoluteError (pixels.getCentreX(), 32, 1, iconCase.styleName + " horizontal centre");
             expectWithinAbsoluteError (pixels.getCentreY(), 32, 1, iconCase.styleName + " vertical centre");
             expectCircularMoreDots (glyphs, iconCase.styleName);
+        }
+        beginTest ("Section links centre their captions inside the full button");
+        for (const auto* theme : { "onlineCatalog.listening", "onlineCatalog.studio" })
+        {
+            const auto* link = skin->resolveSlotStyle (skin->renderers.at (theme), "section.link", SkinRenderTarget::textButton);
+            expect (link != nullptr);
+            if (! link) continue;
+            auto label = link->renderer;
+            std::erase_if (label.baseLayers, [] (const auto& layer) { return layer.primitive != SkinPrimitive::text; });
+            renderer.setAssetCache (link->assets);
+            for (const auto* caption : { "View history", "Open library", "Clear all" })
+            {
+                juce::Image image (juce::Image::ARGB, 224, 64, true, juce::SoftwareImageType());
+                juce::Graphics graphics (image);
+                graphics.addTransform (juce::AffineTransform::scale (2));
+                SkinRenderContext context;
+                context.bounds = context.contentBounds = { 0, 0, 112, 32 };
+                context.scaleFactor = 2;
+                context.primaryText = caption;
+                context.state.hover = true;
+                renderer.draw (graphics, label, context, false, sink);
+                const auto ink = collectGlyphs (image).first;
+                expectWithinAbsoluteError (ink.getCentreX(), image.getWidth() / 2, 2, juce::String (theme) + " " + caption);
+            }
         }
         expect (! sink.fault);
     }

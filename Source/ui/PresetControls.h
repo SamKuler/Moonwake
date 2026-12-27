@@ -46,6 +46,9 @@ public:
     std::function<juce::Result (const juce::String& id)> onApply;
     std::function<juce::Result (Action, const juce::String& id, const juce::String& name)> onAction;
     std::function<void (const juce::String&)> onError;
+    static constexpr int firstOutputOption = 100;
+    using MenuAction = std::function<void (int)>;
+    std::function<MenuAction (juce::PopupMenu&)> appendOutputOptions;
 
 private:
     bool keyPressed (const juce::KeyPress&, juce::Component*) override;

@@ -351,6 +351,12 @@ ResolvedSkinPage SkinManager::resolvePage (SkinLayoutEntry entry, juce::Rectangl
         ? sessionForListeningView (entry, state.listeningView, reason) : active;
     if (session == active)
         session = sessionForSourcePage (entry, state.settingsSection, session, reason);
+    if (entry == SkinLayoutEntry::online && state.librarySearch && session == active)
+    {
+        const auto& page = session->compiledSkin()->layouts.at (entry).select (bounds, 1.f, workspace, state);
+        if (! page.root.visibleComponent ("library.globalSearch.panel", state))
+            session = foundationPageSession (reason, "Missing Search page");
+    }
     if (session == active)
         session = sessionForCalibrationPage (entry, bounds, workspace, state, session, reason);
     if (session == active && supportsSystemPlayback)
@@ -368,6 +374,8 @@ ResolvedSkinPage SkinManager::resolvePage (SkinLayoutEntry entry, juce::Rectangl
             && std::find (definition.settingsSections.begin(), definition.settingsSections.end(), state.settingsSection)
                 == definition.settingsSections.end()) state.settingsSection = SettingsSection::audio;
     }
+    if (entry == SkinLayoutEntry::online && state.librarySearch)
+        source.subpage = "search";
     if (entry == SkinLayoutEntry::settings)
         source.subpage = settingsSectionName (state.settingsSection).data();
     if (workspace == WorkspaceMode::listening

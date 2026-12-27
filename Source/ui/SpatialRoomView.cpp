@@ -29,8 +29,9 @@ Style mixerStyle (const JuceSkinAdapter& skin, const juce::Component& mixer, juc
     const bool light = style.ink.getPerceivedBrightness() < .5f;
     style.well = token (light ? "colors.listening.strip.display" : "colors.studio.strip.display",
                         token ("colors.console.ledWell", mixer.findColour (juce::ResizableWindow::backgroundColourId)));
-    style.surface = token (light ? "colors.listening.strip.surface" : "colors.studio.strip.surface",
-                           style.well.interpolatedWith (style.ink, .06f));
+    style.surface = token (light ? "colors.console.light.panel" : "colors.console.dark.panel",
+                           token (light ? "colors.listening.strip.surface" : "colors.studio.strip.surface",
+                                  style.well.interpolatedWith (style.ink, .06f)));
     style.bed = token (light ? "colors.console.eqLightPeak2" : "colors.console.ledNominal", style.ink);
     style.height = token (light ? "colors.console.eqLightPeak3" : "colors.console.meterHeight", style.ink);
     style.bass = token (light ? "colors.console.eqLightPeak1" : "colors.console.ledWarn", style.ink);

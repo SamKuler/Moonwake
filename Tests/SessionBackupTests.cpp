@@ -191,6 +191,7 @@ public:
         beginTest ("Workspace transfer applies mixer and visualiser settings to the last local session at shutdown");
         const auto workspaceFile = folder.getChildFile ("layout.moonwake-workspace");
         source.state.workspaceMode = WorkspaceMode::studio;
+        source.state.pluginIsolationEnabled = true;
         auto& dashboard = source.state.visualiserWorkspace;
         dashboard.panels = { makeVisualiserPanel (VisualiserPlot::waveform) };
         dashboard.layout = VisualiserLayoutNode { dashboard.panels.front().id };
@@ -259,6 +260,7 @@ public:
         PlayerAppState after;
         expect (AppStateStore::readFromFile (stateFile, after, error), error);
         expect (after.workspaceMode == WorkspaceMode::studio && after.visualiserWorkspace == source.state.visualiserWorkspace);
+        expect (after.pluginIsolationEnabled);
         expect (after.outputLayout == source.state.outputLayout && after.songTransition == source.state.songTransition);
         const auto* restoredMaster = after.console.findChannel ("master");
         const auto* insert = restoredMaster ? restoredMaster->inserts.getSlotById (insertId) : nullptr;

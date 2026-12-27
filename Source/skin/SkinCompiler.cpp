@@ -512,6 +512,15 @@ void visitLayoutNode (const SkinLayoutNode& node, Callback&& callback)
     }
 }
 
+bool selectedRowShowsFocus (const CompiledSkin& skin, const SkinRenderStyleEntry& style,
+                            StyleValidationContext& validation)
+{
+    const auto target = style.renderer.target;
+    const auto* row = skin.resolveSlotStyle (style, "row.surface", SkinRenderTarget::surface);
+    return row && validation.hasVisibleFocus (*row,
+        skinRenderContextForCompositeSlot (target, "row.surface", SkinRenderTarget::surface), true);
+}
+
 bool validateLayoutStyles (const CompiledSkin& skin, SkinValidationReport& report,
                            StyleValidationContext& styleValidation)
 {
@@ -619,11 +628,9 @@ bool validateLayoutStyles (const CompiledSkin& skin, SkinValidationReport& repor
                             })
                          && ! styleValidation.hasVisibleFocus (*style))
                 {
-                    const auto* row = component->componentId == "effects.browser.list"
-                        ? skin.resolveSlotStyle (*style, "row.surface", SkinRenderTarget::surface) : nullptr;
-                    const auto rowHasFocus = row != nullptr && styleValidation.hasVisibleFocus (*row,
-                        skinRenderContextForCompositeSlot (SkinRenderTarget::pluginList, "row.surface", SkinRenderTarget::surface), true);
-                    if (! rowHasFocus)
+                    const auto usesRows = component->componentId == "effects.browser.list"
+                        || style->renderer.target == SkinRenderTarget::table;
+                    if (! usesRows || ! selectedRowShowsFocus (skin, *style, styleValidation))
                     {
                         report.addError ("RENDER004", "layout.json", node.common.id,
                                          "Interactive component style has no visible focus state.");
@@ -719,7 +726,8 @@ bool validateSlotStyles (const CompiledSkin& skin, SkinValidationReport& report,
                     ok = false;
                 }
                 else if ((slotOwnsKeyboardFocus (style.renderer.target, slotName, expected) || lyricAnnotation)
-                         && ! styleValidation.hasVisibleFocus (*resolved, allowed))
+                         && ! styleValidation.hasVisibleFocus (*resolved, allowed)
+                         && ! (expected == SkinRenderTarget::table && selectedRowShowsFocus (skin, *resolved, styleValidation)))
                 {
                     report.addError (
                         "RENDER004", "components/index.json",
@@ -909,6 +917,11 @@ std::shared_ptr<const CompiledSkin> SkinCompiler::compile (
                 || renderer.renderer.target == SkinRenderTarget::musicSources)
                 requireFeatureVersion (skinRenderTargetName (renderer.renderer.target), "0.13.0");
             if (renderer.renderer.target == SkinRenderTarget::popupMenu
+                && (renderer.renderer.contextPaths.contains ("icon.path")
+                    || renderer.renderer.contextPaths.contains ("menu.leadingWidth")
+                    || renderer.renderer.contextPaths.contains ("menu.hasSubMenu")))
+                requireFeatureVersion ("Popup-menu action icons", "0.14.0");
+            if (renderer.renderer.target == SkinRenderTarget::popupMenu
                 && renderer.renderer.controlStyle
                 && renderer.renderer.controlStyle->properties.contains ("padding"))
                 requireFeatureVersion ("Popup-menu padding");
@@ -951,6 +964,12 @@ std::shared_ptr<const CompiledSkin> SkinCompiler::compile (
                     requireFeatureVersion ("Spatial view condition", "0.14.0");
                 if (condition && condition->referencesContext ("view.consoleInspectorExpanded"))
                     requireFeatureVersion ("Console inspector condition", "0.14.0");
+                if (condition && condition->referencesContext ("view.librarySearch"))
+                    requireFeatureVersion ("Search page condition", "0.14.0");
+                if (condition && condition->referencesContext ("view.consoleMixing"))
+                    requireFeatureVersion ("Mixer view condition", "0.14.0");
+                if (condition && condition->referencesContext ("view.libraryHome"))
+                    requireFeatureVersion ("Listening Home condition", "0.14.0");
                 if (condition && condition->referencesContext ("view.compactCollection"))
                     requireFeatureVersion ("Collection layout condition", "0.14.0");
             };

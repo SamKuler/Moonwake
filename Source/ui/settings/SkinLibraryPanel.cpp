@@ -750,7 +750,7 @@ juce::PopupMenu SkinLibraryPanel::createActionsMenu (bool recoveryOnly, CopyDeta
     if (! recoveryOnly)
     {
         const auto folder = manager.developerDirectory();
-        menu.addItem (folder == juce::File()
+        SkinMenu::add (menu, folder == juce::File() ? "folderOpen" : "reload", folder == juce::File()
             ? I18n::tr ("help.skin.choose") : I18n::tr ("help.skin.reloadDeveloper"), [this, safe, folder]
         {
             if (safe && safe->isShowing() && manager.developerDirectory() == folder)
@@ -759,7 +759,7 @@ juce::PopupMenu SkinLibraryPanel::createActionsMenu (bool recoveryOnly, CopyDeta
         if (! removeButton.isVisible())
         {
             const auto selected = library->selected();
-            menu.addItem (I18n::tr ("help.skin.removeSelected"), removeButton.isEnabled(), false, [this, safe, selected]
+            SkinMenu::add (menu, "remove", I18n::tr ("help.skin.removeSelected"), removeButton.isEnabled(), false, [this, safe, selected]
             {
                 if (safe && safe->isShowing() && selected == library->selected() && removeButton.isEnabled())
                     removeSelected();
@@ -773,7 +773,7 @@ juce::PopupMenu SkinLibraryPanel::createActionsMenu (bool recoveryOnly, CopyDeta
         for (const auto& page : manager.pageFallbacks())
             pages.addItem (juce::PopupMenu::Item (fallbackSummary (page)).setEnabled (false));
         pages.addSeparator();
-        pages.addItem (I18n::tr ("help.skin.copyPageDetails"), [write = copyDetails, details = fallbackDetails (manager)]
+        SkinMenu::add (pages, "copy", I18n::tr ("help.skin.copyPageDetails"), [write = copyDetails, details = fallbackDetails (manager)]
         {
             write (details);
         });
@@ -786,16 +786,16 @@ juce::PopupMenu SkinLibraryPanel::createActionsMenu (bool recoveryOnly, CopyDeta
         {
             return safe && failure && failure->sequence == sequence;
         };
-        menu.addItem (I18n::format ("help.skin.retry", {{"action", failure->actionName()}}),
+        SkinMenu::add (menu, "reload", I18n::format ("help.skin.retry", {{"action", failure->actionName()}}),
                       canRetry (failure->operation), false, [this, stillCurrent]
         {
             if (stillCurrent()) retryFailedOperation();
         });
-        menu.addItem (I18n::tr ("help.skin.copy"), [write = std::move (copyDetails), details = errorDetails()]
+        SkinMenu::add (menu, "copy", I18n::tr ("help.skin.copy"), [write = std::move (copyDetails), details = errorDetails()]
         {
             write (details);
         });
-        menu.addItem (I18n::tr ("help.skin.dismiss"), [this, stillCurrent]
+        SkinMenu::add (menu, "close", I18n::tr ("help.skin.dismiss"), [this, stillCurrent]
         {
             if (stillCurrent()) dismissError();
         });

@@ -17,6 +17,9 @@ const std::map<juce::String, SkinExpressionType>& skinLayoutContextTypes()
         { "view.artworkStyle", SkinExpressionType::string },
         { "view.navigationCanGoBack", SkinExpressionType::boolean },
         { "view.customAccent", SkinExpressionType::boolean },
+        { "view.librarySearch", SkinExpressionType::boolean },
+        { "view.consoleMixing", SkinExpressionType::boolean },
+        { "view.libraryHome", SkinExpressionType::boolean },
         { "view.compactCollection", SkinExpressionType::boolean },
         { "view.settingsTaskActive", SkinExpressionType::boolean },
         { "view.skinError", SkinExpressionType::boolean },
@@ -68,6 +71,9 @@ std::optional<SkinExpressionValue> SkinLayoutState::lookup (std::string_view pat
     }
     if (path == "view.navigationCanGoBack") return navigationCanGoBack;
     if (path == "view.customAccent") return customAccent;
+    if (path == "view.librarySearch") return librarySearch;
+    if (path == "view.consoleMixing") return consoleMixing;
+    if (path == "view.libraryHome") return libraryHome;
     if (path == "view.compactCollection") return compactCollection;
     if (path == "view.settingsTaskActive") return settingsTaskActive;
     if (path == "view.skinError") return skinError;
@@ -117,6 +123,12 @@ std::vector<SkinLayoutState> skinLayoutStateSamples (const std::set<juce::String
         expand (&SkinLayoutState::navigationCanGoBack, std::array { false, true });
     if (paths.contains ("view.darkAppearance"))
         expand (&SkinLayoutState::darkAppearance, std::array { false, true });
+    if (paths.contains ("view.librarySearch"))
+        expand (&SkinLayoutState::librarySearch, std::array { false, true });
+    if (paths.contains ("view.consoleMixing"))
+        expand (&SkinLayoutState::consoleMixing, std::array { false, true });
+    if (paths.contains ("view.libraryHome"))
+        expand (&SkinLayoutState::libraryHome, std::array { false, true });
     if (paths.contains ("view.compactCollection"))
         expand (&SkinLayoutState::compactCollection, std::array { false, true });
     if (paths.contains ("view.consoleSpatial"))

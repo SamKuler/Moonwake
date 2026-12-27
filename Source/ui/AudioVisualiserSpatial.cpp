@@ -543,20 +543,9 @@ void AudioVisualiserComponent::drawPolar (juce::Graphics& g, juce::Rectangle<flo
         return path;
     };
     g.setColour (ink.withMultipliedAlpha (appearance.polarLevelOpacity * 0.5f));
-    g.fillPath (contour (history.previousLevels (opts.polarScale)));
+    g.fillPath (contour (history.fillLevels (opts.polarScale)));
     g.setColour (ink.withMultipliedAlpha (appearance.polarLevelOpacity));
     g.strokePath (contour (history.levels (opts.polarScale)), juce::PathStrokeType (appearance.traceWidth, juce::PathStrokeType::curved));
-
-    const auto& markers = history.clipMarkers();
-    const auto diameter = std::max (3.f, appearance.traceWidth * 4.f);
-    g.setColour (appearance.clip);
-    for (size_t i = 0; i < markers.size(); ++i)
-        if (markers[i] > 0.f)
-        {
-            const auto angle = static_cast<float> (i) * step - pi * 0.5f;
-            const auto edge = origin.getPointOnCircumference (radius, angle);
-            g.fillEllipse (juce::Rectangle<float> (diameter, diameter).withCentre (edge));
-        }
 }
 
 int AudioVisualiserComponent::cameraPanelAt (juce::Point<int> pt) const

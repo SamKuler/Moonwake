@@ -392,6 +392,14 @@ public:
             main.updateStatus();
             const auto stored = DesktopPreferences::read (file);
             expect (I18n::currentLanguage() == language);
+            expectEquals (main.homeButton.getButtonText(), I18n::tr ("player.home"));
+            expectEquals (main.listeningHome.getTitle(), I18n::tr ("library.listeningHome"));
+            expectEquals (main.globalSearch.getTitle(), I18n::tr ("player.searchMusic"));
+            expectEquals (main.quickSearch.panel.getTitle(), I18n::tr ("player.quickSearch"));
+            expectEquals (main.searchMusicButton.getButtonText(), I18n::tr ("library.search"));
+            expectEquals (main.radioButton.getTitle(), I18n::tr ("player.playSimilar"));
+            expectEquals (main.profilesButton.getButtonText(), I18n::tr ("studio.listeningPresets"));
+            expectEquals (main.profilesButton.getTitle(), I18n::tr ("player.outputProfiles"));
             expect (stored && stored->language == language && ! stored->weekly && ! stored->menuBar);
             for (const auto& option : I18n::languageOptions)
             {

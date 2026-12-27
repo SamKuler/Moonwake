@@ -17,6 +17,7 @@ class ConsoleStripComponent final : public juce::Component, public juce::DragAnd
     void refreshMeter ();
     const ConsoleMeterReading& reading() const noexcept { return meter; }
     void revealInsert (int slotId);
+    juce::PopupMenu channelMenu();
     static const juce::NormalisableRange<double>& meterRange();
     bool showSharedScale() const { return id != "master" && owner.stripWidth < 96; }
     juce::Rectangle<int> overviewMeter() const { return meterBounds; }
@@ -132,14 +133,12 @@ class ConsoleStripComponent final : public juce::Component, public juce::DragAnd
     std::optional<InsertDrop> resolveDrop(const SourceDetails&) const;
     int insertPosition(juce::Point<int>) const;
     void setDropPosition(int);
-    void showRackActions ();
     void layoutSlots (juce::Rectangle<int>, bool showInserts, bool showSends);
     bool isNarrow () const;
     void layoutOverview ();
     void layoutSwitches (juce::Rectangle<int>, int gap);
     void layoutInserts(juce::Rectangle<int> area, int pitch);
     void layoutSends(juce::Rectangle<int> area, int pitch);
-    void channelMenu ();
     void routeMenu (const juce::String& sendId, bool addSend);
     using Section = ConsoleMixerComponent::Section;
     void select (Section = Section::none);

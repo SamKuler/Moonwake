@@ -32,6 +32,11 @@ PluginSettingsPanel::PluginSettingsPanel (PlayerController& controllerToUse,
     : controller (controllerToUse),
       knownList (std::make_unique<PluginCatalogList> (adapter))
 {
+   #if JUCE_MAC
+    isolation.onClick = [this] { controller.setPluginIsolationEnabled (isolation.getToggleState()); };
+   #else
+    isolation.setEnabled (false);
+   #endif
     reconfigurationTransition.onChange = [this]
     {
         controller.setPluginReconfigurationMode (reconfigurationTransition.getSelectedId() == 2
@@ -88,6 +93,13 @@ PluginSettingsPanel::PluginSettingsPanel (PlayerController& controllerToUse,
         formatsLabel.setName (I18n::tr ("studio.plugInFormats"));
         formatsLabel.setTitle (I18n::tr ("studio.plugInSettings"));
         formatsLabel.setJustificationType (juce::Justification::centredLeft);
+        isolation.setButtonText (I18n::tr ("studio.isolation"));
+        isolation.setTitle (isolation.getButtonText());
+       #if JUCE_MAC
+        isolation.setTooltip (I18n::tr ("studio.isolationHint"));
+       #else
+        isolation.setTooltip (I18n::tr ("studio.macIsolation"));
+       #endif
         scanHeading.setText (I18n::tr ("studio.scanning"), juce::dontSendNotification);
         inventoryHeading.setText (I18n::tr ("studio.installedPlugIns"), juce::dontSendNotification);
         reconfigurationTransitionLabel.setText (I18n::tr ("studio.plugInReconfiguration"), juce::dontSendNotification);
@@ -149,9 +161,9 @@ void PluginSettingsPanel::setScanFolderCallback (ActionCallback callback)
 
 void PluginSettingsPanel::addTo (juce::Component& parent)
 {
-    for (auto* component : std::array<juce::Component*, 17> {
+    for (auto* component : std::array<juce::Component*, 18> {
              &formatsLabel, &scanHeading, &inventoryHeading, &scanStatus, knownList.get(), &scanAllButton, &scanFolderButton,
-             &cancelButton, &progressBar, &vst3Enabled, &auEnabled,
+             &cancelButton, &progressBar, &isolation, &vst3Enabled, &auEnabled,
              &scanScope, &defaultLocations, &customDirectories, &removeDirectory,
              &reconfigurationTransitionLabel, &reconfigurationTransition })
         parent.addAndMakeVisible (component);
@@ -162,6 +174,7 @@ void PluginSettingsPanel::bind (SkinComponentBindings& bindings,
                                 SkinValidationReport& report)
 {
     static_cast<void> (bindings.bind ("settings.plugins.formats", formatsLabel, report));
+    static_cast<void> (bindings.bind ("settings.plugins.isolation", isolation, report));
     static_cast<void> (bindings.bind ("settings.plugins.scanHeading", scanHeading, report));
     static_cast<void> (bindings.bind ("settings.plugins.inventoryHeading", inventoryHeading, report));
     static_cast<void> (bindings.bind ("settings.plugins.reconfigurationTransitionLabel", reconfigurationTransitionLabel, report));
@@ -192,8 +205,8 @@ void PluginSettingsPanel::setVisible (bool shouldBeVisible)
     cancelButton.setVisible (shouldBeVisible);
     progressBar.setVisible (shouldBeVisible);
     scanStatus.setVisible (shouldBeVisible);
-    for (auto* control : std::array<juce::Component*, 12> {
-             &vst3Enabled, &auEnabled, &filters.search, &filters.type, &filters.manufacturer, &filters.format,
+    for (auto* control : std::array<juce::Component*, 13> {
+             &isolation, &vst3Enabled, &auEnabled, &filters.search, &filters.type, &filters.manufacturer, &filters.format,
              &scanScope, &defaultLocations, &customDirectories, &removeDirectory,
              &reconfigurationTransitionLabel, &reconfigurationTransition })
         control->setVisible (shouldBeVisible);
@@ -202,6 +215,7 @@ void PluginSettingsPanel::setVisible (bool shouldBeVisible)
 void PluginSettingsPanel::refreshInventory()
 {
     formatsLabel.setText (I18n::tr ("studio.plugIns"), juce::dontSendNotification);
+    isolation.setToggleState (controller.isPluginIsolationEnabled(), juce::dontSendNotification);
     const auto preferences = controller.getPluginFormatPreferences();
     vst3Enabled.setToggleState (preferences.vst3, juce::dontSendNotification);
     auEnabled.setToggleState (preferences.audioUnit, juce::dontSendNotification);

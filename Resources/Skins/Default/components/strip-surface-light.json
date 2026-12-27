@@ -11,9 +11,9 @@
           "id": "body",
           "type": "roundedRect",
           "frame": {"anchor": "bounds"},
-          "radius": 0,
-          "fill": {"$ref": "colors.listening.strip.surface"},
-          "stroke": {"color": "#00000000", "width": 0.65, "placement": "inside"}
+          "radius": {"$ref": "metrics.console.panelRadius"},
+          "fill": {"$ref": "colors.console.light.strip"},
+          "stroke": {"color": {"$ref": "colors.console.light.hair"}, "width": 1, "placement": "inside"}
         }
       ]
     },
@@ -27,7 +27,7 @@
           "type": "roundedRect",
           "visible": {"$expr": "strip.kind == 'speaker'"},
           "frame": {"anchor": "bounds"},
-          "radius": 7,
+          "radius": {"$ref": "metrics.console.panelRadius"},
           "fill": {"$ref": "colors.console.light.strip"},
           "stroke": {"color": {"$ref": "colors.console.light.hair"}, "width": 1, "placement": "inside"}
         },
@@ -36,7 +36,7 @@
           "type": "roundedRect",
           "visible": {"$expr": "strip.kind == 'group'"},
           "frame": {"anchor": "bounds"},
-          "radius": 7,
+          "radius": {"$ref": "metrics.console.panelRadius"},
           "fill": {"$ref": "colors.console.light.stripGroup"},
           "stroke": {"color": {"$ref": "colors.console.light.hair"}, "width": 1, "placement": "inside"}
         },
@@ -45,7 +45,7 @@
           "type": "roundedRect",
           "visible": {"$expr": "strip.kind == 'aux'"},
           "frame": {"anchor": "bounds"},
-          "radius": 7,
+          "radius": {"$ref": "metrics.console.panelRadius"},
           "fill": {"$ref": "colors.console.light.stripAux"},
           "stroke": {"color": {"$ref": "colors.console.light.hair"}, "width": 1, "placement": "inside"}
         },
@@ -54,7 +54,7 @@
           "type": "roundedRect",
           "visible": {"$expr": "strip.kind == 'master'"},
           "frame": {"anchor": "bounds"},
-          "radius": 7,
+          "radius": {"$ref": "metrics.console.panelRadius"},
           "fill": {"$ref": "colors.console.light.stripMaster"},
           "stroke": {"color": {"$ref": "colors.console.light.hair"}, "width": 1, "placement": "inside"}
         }

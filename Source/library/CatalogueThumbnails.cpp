@@ -90,17 +90,17 @@ void CatalogueThumbnails::prefetchPreview (const juce::String& url, const juce::
 juce::Image CatalogueThumbnails::get (const juce::String& url, Size size, const juce::File& previewFile)
 {
     if (! url.startsWithIgnoreCase ("https://"))
-        return previewFile == juce::File() ? juce::Image() : getLocal (previewFile);
+        return previewFile == juce::File() ? juce::Image() : getLocal (previewFile, {}, size);
     return request (url, size, {}, previewFile);
 }
 
-juce::Image CatalogueThumbnails::getLocal (const juce::File& file, const juce::String& fallbackUrl)
+juce::Image CatalogueThumbnails::getLocal (const juce::File& file, const juce::String& fallbackUrl, Size size)
 {
-    if (file == juce::File()) return get (fallbackUrl);
+    if (file == juce::File()) return get (fallbackUrl, size);
     // A freshly downloaded playlist cover supersedes an older disk read or miss.
-    const auto image = cached (file.getFullPathName());
-    if (image.isValid()) return image;
-    return request (file.getFullPathName(), Size::row, fallbackUrl);
+    if (size == Size::row)
+        if (auto image = cached (file.getFullPathName()); image.isValid()) return image;
+    return request (file.getFullPathName(), size, fallbackUrl);
 }
 
 juce::Image CatalogueThumbnails::cached (const juce::String& pathOrUrl) const
@@ -131,7 +131,7 @@ juce::Image CatalogueThumbnails::request (const juce::String& url, Size size, co
         if (hit->image.isValid() || Clock::now() < hit->retryAfter)
         {
             recent.splice (recent.begin(), recent, hit);
-            if (hit->image.isNull() && fallbackUrl.isNotEmpty()) return get (fallbackUrl);
+            if (hit->image.isNull() && fallbackUrl.isNotEmpty()) return get (fallbackUrl, size);
             return hit->image;
         }
         recent.erase (hit);
@@ -207,7 +207,15 @@ void CatalogueThumbnails::startNext()
                 cache->recent.pop_back();
             }
             startNext();
-            if (image.isValid() && onChange) onChange();
+            if (image.isValid())
+            {
+                if (onChange) onChange();
+            }
+            else if (onLocalMiss && juce::File::isAbsolutePath (std::get<0> (key)))
+            {
+                const juce::File file (std::get<0> (key));
+                if (! file.getFileName().startsWith ("source-")) onLocalMiss (file);
+            }
         });
     });
 }

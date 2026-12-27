@@ -3,25 +3,6 @@
   "target": "toggleButton",
   "layers": [
     {
-      "id": "body",
-      "type": "roundedRect",
-      "frame": {
-        "anchor": "bounds",
-        "inset": 0.5
-      },
-      "radius": {
-        "$ref": "metrics.controlRadius"
-      },
-      "fill": {
-        "$ref": "colors.listening.control"
-      },
-      "stroke": {
-        "color": "#00000000",
-        "width": 0
-      },
-      "opacity": 0
-    },
-    {
       "id": "interaction",
       "type": "roundedRect",
       "frame": {
@@ -88,7 +69,7 @@
       "fill": "#00000000",
       "stroke": {
         "color": {
-          "$ref": "colors.listening.text"
+          "$expr": "mix(token.colors.listening.text, token.colors.listening.muted, 0.65)"
         },
         "width": 2,
         "cap": "round"
@@ -105,20 +86,32 @@
           "$expr": "(bounds.height-18)*0.5"
         }
       }
+    },
+    {
+      "id": "mode-dot",
+      "type": "ellipse",
+      "frame": {
+        "x": {
+          "$expr": "bounds.x + (bounds.width - 3.5) * 0.5"
+        },
+        "y": {
+          "$expr": "bounds.y + bounds.height * 0.5 + 9"
+        },
+        "width": 3.5,
+        "height": 3.5
+      },
+      "fill": {
+        "$expr": "mix(appearance.accentLight, token.colors.listening.text, 0.5)"
+      },
+      "opacity": 0
     }
   ],
   "variants": {
     "selected": {
+      "mode-dot.opacity": 1,
       "shuffle.stroke.color": {
-        "$context": "appearance.accentLight"
-      },
-      "focus.stroke.color": {
-        "$context": "appearance.accentLight"
-      },
-      "body.fill": {
-        "$expr": "mix(token.colors.listening.surface, appearance.accentLight, 0.20)"
-      },
-      "body.opacity": 1
+        "$expr": "mix(appearance.accentLight, token.colors.listening.text, 0.78)"
+      }
     },
     "hover": {
       "interaction.opacity": {
@@ -131,11 +124,11 @@
       }
     },
     "disabled": {
-      "body.opacity": 0,
       "shuffle.opacity": 0.4,
       "focus.opacity": 0,
       "interaction.opacity": 0,
-      "shuffle-shadow.opacity": 0.4
+      "shuffle-shadow.opacity": 0.4,
+      "mode-dot.opacity": 0
     },
     "focused": {
       "focus.opacity": 1
@@ -157,10 +150,8 @@
       },
       "easing": "easeOut",
       "properties": [
-        "focus.stroke.color",
-        "shuffle.stroke.color",
-        "body.fill",
-        "body.opacity"
+        "mode-dot.opacity",
+        "shuffle.stroke.color"
       ]
     },
     "pressed": {
@@ -178,7 +169,7 @@
       },
       "easing": "easeOut",
       "properties": [
-        "body.opacity",
+        "mode-dot.opacity",
         "focus.opacity",
         "interaction.opacity",
         "shuffle.opacity",

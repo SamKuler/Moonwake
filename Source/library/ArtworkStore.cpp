@@ -417,7 +417,7 @@ ArtworkStore::Usage ArtworkStore::inspect (Action action, const References& refs
         juce::File file;
         TrackFileStamp stamp;
         std::string key;
-        bool unused, online, pinned;
+        bool unused, online, clearable, pinned;
     };
     std::vector<Entry> entries;
     std::unordered_map<std::string, size_t> owners, onlineOwners;
@@ -452,9 +452,10 @@ ArtworkStore::Usage ArtworkStore::inspect (Action action, const References& refs
         if (online && ++onlineOwners[id] == 1) usage.onlineBytes += stamp.size;
         ++usage.count;
         if (unused) ++usage.unused;
-        if (online && ! pinned) ++usage.online;
+        const auto clearable = ! pinned && (unused || refs.refetchable.contains (key));
+        if (clearable) ++usage.clearable;
         ++sizes[stamp.size];
-        entries.push_back ({ file, std::move (stamp), key, unused, online, pinned });
+        entries.push_back ({ file, std::move (stamp), key, unused, online, clearable, pinned });
     }
     if (error)
     {
@@ -474,7 +475,8 @@ ArtworkStore::Usage ArtworkStore::inspect (Action action, const References& refs
         const auto& file = entry.file;
         const auto& stamp = entry.stamp;
         const auto id = stamp.identity.toStdString();
-        const bool removeEntry = action == Action::cleanUnused ? entry.unused : entry.online;
+        const bool removeEntry = action == Action::cleanUnused ? entry.unused
+                               : action == Action::clearCache ? entry.clearable : entry.online;
         const bool compact = action == Action::cleanUnused && ! removeEntry && owners[id] == 1
             && sizes[stamp.size] > 1 && stamp.size > 0
             && stamp.size <= static_cast<juce::int64> (ArtworkExtractor::maximumEncodedBytes);
@@ -510,9 +512,9 @@ ArtworkStore::Usage ArtworkStore::inspect (Action action, const References& refs
         index->accessed.erase (entry.key);
         --usage.count;
         if (entry.unused) --usage.unused;
+        if (entry.clearable) --usage.clearable;
         if (entry.online)
         {
-            --usage.online;
             if (--onlineOwners[id] == 0) usage.onlineBytes -= stamp.size;
         }
         if (--owners[id] == 0)

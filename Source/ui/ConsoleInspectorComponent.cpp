@@ -1,3 +1,4 @@
+#include "ui/SkinMenu.h"
 #include "ConsoleInspectorComponent.h"
 #include "i18n/NumberFormat.h"
 #include "i18n/TranslationManager.h"
@@ -695,13 +696,13 @@ struct ConsoleInspectorComponent::Controls
         if (index < 0) return;
         juce::PopupMenu menu;
         if (! c->inserts.getSlot (index)->available)
-            menu.addItem (6, I18n::tr ("studio.retry"), ! player.isPresetApplyRunning());
-        menu.addItem (1, I18n::tr ("studio.consoleReplace"), owner.onChooseInsert != nullptr);
-        menu.addItem (5, I18n::tr ("studio.duplicate"), r.name.isEnabled());
-        menu.addItem (2, I18n::tr ("library.moveUp"), index > 0);
-        menu.addItem (3, I18n::tr ("library.moveDown"), index + 1 < c->inserts.size());
+            SkinMenu::add (menu, "reload", 6, I18n::tr ("studio.retry"), ! player.isPresetApplyRunning());
+        SkinMenu::add (menu, "replace", 1, I18n::tr ("studio.consoleReplace"), owner.onChooseInsert != nullptr);
+        SkinMenu::add (menu, "copy", 5, I18n::tr ("studio.duplicate"), r.name.isEnabled());
+        SkinMenu::add (menu, "moveUp", 2, I18n::tr ("library.moveUp"), index > 0);
+        SkinMenu::add (menu, "moveDown", 3, I18n::tr ("library.moveDown"), index + 1 < c->inserts.size());
         menu.addSeparator();
-        menu.addItem (4, I18n::tr ("studio.removeLabel"));
+        SkinMenu::add (menu, "remove", 4, I18n::tr ("studio.removeLabel"));
         SkinMenu::show (std::move (menu), juce::PopupMenu::Options().withTargetComponent (&r.options),
             [safe = juce::Component::SafePointer<ConsoleInspectorComponent> (&owner), id = c->id, slot,
              anchor = juce::Component::SafePointer<juce::Component> (&r.options)] (int command)
@@ -1435,11 +1436,12 @@ void ConsoleInspectorComponent::Controls::Body::paint (juce::Graphics& g)
     {
         if (area.isEmpty() || controls.paintSurface (g, slot, area, open)) return;
         g.setColour (p.panel);
-        g.fillRoundedRectangle (area.toFloat(), 7.f);
+        const auto radius = ConsoleLayout::StripMetrics (controls.owner).panelRadius();
+        g.fillRoundedRectangle (area.toFloat(), radius);
         if (!p.dark)
         {
             g.setColour (p.hair);
-            g.drawRoundedRectangle (area.toFloat().reduced (.5f), 7.f, 1.f);
+            g.drawRoundedRectangle (area.toFloat().reduced (.5f), radius, 1.f);
         }
     };
     panel ("inspector.preamp", controls.preArea, controls.preHeading.open);

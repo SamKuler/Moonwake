@@ -996,14 +996,15 @@ public:
             options.stereo = mode;
             display.setOptions (options);
             pcm.clear();
-            const auto silence = capture ({ 0, 1 }, 128);
+            const int samples = mode == StereoMode::polarLevel ? 480 : 128;
+            const auto silence = capture ({ 0, 1 }, samples);
             for (int i = 0; i < 128; ++i)
             {
                 const float value = static_cast<float> (0.9 * std::sin (juce::MathConstants<double>::twoPi * i / 128));
                 pcm.setSample (0, i, value);
                 pcm.setSample (1, i, -value);
             }
-            const auto signal = capture ({ 0, 1 }, 128);
+            const auto signal = capture ({ 0, 1 }, samples);
             const auto extent = changedBounds (silence, signal);
             expectWithinAbsoluteError (display.correlation(), -1.f, 1.e-6f);
             expect (extent.getWidth() > 100);
@@ -1056,7 +1057,7 @@ public:
                     if (signal.getPixelAt (x, y) != silence.getPixelAt (x, y)) ++pixels;
             expect (extent.getWidth() > 100 && extent.getHeight() > 100 && pixels < 64);
         }
-        beginTest ("Only channel overloads mark the edge, and Clear removes their pixels");
+        beginTest ("Only sample trace modes mark overloads on the edge, and Clear removes their pixels");
         for (const auto mode : { StereoMode::midSide, StereoMode::polarSample, StereoMode::polarLevel })
         {
             auto options = display.options();
@@ -1077,7 +1078,7 @@ public:
                 return count;
             };
             expectEquals (redPixels (1.f), 0);
-            expect (redPixels (1.02f) > 0);
+            expect ((redPixels (1.02f) > 0) == (mode != StereoMode::polarLevel));
             expectEquals (redPixels (0.f), 0);
         }
         beginTest ("A narrow polar plot preserves the mono centre line");

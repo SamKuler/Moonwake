@@ -64,6 +64,32 @@
       "fill": {
         "$ref": "colors.studio.selection"
       }
+    },
+    {
+      "id": "keyboard-focus",
+      "type": "roundedRect",
+      "visible": {
+        "$expr": "state.selected and state.focused"
+      },
+      "frame": {
+        "anchor": "bounds",
+        "inset": {
+          "top": 1,
+          "bottom": 1
+        }
+      },
+      "radius": {
+        "$ref": "metrics.workspaceRadius"
+      },
+      "fill": "#00000000",
+      "stroke": {
+        "color": {
+          "$ref": "colors.studio.focus"
+        },
+        "width": 1,
+        "placement": "inside"
+      },
+      "opacity": 0.45
     }
   ]
 }

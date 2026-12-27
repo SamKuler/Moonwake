@@ -1354,6 +1354,35 @@ void JuceSkinAdapter::drawScrollbarButton (
                  "button:" + juce::String (buttonDirection));
 }
 
+namespace
+{
+juce::String editorCommandIcon (int command)
+{
+    using namespace juce::StandardApplicationCommandIDs;
+    switch (command)
+    {
+        case cut:       return "cut";
+        case copy:      return "copy";
+        case paste:     return "paste";
+        case del:       return "remove";
+        case selectAll: return "selectAll";
+        case undo:      return "undo";
+        case redo:      return "redo";
+    }
+    return {};
+}
+
+void setMenuColumns (SkinRenderContext& context, bool leading, bool hasSubMenu)
+{
+    context.extraLookup = [leading, hasSubMenu] (std::string_view path) -> std::optional<SkinExpressionValue>
+    {
+        if (path == "menu.leadingWidth") return leading ? 22.0 : 0.0;
+        if (path == "menu.hasSubMenu") return hasSubMenu;
+        return std::nullopt;
+    };
+}
+}
+
 int JuceSkinAdapter::getPopupMenuBorderSize()
 {
     const auto style = controlStyleFor (ancillaryProxy, SkinRenderTarget::popupMenu);
@@ -1398,6 +1427,8 @@ void JuceSkinAdapter::getIdealPopupMenuItemSize (const juce::String& text, bool 
     context.bounds = { 0.0f, 0.0f, static_cast<float> (width), static_cast<float> (height) };
     context.contentBounds = context.bounds;
     context.menuPart = "item";
+    // JUCE sizes a menu before it passes the item images to the renderer.
+    setMenuColumns (context, true, true);
     context.primaryText = text;
     if (const auto layout = rowLayoutFor (ancillaryProxy, SkinRenderTarget::popupMenu, context))
     {
@@ -1407,8 +1438,9 @@ void JuceSkinAdapter::getIdealPopupMenuItemSize (const juce::String& text, bool 
     }
     if (const auto style = textStyleFor (ancillaryProxy, SkinRenderTarget::popupMenu, context))
     {
+        // JUCE adds both menu borders when it builds each column.
         width = juce::jmax (width, static_cast<int> (std::ceil (juce::GlyphArrangement::getStringWidth (style->font, text)
-            + style->horizontalInset)) + 2 * getPopupMenuBorderSize());
+            + style->horizontalInset)));
         height = juce::jmax (height, static_cast<int> (std::ceil (style->font.getHeight()
             + style->verticalInset)));
     }
@@ -1466,6 +1498,10 @@ juce::Rectangle<int> JuceSkinAdapter::getTooltipBounds (
     const auto controls = controlStyleFor (ancillaryProxy, SkinRenderTarget::tooltip, context);
     if (! controls || ! controls->maxWidth || ! controls->offsetX || ! controls->offsetY)
         return placeTip (fallback, 8);
+    const auto clearance = juce::jlimit (0, juce::jmin (parentArea.getWidth(), parentArea.getHeight()) / 8,
+                                         juce::roundToInt (*controls->offsetY));
+    parentArea = parentArea.reduced (clearance);
+    context.bounds = parentArea.withPosition (0, 0).toFloat();
     context.bounds.setWidth (juce::jmin (context.bounds.getWidth(), *controls->maxWidth));
     context.contentBounds = context.bounds;
     const auto style = textStyleFor (ancillaryProxy, SkinRenderTarget::tooltip, context);
@@ -1508,23 +1544,28 @@ void JuceSkinAdapter::drawPopupMenuItem (
     juce::Graphics& graphics, const juce::Rectangle<int>& area,
     bool separator, bool active, bool highlighted, bool ticked, bool hasSubMenu,
     const juce::String& text, const juce::String& shortcut,
-    const juce::Drawable*, const juce::Colour*)
+    const juce::Drawable* icon, const juce::Colour*)
 {
     drawPopupMenuPart (graphics, area, separator, active, highlighted, ticked,
                        hasSubMenu, text, shortcut,
-                       popupItemIndexFor (nullptr, separator));
+                       popupItemIndexFor (nullptr, separator), icon ? icon->getName() : juce::String(), icon != nullptr);
 }
 
 void JuceSkinAdapter::drawPopupMenuItemWithOptions (
     juce::Graphics& graphics, const juce::Rectangle<int>& area, bool highlighted,
-    const juce::PopupMenu::Item& item, const juce::PopupMenu::Options&)
+    const juce::PopupMenu::Item& item, const juce::PopupMenu::Options& options)
 {
     const auto hasSubMenu = item.subMenu != nullptr
         && (item.itemID == 0 || item.subMenu->getNumItems() > 0);
+    auto* target = options.getTargetComponent();
+    auto glyph = item.image ? item.image->getName() : juce::String();
+    if (glyph.isEmpty() && dynamic_cast<juce::TextEditor*> (target))
+        glyph = editorCommandIcon (item.itemID);
     drawPopupMenuPart (graphics, area, item.isSeparator, item.isEnabled,
                        highlighted, item.isTicked, hasSubMenu, item.text,
                        item.shortcutKeyDescription,
-                       popupItemIndexFor (&item, item.isSeparator));
+                       popupItemIndexFor (&item, item.isSeparator), glyph,
+                       item.image != nullptr || dynamic_cast<juce::ComboBox*> (target) != nullptr);
 }
 
 int JuceSkinAdapter::popupItemIndexFor (
@@ -1569,6 +1610,7 @@ void JuceSkinAdapter::drawPopupMenuValue (
     constexpr auto target = SkinRenderTarget::popupMenu;
     auto context = popupItemContext (row.getLocalBounds(), row.isEnabled(), row.isItemHighlighted(),
                                      ticked, text, value, popupItemIndexFor (row.getItem(), false));
+    setMenuColumns (context, true, false);
     if (! usesContext (row, target, "text.secondary"))
     {
         // Single-column skins share the resolved label frame with the live value.
@@ -1595,12 +1637,22 @@ void JuceSkinAdapter::drawPopupMenuPart (
     juce::Graphics& graphics, const juce::Rectangle<int>& area,
     bool separator, bool active, bool highlighted, bool ticked,
     bool hasSubMenu, const juce::String& text, const juce::String& shortcut,
-    int itemIndex)
+    int itemIndex, const juce::String& glyph, bool reserveColumn)
 {
     auto context = popupItemContext (area.reduced (getPopupMenuBorderSize(), 0), active,
                                      highlighted, ticked, text, shortcut, itemIndex);
     if (separator) context.menuPart = "separator";
+    setMenuColumns (context, ticked || glyph.isNotEmpty() || reserveColumn, hasSubMenu);
     if (! ticked && hasSubMenu) context.iconName = "submenu";
+    if (! ticked && glyph.isNotEmpty())
+    {
+        context.iconPath = PlayerComponentCatalog::fallbackIconPath (glyph);
+        if (context.iconPath)
+        {
+            context.iconPathData = PlayerComponentCatalog::fallbackIconPathData (glyph);
+            if (! hasSubMenu) context.iconName = glyph;
+        }
+    }
     const auto itemKey = (separator ? "separator:" : "item:")
         + juce::String (itemIndex) + ":" + juce::String (area.getX())
         + ":" + juce::String (area.getY()) + ":" + text;

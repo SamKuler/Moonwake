@@ -7,12 +7,13 @@
 #if JUCE_MAC
  #include <array>
  #include <chrono>
+ #include <condition_variable>
  #include <cstdio>
  #include <fcntl.h>
  #include <future>
  #include <libproc.h>
  #include <poll.h>
- #include <semaphore>
+ #include <mutex>
  #include <spawn.h>
  #include <sys/resource.h>
  #include <sys/stat.h>
@@ -59,20 +60,70 @@ MusicSourceJobResult<T> publish (MusicSourceJobResult<T> result, const Job& job)
 #if JUCE_MAC
 using FilePtr = std::unique_ptr<FILE, decltype (&std::fclose)>;
 using TimePoint = std::chrono::steady_clock::time_point;
-std::counting_semaphore<helperJobs> slots { helperJobs };
+
+struct HelperSlot
+{
+    bool busy = false;
+    std::atomic_bool* searchInterrupted = nullptr;
+};
 
 struct Helper
 {
+    // Both slots can serve search while idle. Playback can reclaim one, but
+    // only after the previous helper has been reaped.
+    juce::Result acquire (const Job& job)
+    {
+        std::unique_lock lock (mutex);
+        if (auto status = job.check(); status.failed()) return status;
+        const auto available = [] { return std::find_if (slots.begin(), slots.end(), [] (const auto& s) { return ! s.busy; }); };
+        if (! job.searchInterrupted)
+        {
+            ++waiting;
+            if (job.playback) ++waitingPlayback;
+            if (job.playback && available() == slots.end())
+                for (auto& busy : slots)
+                    if (busy.searchInterrupted && ! busy.searchInterrupted->exchange (true)) break;
+        }
+        const juce::ScopeGuard leave ([&]
+        {
+            if (! job.searchInterrupted) --waiting;
+            if (job.playback) --waitingPlayback;
+        });
+        for (;;)
+        {
+            if (job.playback || (job.searchInterrupted ? waiting == 0 : waitingPlayback == 0))
+                if (auto free = available(); free != slots.end())
+                {
+                    slot = &*free;
+                    slot->busy = true;
+                    slot->searchInterrupted = job.searchInterrupted;
+                    return juce::Result::ok();
+                }
+            changed.wait_for (lock, std::chrono::milliseconds (10));
+            if (auto status = job.check(); status.failed()) return status;
+        }
+    }
+
     ~Helper()
     {
+        if (! slot) return;
         if (pid > 0)
         {
             kill (pid, SIGKILL);
             while (waitpid (pid, nullptr, 0) < 0 && errno == EINTR) {}
         }
-        slots.release();
+        const std::lock_guard lock (mutex);
+        slot->busy = false;
+        slot->searchInterrupted = nullptr;
+        changed.notify_all();
     }
     pid_t pid = -1;
+private:
+    HelperSlot* slot = nullptr;
+    inline static std::array<HelperSlot, helperJobs> slots {};
+    inline static std::mutex mutex;
+    inline static std::condition_variable changed;
+    inline static int waiting = 0, waitingPlayback = 0;
 };
 
 JsonResult parseEnvelope (JsonResult result, const juce::var& envelope, const Job& job)
@@ -280,12 +331,8 @@ JsonResult run (const juce::File& executable, const juce::File& file, juce::Stri
     auto* manager = juce::MessageManager::getInstanceWithoutCreating();
     if (manager != nullptr && manager->isThisTheMessageThread())
         return fail<juce::var> ("Run music source requests on a background worker.");
-    using namespace std::chrono;
-    do
-    {
-        if (auto active = job.check(); active.failed()) return fail<juce::var> (active.getErrorMessage());
-    } while (! slots.try_acquire_for (milliseconds (10)));
     auto child = std::make_unique<Helper>();
+    if (auto active = child->acquire (job); active.failed()) return fail<juce::var> (active.getErrorMessage());
     const int descriptor = ::open (file.getFullPathName().toRawUTF8(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
     if (descriptor < 0) return fail<juce::var> ("Could not open the source script.");
     const juce::ScopeGuard closeFile { [&] { ::close (descriptor); } };
@@ -477,7 +524,12 @@ JsonResult invokeSource (const juce::File& executable, const ImportedMusicSource
 MusicSourceJobResult<juce::var> MusicSourceRuntime::invoke (const ImportedMusicSource& source, const juce::String& provider,
     const juce::String& action, const juce::var& params, const std::atomic_bool& cancelled) const
 {
-    const Job job { cancelled };
+    return invoke (source, provider, action, params, Job { cancelled });
+}
+
+MusicSourceJobResult<juce::var> MusicSourceRuntime::invoke (const ImportedMusicSource& source, const juce::String& provider,
+    const juce::String& action, const juce::var& params, const sourceScriptResult::Job& job) const
+{
     if (action == "$account") return fail<juce::var> ("Choose a public music source action.");
     return publish (invokeSource (executable, source, provider, action, params, job), job);
 }
@@ -498,7 +550,8 @@ MusicSourceJobResult<juce::var> MusicSourceRuntime::accountAdapter (const Import
 MusicSourceJobResult<ResolvedMusicResource> MusicSourceRuntime::resolve (const ImportedMusicSource& source, const TrackSource& track,
     const juce::String& quality, const juce::var& publicMusicInfo, const std::atomic_bool& cancelled) const
 {
-    const Job job { cancelled };
+    Job job { cancelled };
+    job.playback = true;
     if (track.kind != TrackSource::Kind::catalog || track.identity().isEmpty())
         return fail<ResolvedMusicResource> ("Choose a catalogue track with a stable identity.");
     juce::var params (new juce::DynamicObject);

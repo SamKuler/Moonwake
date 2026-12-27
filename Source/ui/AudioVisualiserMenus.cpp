@@ -236,8 +236,8 @@ juce::PopupMenu AudioVisualiserComponent::createSettingsMenu()
             if (safe->onPlotChanged) safe->onPlotChanged (plot);
         });
     menu.addSubMenu (I18n::tr ("studio.chartType"), plots);
-    if (onOpenWindow) menu.addItem (I18n::tr ("studio.openInWindow"), [safe] { if (safe && safe->isEnabled() && safe->onOpenWindow) safe->onOpenWindow(); });
-    if (onDuplicate) menu.addItem (I18n::tr ("studio.duplicatePanel"), [safe] { if (safe && safe->isEnabled() && safe->onDuplicate) safe->onDuplicate(); });
+    if (onOpenWindow) SkinMenu::add (menu, "openWindow", I18n::tr ("studio.openInWindow"), [safe] { if (safe && safe->isEnabled() && safe->onOpenWindow) safe->onOpenWindow(); });
+    if (onDuplicate) SkinMenu::add (menu, "copy", I18n::tr ("studio.duplicatePanel"), [safe] { if (safe && safe->isEnabled() && safe->onDuplicate) safe->onDuplicate(); });
     if (auto* host = findParentComponentOfClass<AudioVisualiserWindow>())
         menu.addItem (I18n::tr ("studio.keepWindowOnTop"), true, host->isAlwaysOnTop(), [safe]
         {
@@ -249,11 +249,11 @@ juce::PopupMenu AudioVisualiserComponent::createSettingsMenu()
     {
         if (safe && safe->isEnabled()) safe->shared.setFrozen (! safe->shared.isFrozen());
     });
-    menu.addItem (I18n::tr ("studio.clearThisPanel"), [safe] { if (safe && safe->isEnabled()) safe->shared.clear(); });
+    SkinMenu::add (menu, "reset", I18n::tr ("studio.clearThisPanel"), [safe] { if (safe && safe->isEnabled()) safe->shared.clear(); });
     if (onRemove)
     {
         menu.addSeparator();
-        menu.addItem (I18n::tr ("studio.removePanel"), [safe] { if (safe && safe->isEnabled() && safe->onRemove) safe->onRemove(); });
+        SkinMenu::add (menu, "remove", I18n::tr ("studio.removePanel"), [safe] { if (safe && safe->isEnabled() && safe->onRemove) safe->onRemove(); });
     }
     return menu;
 }

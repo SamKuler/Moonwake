@@ -7,7 +7,7 @@
       "type": "roundedRect",
       "frame": {
         "anchor": "bounds",
-        "inset": 0.5
+        "inset": 6.5
       },
       "radius": 14,
       "fill": {
@@ -18,6 +18,12 @@
           "$ref": "colors.listening.border"
         },
         "width": 1
+      },
+      "shadow": {
+        "color": "#00000032",
+        "radius": 3,
+        "offsetX": -1,
+        "offsetY": 1
       }
     }
   ]

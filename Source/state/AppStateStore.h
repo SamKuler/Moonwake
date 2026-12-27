@@ -2,6 +2,7 @@
 
 #include <juce_data_structures/juce_data_structures.h>
 #include <juce_graphics/juce_graphics.h>
+#include <map>
 
 #include "audio/MonitorMode.h"
 #include "audio/OutputLayout.h"
@@ -40,6 +41,7 @@ struct AudioDevicePreferences
 struct PlayerAppState
 {
     PlaylistModel playlist;
+    bool radioEnabled = false;
     MusicLibrary library;
     std::vector<MusicDirectory> musicDirectories;
     juce::String libraryCollectionId = "all";
@@ -47,6 +49,7 @@ struct PlayerAppState
     EffectChainState effectChain;
     ConsoleState console;
     PluginFormatPreferences pluginFormats;
+    bool pluginIsolationEnabled = false;
     PluginReconfigurationMode pluginReconfigurationMode = PluginReconfigurationMode::fadeToSilence;
     juce::StringArray customVst3Directories;
     LoudnessPreferences loudness;
@@ -63,6 +66,7 @@ struct PlayerAppState
     std::vector<OutputChannelCalibration> outputCalibration = defaultOutputCalibration();
     HeadphoneEqualizers headphoneEqualizers;
     AudioDevicePreferences audioDevice;
+    std::map<juce::String, juce::String> listeningProfiles;
     WorkspaceMode workspaceMode = WorkspaceMode::listening;
     ListeningView preferredListeningView = ListeningView::deck;
     bool darkAppearance = false;

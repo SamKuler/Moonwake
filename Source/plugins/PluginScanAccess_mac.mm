@@ -15,12 +15,30 @@ NSURL* fileURL (const juce::String& path)
     return [NSURL fileURLWithFileSystemRepresentation:path.toRawUTF8() isDirectory:NO relativeToURL:nil];
 }
 
-// A discovery process lists one folder. Each subsequent plug-in process
-// receives only its own candidate. Bookmarks travel through stdin.
+NSData* bookmarkData (const juce::String& path)
+{
+    return [fileURL (path) bookmarkDataWithOptions:NSURLBookmarkCreationMinimalBookmark
+                       includingResourceValuesForKeys:nil relativeToURL:nil error:nil];
+}
+
+bool resolveCandidate (const juce::String& path, NSData* data)
+{
+    if (data.length == 0) return false;
+    BOOL stale = NO;
+    auto* url = [NSURL URLByResolvingBookmarkData:data
+                                         options:NSURLBookmarkResolutionWithoutUI | NSURLBookmarkResolutionWithoutMounting
+                                   relativeToURL:nil bookmarkDataIsStale:&stale error:nil];
+    if (stale || ! url.isFileURL) return false;
+    auto* resolved = url.URLByResolvingSymlinksInPath.path;
+    auto* requested = fileURL (path).URLByResolvingSymlinksInPath.path;
+    return resolved && requested && [resolved isEqualToString:requested]
+        && [NSFileManager.defaultManager isReadableFileAtPath:resolved];
+}
+
+// Discovery receives one folder. Each subsequent scanner receives just its candidate.
 NSFileHandle* bookmarkInput (const juce::String& path)
 {
-    auto* data = [fileURL (path) bookmarkDataWithOptions:NSURLBookmarkCreationMinimalBookmark
-                         includingResourceValuesForKeys:nil relativeToURL:nil error:nil];
+    auto* data = bookmarkData (path);
     if (data.length == 0) return nil;
 
     // Finish the one-shot write before launching the scanner. A scanner which
@@ -51,17 +69,25 @@ bool openCandidate (const juce::String& path)
 {
     @autoreleasepool
     {
-        auto* data = [NSFileHandle.fileHandleWithStandardInput readDataToEndOfFileAndReturnError:nil];
-        if (data.length == 0) return false;
-        BOOL stale = NO;
-        auto* url = [NSURL URLByResolvingBookmarkData:data
-                                             options:NSURLBookmarkResolutionWithoutUI | NSURLBookmarkResolutionWithoutMounting
-                                       relativeToURL:nil bookmarkDataIsStale:&stale error:nil];
-        if (stale || ! url.isFileURL) return false;
-        auto* resolved = url.URLByResolvingSymlinksInPath.path;
-        auto* requested = fileURL (path).URLByResolvingSymlinksInPath.path;
-        return resolved && requested && [resolved isEqualToString:requested]
-            && [NSFileManager.defaultManager isReadableFileAtPath:resolved];
+        return resolveCandidate (path, [NSFileHandle.fileHandleWithStandardInput readDataToEndOfFileAndReturnError:nil]);
+    }
+}
+
+juce::String createBookmark (const juce::String& path)
+{
+    @autoreleasepool
+    {
+        auto* encoded = [bookmarkData (path) base64EncodedStringWithOptions:0];
+        return encoded ? juce::String::fromUTF8 (encoded.UTF8String) : juce::String {};
+    }
+}
+
+bool openCandidate (const juce::String& path, const juce::String& bookmark)
+{
+    @autoreleasepool
+    {
+        auto* encoded = [NSString stringWithUTF8String:bookmark.toRawUTF8()];
+        return resolveCandidate (path, [[NSData alloc] initWithBase64EncodedString:encoded options:0]);
     }
 }
 

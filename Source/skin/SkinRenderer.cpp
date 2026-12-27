@@ -16,6 +16,8 @@ std::optional<SkinExpressionValue> SkinRenderContext::lookupExtra (std::string_v
     if (extraLookup)
         if (auto value = extraLookup (path)) return value;
 
+    if (path == "menu.leadingWidth") return 0.0;
+    if (path == "menu.hasSubMenu") return iconName == "submenu";
     if (path == "progress.phase") return 0.0;
     if (path.starts_with ("progress.")) return false;
     if (path == "rotary.startAngle") return 135.0;

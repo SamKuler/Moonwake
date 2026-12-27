@@ -1,6 +1,7 @@
 #pragma once
 
 #include "i18n/TranslationManager.h"
+#include "ui/SkinMenu.h"
 #include "library/ListeningStats.h"
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -73,7 +74,7 @@ inline void append (juce::PopupMenu& menu, const MusicLibrary& library, juce::Ti
         detail (juce::String::fromUTF8 ("12–18   ") + juce::String (times[2]) + dot
                 + juce::String::fromUTF8 ("18–24   ") + juce::String (times[3]));
         report.addSeparator();
-        report.addItem (I18n::tr ("library.copyReport"), [copyReport, text = lines.joinIntoString ("\n")] { copyReport (text); });
+        SkinMenu::add (report, "copy", I18n::tr ("library.copyReport"), [copyReport, text = lines.joinIntoString ("\n")] { copyReport (text); });
         menu.addSubMenu (title, std::move (report));
     };
     addPeriod (I18n::tr ("library.last7Days"), ListeningPeriod::last7Days);

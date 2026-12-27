@@ -609,6 +609,31 @@ public:
             wait (done);
             const auto newest = controller.getLibrary().getPlaylist (playlistId)->artworkCacheKey;
             expect (newest.isNotEmpty() && newest != customKey && store.isValid (newest));
+
+            beginTest ("Manual cover cleanup removes the playing album cache and keeps originals and custom playlist covers");
+            const auto inspect = [&] (ArtworkStore::Action action)
+            {
+                ArtworkStore::Usage usage;
+                done = false;
+                controller.inspectArtworkCache (action, [&] (auto result) { usage = result; done = true; });
+                wait (done);
+                expect (usage.error.isEmpty(), usage.error);
+                return usage;
+            };
+            expect (inspect (ArtworkStore::Action::measure).clearable > 0);
+            expect (coverFile.deleteFile());
+            inspect (ArtworkStore::Action::clearCache);
+            expect (store.isValid (repairedKey));
+            expect (coverFile.replaceWithData (encoded.getData(), encoded.getDataSize()));
+            inspect (ArtworkStore::Action::clearCache);
+            expect (! store.resolve (repairedKey).exists() && store.isValid (newest));
+            expect (coverFile.existsAsFile() && audio.existsAsFile());
+            expect (controller.isPlaying() && controller.getLoadedTrackId() == loaded);
+            done = false;
+            controller.repairArtworkCache (store.resolve (repairedKey), [&] (bool changed, const auto& error)
+                { expect (changed && error.isEmpty(), error); done = true; });
+            wait (done);
+            expect (store.isValid (controller.getPlaylist().getSelectedTrack()->artworkCacheKey));
         }
 
         beginTest ("artwork repair handles unavailable sources and discards obsolete results");

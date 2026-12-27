@@ -39,47 +39,57 @@ int meterY(juce::Rectangle<int> travel, int db)
 void drawVuDial(juce::Graphics& g, juce::Rectangle<float> bounds, float deflection,
                 const juce::String& label, const juce::Font& caption, const ConsolePalette& palette)
 {
-    const auto w = bounds.getWidth(), h = bounds.getHeight();
-    const float radius = juce::jmin(h - 21.f, (w - 15.f) * 0.58f);
+    constexpr float halfSweep = juce::degreesToRadians(51.f);
+    const auto h = bounds.getHeight();
+    const auto font = caption.withHeight(juce::jmin(caption.getHeight(), juce::jlimit(10.f, 12.f, h * 0.21f)));
+    const auto legend = bounds.removeFromBottom(font.getHeight());
+    // Pin the hub to the legend so narrow and wide dials share the same axis.
+    const auto pivot = juce::Point<float>(bounds.getCentreX(), legend.getY() - 4.f);
+    const bool numbers = h >= 40.f;
+    const float radius = juce::jmin(pivot.y - bounds.getY() - 2.f - (numbers ? font.getHeight() : 0.f),
+                                    (bounds.getWidth() * 0.5f - 3.f) / std::sin(halfSweep));
     if (radius <= 0) return;
-    const auto pivot = juce::Point<float>(bounds.getCentreX(), bounds.getCentreY() + radius * 0.5f + 4.f);
-    const auto angle = [](float position) { return (position * 2 - 1) * 1.02f; };
+    const auto angle = [](float position) { return (position * 2 - 1) * halfSweep; };
     const auto position = [](float db) { return juce::Decibels::decibelsToGain(db - 3.0f); };
     const auto point = [&](float a, float offset)
     {
-        return pivot.translated((radius + offset) * std::sin(a), -(radius + offset) * std::cos(a));
+        return pivot.getPointOnCircumference(radius + offset, a);
     };
     const auto arc = [&](float start, float finish, juce::Colour colour, float thickness)
     {
         juce::Path path;
-        path.addCentredArc(pivot.x, pivot.y, radius, radius, 0, angle(start), angle(finish), true);
+        const auto r = radius - thickness * 0.5f;
+        path.addCentredArc(pivot.x, pivot.y, r, r, 0, angle(start), angle(finish), true);
         g.setColour(colour);
         g.strokePath(path, juce::PathStrokeType(thickness));
     };
     const float zero = position(0);
     arc(0, zero, palette.ink2, 1.0f);
     arc(zero, 1, palette.clip, 2.0f);
-    const bool spacious = radius >= 48.f;
-    g.setFont(caption.withHeight(spacious ? juce::jmax(12.f, caption.getHeight()) : radius < 32 ? 10.f : 11.f));
+    g.setFont(font);
+    const auto offset = font.getHeight() * 0.7f;
+    const bool outerLabels = point(halfSweep, offset).x + 10.f <= bounds.getRight();
     for (const int db : {-20, -10, -7, -5, -3, -2, -1, 0, 1, 2, 3})
     {
-        const bool tick = db == 0 || db == -10 || db == 3 || db == -5 || (spacious && db == -3);
+        const bool inner = db == -5 || db == 0;
+        const bool outer = db == -20 || db == 3;
+        const bool tick = inner || outer || db == -10;
         const auto a = angle(position(static_cast<float>(db)));
-        g.setColour(db > 0 ? palette.clip : tick ? palette.ink : palette.ink2);
-        g.drawLine({point(a, 0), point(a, (tick ? -4.0f : -2.0f) * (spacious ? 1.4f : 1.f))}, db == 0 ? 1.6f : 1.0f);
-        if (db != 0 && db != -10 && !(db == 3 && radius >= 26) && !(db == -5 && radius >= 36)
-            && !(db == -3 && radius >= 66)) continue;
-        const auto centre = point(a, spacious ? 9.f : 8.f).roundToInt();
-        if (db == 3 && centre.x + 7 > juce::roundToInt(w)) continue;
+        g.setColour(db >= 0 ? palette.clip : tick ? palette.ink : palette.ink2);
+        g.drawLine({point(a, 0), point(a, tick ? -4.5f : -2.5f)}, db == 0 ? 1.6f : 1.0f);
+        if (!numbers || !tick || (!inner && !outerLabels)) continue;
+        auto centre = point(a, offset);
+        if (db == -10 && centre.x - point(angle(position(-20)), offset).x
+                             < juce::GlyphArrangement::getStringWidth(font, "-20") + 1.f) continue;
+        if (!outerLabels) centre.y = pivot.y - radius - font.getHeight() * 0.55f;
         const auto value = db > 0 ? "+3" : juce::String(db);
-        g.drawText(value, centre.x - 9, centre.y - 6, 18, 12, juce::Justification::centred);
+        g.drawText(value, juce::Rectangle<float>(20.f, font.getHeight()).withCentre(centre), juce::Justification::centred);
     }
     g.setColour(palette.ink2);
-    const bool captionBelow = (label == "L" || label == "R") && h - radius >= 40.f;
-    g.drawText(label, bounds.reduced(4, 2), captionBelow ? juce::Justification::centredBottom : juce::Justification::bottomLeft);
-    const auto tip = point(angle(deflection), 1);
+    g.drawText(label, legend, juce::Justification::centred);
+    const auto tip = point(angle(deflection), 0);
     g.setColour(palette.accentInk);
-    g.drawLine({pivot, tip}, spacious ? 1.9f : 1.6f);
+    g.drawLine({pivot, tip}, 1.6f);
     g.fillEllipse(pivot.x - 3, pivot.y - 3, 6, 6);
     g.setColour(palette.well);
     g.fillEllipse(pivot.x - 1.25f, pivot.y - 1.25f, 2.5f, 2.5f);
@@ -199,7 +209,7 @@ class ConsoleStripComponent::Name final : public StripLabel
     void mouseDown(const juce::MouseEvent& e) override
     {
         if (e.mods.isPopupMenu())
-            strip.channelMenu();
+            strip.mouseDown(e);
         else
         {
             strip.select();
@@ -597,14 +607,14 @@ class ConsoleStripComponent::InsertRow final : public juce::Component
             juce::PopupMenu menu;
             const bool globalBypass = strip.owner.controller.areAllEffectsBypassed();
             if (!open.isEnabled())
-                menu.addItem(6, I18n::tr ("studio.retry"), !strip.owner.controller.isPresetApplyRunning());
-            menu.addItem(3, I18n::tr ("studio.openInWindow"), open.isEnabled());
-            menu.addItem(4, globalBypass ? I18n::format ("studio.enableAndEndGlobalBypass", {{ "name", open.getButtonText() }})
+                SkinMenu::add (menu, "reload", 6, I18n::tr ("studio.retry"), !strip.owner.controller.isPresetApplyRunning());
+            SkinMenu::add (menu, "openWindow", 3, I18n::tr ("studio.openInWindow"), open.isEnabled());
+            SkinMenu::add (menu, "power", 4, globalBypass ? I18n::format ("studio.enableAndEndGlobalBypass", {{ "name", open.getButtonText() }})
                             : power.getToggleState() ? I18n::tr ("library.enable") : I18n::tr ("player.bypass"), open.isEnabled());
             menu.addSeparator();
-            menu.addItem(1, I18n::tr ("studio.consoleReplace"));
-            menu.addItem(5, I18n::tr ("studio.duplicate"), open.isEnabled());
-            menu.addItem(2, I18n::tr ("studio.removeLabel"));
+            SkinMenu::add (menu, "replace", 1, I18n::tr ("studio.consoleReplace"));
+            SkinMenu::add (menu, "copy", 5, I18n::tr ("studio.duplicate"), open.isEnabled());
+            SkinMenu::add (menu, "remove", 2, I18n::tr ("studio.removeLabel"));
             SkinMenu::show (std::move (menu), popupAt(*this),
                                [safe = juce::Component::SafePointer<InsertRow>(this), globalBypass](int item)
                                {
@@ -977,7 +987,9 @@ ConsoleStripComponent::ConsoleStripComponent(ConsoleMixerComponent& m, ConsoleCh
     };
     addEffect.onClick = [this] { addInsert(addEffect); };
     addSend.onClick = [this] { routeMenu({}, true); };
-    rackActions.onClick = [this] { showRackActions(); };
+    rackActions.setTitle(I18n::tr ("studio.consoleOptions"));
+    rackActions.setTooltip(I18n::tr ("studio.consoleOptions"));
+    rackActions.onClick = [this] { SkinMenu::show(channelMenu(), popupAt(rackActions)); };
     fader->onValueChange = [this]
     {
         if (auto* c = state())
@@ -1028,7 +1040,7 @@ ConsoleStripComponent::ConsoleStripComponent(ConsoleMixerComponent& m, ConsoleCh
         addSend.setTitle(I18n::tr ("studio.addSend"));
         addSend.setButtonText(addSend.getTitle());
         addSend.setTooltip(I18n::tr ("studio.addASend"));
-        rackActions.setTitle(I18n::tr ("studio.channelRackActions"));
+        rackActions.setTitle(I18n::tr ("studio.consoleOptions"));
         rackActions.setTooltip(I18n::tr ("studio.consoleOptions"));
         fader->setTooltip(I18n::tr ("studio.channelFaderShiftDragFor01"));
         gain.setTitle(I18n::tr ("studio.faderGainInDb"));
@@ -1076,45 +1088,6 @@ void ConsoleStripComponent::revealInsert(int slotId)
     for (auto& row : inserts)
         if (row->slotId == slotId && row->isVisible())
             return SkinScrollViewport::revealInViewports(*row);
-}
-void ConsoleStripComponent::showRackActions()
-{
-    const auto& config = owner.controller.getConsoleState();
-    juce::PopupMenu menu;
-    auto* adapter = dynamic_cast<JuceSkinAdapter*>(&getLookAndFeel());
-    if (id == "master" && getChannelCount(owner.layout) > 2 && !owner.rowLabels.isEmpty()
-        && adapter && adapter->hasSlotStyle(owner, target, "master.surround"))
-    {
-        menu.addItem(8, I18n::tr ("studio.consoleChannelLevels"), true, !owner.showSpeakerMeters);
-        menu.addItem(6, I18n::tr ("studio.consoleSpeakerMap"), true, owner.showSpeakerMeters && !owner.grouped);
-        menu.addItem(7, I18n::tr ("studio.groupedSpeakerLevels"), true, owner.showSpeakerMeters && owner.grouped);
-    }
-    if (config.showInsertsRack && !inserts.empty()) menu.addItem(9, I18n::tr ("studio.consoleShowInserts"));
-    if (config.showSendsRack && id != "master")
-        menu.addItem(2, I18n::tr ("studio.addSend"), sends.size() < maximumConsoleSends);
-    if (config.showPreRack && !pre.isVisible())
-        menu.addItem(3, pre.getTooltip());
-    if (config.showEqMiniRack && !miniEq->isVisible())
-        menu.addItem(4, I18n::tr ("studio.editParametricEq"));
-    if (id != "master" && config.showRoutingRack && !route.isVisible())
-        menu.addItem(5, route.getTitle());
-    menu.addSeparator();
-    menu.addSubMenu(I18n::tr ("studio.resetChannel"), owner.channelResetMenu(id));
-    SkinMenu::show (std::move (menu), popupAt(rackActions), [safe = juce::Component::SafePointer<ConsoleStripComponent>(this)](int item)
-    {
-        if (!safe || item <= 0)
-            return;
-        if (item == 9) return safe->select(Section::inserts);
-        if (item == 6 || item == 7 || item == 8)
-        {
-            using View = OutputStageComponent::SpeakerView;
-            safe->owner.setMasterSpeakerView(item == 6 ? View::spatial : item == 7 ? View::grouped : View::standard);
-        }
-        else if (item == 2 || item == 5)
-            safe->routeMenu({}, item == 2);
-        else
-            safe->select(item == 3 ? Section::preamp : Section::equalizer);
-    });
 }
 int ConsoleStripComponent::indexOf(int slotId) const
 {
@@ -1195,9 +1168,9 @@ void ConsoleStripComponent::refresh()
     const auto role = (c->role == ConsoleBusRole::aux ? I18n::tr ("studio.auxSuffix") : I18n::tr ("studio.groupSuffix"))
                     + " " + ConsoleLayout::busFormatName(c->busFormat, owner.layout);
     name->setTooltip(c->kind == ConsoleChannelKind::virtualBus
-                         ? channelName + role + I18n::tr ("studio.doubleClickToRenameRightClickFor")
-                         : channelName + I18n::tr ("studio.rightClickForResetOptions"));
-    rackActions.setTooltip(channelName + I18n::tr ("studio.channelControlsAndReset"));
+                         ? channelName + role + I18n::tr ("studio.channelOptionsRenameTip")
+                         : channelName + I18n::tr ("studio.channelOptionsTip"));
+    rackActions.setTooltip(channelName + I18n::tr ("studio.channelOptionsSuffix"));
     addEffect.setTooltip(I18n::format ("studio.consoleInsertTo", {{ "name", channelName }}));
     fader->setTitle(channelName + I18n::tr ("studio.faderSuffix"));
     fader->setValue(juce::jlimit(-60.0, 6.0, static_cast<double>(c->faderDb)), juce::dontSendNotification);
@@ -1453,7 +1426,7 @@ void ConsoleStripComponent::layoutOverview()
                                         owner.stripWidth, owner.masterWidth, owner.layout, metrics);
     namePlate = rows.header;
     auto header = namePlate.withTrimmedTop(4).withHeight(19);
-    const int margin = master ? 25 : getWidth() < 90 ? 13 : 18;
+    const int margin = juce::jlimit(16, 24, header.getWidth() / 4);
     reference.setVisible(false);
     if (master && owner.speakerMap.isVisible())
     {
@@ -1853,7 +1826,7 @@ void ConsoleStripComponent::paint(juce::Graphics& g)
     else
     {
         const juce::Rectangle<int> mark(getWidth() / 2 - 12, 1, 24, 2);
-        if (!drawPart(g, *skin, "strip.divider", SkinRenderTarget::surface, "selectionMark", mark) && selected)
+        if (owner.showingMixer() && !drawPart(g, *skin, "strip.divider", SkinRenderTarget::surface, "selectionMark", mark) && selected)
         {
             g.setColour(owner.ink(dark ? "colors.studio.active" : "colors.listening.active", ink));
             g.fillRoundedRectangle(mark.toFloat(), 1.0f);
@@ -2049,7 +2022,7 @@ void ConsoleStripComponent::paintOverChildren(juce::Graphics& g)
 void ConsoleStripComponent::mouseDown(const juce::MouseEvent& e)
 {
     if (e.mods.isPopupMenu())
-        channelMenu();
+        SkinMenu::show(channelMenu(), popupAt(*this).withMousePosition());
     else if (meterBounds.contains(e.getPosition()))
         owner.controller.clearConsoleMeter(id);
     else
@@ -2123,84 +2096,116 @@ void ConsoleStripComponent::itemDropped(const SourceDetails& drag)
     if (const auto drop = resolveDrop(drag))
         InsertRow::transfer(*this, drop->source, drop->from, drop->to, drop->transfer);
 }
-void ConsoleStripComponent::channelMenu()
+juce::PopupMenu ConsoleStripComponent::channelMenu()
 {
-    const auto* c = state();
-    if (!c)
-        return;
-    if (c->kind != ConsoleChannelKind::virtualBus)
+    juce::PopupMenu menu;
+    const auto* channel = state();
+    if (!channel) return menu;
+
+    const auto& config = owner.controller.getConsoleState();
+    const bool master = channel->kind == ConsoleChannelKind::master;
+    const bool bus = channel->kind == ConsoleChannelKind::virtualBus;
+    const auto action = [safe = juce::Component::SafePointer<ConsoleStripComponent>(this)](auto run)
     {
-        SkinMenu::show (owner.channelResetMenu(id), popupAt(*name));
-        return;
-    }
-    juce::PopupMenu menu, formats, colours;
-    menu.addItem(1, I18n::tr ("studio.rename"));
-    menu.addItem(2, I18n::tr ("studio.duplicate"));
-    menu.addItem(3, I18n::tr ("studio.moveLeft"));
-    menu.addItem(4, I18n::tr ("studio.moveRight"));
-    for (int n = 0; n < 3; ++n)
-        formats.addItem(10 + n,
-                        ConsoleLayout::busFormatName(ConsoleLayout::busFormats[static_cast<size_t>(n)], owner.layout), true,
-                        static_cast<int>(c->busFormat) == n);
-    menu.addSubMenu(I18n::tr ("studio.busWidth"), formats);
-    const std::array<juce::String, 5> names{I18n::tr ("studio.copper"), I18n::tr ("studio.amber"), I18n::tr ("studio.emerald"), I18n::tr ("studio.blue"), I18n::tr ("studio.violet")};
-    const std::array<const char*, 5> keys{"colors.console.eqLowShelf", "colors.console.eqPeak1",
-                                          "colors.console.eqPeak2", "colors.console.eqPeak3",
-                                          "colors.console.eqHighShelf"};
-    for (int i = 0; i < 5; ++i)
-        colours.addItem(20 + i, names[static_cast<size_t>(i)]);
-    menu.addSubMenu(I18n::tr ("studio.channelColour"), colours);
-    menu.addSeparator();
-    menu.addSubMenu(I18n::tr ("studio.resetChannel"), owner.channelResetMenu(id));
-    menu.addItem(5, I18n::tr ("studio.deleteChannel"));
-    SkinMenu::show (std::move (menu),
-        popupAt(*name),
-        [safe = juce::Component::SafePointer<ConsoleStripComponent>(this), keys](int item)
+        return [safe, run]
         {
-            if (!safe || item <= 0 || !safe->state())
-                return;
-            auto& m = safe->owner;
-            const auto key = safe->id;
-            if (item == 1)
+            if (safe && safe->state()) run(*safe);
+        };
+    };
+
+    if (bus)
+    {
+        SkinMenu::add(menu, "edit", I18n::tr ("studio.rename"), action([](auto& strip) { strip.name->showEditor(); }));
+        SkinMenu::add(menu, "copy", I18n::tr ("studio.duplicate"), action([](auto& strip)
+        {
+            auto& mixer = strip.owner;
+            const auto copy = mixer.controller.duplicateVirtualChannel(strip.id);
+            if (copy.isEmpty()) mixer.changed(juce::Result::fail(mixer.controller.getLastStatusMessage()));
+            else if (mixer.onSelect) mixer.onSelect(copy, Section::none);
+        }));
+        int position = 0, count = 0;
+        for (const auto& other : config.channels)
+            if (other.kind == ConsoleChannelKind::virtualBus)
             {
-                safe->name->showEditor();
-                return;
+                if (other.id == id) position = count;
+                ++count;
             }
-            if (item == 2)
-            {
-                const auto s = m.controller.duplicateVirtualChannel(key);
-                if (s.isNotEmpty() && m.onSelect)
-                    m.onSelect(s, Section::none);
-                else if (s.isEmpty())
-                    m.changed(juce::Result::fail(m.controller.getLastStatusMessage()));
-                return;
-            }
-            if (item == 5)
-            {
-                m.changed(m.controller.removeVirtualChannel(key));
-                return;
-            }
-            if (item >= 10 && item < 13)
-            {
-                m.changed(m.controller.setVirtualChannelBusFormat(key, static_cast<ConsoleBusFormat>(item - 10)));
-                return;
-            }
-            if (item >= 20 && item < 25)
-            {
-                m.changed(m.controller.setVirtualChannelColour(
-                    key, m.ink(keys[static_cast<size_t>(item - 20)], safe->state()->colour)));
-                return;
-            }
-            int index = 0;
-            for (const auto& ch : m.controller.getConsoleState().channels)
-                if (ch.kind == ConsoleChannelKind::virtualBus)
+        const auto move = [&](const char* icon, const juce::String& label, int destination)
+        {
+            SkinMenu::add(menu, icon, label, juce::isPositiveAndBelow(destination, count), false,
+                action([destination](auto& strip)
                 {
-                    if (ch.id == key)
-                        break;
-                    ++index;
-                }
-            m.changed(m.controller.reorderVirtualChannel(key, index + (item == 3 ? -1 : 1)));
-        });
+                    strip.owner.changed(strip.owner.controller.reorderVirtualChannel(strip.id, destination));
+                }));
+        };
+        move("back", I18n::tr ("studio.moveLeft"), position - 1);
+        move("forward", I18n::tr ("studio.moveRight"), position + 1);
+
+        juce::PopupMenu formats, colours;
+        for (const auto format : ConsoleLayout::busFormats)
+            formats.addItem(ConsoleLayout::busFormatName(format, owner.layout), true, channel->busFormat == format,
+                action([format](auto& strip)
+                {
+                    strip.owner.changed(strip.owner.controller.setVirtualChannelBusFormat(strip.id, format));
+                }));
+        menu.addSubMenu(I18n::tr ("studio.busWidth"), std::move(formats));
+        const auto colour = [&](const juce::String& label, const char* token)
+        {
+            const auto ink = owner.ink(token, channel->colour);
+            colours.addItem(label, true, ink == channel->colour, action([ink](auto& strip)
+            {
+                strip.owner.changed(strip.owner.controller.setVirtualChannelColour(strip.id, ink));
+            }));
+        };
+        colour(I18n::tr ("studio.copper"), "colors.console.eqLowShelf");
+        colour(I18n::tr ("studio.amber"), "colors.console.eqPeak1");
+        colour(I18n::tr ("studio.emerald"), "colors.console.eqPeak2");
+        colour(I18n::tr ("studio.blue"), "colors.console.eqPeak3");
+        colour(I18n::tr ("studio.violet"), "colors.console.eqHighShelf");
+        menu.addSubMenu(I18n::tr ("studio.channelColour"), std::move(colours));
+        menu.addSeparator();
+    }
+
+    auto* skin = dynamic_cast<JuceSkinAdapter*>(&getLookAndFeel());
+    if (master && getChannelCount(owner.layout) > 2 && !owner.rowLabels.isEmpty()
+        && skin && skin->hasSlotStyle(owner, target, "master.surround"))
+    {
+        using View = OutputStageComponent::SpeakerView;
+        const auto current = !owner.showSpeakerMeters ? View::standard : owner.grouped ? View::grouped : View::spatial;
+        const auto view = [&](const juce::String& label, View mode)
+        {
+            menu.addItem(label, true, current == mode, action([mode](auto& strip) { strip.owner.setMasterSpeakerView(mode); }));
+        };
+        view(I18n::tr ("studio.consoleChannelLevels"), View::standard);
+        view(I18n::tr ("studio.consoleSpeakerMap"), View::spatial);
+        view(I18n::tr ("studio.groupedSpeakerLevels"), View::grouped);
+        menu.addSeparator();
+    }
+
+    if (config.showPreRack && !pre.isVisible())
+        SkinMenu::add(menu, "edit", pre.getTooltip(), action([](auto& strip) { strip.select(Section::preamp); }));
+    if (owner.onChooseInsert)
+        SkinMenu::add(menu, "add", I18n::tr ("studio.addInsert"), action([](auto& strip) { strip.addInsert(strip.rackActions); }));
+    if (config.showInsertsRack && !inserts.empty())
+        SkinMenu::add(menu, "effects", I18n::tr ("studio.consoleShowInserts"), action([](auto& strip) { strip.select(Section::inserts); }));
+    if (config.showEqMiniRack && !miniEq->isVisible())
+        SkinMenu::add(menu, "effects", I18n::tr ("studio.editParametricEq"), action([](auto& strip) { strip.select(Section::equalizer); }));
+    if (config.showSendsRack && !master)
+        SkinMenu::add(menu, "add", I18n::tr ("studio.addSend"), sends.size() < maximumConsoleSends, false,
+                      action([](auto& strip) { strip.routeMenu({}, true); }));
+    if (!master && config.showRoutingRack && !route.isVisible())
+        SkinMenu::add(menu, "routing", route.getTitle(), action([](auto& strip) { strip.routeMenu({}, false); }));
+
+    menu.addSeparator();
+    SkinMenu::subMenu(menu, "reset", I18n::tr ("studio.resetChannel"), owner.channelResetMenu(id));
+    if (bus)
+        SkinMenu::add(menu, "remove", I18n::tr ("studio.deleteChannel"), action([](auto& strip)
+        {
+            auto& mixer = strip.owner;
+            const auto key = strip.id;
+            mixer.changed(mixer.controller.removeVirtualChannel(key));
+        }));
+    return menu;
 }
 void ConsoleStripComponent::routeMenu(const juce::String& sendId, bool newSend)
 {
@@ -2316,7 +2321,7 @@ void ConsoleStripComponent::routeMenu(const juce::String& sendId, bool newSend)
                 else if (mixer.onChanged) mixer.onChanged();
             });
         }
-        menu.addSubMenu(I18n::tr ("studio.consoleNewAux"), create);
+        SkinMenu::subMenu (menu, "add", I18n::tr ("studio.consoleNewAux"), create);
     }
     if (!isSend)
         addChoice(menu, "none", I18n::tr ("studio.noneSendsOnly"));
@@ -2424,8 +2429,8 @@ void ConsoleStripComponent::routeMenu(const juce::String& sendId, bool newSend)
                              });
             }
         if (c->sends.size() < maximumConsoleSends)
-            menu.addItem(I18n::tr ("studio.addSend"), [safe] { if (safe) safe->routeMenu({}, true); });
-        menu.addItem(I18n::tr ("studio.removeSend"),
+            SkinMenu::add (menu, "add", I18n::tr ("studio.addSend"), [safe] { if (safe) safe->routeMenu({}, true); });
+        SkinMenu::add (menu, "remove", I18n::tr ("studio.removeSend"),
                      [safe, sendId]
                      {
                          if (safe)

@@ -281,8 +281,8 @@ public:
                 VisualiserPolarHistory history;
                 Snapshot frame;
                 frame.sampleRate = 48000;
-                frame.raw.assign (1600, { amplitude, amplitude });
-                frame.rawEndSeconds = 1599.0 / frame.sampleRate;
+                frame.raw.assign (1440, { amplitude, amplitude });
+                frame.rawEndSeconds = 1439.0 / frame.sampleRate;
                 history.update (frame, 0);
                 expectWithinAbsoluteError (*std::max_element (history.levels().begin(), history.levels().end()), amplitude, 1.e-6f);
                 const auto trace = history.sampleTrace();
@@ -389,7 +389,7 @@ public:
             }
         }
 
-        beginTest ("Relative Polar Level accumulates sustained signals and lets the previous direction recede slowly");
+        beginTest ("Relative Polar Level responds to a new signal and lets the previous direction recede slowly");
         {
             Snapshot frame;
             frame.sampleRate = 48000;
@@ -401,11 +401,13 @@ public:
             {
                 frame.rawEndSeconds = (1600 * i - 1) / frame.sampleRate;
                 history.update (frame, i / 30.0);
-                if (i == 15) expectWithinAbsoluteError (centreRadius(), 0.52f, 0.08f);
+                if (i == 15) expect (centreRadius() > 0.95f);
             }
             const auto sustained = centreRadius();
             expectWithinAbsoluteError (sustained, 0.87f, 0.08f);
-            expectWithinAbsoluteError (history.levels (PolarScale::linear)[centre], 0.08f, 0.001f);
+            const auto secondsSincePeak = (110 * 1600 % 480) / frame.sampleRate;
+            const auto expectedPeak = 0.08 * std::pow (10.0, -24.0 * secondsSincePeak / 20.0);
+            expectWithinAbsoluteError (history.levels (PolarScale::linear)[centre], static_cast<float> (expectedPeak), 1.e-6f);
             frame.raw.assign (1600, { 0.08f, 0.f });
             for (int i = 111; i <= 302; ++i)
             {
@@ -413,26 +415,103 @@ public:
                 history.update (frame, i / 30.0);
                 if (i == 140) expectWithinAbsoluteError (centreRadius() / sustained, 0.94f, 0.04f);
             }
-            expectWithinAbsoluteError (centreRadius() / sustained, 0.66f, 0.04f);
+            expectWithinAbsoluteError (centreRadius() / sustained, 0.69f, 0.04f);
             expect (history.levels (PolarScale::relative)[centre / 2] > centreRadius());
         }
 
-        beginTest ("Polar overs follow each source channel even when the combined radius stays below full scale");
+        beginTest ("Relative Polar Level shares recent power across directions and preserves absolute peaks");
+        {
+            constexpr size_t centre = VisualiserPolarHistory::bands / 2;
+            const auto response = [&] (float prior, float amplitude, int blockSize)
+            {
+                VisualiserPolarHistory history;
+                Snapshot frame;
+                frame.sampleRate = 48000;
+                int position = 0;
+                const auto feed = [&] (float left, float right, int seconds)
+                {
+                    frame.raw.assign (static_cast<size_t> (blockSize), { left, right });
+                    for (int i = 0; i < seconds * 48000; i += blockSize)
+                    {
+                        position += blockSize;
+                        frame.rawEndSeconds = (position - 1) / frame.sampleRate;
+                        history.update (frame, position / frame.sampleRate);
+                    }
+                };
+                feed (prior, -prior, 4);
+                expectEquals (history.levels (PolarScale::relative)[centre], 0.f);
+                feed (amplitude, amplitude, 1);
+                const auto onset = history.levels (PolarScale::relative)[centre];
+                expectWithinAbsoluteError (history.levels (PolarScale::linear)[centre], amplitude, 1.e-6f);
+                feed (amplitude, amplitude, 7);
+                return std::array { onset, history.levels (PolarScale::relative)[centre] };
+            };
+            const auto loud = response (0.8f, 0.08f, 1600);
+            const auto quiet = response (0.008f, 0.08f, 1600);
+            expectWithinAbsoluteError (loud[0], 0.42f, 0.03f);
+            expect (quiet[0] > 0.95f);
+            expectWithinAbsoluteError (loud[1], 0.90f, 0.01f);
+            const auto batched = response (0.8f, 0.08f, 4800);
+            expectWithinAbsoluteError (batched[0], loud[0], 1.e-5f);
+            expectWithinAbsoluteError (batched[1], loud[1], 1.e-5f);
+            expectWithinAbsoluteError (response (0.004f, 0.004f, 4800)[1], 0.667f, 0.01f);
+            expectWithinAbsoluteError (response (0.04f, 0.04f, 4800)[1], 0.839f, 0.01f);
+        }
+
+        beginTest ("Polar Level keeps a slow outline around a faster fill after silence");
         {
             Snapshot frame;
             frame.sampleRate = 48000;
-            frame.raw = { { 1.f, 1.f }, { -1.f, 0.f }, { 0.f, 1.f } };
-            frame.rawEndSeconds = 2 / frame.sampleRate;
+            frame.raw.assign (48000, { 0.0008f, 0.0008f });
+            frame.rawEndSeconds = 47999.0 / frame.sampleRate;
             VisualiserPolarHistory history;
             history.update (frame, 0);
-            expectEquals (*std::ranges::max_element (history.clipMarkers()), 0.f);
-            frame.raw = { { -1.02f, 0.f } };
-            frame.rawEndSeconds = 3 / frame.sampleRate;
-            history.update (frame, 0.1);
-            const auto& clips = history.clipMarkers();
-            expect (clips[(clips.size() - 1) / 4] > 0.f && juce::exactlyEqual (clips[clips.size() / 2], 0.f));
-            history.update (frame, 0.7);
-            expectEquals (*std::ranges::max_element (clips), 0.f);
+            constexpr size_t centre = VisualiserPolarHistory::bands / 2;
+            const auto radius = history.levels (PolarScale::relative)[centre];
+            expect (radius > 0.5f);
+            expectWithinAbsoluteError (history.fillLevels (PolarScale::relative)[centre], radius, 0.001f);
+            history.update (frame, 3);
+            expectWithinAbsoluteError (history.levels (PolarScale::relative)[centre] / radius, 0.84f, 0.01f);
+            expectWithinAbsoluteError (history.fillLevels (PolarScale::relative)[centre] / radius, 0.5f, 0.01f);
+            history.reset();
+            expectEquals (history.fillLevels (PolarScale::relative)[centre], 0.f);
+        }
+
+        beginTest ("Sustained overload leaves the rim as soon as the signal ends");
+        {
+            Snapshot frame;
+            frame.sampleRate = 48000;
+            frame.raw.assign (48000, { 1.2f, 1.2f });
+            frame.rawEndSeconds = 47999.0 / frame.sampleRate;
+            VisualiserPolarHistory history;
+            history.update (frame, 0);
+            constexpr size_t centre = VisualiserPolarHistory::bands / 2;
+            expectEquals (history.levels (PolarScale::relative)[centre], 1.f);
+            history.update (frame, 1);
+            expectWithinAbsoluteError (history.levels (PolarScale::relative)[centre], 0.944f, 0.001f);
+            expectWithinAbsoluteError (history.fillLevels (PolarScale::relative)[centre], 0.794f, 0.001f);
+        }
+
+        beginTest ("A peak pair split across snapshots produces one stable direction");
+        {
+            Snapshot frame;
+            frame.sampleRate = 48000;
+            frame.raw.resize (1920);
+            frame.raw[1599] = { 1.2f, 0.f };
+            frame.raw[1600] = { 0.f, 1.2f };
+            VisualiserPolarHistory history, single;
+            frame.rawEndSeconds = 1599.0 / frame.sampleRate;
+            history.update (frame, std::span (frame.raw).first (1600), 0);
+            expectEquals (*std::ranges::max_element (history.levels()), 0.f);
+            frame.rawEndSeconds = 1919.0 / frame.sampleRate;
+            history.update (frame, 320.0 / frame.sampleRate);
+            single.update (frame, 0);
+            for (auto scale : { PolarScale::relative, PolarScale::linear })
+            {
+                const auto levels = history.levels (scale);
+                expect (levels == single.levels (scale) && levels[levels.size() / 2] > 0.f);
+                expect (history.fillLevels (scale) == single.fillLevels (scale));
+            }
         }
 
         beginTest ("A small pan across a direction boundary moves the relative contour continuously");
@@ -460,8 +539,8 @@ public:
             VisualiserPolarHistory history;
             Snapshot frame;
             frame.sampleRate = 48000;
-            frame.raw.assign (1600, { 0.5f, 0.5f });
-            frame.rawEndSeconds = 1599.0 / frame.sampleRate;
+            frame.raw.assign (4800, { 0.5f, 0.5f });
+            frame.rawEndSeconds = 4799.0 / frame.sampleRate;
             history.update (frame, 0);
             history.update (frame, 0);
             expectWithinAbsoluteError (history.levels()[VisualiserPolarHistory::bands / 2], 0.5f, 1.e-6f);
@@ -470,11 +549,12 @@ public:
             history.update (frame, 0.25);
             const auto released = 0.5f * std::pow (10.f, -6.f / 20.f);
             expectWithinAbsoluteError (history.levels()[VisualiserPolarHistory::bands / 2], released, 1.e-6f);
+            expect (history.fillLevels (PolarScale::linear)[VisualiserPolarHistory::bands / 2] < released);
             history.update (frame, 0.45);
             expectWithinAbsoluteError (history.sampleTrace().back().intensity, 0.5f, 1.e-6f);
             const auto frozenPeak = history.levels()[VisualiserPolarHistory::bands / 2];
             history.resume (100);
-            frame.raw.assign (1600, {});
+            frame.raw.assign (4800, {});
             frame.rawEndSeconds += 100;
             history.update (frame, 100);
             expectWithinAbsoluteError (history.levels()[VisualiserPolarHistory::bands / 2], frozenPeak, 1.e-6f);
@@ -488,27 +568,27 @@ public:
         {
             Snapshot frame;
             frame.sampleRate = 48000;
-            frame.raw.assign (1600, { 0.25f, 0.25f });
-            frame.rawEndSeconds = 1599.0 / frame.sampleRate;
+            frame.raw.assign (4800, { 0.25f, 0.25f });
+            frame.rawEndSeconds = 4799.0 / frame.sampleRate;
             constexpr size_t centre = VisualiserPolarHistory::bands / 2;
             VisualiserPolarHistory history;
             history.update (frame, 0);
             frame.raw.back() = { 1.f, 1.f };
-            frame.rawEndSeconds += 1.0 / 30;
-            history.update (frame, 1.0 / 30);
+            frame.rawEndSeconds += 0.1;
+            history.update (frame, 0.1);
             expectEquals (history.levels()[centre], 1.f);
-            expectWithinAbsoluteError (history.previousLevels()[centre], 0.25f * std::pow (10.f, -0.8f / 20), 1.e-6f);
-            history.update (frame, frame.raw, 1.0 / 30, PolarDetection::rms);
+            expectWithinAbsoluteError (history.fillLevels (PolarScale::linear)[centre], 1.f, 1.e-6f);
+            history.update (frame, frame.raw, 0.1, PolarDetection::rms);
             expectWithinAbsoluteError (history.levels()[centre], std::sqrt ((1599 * 0.0625f + 1.f) / 1600), 1.e-6f);
-            history.update (frame, frame.raw, 1.0 / 30, PolarDetection::envelope);
+            history.update (frame, frame.raw, 0.1, PolarDetection::envelope);
             const auto transient = history.levels()[centre];
             expect (transient > 0.25f && transient < 1.f);
-            frame.raw.assign (1600, { 1.f, 1.f });
-            frame.rawEndSeconds += 1.0 / 30;
-            history.update (frame, frame.raw, 2.0 / 30, PolarDetection::envelope);
+            frame.raw.assign (4800, { 1.f, 1.f });
+            frame.rawEndSeconds += 0.1;
+            history.update (frame, frame.raw, 0.2, PolarDetection::envelope);
             expect (history.levels()[centre] > 0.99f);
             history.reset();
-            expectEquals (history.previousLevels()[centre], 0.f);
+            expectEquals (history.fillLevels (PolarScale::linear)[centre], 0.f);
         }
 
         beginTest ("Changing persistence reweights the same sample without replaying it");

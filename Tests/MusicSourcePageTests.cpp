@@ -997,7 +997,7 @@ lx.send(lx.EVENT_NAMES.inited, {sources:{performances:{type:'music',name:'Record
             if (! pending)
                 sequence = { &button (sources, "Import extension"), installed,
                              &button (sources, "Enable extension"), &button (sources, "Extension actions"),
-                             &button (sources, "Extension details") };
+                             &button (sources, "Extension details"), &button (sources, "Check for extension updates") };
             sequence.insert (sequence.end(), { updateLabel, &button (sources, "Homepage"), &button (sources, "Update link") });
             if (pending)
                 sequence.insert (sequence.end(), { &button (sources, "Install"), &button (sources, "Cancel extension review") });
@@ -1263,7 +1263,7 @@ public:
         auto* clear = named<juce::TextButton> (panel, "Clear unused audio");
         auto* covers = named<juce::ComboBox> (panel, "Online cover limit");
         auto* clean = named<juce::TextButton> (panel, "Clean unused covers");
-        auto* online = named<juce::TextButton> (panel, "Clear online covers");
+        auto* online = named<juce::TextButton> (panel, "Clear cover cache");
         expect (area && mode && count && budget && clear && covers && clean && online);
         if (! area || ! mode || ! count || ! budget || ! clear || ! covers || ! clean || ! online) return;
         ArtworkStore artwork (root.getChildFile ("art"));

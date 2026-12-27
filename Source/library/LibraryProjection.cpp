@@ -1,6 +1,7 @@
 #include "LibraryProjection.h"
 #include "i18n/TranslationManager.h"
 #include "OnlineMusicCatalog.h"
+#include "RecordingVersions.h"
 
 #include <algorithm>
 #include <map>
@@ -26,17 +27,10 @@ bool albumTrackLess (const TrackItem& a, const TrackItem& b)
          < std::make_tuple (b.discNumber, b.trackNumber, b.title);
 }
 
-TrackItem libraryRow (const TrackItem& track, const juce::String& occurrenceId)
-{
-    auto row = track;
-    row.libraryId = track.id;
-    row.id = occurrenceId;
-    return row;
-}
-
 // Preserve the source the listener saved. If it is missing, offer an available
 // copy of the recording without rewriting favourites, playlists or history.
-std::vector<const TrackItem*> recordings (const MusicLibrary& library, bool favouritesOnly, const MusicSourceConfiguration* sources)
+std::vector<const TrackItem*> recordings (const MusicLibrary& library, bool favouritesOnly,
+                                          const MusicSourceConfiguration* sources, bool systemPlayback)
 {
     std::vector<const TrackItem*> rows;
     std::unordered_set<const TrackItem*> seen;
@@ -49,9 +43,8 @@ std::vector<const TrackItem*> recordings (const MusicLibrary& library, bool favo
         {
             if (! item->inLibrary) continue;
             seen.insert (item);
-            if (item->available && (! choice || item == saved)
-                && (! sources || item->source.kind != TrackSource::Kind::catalog
-                    || OnlineMusicCatalog::canPlay (*sources, item->source.provider)))
+            if ((! choice || item == saved)
+                && RecordingVersions::canPlay (*item, sources, systemPlayback))
                 choice = item;
         }
         if (choice || favouritesOnly) rows.push_back (choice ? choice : saved);
@@ -68,7 +61,8 @@ std::vector<const TrackItem*> recordings (const MusicLibrary& library, bool favo
     return rows;
 }
 
-std::vector<const TrackItem*> dailyMix (const MusicLibrary& library, juce::int64 nowMs, const MusicSourceConfiguration* sources)
+std::vector<const TrackItem*> dailyMix (const MusicLibrary& library, juce::int64 nowMs,
+                                       const MusicSourceConfiguration* sources, bool systemPlayback)
 {
     const juce::Time today (nowMs);
     const auto midnight = juce::Time (today.getYear(), today.getMonth(), today.getDayOfMonth(), 0, 0).toMilliseconds();
@@ -91,7 +85,7 @@ std::vector<const TrackItem*> dailyMix (const MusicLibrary& library, juce::int64
     struct Pick { const TrackItem* track; double rank; };
     std::vector<Pick> pool;
     std::mt19937_64 random (static_cast<uint64_t> (midnight));
-    for (const auto* item : recordings (library, false, sources))
+    for (const auto* item : recordings (library, false, sources, systemPlayback))
     {
         const auto artist = affinity.find (item->artist.toLowerCase());
         double weight = 1.0 + (artist == affinity.end() ? 0.0 : std::min (3.0, artist->second));
@@ -123,6 +117,64 @@ juce::String libraryAlbumId (const TrackItem& track)
 {
     const auto artist = albumArtist (track);
     return "album:" + juce::String (artist.length()) + ":" + artist + track.album;
+}
+
+const TrackItem* libraryRadioTrack (const MusicLibrary& library, const PlaylistModel& queue,
+                                    const MusicSourceConfiguration& sources,
+                                    const std::unordered_set<std::string>& excludedIds, bool systemPlayback)
+{
+    const auto* seed = queue.getSelectedTrack();
+    if (! seed) return nullptr;
+    std::unordered_set<const TrackItem*> excluded, recent;
+    const auto exclude = [&] (const juce::String& id)
+    {
+        for (const auto* version : library.recordingVersions (id)) excluded.insert (version);
+    };
+    for (const auto& track : queue.getTracks()) exclude (track.libraryId);
+    for (const auto& id : excludedIds) exclude (id);
+
+    std::map<juce::String, int> affinity;
+    const auto learnArtist = [&] (const juce::String& id, int weight)
+    {
+        for (const auto& artist : library.getTrack (id)->artistNames())
+            affinity[artist.toLowerCase()] += weight;
+    };
+    for (const auto& id : library.getFavouriteTrackIds()) learnArtist (id, 2);
+    const auto& history = library.getPlayHistory();
+    for (size_t i = 0; i < history.size(); ++i)
+    {
+        learnArtist (history[i].trackId, 1);
+        if (i < 20)
+            for (const auto* version : library.recordingVersions (history[i].trackId)) recent.insert (version);
+    }
+
+    const auto artists = seed->artistNames();
+    const auto album = libraryAlbumId (*seed);
+    const auto tagged = ! artists.isEmpty() || seed->genre.isNotEmpty() || seed->album.isNotEmpty();
+    const TrackItem* best = nullptr;
+    std::tuple<int, int, int> bestRank;
+    juce::Random tieBreaker (seed->id.hashCode64());
+    for (const auto* item : recordings (library, false, &sources, systemPlayback))
+    {
+        if (excluded.contains (item)) continue;
+        bool sameArtist = false;
+        int familiarity = 0;
+        for (const auto& artist : item->artistNames())
+        {
+            sameArtist |= artists.contains (artist, true);
+            if (const auto it = affinity.find (artist.toLowerCase()); it != affinity.end())
+                familiarity = std::max (familiarity, it->second);
+        }
+        const auto sameAlbum = seed->album.isNotEmpty() && album.equalsIgnoreCase (libraryAlbumId (*item));
+        const auto sameGenre = seed->genre.isNotEmpty() && seed->genre.equalsIgnoreCase (item->genre);
+        const int similarity = (sameArtist ? 3 : 0) + (sameAlbum ? 2 : 0) + (sameGenre ? 2 : 0);
+        if (tagged && similarity == 0) continue;
+        const int preference = std::min (3, familiarity) + (library.isFavourite (item->id) ? 4 : 0);
+        if (! tagged && preference == 0) continue;
+        const auto rank = std::tuple { similarity - (recent.contains (item) ? 3 : 0), preference, tieBreaker.nextInt() };
+        if (! best || rank > bestRank) { best = item; bestRank = rank; }
+    }
+    return best;
 }
 
 std::vector<LibraryCollection> libraryCollections (const MusicLibrary& library)
@@ -168,28 +220,35 @@ std::vector<LibraryCollection> libraryCollections (const MusicLibrary& library)
 
 std::vector<TrackItem> libraryTracks (const MusicLibrary& library,
                                      const PlaylistModel& queue,
-                                     const juce::String& collectionId, juce::int64 nowMs, const MusicSourceConfiguration* sources)
+                                     const juce::String& collectionId, juce::int64 nowMs,
+                                     const MusicSourceConfiguration* sources, bool systemPlayback)
 {
-    if (collectionId == "queue") return queue.getTracks();
-    if (collectionId == "duplicates") return possibleDuplicateTracks (library.getTracks());
-
     std::vector<TrackItem> result;
+    if (collectionId == "queue" || collectionId == "duplicates")
+    {
+        result = collectionId == "queue" ? queue.getTracks() : possibleDuplicateTracks (library.getTracks());
+        for (auto& row : result) row.available = RecordingVersions::canPlay (row, sources, systemPlayback);
+        return result;
+    }
+    const auto append = [&] (const TrackItem& track, const juce::String& occurrenceId)
+    {
+        auto& row = result.emplace_back (track);
+        row.libraryId = track.id;
+        row.id = occurrenceId;
+        row.available = RecordingVersions::canPlay (track, sources, systemPlayback);
+    };
     if (collectionId == "daily" || collectionId == "favourites")
     {
-        const auto items = collectionId == "daily" ? dailyMix (library, nowMs, sources) : recordings (library, true, sources);
-        for (auto* item : items)
-        {
-            auto row = libraryRow (*item, item->id);
-            if (sources && row.source.kind == TrackSource::Kind::catalog)
-                row.available &= OnlineMusicCatalog::canPlay (*sources, row.source.provider);
-            result.push_back (std::move (row));
-        }
+        const auto items = collectionId == "daily"
+            ? dailyMix (library, nowMs, sources, systemPlayback)
+            : recordings (library, true, sources, systemPlayback);
+        for (auto* item : items) append (*item, item->id);
         return result;
     }
     if (collectionId == "history")
     {
         for (const auto& entry : library.getPlayHistory())
-            if (const auto* track = library.getTrack (entry.trackId)) result.push_back (libraryRow (*track, entry.id));
+            if (const auto* track = library.getTrack (entry.trackId)) append (*track, entry.id);
         return result;
     }
     if (collectionId.startsWith ("playlist:"))
@@ -200,12 +259,12 @@ std::vector<TrackItem> libraryTracks (const MusicLibrary& library,
             {
                 for (const auto& track : library.getTracks())
                     if (matchesSmartPlaylistRules (*playlist->smartRules, track, library.isFavourite (track.id), nowMs))
-                        result.push_back (libraryRow (track, track.id));
+                        append (track, track.id);
             }
             else
                 for (const auto& entry : playlist->entries)
                     if (const auto* track = library.getTrack (entry.trackId))
-                        result.push_back (libraryRow (*track, entry.id));
+                        append (*track, entry.id);
         }
         return result;
     }
@@ -221,7 +280,7 @@ std::vector<TrackItem> libraryTracks (const MusicLibrary& library,
         if (isFolder && (track.source.isRemote() || track.file.getParentDirectory() != folder)) continue;
         if (isAlbum && libraryAlbumId (track) != collectionId) continue;
         if (isArtist && ! track.artistNames().contains (collectionId.substring (7))) continue;
-        result.push_back (libraryRow (track, track.id));
+        append (track, track.id);
     }
     if (isAlbum)
         std::stable_sort (result.begin(), result.end(), albumTrackLess);
@@ -230,12 +289,20 @@ std::vector<TrackItem> libraryTracks (const MusicLibrary& library,
 
 namespace
 {
-void appendSummaryTrack (LibraryCollectionSummary& summary, const TrackItem& track)
+void appendSummaryTrack (LibraryCollectionSummary& summary, const TrackItem& track, juce::StringArray* coverAlbums = nullptr)
 {
     ++summary.trackCount;
     summary.durationSeconds += juce::jmax (0.0, track.durationSeconds);
-    if (summary.artworkKeys.size() < 4 && track.artworkCacheKey.isNotEmpty())
-        summary.artworkKeys.addIfNotAlreadyThere (track.artworkCacheKey);
+    if (summary.artworkKeys.size() >= 4 || track.artworkCacheKey.isEmpty()
+        || summary.artworkKeys.contains (track.artworkCacheKey)) return;
+    // Tracks from a single release can have separate cached copies of its cover.
+    if (coverAlbums && track.album.isNotEmpty())
+    {
+        const auto album = libraryAlbumId (track);
+        if (coverAlbums->contains (album)) return;
+        coverAlbums->add (album);
+    }
+    summary.artworkKeys.add (track.artworkCacheKey);
 }
 }
 
@@ -289,31 +356,34 @@ std::vector<LibraryCollectionSummary> libraryFolderSummaries (
 }
 
 std::vector<LibraryCollectionSummary> libraryCollectionSummaries (
-    const MusicLibrary& library, const juce::String& category, juce::int64 nowMs, const MusicSourceConfiguration* sources)
+    const MusicLibrary& library, const juce::String& category, juce::int64 nowMs,
+    const MusicSourceConfiguration* sources, bool systemPlayback)
 {
     std::vector<LibraryCollectionSummary> result;
     if (category == "playlists")
     {
+        juce::StringArray favouriteAlbums, historyAlbums, dailyAlbums;
         LibraryCollectionSummary favourites;
         favourites.id = "favourites";
         favourites.name = I18n::tr ("library.favourites");
-        for (const auto* track : recordings (library, true, sources)) appendSummaryTrack (favourites, *track);
+        for (const auto* track : recordings (library, true, sources, systemPlayback)) appendSummaryTrack (favourites, *track, &favouriteAlbums);
         result.push_back (std::move (favourites));
         LibraryCollectionSummary history;
         history.id = "history";
         history.name = I18n::tr ("library.playHistory");
         for (const auto& entry : library.getPlayHistory())
-            if (const auto* track = library.getTrack (entry.trackId)) appendSummaryTrack (history, *track);
+            if (const auto* track = library.getTrack (entry.trackId)) appendSummaryTrack (history, *track, &historyAlbums);
         result.push_back (std::move (history));
         LibraryCollectionSummary daily;
         daily.id = "daily";
         daily.name = I18n::tr ("library.dailyMix");
         daily.subtitle = I18n::tr ("library.pickedFromYourLibrary");
-        for (const auto* track : dailyMix (library, nowMs, sources)) appendSummaryTrack (daily, *track);
+        for (const auto* track : dailyMix (library, nowMs, sources, systemPlayback)) appendSummaryTrack (daily, *track, &dailyAlbums);
         result.push_back (std::move (daily));
         for (const auto& playlist : library.getPlaylists())
         {
             LibraryCollectionSummary summary;
+            juce::StringArray playlistAlbums;
             summary.id = "playlist:" + playlist.id;
             summary.name = playlist.displayName();
             summary.createdAtMs = playlist.createdAtMs;
@@ -322,11 +392,11 @@ std::vector<LibraryCollectionSummary> libraryCollectionSummaries (
                 summary.subtitle = I18n::tr ("library.smartPlaylist");
                 for (const auto& track : library.getTracks())
                     if (matchesSmartPlaylistRules (*playlist.smartRules, track, library.isFavourite (track.id), nowMs))
-                        appendSummaryTrack (summary, track);
+                        appendSummaryTrack (summary, track, &playlistAlbums);
             }
             else
                 for (const auto& entry : playlist.entries)
-                    if (const auto* track = library.getTrack (entry.trackId)) appendSummaryTrack (summary, *track);
+                    if (const auto* track = library.getTrack (entry.trackId)) appendSummaryTrack (summary, *track, &playlistAlbums);
             if (playlist.artworkCacheKey.isNotEmpty()) summary.artworkKeys = { playlist.artworkCacheKey };
             result.push_back (std::move (summary));
         }
@@ -365,7 +435,8 @@ std::vector<LibraryCollectionSummary> libraryCollectionSummaries (
 }
 
 LibraryCollectionSummary libraryCollectionSummary (
-    const MusicLibrary& library, const PlaylistModel& queue, const juce::String& collectionId, juce::int64 nowMs, const MusicSourceConfiguration* sources)
+    const MusicLibrary& library, const PlaylistModel& queue, const juce::String& collectionId, juce::int64 nowMs,
+    const MusicSourceConfiguration* sources, bool systemPlayback)
 {
     LibraryCollectionSummary result;
     result.id = collectionId;
@@ -396,7 +467,7 @@ LibraryCollectionSummary libraryCollectionSummary (
             result.createdAtMs = playlist->createdAtMs;
             if (playlist->smartRules.has_value()) result.subtitle = I18n::tr ("library.smartPlaylist");
         }
-    const auto tracks = libraryTracks (library, queue, collectionId, nowMs, sources);
+    const auto tracks = libraryTracks (library, queue, collectionId, nowMs, sources, systemPlayback);
     if (! tracks.empty())
     {
         if (collectionId.startsWith ("album:"))
@@ -406,7 +477,10 @@ LibraryCollectionSummary libraryCollectionSummary (
         }
         else if (collectionId.startsWith ("artist:")) result.name = collectionId.substring (7);
     }
-    for (const auto& track : tracks) appendSummaryTrack (result, track);
+    const bool playlistArtwork = collectionId == "daily" || collectionId == "favourites" || collectionId == "history"
+        || collectionId.startsWith ("playlist:");
+    juce::StringArray coverAlbums;
+    for (const auto& track : tracks) appendSummaryTrack (result, track, playlistArtwork ? &coverAlbums : nullptr);
     if (collectionId.startsWith ("playlist:"))
         if (const auto* playlist = library.getPlaylist (collectionId.substring (9));
             playlist != nullptr && playlist->artworkCacheKey.isNotEmpty())

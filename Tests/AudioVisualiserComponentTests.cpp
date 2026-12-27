@@ -1287,8 +1287,10 @@ public:
             int count = 0;
             for (int y = img.getHeight() - 40; y < img.getHeight() - 8; ++y)
             {
-                const auto bg = img.getPixelAt (15, y);
-                for (int x = 25; x < img.getWidth() - 12; ++x)
+                // Sample inside the 10 px panel padding. At x=15 the first digit can turn
+                // the blank space after the text into apparent ink on a wider window.
+                const auto bg = img.getPixelAt (6, y);
+                for (int x = 10; x < img.getWidth() - 10; ++x)
                     if (std::abs (img.getPixelAt (x, y).getBrightness() - bg.getBrightness()) > 0.18f) ++count;
             }
             return count;

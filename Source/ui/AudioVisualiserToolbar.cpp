@@ -307,8 +307,8 @@ void AudioVisualiserToolbar::showAddPanelMenu (juce::Component* anchor)
         if (createWindow)
         {
             juce::PopupMenu destination;
-            destination.addItem (I18n::tr ("studio.addToThisPage"), addHere);
-            destination.addItem (I18n::tr ("studio.openInNewWindow"), [safe, plot]
+            SkinMenu::add (destination, "add", I18n::tr ("studio.addToThisPage"), addHere);
+            SkinMenu::add (destination, "openWindow", I18n::tr ("studio.openInNewWindow"), [safe, plot]
                 { if (safe && safe->isEnabled() && safe->createWindow) safe->createWindow (plot); });
             menu.addSubMenu (visualiserPlotTitle (plot), destination);
         }
@@ -317,7 +317,7 @@ void AudioVisualiserToolbar::showAddPanelMenu (juce::Component* anchor)
     if (! window.isVisible() && window.onClick)
     {
         menu.addSeparator();
-        menu.addItem (window.getButtonText(), [safe] { if (safe && safe->isEnabled() && safe->window.onClick) safe->window.onClick(); });
+        SkinMenu::add (menu, "openWindow", window.getButtonText(), [safe] { if (safe && safe->isEnabled() && safe->window.onClick) safe->window.onClick(); });
     }
     SkinMenu::show (std::move (menu), juce::PopupMenu::Options().withTargetComponent (anchor ? anchor : &addPanel));
 }

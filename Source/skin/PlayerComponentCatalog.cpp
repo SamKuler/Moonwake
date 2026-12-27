@@ -259,13 +259,37 @@ SkinComponentDescriptor makeTrackTable (juce::String id, std::set<SkinLayoutEntr
 
 const std::map<juce::String, juce::String>& iconPathData()
 {
+    static const juce::String repeatArrows = "M3 11 V8 Q3 5 6 5 H20 M17 2 L20 5 L17 8 M21 13 V16 Q21 19 18 19 H4 M7 16 L4 19 L7 22";
     static const std::map<juce::String, juce::String> paths {
+        { "home", "M3 11 L12 3 L21 11 M5 9 V20 H10 V14 H14 V20 H19 V9" },
+        { "headphones", "M3 14 V12 A9 9 0 0 1 21 12 V14 M3 13 H7 V20 H5 Q3 20 3 18 Z M21 13 H17 V20 H19 Q21 20 21 18 Z" },
         { "search", "M17 10.5 C17 14 14 17 10.5 17 C7 17 4 14 4 10.5 C4 7 7 4 10.5 4 C14 4 17 7 17 10.5 Z M15.5 15.5 L21 21" },
         { "previousPage", "M15 5 L8 12 L15 19" }, { "nextPage", "M9 5 L16 12 L9 19" },
         { "back", "M10 5 L3 12 L10 19 M3 12 H21" }, { "forward", "M14 5 L21 12 L14 19 M21 12 H3" },
         { "song", "M10 17 V6 L20 4 V15 M10 17 C10 21 3 22 3 18 C3 14 10 13 10 17 Z M20 15 C20 19 13 20 13 16 C13 12 20 11 20 15 Z" },
         { "album", "M3 12 C3 7 7 3 12 3 C17 3 21 7 21 12 C21 17 17 21 12 21 C7 21 3 17 3 12 Z M10 12 C10 9 14 9 14 12 C14 15 10 15 10 12 Z" },
         { "artist", "M8 8 A4 4 0 1 1 16 8 A4 4 0 1 1 8 8 Z M4 21 C4 13 20 13 20 21" },
+        { "favourite", "M12 20 L4 12 C-1 5 7 0 12 7 C17 0 25 5 20 12 Z" },
+        { "unlock", "M6 10 H20 V21 H6 Z M9 10 V7 A5 5 0 0 1 19 7 M13 14 V17" },
+        { "smartPlaylist", "M3 5 H12 M3 10 H10 M3 15 H8 M16 7 Q16 14 9 14 Q16 14 16 21 Q16 14 23 14 Q16 14 16 7 Z" },
+        { "transitions", "M3 5 C12 5 12 19 21 19 M3 19 C12 19 12 5 21 5" },
+        { "libraryAdd", "M4 4 V20 M8 4 V20 M12 4 L14 10 M14 17 H22 M18 13 V21" },
+        { "unfavourite", "M12 20 L4 12 C-1 5 7 0 12 7 C17 0 25 5 20 12 Z M9 11 H15" },
+        { "cut", "M8 8 L20 20 M8 16 L20 4 M9 6 A3 3 0 1 1 3 6 A3 3 0 1 1 9 6 M9 18 A3 3 0 1 1 3 18 A3 3 0 1 1 9 18" },
+        { "paste", "M8 5 H5 V21 H19 V5 H16 M9 3 H15 V7 H9 Z M9 12 H15 M9 16 H13" },
+        { "selectAll", "M4 8 V4 H8 M16 4 H20 V8 M20 16 V20 H16 M8 20 H4 V16 M8 8 H16 V16 H8 Z" },
+        { "redo", "M20 10 H10 C2 10 2 20 10 20 H14 M15 5 L20 10 L15 15" },
+        { "copy", "M9 9 H21 V21 H9 Z M5 15 H3 V3 H15 V5" },
+        { "replace", "M3 7 H20 L16 3 M21 17 H4 L8 21" },
+        { "sort", "M3 5 H13 M3 11 H10 M3 17 H7 M18 4 V20 M14 16 L18 20 L22 16" },
+        { "export", "M12 15 V3 M7 8 L12 3 L17 8 M5 17 V21 H19 V17" },
+        { "undo", "M4 10 H14 C22 10 22 20 14 20 H10 M9 5 L4 10 L9 15" },
+        { "video", "M3 5 H16 V19 H3 Z M16 10 L22 7 V17 L16 14" },
+        { "image", "M3 4 H21 V20 H3 Z M3 16 L9 10 L15 16 L18 13 L21 16 M15 8 A1 1 0 1 0 17 8 A1 1 0 1 0 15 8" },
+        { "routing", "M3 4 H9 V10 H3 Z M15 14 H21 V20 H15 Z M9 7 H18 V11 M15 17 H6 V13" },
+        { "unlink", "M6 11 L4 13 C-1 18 6 25 11 20 L13 18 M11 6 L13 4 C18 -1 25 6 20 11 L18 13 M4 4 L20 20" },
+        { "login", "M14 3 H21 V21 H14 M2 12 H15 M10 7 L15 12 L10 17" },
+        { "logout", "M10 3 H3 V21 H10 M9 12 H22 M17 7 L22 12 L17 17" },
         { "playlistAdd", "M3 5 H18 M3 10 H14 M3 15 H10 M17 12 V21 M12.5 16.5 H21.5" },
         { "bookmark", "M5 21 V5 Q5 3 7 3 H17 Q19 3 19 5 V21 L12 16 Z" },
         { "loadMore", "M6 5 L12 11 L18 5 M6 12 L12 18 L18 12" },
@@ -308,10 +332,11 @@ const std::map<juce::String, juce::String>& iconPathData()
         { "showRightInspector", "M3 4 H21 V20 H3 Z M15 4 V20" },
         { "hideRightInspector", "M3 4 H21 V20 H3 Z M16 7 H18 V17 H16 Z" },
         { "power", "M12 2 L12 12 M7 5 A9 9 0 1 0 17 5" },
-        { "repeat", "M4 9 L4 7 L19 7 M16 4 L19 7 L16 10 M20 15 L20 17 L5 17 M8 14 L5 17 L8 20" },
-        { "repeatOne", "M4 9 L4 7 L19 7 M16 4 L19 7 L16 10 M20 15 L20 17 L5 17 M8 14 L5 17 L8 20 M10 11 L12 9 L12 15" },
+        { "repeat", repeatArrows },
+        { "repeatOne", repeatArrows + " M10 10.5 L12.5 8.5 V15.5" },
         { "next", "M6 4 L15 12 L6 20 L6 4 M17 4 L17 20" },
         { "remove", "M7 7 L17 7 L16 20 L8 20 L7 7 M5 7 L19 7 M9 4 L15 4 M10 10 L10 17 M14 10 L14 17" },
+        { "playNext", "M4 5 L14 12 L4 19 Z M15 6 H21 M18 3 V9 M18 13 V20" },
         { "queue", "M4 6 L15 6 M4 12 L15 12 M4 18 L10 18 M18 14 L22 17 L18 20 Z" },
         { "moveUp", "M5 14 L12 7 L19 14 M12 7 L12 20" },
         { "moveDown", "M5 10 L12 17 L19 10 M12 4 L12 17" },
@@ -340,6 +365,27 @@ std::vector<SkinComponentDescriptor::Slot> visualiserToolbarSlots()
              { "toolbar.selector", "comboBox" }, { "toolbar.status", "label" } };
 }
 
+std::vector<SkinComponentDescriptor::Slot> cataloguePanelSlots (
+    std::initializer_list<SkinComponentDescriptor::Slot> extra = {})
+{
+    using Slot = SkinComponentDescriptor::Slot;
+    std::vector<Slot> slots {
+        { "action", "textButton" }, { "results", "table" }, { "status", "label" },
+        { "heading", "label", false }, { "action.primary", "textButton", false },
+        { "action.secondary", "textButton", false }, { "action.icon", "textButton", false },
+        Slot::withDefault014 ("entity.heading", "label"), Slot::withDefault014 ("section.link", "textButton"),
+        Slot::optional014 ("thumbnail.placeholder", "surface")
+    };
+    slots.insert (slots.end(), extra);
+    return slots;
+}
+
+std::vector<SkinComponentDescriptor::Slot> searchPanelSlots()
+{
+    return cataloguePanelSlots ({ { "query", "textEditor" },
+                                 SkinComponentDescriptor::Slot::withDefault014 ("query.integrated", "textEditor") });
+}
+
 const std::vector<SkinComponentDescriptor>& catalog()
 {
     using Kind = SkinComponentKind;
@@ -359,6 +405,15 @@ const std::vector<SkinComponentDescriptor>& catalog()
 
         makeImportDescriptor(),
         makeDescriptor ("library.open", Kind::textButton, libraryPages()),
+        version014Descriptor (makeIconDescriptor ("library.home", "home", {}, "leading"), { 68, 28, 110, 36 }),
+        version014Descriptor (makeIconDescriptor ("library.globalSearch", "search", {}, "leading"), { 68, 28, 110, 36 }),
+        version014Descriptor (makeIconDescriptor ("listeningProfile.open", "headphones", {}, "leading"), { 68, 28, 110, 36 }),
+        version014Descriptor (makeDescriptor ("library.home.panel", Kind::onlineCatalog, {}, {}, {},
+                                              cataloguePanelSlots()), { 720, 390, 1050, 590 }),
+        version014Descriptor (makeDescriptor ("library.globalSearch.panel", Kind::onlineCatalog, {}, {}, {},
+                                              searchPanelSlots()), { 440, 248, 760, 520 }),
+        version014Descriptor (makeRuntimeDescriptor ("library.quickSearch.panel", Kind::onlineCatalog,
+                                                     "library.globalSearch.panel", searchPanelSlots()), { 540, 78, 760, 520 }),
         makeDescriptor ("player.open", Kind::textButton, { Entry::library, Entry::collection, Entry::online }),
         makeDescriptor ("library.back", Kind::textButton, { Entry::collection, Entry::online }),
         version014Descriptor (makeDescriptor ("library.forward", Kind::textButton), { 32, 32, 32, 32 }),
@@ -377,15 +432,11 @@ const std::vector<SkinComponentDescriptor>& catalog()
             { "provider", "comboBox" }, { "query", "textEditor" }, { "action", "textButton" }, { "action.icon", "textButton", false },
             Slot::withDefault014 ("query.integrated", "textEditor"), Slot::withDefault014 ("toolbar.title", "label")
         }), { 460, 32, 740, 36 }),
-        version013Descriptor (makeDescriptor ("library.online.panel", Kind::onlineCatalog, { Entry::online }, {}, {}, {
-            { "provider", "comboBox" }, { "query", "textEditor" }, { "action", "textButton" }, { "action.icon", "textButton", false },
+        version013Descriptor (makeDescriptor ("library.online.panel", Kind::onlineCatalog, { Entry::online }, {}, {}, cataloguePanelSlots ({
+            { "provider", "comboBox" }, { "query", "textEditor" },
             Slot::withDefault014 ("query.integrated", "textEditor"), Slot::withDefault014 ("play.primary", "textButton"),
-            Slot::withDefault014 ("toolbar.title", "label"), Slot::withDefault014 ("entity.heading", "label"),
-            Slot::withDefault014 ("view.tab", "textButton"), Slot::withDefault014 ("section.link", "textButton"),
+            Slot::withDefault014 ("toolbar.title", "label"), Slot::withDefault014 ("view.tab", "textButton"),
             Slot::optional014 ("album.grid", "playlistGrid"),
-            { "heading", "label", false },
-            { "action.primary", "textButton", false }, { "action.secondary", "textButton", false },
-            { "results", "table" }, { "status", "label" },
             Slot::optional014 ("toolbar.surface", "surface"),
             Slot::optional014 ("navigation.surface", "surface"),
             Slot::optional014 ("navigation.divider", "surface"),
@@ -394,9 +445,8 @@ const std::vector<SkinComponentDescriptor>& catalog()
             Slot::optional014 ("pagination.surface", "surface"),
             Slot::optional014 ("account.surface", "surface"),
             Slot::optional014 ("account.qrFrame", "surface"),
-            Slot::optional014 ("thumbnail.placeholder", "surface"),
             Slot::optional014 ("account.prompt", "label")
-        })),
+        }))),
         makeDescriptor ("library.gridSearch", Kind::textEditor),
         [] { auto value = version013Descriptor (makeIconDescriptor ("library.overview.history", "history"));
              value.dimensions = SkinComponentDimensions { 32, 32, 32, 32 }; return value; }(),
@@ -426,6 +476,7 @@ const std::vector<SkinComponentDescriptor>& catalog()
         makeIconDescriptor ("queue.toggle", "queue"),
         makeViewDescriptor ("queue.open", Kind::textButton, "queue"),
         makeDescriptor ("queue.actions", Kind::textButton),
+        version014Descriptor (makeDescriptor ("queue.radio", Kind::toggleButton), { 72, 26, 76, 30 }),
         makeDescriptor ("library.changeArtwork", Kind::textButton),
         makeLabelDescriptor ("queue.title"),
         makeLabelDescriptor ("queue.count", "right"),
@@ -643,6 +694,7 @@ const std::vector<SkinComponentDescriptor>& catalog()
             Slot::optional014 ("bank.label", "label"),
             Slot::optional014 ("spatial.port", "textButton"),
             Slot::optional014 ("view.icon", "textButton"),
+            Slot::optional014 ("view.power", "textButton"),
             Slot::optional014 ("bank.channel", "textButton"),
             Slot::optional014 ("bank.mode", "textButton"),
             Slot::optional014 ("strip.namePlate", "surface"),
@@ -930,6 +982,8 @@ const std::vector<SkinComponentDescriptor>& catalog()
             { "section", "label", false }, { "notice", "textEditor", false }, { "enabled", "toggleButton" }, { "items", "table" },
             { "progress", "progressBar" }, { "status", "label" }, { "folders", "directoryList", false },
             { "cache.mode", "comboBox", false }, { "cache.preload", "comboBox", false }, { "cache.status", "label", false },
+            Slot::optional014 ("action.disclosure", "textButton"),
+            Slot::optional014 ("action.update", "textButton"),
             Slot::optional014 ("navigation.surface", "surface"),
             Slot::optional014 ("form.surface", "surface"),
             Slot::optional014 ("cache.surface", "surface"),
@@ -979,6 +1033,7 @@ const std::vector<SkinComponentDescriptor>& catalog()
             Slot { "header.label", "label" }, Slot { "empty.message", "label" }
         }),
         makeLabelDescriptor ("settings.plugins.formats"),
+        version014Descriptor (makeDescriptor ("settings.plugins.isolation", Kind::toggleButton), { 148, 28, 176, 32 }),
         version013Descriptor (makeLabelDescriptor ("settings.plugins.scanHeading")),
         version013Descriptor (makeLabelDescriptor ("settings.plugins.inventoryHeading")),
         version013Descriptor (makeLabelDescriptor ("settings.plugins.reconfigurationTransitionLabel")),

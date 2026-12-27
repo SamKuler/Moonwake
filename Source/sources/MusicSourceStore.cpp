@@ -11,6 +11,11 @@
  #include <unistd.h>
 #endif
 
+bool ImportedMusicSource::canRememberScriptUrl (const juce::String& url)
+{
+    return url.startsWithIgnoreCase ("https://") && SourceHttp::isHttpUrl (juce::URL::createWithoutParsing (url), false);
+}
+
 bool MusicSourceAccount::isValid() const
 {
     if (clientId.length() > 256 || (((! adapted && ! usesWebsite()) || clientId.isNotEmpty()) && ! TrackSource::isValidIdentifier (clientId))
@@ -159,6 +164,8 @@ juce::Result validate (const MusicSourceConfiguration& configuration)
         if (source.id.isEmpty() || ! ids.insert (source.id.toStdString()).second
             || source.name.trim().isEmpty() || source.scriptFile == juce::File {} || source.digest.isEmpty())
             return juce::Result::fail (I18n::tr ("library.configSource"));
+        if (source.scriptUrl.isNotEmpty() && ! ImportedMusicSource::canRememberScriptUrl (source.scriptUrl))
+            return juce::Result::fail ("Use a direct HTTPS script link without credentials, query or fragment for updates.");
         for (const auto& [provider, descriptor] : source.providers)
         {
             if (! TrackSource::isValidIdentifier (provider) || descriptor.name.trim().isEmpty()
@@ -271,6 +278,13 @@ juce::Result MusicSourceStore::load (MusicSourceConfiguration& configuration, Re
             source.homepage = entry->getStringAttribute ("homepage");
             source.updateLog = entry->getStringAttribute ("updateLog").substring (0, 1024);
             source.updateUrl = entry->getStringAttribute ("updateUrl").substring (0, 1024);
+            source.scriptUrl = entry->getStringAttribute ("scriptUrl");
+            if (source.scriptUrl.isNotEmpty())
+            {
+                source.automaticUpdates = entry->getBoolAttribute ("automaticUpdates", false);
+                source.lastUpdateCheckMs = entry->getStringAttribute ("lastUpdateCheckMs").getLargeIntValue();
+                source.updateAvailable = entry->getBoolAttribute ("updateAvailable", false);
+            }
             source.description = entry->getStringAttribute ("description");
             for (const auto* provider : entry->getChildIterator())
             {
@@ -416,6 +430,13 @@ juce::Result MusicSourceStore::save (const MusicSourceConfiguration& configurati
         entry->setAttribute ("homepage", source.homepage);
         if (source.updateLog.isNotEmpty()) entry->setAttribute ("updateLog", source.updateLog);
         if (source.updateUrl.isNotEmpty()) entry->setAttribute ("updateUrl", source.updateUrl);
+        if (source.scriptUrl.isNotEmpty())
+        {
+            entry->setAttribute ("scriptUrl", source.scriptUrl);
+            entry->setAttribute ("automaticUpdates", source.automaticUpdates);
+            entry->setAttribute ("lastUpdateCheckMs", juce::String (source.lastUpdateCheckMs));
+            entry->setAttribute ("updateAvailable", source.updateAvailable);
+        }
         for (const auto& [provider, descriptor] : source.providers)
         {
             auto* node = entry->createNewChildElement ("Provider");

@@ -67,7 +67,7 @@
       "id": "overview",
       "type": "group",
       "visible": {
-        "$expr": "strip.mode == 'overview' and (strip.part != 'rackMenu' or strip.hover or state.hover or state.focused or state.pressed)"
+        "$expr": "strip.mode == 'overview'"
       },
       "children": [
         {

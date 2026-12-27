@@ -18,7 +18,7 @@ public:
     void refresh();
     void importExtension();
     std::function<void()> onOpenExtensionGuide;
-    std::function<void()> onArtworkCacheCleaned;
+    std::function<void (bool)> onArtworkCacheCleaned;
     bool isInterestedInFileDrag (const juce::StringArray&) override;
     void filesDropped (const juce::StringArray&, int, int) override;
     void paint (juce::Graphics&) override;
@@ -39,12 +39,20 @@ private:
     void drill();
     void importSelection();
     bool canImportSelection() const;
+    void beginScriptImport (juce::String replaceId);
     void chooseScript (juce::String replaceId);
     void showExtensionActions();
     juce::PopupMenu createExtensionActionsMenu();
     static juce::StringArray replacementWarnings (const ImportedMusicSource&);
     void confirmRollback (const ImportedMusicSource&);
-    void confirmRemoval (bool connection);
+    enum class RemovalTarget { extension, webDavConnection };
+    struct RemovalPrompt
+    {
+        juce::MessageBoxOptions options;
+        std::function<void (int)> onResult;
+    };
+    RemovalPrompt makeRemovalPrompt (RemovalTarget);
+    void confirmRemoval (RemovalTarget);
     void inspectCovers (ArtworkStore::Action);
     void refreshCoverLabels();
     void preferencesChanged();
@@ -67,19 +75,27 @@ private:
     juce::ComboBox area, connections, installed, provider, catalogue, playback, quality, lyrics, cacheBudget, cacheMode, preloadCount;
     juce::ComboBox coverBudget;
     juce::Label playbackHeading, storageHeading, offlineHeading, coverBudgetLabel, coverUsage, coverDetail;
-    juce::TextButton cleanCovers, clearOnline;
+    juce::TextButton cleanCovers, clearCoverCache;
     bool readingCovers = false;
     ArtworkStore::Action coverAction = ArtworkStore::Action::measure;
     std::optional<ArtworkStore::Usage> coverStats;
     juce::Label areaLabel, connectionLabel, extensionLabel, providerLabel, catalogueLabel, playbackLabel, qualityLabel, lyricsLabel,
         status, directory, usage, budgetLabel, assignments, candidate, cacheModeLabel, preloadLabel, preloadStatus;
     juce::Label extensionSummary;
-    juce::TextButton extensionDetails;
+    bool importingScript = false;
+    double nextUpdatePoll = 0;
+    juce::Label updateStatus;
+    juce::TextButton checkUpdate { "Check for updates" };
+    juce::Label importTitle, scriptLabel, trustHint;
+    juce::TextEditor scriptUrl;
+    juce::TextButton inspectLink { "Inspect link" }, chooseFile, closeImport { I18n::tr ("library.cancel") };
+    juce::TextButton extensionDetails { I18n::tr ("library.details") };
     juce::TextEditor updateNotice;
-    juce::OwnedArray<juce::Label> metadata;
+    struct DetailLabel final : juce::Label { bool heading = false; };
+    juce::OwnedArray<DetailLabel> metadata;
     std::array<juce::Label, 5> fieldLabels;
     std::array<juce::TextEditor, 5> fields;
-    juce::TextButton test, save, list, connectionActions,
+    juce::TextButton test, save, list, removeConnection,
         edit, up, open, add, cancel,
         guide, inspect, accept, dismiss, extensionActions, homepage, updateLink, clear, measure;
     juce::ToggleButton enabled;
@@ -90,6 +106,7 @@ private:
     std::map<juce::String, WebDavDraft> connectionDrafts;
     juce::StringArray connectionIds, extensionIds, providerIds, catalogIds, playbackIds, lyricsIds;
     std::unique_ptr<juce::FileChooser> chooser;
+    juce::ScopedMessageBox removalDialog;
     bool browsing = false, tested = false, updating = false, cacheReadPending = false;
     PlayerMusicSources::BrowseRequest pendingWebDavListing;
     juce::String connectionFeedback, completedBeforeCache;

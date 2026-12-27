@@ -3,9 +3,12 @@
 #include "i18n/TranslationManager.h"
 #include "SystemTrackLyrics.h"
 #include "PlayerController.h"
+#include "library/LibraryFilter.h"
+#include "library/RecordingVersions.h"
 #include "library/WebDavLibraryImport.h"
 #include "lyrics/ExternalLyricsLookup.h"
 #include "sources/SourceScriptLimits.h"
+#include "platform/StrictUtf8.h"
 #include "sources/WebDavOfflineStore.h"
 #if JUCE_MAC && ! MOONWAKE_DISTRIBUTION_APPSTORE
  #include "sources/MusicAccountClient.h"
@@ -529,39 +532,72 @@ struct PublicInfoCache
     size_t bytes = 0;
 };
 
-Status copyPrivate (const juce::File& source, const juce::File& destination)
+#if JUCE_MAC
+template <typename Writer>
+Status writePrivate (const juce::File& destination, Writer writeBytes)
 {
-   #if JUCE_MAC
     const auto root = destination.getParentDirectory();
     if (auto created = root.createDirectory(); created.failed()) return created;
     if (::chmod (root.getFullPathName().toRawUTF8(), 0700)) return Status::fail (I18n::tr ("library.scriptDirectoryAccessFailure"));
+    const auto out = ::open (destination.getFullPathName().toRawUTF8(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+    if (out < 0) return Status::fail (I18n::tr ("library.couldNotCreateAPrivateScriptCopyMessage"));
+    bool complete = false;
+    const juce::ScopeGuard closeOutput ([&] { ::close (out); if (! complete) destination.deleteFile(); });
+    if (auto written = writeBytes (out); written.failed()) return written;
+    if (fsync (out)) return Status::fail (I18n::tr ("library.savePrivateScript"));
+    complete = true;
+    return Status::ok();
+}
+#endif
+
+Status copyPrivate (const juce::File& source, const juce::File& destination)
+{
+   #if JUCE_MAC
     const auto in = ::open (source.getFullPathName().toRawUTF8(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
     if (in < 0) return Status::fail (I18n::tr ("library.couldNotOpenTheSelectedScriptMessage"));
     const juce::ScopeGuard closeInput ([&] { ::close (in); });
     struct stat st {};
     if (fstat (in, &st) || ! S_ISREG (st.st_mode) || st.st_size <= 0 || st.st_size > static_cast<off_t> (sourceScriptLimits::script))
         return Status::fail (I18n::tr ("library.chooseARegularScriptFileUpTo2Message"));
-    const auto out = ::open (destination.getFullPathName().toRawUTF8(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
-    if (out < 0) return Status::fail (I18n::tr ("library.couldNotCreateAPrivateScriptCopyMessage"));
-    bool complete = false;
-    const juce::ScopeGuard closeOutput ([&] { ::close (out); if (! complete) destination.deleteFile(); });
-    std::array<char, 32768> buffer;
-    off_t total = 0;
-    while (total < st.st_size)
+    return writePrivate (destination, [&] (int out)
     {
-        const auto count = ::read (in, buffer.data(), buffer.size());
-        if (count < 0 && errno == EINTR) continue;
-        if (count <= 0 || count > st.st_size - total || ::write (out, buffer.data(), static_cast<size_t> (count)) != count)
-            return Status::fail (I18n::tr ("library.incompleteScriptCopy"));
-        total += count;
-    }
-    if (::read (in, buffer.data(), 1) != 0 || fsync (out)) return Status::fail (I18n::tr ("library.sourceChangedWhileCopyingMessage"));
-    complete = true;
-    return Status::ok();
+        std::array<char, 32768> buffer;
+        off_t total = 0;
+        while (total < st.st_size)
+        {
+            const auto count = ::read (in, buffer.data(), buffer.size());
+            if (count < 0 && errno == EINTR) continue;
+            if (count <= 0 || count > st.st_size - total || ::write (out, buffer.data(), static_cast<size_t> (count)) != count)
+                return Status::fail (I18n::tr ("library.incompleteScriptCopy"));
+            total += count;
+        }
+        return ::read (in, buffer.data(), 1) == 0 ? Status::ok() : Status::fail (I18n::tr ("library.sourceChangedWhileCopyingMessage"));
+    });
    #else
     juce::ignoreUnused (source, destination);
     return Status::fail (I18n::tr ("library.musicSourceScriptsRequireMacOSMessage"));
    #endif
+}
+
+Status downloadScript (const juce::String& address, juce::MemoryBlock& bytes, const std::atomic_bool& cancelled,
+                       const PlayerMusicSources::ScriptTransport& transport)
+{
+    SourceHttpRequest request;
+    request.url = juce::URL::createWithoutParsing (address);
+    if (! address.startsWithIgnoreCase ("https://") || ! SourceHttp::isHttpUrl (request.url))
+        return Status::fail (I18n::tr ("library.enterDirectScript"));
+    request.maxResponseBytes = sourceScriptLimits::script;
+    auto response = transport ? transport (request, cancelled) : SourceHttp::request (request, &cancelled);
+    if (cancelled) return Status::fail (I18n::tr ("library.downloadCancelled"));
+    if (response.error.isNotEmpty()) return Status::fail (I18n::tr ("library.downloadScriptFailed"));
+    if (response.status != 200)
+        return Status::fail (I18n::tr ("library.scriptHttp") + juce::String (response.status) + ").");
+    if (response.headers["Content-Type"].startsWithIgnoreCase ("text/html"))
+        return Status::fail (I18n::tr ("library.scriptWebPage"));
+    bytes = std::move (response.bytes);
+    if (bytes.isEmpty() || bytes.getSize() > sourceScriptLimits::script)
+        return Status::fail (I18n::tr ("library.scriptSize"));
+    return Status::ok();
 }
 
 struct CandidateFile
@@ -717,14 +753,16 @@ struct PlayerMusicSources::Impl
         *lifetime = true;
         if (lyricFlag) *lyricFlag = true;
         if (offlineStop) *offlineStop = true;
-        for (auto* slot : { &foreground, &artwork, &artworkAhead, &offlineWorker, &queueWorker })
+        const auto retire = [] (std::shared_ptr<SourceWorker> worker)
         {
-            auto worker = std::move (*slot);
-            if (! worker) continue;
+            if (! worker) return;
             worker->stop();
             RemotePlaybackService::retireBackgroundWork ([owner = std::move (worker)] () mutable { owner.reset(); });
-        }
-
+        };
+        for (auto* slot : { &foreground, &artwork, &artworkAhead, &offlineWorker, &queueWorker, &updateWorker })
+            retire (std::move (*slot));
+        for (auto& search : searches)
+            for (auto& worker : search.workers) retire (std::move (worker));
     }
     RemotePlaybackService::PlaybackSources playbackSources() const
     {
@@ -862,6 +900,23 @@ struct PlayerMusicSources::Impl
         const auto& connections = state.configuration.webDavConnections;
         const auto connection = byId (connections, source.connectionId);
         return connection != connections.end() ? &*connection : nullptr;
+    }
+    juce::String sourceName (const TrackItem& track, juce::String* sourceId = nullptr) const
+    {
+        const auto& reference = track.source;
+        if (reference.kind == TrackSource::Kind::webdav)
+        {
+            if (sourceId) *sourceId = reference.connectionId;
+            const auto* connection = webDavConnection (reference);
+            return connection ? "WebDAV / " + connection->name : "WebDAV";
+        }
+        if (reference.kind == TrackSource::Kind::catalog)
+        {
+            const auto* source = OnlineMusicCatalog::selected (state.configuration, reference.provider, false);
+            if (sourceId && source) *sourceId = source->id;
+            return source ? source->providers.at (reference.provider).name : reference.provider;
+        }
+        return I18n::tr ("studio.local");
     }
     juce::String offlineKey (const TrackSource& source) const
     {
@@ -1209,6 +1264,13 @@ struct PlayerMusicSources::Impl
         }
         if (! offlineQueue.empty()) cancelOffline ({}, &next);
         auto previous = std::exchange (state.configuration, std::move (next));
+        if (playbackChanged || ! std::equal (
+            previous.webDavConnections.begin(), previous.webDavConnections.end(),
+            state.configuration.webDavConnections.begin(), state.configuration.webDavConnections.end(),
+            [] (const auto& a, const auto& b) { return a.name == b.name && sameConnection (a, b); }))
+            // A newly enabled extension only receives queries submitted after the change.
+            for (auto& search : searches)
+                if (search.view.query.isNotEmpty()) searchLibrary (search, search.view.query);
         updateOfflineView();
         const auto invalidated = [&] (const juce::String& sourceId, const juce::String& provider, const juce::String& digest)
         {
@@ -1472,6 +1534,9 @@ struct PlayerMusicSources::Impl
     {
         bool shuffled;
         int row;
+        int earlyRow = -1;
+        juce::String earlyId;
+        bool randomStart() const { return shuffled && row < 0; }
     };
     struct PlaybackContext
     {
@@ -1495,7 +1560,7 @@ struct PlayerMusicSources::Impl
     PlayerController& player;
     MusicSourceStore store;
     MusicSourceStore::Revision configRevision;
-    SearchHistory searches { store.searchHistoryFile() };
+    SearchHistory searchHistory { store.searchHistoryFile() };
     MusicSourceRuntime runtime;
     Flag lifetime = std::make_shared<std::atomic_bool> (false);
     OnlineMusicCatalog catalog;
@@ -1509,6 +1574,23 @@ struct PlayerMusicSources::Impl
     std::vector<NavigationEntry> navigationStack, forwardStack;
     std::shared_ptr<PublicInfoCache> publicInfo = std::make_shared<PublicInfoCache>();
     std::shared_ptr<SourceWorker> foreground, artwork, artworkAhead, offlineWorker, queueWorker;
+    struct SearchSession
+    {
+        explicit SearchSession (SearchSurface id) : surface (id) {}
+        SearchSurface surface;
+        GlobalSearchView view;
+        std::array<std::shared_ptr<SourceWorker>, sourceScriptLimits::helperJobs> workers;
+        size_t indexedCount = 0, bytes = 0;
+        uint64_t indexedRevision = 0;
+        std::map<juce::String, size_t> indexedCatalogRows;
+    };
+    SearchSession searches[2] { SearchSession (SearchSurface::page), SearchSession (SearchSurface::quick) };
+    SearchSession& searchFor (SearchSurface surface) noexcept { return searches[static_cast<size_t> (surface)]; }
+    LibraryFilter searchFilter;
+    void searchLibrary (SearchSession&, juce::String query);
+    void receiveSearchPage (SearchSession&, size_t index, const Status&, CatalogPage);
+    Status useCatalogTracks (const CatalogPage&, const std::vector<int>&, CatalogTrackAction, const juce::String&, int);
+    Status useLibraryTracks (const std::vector<juce::String>&, CatalogTrackAction, const juce::String&, int);
     std::vector<QueuedArtwork> preparedCovers;
     std::deque<TrackItem> coverQueue;
     juce::String loadingCoverId, loadingCoverKey;
@@ -1522,6 +1604,8 @@ struct PlayerMusicSources::Impl
         juce::String last;
         Binding binding;
         bool loading = false, failed = false;
+        // An out-of-page first track stays at the tail until its original position arrives.
+        int earlyRow = -1;
     };
     std::optional<Continuation> continuation;
     bool appendingToQueue = false;
@@ -1544,7 +1628,7 @@ struct PlayerMusicSources::Impl
         return continuation && player.playlist.size() == continuation->count
             && ! tracks.empty() && tracks.back().id == continuation->last;
     }
-    void followCollection (std::shared_ptr<const CatalogPage> page, juce::StringArray cursors, size_t bytes)
+    void followCollection (std::shared_ptr<const CatalogPage> page, juce::StringArray cursors, size_t bytes, int earlyRow = -1)
     {
         if (page->nextCursor.isEmpty() || cursors.size() >= collectionPageLimit || bytes >= collectionByteLimit) return;
         const auto& config = state.configuration;
@@ -1553,6 +1637,7 @@ struct PlayerMusicSources::Impl
         const auto& queue = player.playlist;
         continuation = Continuation { page, std::move (cursors), bytes, queue.size(), queue.getTracks().back().id,
             sourceBinding (*installed, config, page->provider) };
+        continuation->earlyRow = earlyRow;
         continuation->failed = page == state.page && state.appendError.isNotEmpty();
     }
     void extendPage (bool detached);
@@ -1569,6 +1654,16 @@ struct PlayerMusicSources::Impl
     std::optional<PlaybackContext> playbackBeforeCollection;
     bool accountPending = false;
     std::shared_ptr<CandidateFile> candidate;
+    void inspectScript (std::function<Status (const juce::File&, const std::atomic_bool&)> stage, juce::String link = {});
+    std::shared_ptr<SourceWorker> updateWorker;
+    void checkUpdates (juce::String requested, ScriptTransport);
+    void forgetUpdateCheck (const juce::String& id)
+    {
+        state.updateErrors.erase (id);
+        if (state.checkingUpdateId != id) return;
+        updateWorker->cancel();
+        state.checkingUpdateId.clear();
+    }
 };
 
 PlayerMusicSources::PlayerMusicSources (PlayerController& p, MusicSourceStore s, MusicSourceRuntime r, std::shared_ptr<SourceCredentials> c)
@@ -1589,7 +1684,7 @@ const MusicSourceView& PlayerMusicSources::view() const
     if (impl->offlineStatusLanguage != language) impl->refreshOfflineStatus();
     return impl->state;
 }
-SearchHistory& PlayerMusicSources::searchHistory() { return impl->searches; }
+SearchHistory& PlayerMusicSources::searchHistory() { return impl->searchHistory; }
 void PlayerMusicSources::cancel() { impl->cancel(); }
 
 bool PlayerMusicSources::canSaveOffline (const TrackItem& track) const
@@ -1722,23 +1817,55 @@ void PlayerMusicSources::playOffline (const juce::String& key)
 
 void PlayerMusicSources::inspect (juce::File file)
 {
+    impl->inspectScript ([input = std::move (file)] (const juce::File& destination, const std::atomic_bool&)
+        { return copyPrivate (input, destination); });
+}
+
+void PlayerMusicSources::inspectUrl (juce::String address, ScriptTransport transport)
+{
+   #if JUCE_MAC && ! MOONWAKE_DISTRIBUTION_APPSTORE
+    const auto url = address.trim();
+    impl->inspectScript ([url, fetch = std::move (transport)] (const juce::File& destination, const std::atomic_bool& cancelled)
+    {
+        juce::MemoryBlock bytes;
+        if (auto status = downloadScript (url, bytes, cancelled, fetch); status.failed()) return status;
+        return writePrivate (destination, [&] (int out)
+        {
+            return ::write (out, bytes.getData(), bytes.getSize()) == static_cast<ssize_t> (bytes.getSize())
+                ? Status::ok() : Status::fail (I18n::tr ("library.saveDownload"));
+        });
+    }, ImportedMusicSource::canRememberScriptUrl (url) ? url : juce::String {});
+   #else
+    juce::ignoreUnused (address, transport);
+    impl->report (Status::fail (I18n::tr ("library.scriptsUnsupported")));
+   #endif
+}
+
+void PlayerMusicSources::Impl::inspectScript (std::function<Status (const juce::File&, const std::atomic_bool&)> stage,
+                                              juce::String link)
+{
     if constexpr (! MusicSourceRuntime::available)
     {
-        impl->report (Status::fail (I18n::tr ("library.scriptsUnsupported")));
+        report (Status::fail (I18n::tr ("library.scriptsUnsupported")));
         return;
     }
-    impl->candidate.reset();
-    impl->state.inspected.reset();
-    auto copy = std::make_shared<CandidateFile> (impl->store.scriptsDirectory().getChildFile (juce::Uuid().toString() + ".stage"));
-    impl->begin ([this, runtime = impl->runtime, file, copy] (const Flag& flag)
+    candidate.reset();
+    state.inspected.reset();
+    auto copy = std::make_shared<CandidateFile> (store.scriptsDirectory().getChildFile (juce::Uuid().toString() + ".stage"));
+    begin ([this, inspector = runtime, prepare = std::move (stage), copy, link] (const Flag& flag)
     {
         MusicSourceJobResult<ImportedMusicSource> inspected;
-        inspected.status = copyPrivate (file, copy->file);
-        if (inspected.status.wasOk()) inspected = runtime.inspect (copy->file, *flag);
+        inspected.status = prepare (copy->file, *flag);
+        if (*flag) return;
+        if (inspected.status.wasOk())
+        {
+            inspected = inspector.inspect (copy->file, *flag);
+            inspected.value.scriptUrl = link;
+        }
         post (flag, [this, copy, result = std::move (inspected)] () mutable
         {
-            if (result.status.wasOk()) { impl->candidate = copy; impl->state.inspected = std::move (result.value); }
-            impl->finish (result.status);
+            if (result.status.wasOk()) { candidate = copy; state.inspected = std::move (result.value); }
+            finish (result.status);
         });
     });
 }
@@ -1752,6 +1879,85 @@ void PlayerMusicSources::discardInspected()
     ++impl->state.revision;
 }
 
+void PlayerMusicSources::checkForSourceUpdates (ScriptTransport transport)
+{
+    impl->checkUpdates ({}, std::move (transport));
+}
+
+void PlayerMusicSources::checkSourceUpdate (const juce::String& id, ScriptTransport transport)
+{
+    if (id.isNotEmpty()) impl->checkUpdates (id, std::move (transport));
+}
+
+void PlayerMusicSources::Impl::checkUpdates (juce::String requested, ScriptTransport transport)
+{
+    const bool automatic = requested.isEmpty();
+    const auto& sources = state.configuration.importedSources;
+    if (automatic)
+    {
+        if (state.checkingUpdateId.isNotEmpty()) return;
+        const auto now = juce::Time::currentTimeMillis();
+        const auto due = std::find_if (sources.begin(), sources.end(), [now] (const auto& source)
+        {
+            const auto last = source.lastUpdateCheckMs;
+            return source.automaticUpdates && source.scriptUrl.isNotEmpty()
+                && (last <= 0 || last > now || now - last >= 24 * 60 * 60 * 1000);
+        });
+        if (due == sources.end()) return;
+        requested = due->id;
+    }
+    const auto source = byId (sources, requested);
+    if (source == sources.end() || state.checkingUpdateId == requested) return;
+    ++state.revision;
+    if (source->scriptUrl.isEmpty())
+    {
+        state.updateErrors[requested] = I18n::tr ("library.linkForUpdatesHint");
+        return;
+    }
+
+    // A manual request takes priority over scheduled work without touching catalogue or audio jobs.
+    if (! updateWorker) updateWorker = std::make_shared<SourceWorker>();
+    state.checkingUpdateId = requested;
+    state.updateErrors.erase (requested);
+    updateWorker->start ([this, id = requested, url = source->scriptUrl, digest = source->digest, automatic,
+                          fetch = std::move (transport)] (const Flag& flag)
+    {
+        juce::MemoryBlock bytes;
+        auto status = downloadScript (url, bytes, *flag, fetch);
+        if (*flag) return;
+        if (status.wasOk() && ! moonwake::isStrictUtf8 ({ static_cast<const char*> (bytes.getData()), bytes.getSize() }))
+            status = Status::fail (I18n::tr ("library.downloadEncoding"));
+        const bool changed = status.wasOk() && juce::SHA256 (bytes.getData(), bytes.getSize()).toHexString() != digest;
+        post (flag, [this, id, url, digest, automatic, fetch, status, changed]
+        {
+            state.checkingUpdateId.clear();
+            ++state.revision;
+            auto& installed = state.configuration.importedSources;
+            const auto current = byId (installed, id);
+            if (current != installed.end() && current->scriptUrl == url && current->digest == digest
+                && (! automatic || current->automaticUpdates))
+            {
+                current->lastUpdateCheckMs = juce::Time::currentTimeMillis();
+                if (status.wasOk()) current->updateAvailable = changed;
+                else state.updateErrors[id] = status.getErrorMessage();
+                if (auto result = configurationResult (store.save (state.configuration, &configRevision)); result.failed())
+                    state.updateErrors[id] = result.getErrorMessage();
+            }
+            if (automatic) checkUpdates ({}, fetch);
+        });
+    });
+}
+
+juce::Result PlayerMusicSources::setAutomaticUpdates (const juce::String& id, bool enabled)
+{
+    auto next = impl->state.configuration;
+    const auto source = byId (next.importedSources, id);
+    if (source == next.importedSources.end() || source->scriptUrl.isEmpty())
+        return impl->report (Status::fail (I18n::tr ("library.linkScriptFirst")));
+    source->automaticUpdates = enabled;
+    return impl->save (std::move (next), false);
+}
+
 juce::Result PlayerMusicSources::acceptInspected (juce::String replaceId)
 {
     if (! impl->state.inspected || ! impl->candidate) return impl->report (Status::fail (I18n::tr ("library.inspectAScriptFirstMessage")));
@@ -1759,11 +1965,30 @@ juce::Result PlayerMusicSources::acceptInspected (juce::String replaceId)
     auto next = impl->state.configuration;
     auto old = byId (next.importedSources, replaceId);
     if (replaceId.isNotEmpty() && old == next.importedSources.end()) return impl->report (Status::fail (I18n::tr ("library.unknownSourceToUpdateMessage")));
+    if (source.scriptUrl.isNotEmpty())
+    {
+        source.automaticUpdates = old == next.importedSources.end() || old->scriptUrl.isEmpty() || old->automaticUpdates;
+        source.lastUpdateCheckMs = juce::Time::currentTimeMillis();
+    }
     juce::File obsolete, backup;
     bool createdBackup = false, createdRevision = false;
     if (old != next.importedSources.end())
     {
-        if (source.digest == old->digest) return impl->report (Status::fail (I18n::tr ("library.thisVersionIsAlreadyInstalledMessage")));
+        if (source.digest == old->digest)
+        {
+            if (source.scriptUrl.isEmpty()) return impl->report (Status::fail (I18n::tr ("library.thisVersionIsAlreadyInstalledMessage")));
+            old->scriptUrl = source.scriptUrl;
+            old->automaticUpdates = source.automaticUpdates;
+            old->lastUpdateCheckMs = source.lastUpdateCheckMs;
+            old->updateAvailable = false;
+            auto result = impl->save (std::move (next), false);
+            if (result.wasOk())
+            {
+                impl->forgetUpdateCheck (replaceId);
+                discardInspected();
+            }
+            return result;
+        }
         source.id = old->id;
         source.enabled = old->enabled;
         source.allowInsecureHttp = old->allowInsecureHttp;
@@ -1784,6 +2009,7 @@ juce::Result PlayerMusicSources::acceptInspected (juce::String replaceId)
     auto result = impl->save (std::move (next), source.enabled);
     if (result.wasOk())
     {
+        impl->forgetUpdateCheck (source.id);
         if (obsolete != juce::File {} && obsolete != source.scriptFile) obsolete.deleteFile();
         impl->state.inspected.reset(); impl->candidate.reset();
     }
@@ -1831,8 +2057,13 @@ void PlayerMusicSources::rollback (const juce::String& id)
             auto next = impl->state.configuration;
             result.value.id = current.id; result.value.enabled = current.enabled;
             result.value.allowInsecureHttp = current.allowInsecureHttp;
+            result.value.scriptUrl = current.scriptUrl;
+            result.value.automaticUpdates = current.automaticUpdates;
+            result.value.lastUpdateCheckMs = current.lastUpdateCheckMs;
+            result.value.updateAvailable = current.scriptUrl.isNotEmpty() && ! current.updateAvailable;
             *byId (next.importedSources, current.id) = std::move (result.value);
             const auto saved = impl->save (std::move (next), current.enabled);
+            if (saved.wasOk()) impl->forgetUpdateCheck (current.id);
             impl->finish (saved);
             if (saved.wasOk() && current.scriptFile == ownedFile (impl->store, current.id, current.digest)) current.scriptFile.deleteFile();
         });
@@ -1855,6 +2086,7 @@ juce::Result PlayerMusicSources::removeSource (const juce::String& id)
     auto saved = impl->save (std::move (next), source.enabled);
     if (saved.wasOk())
     {
+        impl->forgetUpdateCheck (source.id);
         if (source.scriptFile == ownedFile (impl->store, id, source.digest)) source.scriptFile.deleteFile();
         if (auto backup = ownedFile (impl->store, id, source.rollbackDigest); backup != juce::File {}) backup.deleteFile();
     }
@@ -2276,6 +2508,193 @@ void PlayerMusicSources::search (juce::String id, juce::String provider, juce::S
     impl->fetch (std::move (id), std::move (provider), "search", input, {}, {}, true, juce::jlimit (0, 3, group));
     if (impl->state.busy) impl->state.searchingQuery = std::move (input);
 }
+
+const GlobalSearchView& PlayerMusicSources::globalSearchView (SearchSurface surface) const noexcept
+{
+    return impl->searchFor (surface).view;
+}
+
+void PlayerMusicSources::cancelGlobalSearch (SearchSurface surface)
+{
+    impl->searchLibrary (impl->searchFor (surface), {});
+}
+
+void PlayerMusicSources::refreshSearchPlaybackMode()
+{
+    const auto systemPlayback = impl->player.isSystemPlaybackEnabled();
+    for (auto& search : impl->searches)
+        for (auto& hit : search.view.results)
+        {
+            if (! hit.track.cueRange) continue;
+            const auto* saved = impl->player.getLibrary().getTrack (hit.track.libraryId);
+            hit.track.available = saved && RecordingVersions::canPlay (*saved, &impl->state.configuration, systemPlayback);
+            ++search.view.revision;
+        }
+}
+
+void PlayerMusicSources::Impl::searchLibrary (SearchSession& session, juce::String query)
+{
+    for (auto& worker : session.workers)
+        if (worker) worker->cancel();
+    auto& global = session.view;
+    global.query = std::move (query);
+    global.sources.clear();
+    global.results.clear();
+    global.generation = ++global.revision;
+    session.bytes = session.indexedCount = 0;
+    session.indexedCatalogRows.clear();
+    session.indexedRevision = player.getStateRevision();
+    if (global.query.isEmpty()) return;
+
+    const auto& config = state.configuration;
+    const auto& tracks = player.getLibrary().getTracks();
+    searchFilter.setQuery (global.query);
+    searchFilter.rebuild (tracks);
+    for (int row = 0; row < searchFilter.visibleCount(); ++row)
+    {
+        const auto& track = tracks[static_cast<size_t> (searchFilter.playlistIndexForRow (row))];
+        if (! track.inLibrary) continue;
+        auto& result = global.results.emplace_back();
+        result.surface = session.surface;
+        result.generation = global.generation;
+        result.track = track;
+        result.track.libraryId = track.id;
+        result.track.available = RecordingVersions::canPlay (track, &config, player.isSystemPlaybackEnabled());
+        result.sourceName = sourceName (track, &result.sourceId);
+        result.provider = track.source.provider;
+        if (track.source.kind == TrackSource::Kind::catalog)
+            session.indexedCatalogRows.emplace (track.source.identity(), global.results.size() - 1);
+    }
+    session.indexedCount = global.results.size();
+}
+
+void PlayerMusicSources::globalSearch (juce::String query, bool includeOnline, SearchSurface surface)
+{
+    using Clock = std::chrono::steady_clock;
+    const auto deadline = Clock::now() + sourceScriptLimits::searchTimeout;
+    query = query.trim();
+    auto& session = impl->searchFor (surface);
+    auto& view = session.view;
+    if (view.query != query || ! view.sources.empty() || session.indexedRevision != impl->player.getStateRevision())
+        impl->searchLibrary (session, query);
+    if (! includeOnline || query.isEmpty()) return;
+
+    struct Batch
+    {
+        struct Request { size_t index; std::shared_ptr<const ImportedMusicSource> source; juce::String provider; };
+        std::vector<Request> requests;
+        std::atomic<size_t> next { 0 };
+    };
+    auto batch = std::make_shared<Batch>();
+    const auto& config = impl->state.configuration;
+    std::set<juce::String> seen;
+    for (const auto& source : config.importedSources)
+    {
+        std::shared_ptr<const ImportedMusicSource> snapshot;
+        for (const auto& [provider, info] : source.providers)
+        {
+            if (! OnlineMusicCatalog::supports (source, provider, "search")) continue;
+            const auto* selected = OnlineMusicCatalog::selected (config, provider, false);
+            if ((selected && selected != &source) || ! seen.insert (provider).second) continue;
+            if (! selected)
+            {
+                view.sources.push_back ({ {}, provider, info.name, I18n::tr ("library.chooseCatalogFirst") });
+                continue;
+            }
+            if (! snapshot) snapshot = std::make_shared<const ImportedMusicSource> (source);
+            batch->requests.push_back ({ view.sources.size(), snapshot, provider });
+            view.sources.push_back ({ source.id, provider, info.name, {}, true });
+        }
+    }
+    ++view.revision;
+    // The runner shares its helper slots with playback and browsing. Let the next
+    // free worker take a provider, so a slow response only occupies one slot.
+    for (size_t i = 0; i < std::min (batch->requests.size(), session.workers.size()); ++i)
+    {
+        auto& worker = session.workers[i];
+        if (! worker) worker = std::make_shared<SourceWorker>();
+        worker->start ([this, surface, batch, service = impl->catalog, query, deadline] (const Flag& flag)
+        {
+            while (! *flag)
+            {
+                const auto next = batch->next.fetch_add (1);
+                if (next >= batch->requests.size()) return;
+                const auto& request = batch->requests[next];
+                CatalogPage page;
+                const auto until = std::min (deadline, Clock::now() + sourceScriptLimits::searchProviderTimeout);
+                auto status = service.page (*request.source, request.provider, "search", query, {}, *flag, page, 1, until);
+                post (flag, [this, surface, index = request.index, status, received = std::move (page)] () mutable
+                {
+                    impl->receiveSearchPage (impl->searchFor (surface), index, status, std::move (received));
+                });
+            }
+        });
+    }
+}
+
+void PlayerMusicSources::Impl::receiveSearchPage (SearchSession& session, size_t index, const Status& status, CatalogPage received)
+{
+    auto& global = session.view;
+    auto& origin = global.sources[index];
+    origin.loading = false;
+    ++global.revision;
+    if (status.failed()) { origin.error = status.getErrorMessage(); return; }
+    const auto bytes = pageBytes (received);
+    if (session.bytes + bytes > collectionByteLimit)
+    {
+        origin.error = I18n::tr ("library.searchTooLarge");
+        return;
+    }
+    session.bytes += bytes;
+    const auto page = std::make_shared<const CatalogPage> (std::move (received));
+    const bool playable = OnlineMusicCatalog::canPlay (state.configuration, origin.provider);
+    auto& hits = global.results;
+    const auto first = hits.size();
+    std::set<juce::String> seen;
+    for (size_t row = 0; row < page->items.size(); ++row)
+    {
+        const auto& track = page->items[row].track;
+        if (! seen.insert (track.source.itemId).second) continue;
+        ++origin.count;
+        const auto saved = session.indexedCatalogRows.find (track.source.identity());
+        auto& hit = saved != session.indexedCatalogRows.end() ? hits[saved->second] : hits.emplace_back();
+        hit.page = page;
+        hit.row = static_cast<int> (row);
+        hit.sourceOrder = index;
+        if (saved != session.indexedCatalogRows.end()) continue;
+        hit.surface = session.surface;
+        hit.generation = global.generation;
+        hit.track = track;
+        hit.track.inLibrary = false;
+        // Fuzzy catalogue matches can refer to a saved song outside the text filter.
+        if (const auto* known = player.getLibrary().findTrackBySource (track.source))
+        {
+            hit.track.id = hit.track.libraryId = known->id;
+            hit.track.inLibrary = known->inLibrary;
+            hit.track.artworkCacheKey = known->artworkCacheKey;
+            retainLibraryMetadata (hit.track, *known);
+            if (known->inspectedPresentation)
+            {
+                hit.track.formatName = known->formatName;
+                hit.track.sampleRate = known->sampleRate;
+                hit.track.channelCount = known->channelCount;
+                hit.track.bitDepth = known->bitDepth;
+                hit.track.bitrateKbps = known->bitrateKbps;
+                hit.track.inspectedPresentation = true;
+            }
+        }
+        hit.track.available = playable;
+        hit.sourceId = origin.sourceId;
+        hit.provider = origin.provider;
+        hit.sourceName = origin.sourceName;
+    }
+    // Preserve the indexed prefix, then interleave equal ranks in configured order.
+    std::inplace_merge (hits.begin() + static_cast<ptrdiff_t> (session.indexedCount),
+                        hits.begin() + static_cast<ptrdiff_t> (first), hits.end(),
+                        [] (const auto& a, const auto& b)
+                        { return std::tie (a.row, a.sourceOrder) < std::tie (b.row, b.sourceOrder); });
+}
+
 void PlayerMusicSources::playlist (juce::String id, juce::String provider, juce::String input)
 {
     impl->fetch (std::move (id), std::move (provider), "playlist", std::move (input), {}, {}, true);
@@ -2441,14 +2860,19 @@ void PlayerMusicSources::Impl::appendToQueue (std::shared_ptr<const CatalogPage>
     if (next.page->items.size() > first)
     {
         publicInfo->extendQueue (*next.page, first);
-        std::vector<juce::String> ids;
+        // Match the occurrence by position. Two entries may refer to the same recording.
+        std::vector<juce::String> before, after;
         for (size_t i = first; i < next.page->items.size(); ++i)
         {
+            if (static_cast<int> (i) == next.earlyRow) continue;
             auto track = next.page->items[i].track;
             track.inLibrary = false;
+            auto& ids = static_cast<int> (i) < next.earlyRow ? before : after;
             ids.push_back (player.library.upsertTrack (std::move (track)));
         }
-        if (! player.enqueueLibraryTracks (ids, false)) { report (Status::fail (player.getLastStatusMessage())); return; }
+        if ((! before.empty() && ! player.insertLibraryTracks (before, static_cast<int> (first)))
+            || (! after.empty() && ! player.enqueueLibraryTracks (after, false)))
+        { report (Status::fail (player.getLastStatusMessage())); return; }
         next.count = player.playlist.size();
         next.last = player.playlist.getTracks().back().id;
     }
@@ -2577,18 +3001,50 @@ void PlayerMusicSources::details (juce::String id, juce::String provider, juce::
 
 juce::Result PlayerMusicSources::useTracks (const std::vector<int>& rows, CatalogTrackAction action, juce::String target, int startIndex)
 {
-    auto& player = impl->player;
     if (! impl->state.page || rows.empty()) return impl->report (Status::fail (I18n::tr ("library.chooseCatalogueTracksFirstMessage")));
-    const auto& page = *impl->state.page;
+    return impl->report (impl->useCatalogTracks (*impl->state.page, rows, action, target, startIndex));
+}
+
+juce::Result PlayerMusicSources::useSearchResult (const GlobalSearchResult& selected, CatalogTrackAction action, juce::String target)
+{
+    auto& current = impl->searchFor (selected.surface).view;
+    const auto hit = std::find_if (current.results.begin(), current.results.end(), [&] (const auto& row)
+        { return selected.generation == row.generation && selected.track.id == row.track.id; });
+    if (hit == current.results.end()) return Status::fail (I18n::tr ("library.resultsChanged"));
+    const auto* saved = hit->page ? nullptr : impl->player.getLibrary().getTrack (hit->track.libraryId);
+    if (! hit->page && (! saved || ! saved->inLibrary)) return Status::fail (I18n::tr ("library.songRemoved"));
+    if (action == CatalogTrackAction::play || action == CatalogTrackAction::playNext || action == CatalogTrackAction::enqueue)
+    {
+        const auto& track = saved ? *saved : hit->page->items[static_cast<size_t> (hit->row)].track;
+        if (! RecordingVersions::canPlay (track, &impl->state.configuration, impl->player.isSystemPlaybackEnabled()))
+            return Status::fail (I18n::tr ("library.versionUnavailable"));
+    }
+    if (hit->page)
+    {
+        const auto status = impl->useCatalogTracks (*hit->page, { hit->row }, action, target, 0);
+        if (status.wasOk() && ! hit->track.inLibrary && (action == CatalogTrackAction::library || action == CatalogTrackAction::favourite))
+        {
+            hit->track.inLibrary = true;
+            hit->track.libraryId = impl->player.getLibrary().findTrackBySource (hit->track.source)->id;
+            ++current.revision;
+        }
+        return status;
+    }
+    return impl->useLibraryTracks ({ saved->id }, action, target, 0);
+}
+
+juce::Result PlayerMusicSources::Impl::useCatalogTracks (const CatalogPage& page, const std::vector<int>& rows,
+                                                        CatalogTrackAction action, const juce::String& target, int startIndex)
+{
     if (target.isNotEmpty())
     {
         auto* saved = player.library.getPlaylist (target);
-        if (! saved || saved->smartRules) return impl->report (Status::fail (I18n::tr ("library.chooseASavedPlaylistMessage")));
+        if (! saved || saved->smartRules) return Status::fail (I18n::tr ("library.chooseASavedPlaylistMessage"));
     }
     for (auto row : rows) if (row < 0 || static_cast<size_t> (row) >= page.items.size())
-        return impl->report (Status::fail (I18n::tr ("library.catalogueSelectionHasChangedMessage")));
+        return Status::fail (I18n::tr ("library.catalogueSelectionHasChangedMessage"));
     if (action == CatalogTrackAction::play && ! juce::isPositiveAndBelow (startIndex, static_cast<int> (rows.size())))
-        return impl->report (Status::fail (I18n::tr ("library.chooseATrackToPlayMessage")));
+        return Status::fail (I18n::tr ("library.chooseATrackToPlayMessage"));
     std::vector<juce::String> ids;
     PublicInfoCache::QueueInfo queueInfo { page.sourceId, page.digest, {} };
     for (auto row : rows)
@@ -2596,7 +3052,7 @@ juce::Result PlayerMusicSources::useTracks (const std::vector<int>& rows, Catalo
         const auto& item = page.items[static_cast<size_t> (row)];
         auto track = item.track;
         if (action != CatalogTrackAction::play)
-            impl->publicInfo->rememberTrack (page, item);
+            publicInfo->rememberTrack (page, item);
         else if (! item.publicMusicInfo.isVoid())
             queueInfo.values[track.source.identity()] = item.publicMusicInfo;
         track.inLibrary = action == CatalogTrackAction::library || action == CatalogTrackAction::favourite;
@@ -2604,19 +3060,25 @@ juce::Result PlayerMusicSources::useTracks (const std::vector<int>& rows, Catalo
     }
     player.refreshQueueMetadata();
     ++player.stateRevision;
+    if (action == CatalogTrackAction::play) publicInfo->replaceQueue (std::move (queueInfo));
+    return useLibraryTracks (ids, action, target, startIndex);
+}
+
+juce::Result PlayerMusicSources::Impl::useLibraryTracks (const std::vector<juce::String>& ids,
+                                                        CatalogTrackAction action, const juce::String& target, int startIndex)
+{
     if (target.isNotEmpty() && ! player.addTracksToSavedPlaylist (target, ids))
-        return impl->report (Status::fail (player.getLastStatusMessage()));
+        return Status::fail (player.getLastStatusMessage());
     bool ok = true;
     if (action == CatalogTrackAction::play)
     {
-        impl->stopContinuation();
-        impl->publicInfo->replaceQueue (std::move (queueInfo));
+        stopContinuation();
         ok = player.playLibraryTracks (ids, startIndex);
     }
     else if (action == CatalogTrackAction::enqueue || action == CatalogTrackAction::playNext)
         ok = player.enqueueLibraryTracks (ids, action == CatalogTrackAction::playNext);
     else if (action == CatalogTrackAction::favourite) ok = player.setTrackFavourites (ids, true);
-    return impl->report (ok ? Status::ok() : Status::fail (player.getLastStatusMessage()));
+    return ok ? Status::ok() : Status::fail (player.getLastStatusMessage());
 }
 
 void PlayerMusicSources::Impl::collectPlaylist (Collection collection, juce::String savedId, PlaylistCompletion completed,
@@ -2662,7 +3124,13 @@ void PlayerMusicSources::Impl::collectPlaylist (Collection collection, juce::Str
         int startIndex = -1;
         size_t bytes = current ? pageBytes (*current) : 0;
         Status status = Status::ok();
-        while (! current || current->nextCursor.isNotEmpty())
+        std::vector<CatalogTrack> early;
+        if (play && play->earlyId.isNotEmpty())
+        {
+            status = service.catalogue.details (source, provider, { play->earlyId }, *flag, early, OnlineMusicCatalog::DetailPurpose::playback);
+            if (status.wasOk() && early.empty()) status = Status::fail (I18n::tr ("library.trackUnavailable"));
+        }
+        while (status.wasOk() && early.empty() && (! current || current->nextCursor.isNotEmpty()))
         {
             if (*flag) return;
             const auto cursor = current ? current->nextCursor : juce::String {};
@@ -2700,19 +3168,25 @@ void PlayerMusicSources::Impl::collectPlaylist (Collection collection, juce::Str
             }
             current = extended.get();
             post (flag, [this, count = current->items.size()] { state.processed = static_cast<int> (count); ++state.revision; });
-            if (play && ! current->items.empty() && (play->row < 0 || startIndex >= 0)) break;
+            if (play && ! play->randomStart() && ! current->items.empty() && (play->row < 0 || startIndex >= 0)) break;
         }
         if (*flag) return;
         std::vector<TrackItem> tracks;
         if (status.wasOk())
         {
             if (! play) staged->remember (*current);
-            tracks.reserve (current->items.size());
-            for (const auto& item : current->items)
+            tracks.reserve (current->items.size() + early.size());
+            const auto stage = [&] (const CatalogTrack& item)
             {
                 if (play && ! item.publicMusicInfo.isVoid())
                     staged->queue.values[item.track.source.identity()] = item.publicMusicInfo;
                 tracks.push_back (item.track);
+            };
+            for (const auto& item : current->items) stage (item);
+            if (! early.empty())
+            {
+                startIndex = static_cast<int> (tracks.size());
+                stage (early.front());
             }
         }
         post (flag, [this, status, sourceId = source.id, provider, remoteId, name = current ? current->name : juce::String {},
@@ -2720,7 +3194,7 @@ void PlayerMusicSources::Impl::collectPlaylist (Collection collection, juce::Str
                      imported = std::move (tracks), play, startIndex, displayed,
                      extended, starts = std::move (added), bytes, reuse, visited = std::move (cursors)] () mutable
         {
-            if (reuse && state.page == displayed)
+            if (reuse && state.page == displayed && (! play || play->earlyId.isEmpty()))
             {
                 if (extended)
                 {
@@ -2757,7 +3231,7 @@ void PlayerMusicSources::Impl::collectPlaylist (Collection collection, juce::Str
                 player.setShuffleEnabled (play->shuffled);
                 if (! player.playLibraryTracks (ids, startIndex))
                 { publish (Status::fail (player.getLastStatusMessage())); return; }
-                followCollection (extended ? extended : displayed, std::move (visited), bytes);
+                followCollection (extended ? extended : displayed, std::move (visited), bytes, play->earlyRow);
                 publish (Status::ok());
                 return;
             }
@@ -2815,13 +3289,37 @@ void PlayerMusicSources::playCollection (bool shuffled, int startRow)
     { impl->finish (Status::fail (I18n::tr ("library.chooseATrackOnThisPageMessage"))); return; }
     if (! OnlineMusicCatalog::canPlay (impl->state.configuration, page->provider))
     { impl->finish (Status::fail (I18n::format ("library.chooseProviderPlayback", {{ "provider", page->provider }}))); return; }
-    if (page->cursor.isEmpty() && ! page->items.empty())
+    Impl::CollectionStart start { shuffled, startRow, -1, {} };
+    if (start.randomStart() && page->cursor.isEmpty() && page->nextCursor.isNotEmpty())
+    {
+        const auto* order = page->orderedTrackIds.get();
+       #if JUCE_MAC && ! MOONWAKE_DISTRIBUTION_APPSTORE
+        if (! order && page->accountBinding.isNotEmpty() && page->action == "playlist")
+        {
+            const auto& installed = impl->state.configuration.importedSources;
+            const auto source = byId (installed, page->sourceId);
+            if (source != installed.end()) order = WebsiteTrackPage::orderFor (*source, *page);
+        }
+       #endif
+        if (order)
+        {
+            const auto selected = juce::Random::getSystemRandom().nextInt (order->size());
+            if (selected < static_cast<int> (page->items.size()))
+                start.row = selected;
+            else
+            {
+                start.earlyRow = selected;
+                start.earlyId = (*order)[selected];
+            }
+        }
+    }
+    if (page->cursor.isEmpty() && ! page->items.empty() && (! start.randomStart() || page->nextCursor.isEmpty()))
     {
         const auto displayed = page;
         std::vector<int> rows;
         rows.reserve (displayed->items.size());
         for (size_t i = 0; i < displayed->items.size(); ++i) rows.push_back (static_cast<int> (i));
-        const int index = startRow >= 0 ? startRow
+        const int index = start.row >= 0 ? start.row
             : shuffled ? juce::Random::getSystemRandom().nextInt (static_cast<int> (rows.size())) : 0;
         impl->stopContinuation();
         impl->player.setShuffleEnabled (shuffled);
@@ -2830,7 +3328,7 @@ void PlayerMusicSources::playCollection (bool shuffled, int startRow)
         return;
     }
     impl->collectPlaylist ({ page->sourceId, page->provider, page->entityId, page->accountBinding },
-                           {}, {}, Impl::CollectionStart { shuffled, startRow });
+                           {}, {}, start);
 }
 
 void PlayerMusicSources::importPlaylist (juce::String saved, PlaylistCompletion completed, bool keepLocalCopy)
@@ -2880,6 +3378,12 @@ juce::Result PlayerMusicSources::setArtworkCacheBudget (juce::int64 bytes)
 
 void PlayerMusicSources::inspectArtworkCache (ArtworkStore::Action action, std::function<void (ArtworkStore::Usage)> callback)
 {
+    if (action == ArtworkStore::Action::clearCache)
+    {
+        if (impl->artwork) impl->artwork->cancel();
+        impl->artworkBinding = {};
+        preloadArtwork ({}, {});
+    }
     impl->player.inspectArtworkCache (action, std::move (callback));
 }
 
@@ -2918,20 +3422,17 @@ void PlayerMusicSources::inspectAudioCache (bool clearUnused, bool restartPreloa
     });
 }
 
+juce::String PlayerMusicSources::sourceName (const TrackItem& track) const { return impl->sourceName (track); }
+
 juce::String PlayerMusicSources::locationDescription (const TrackItem& track) const
 {
-    const auto& config = impl->state.configuration;
     if (track.source.kind == TrackSource::Kind::webdav)
     {
-        const auto connection = byId (config.webDavConnections, track.source.connectionId);
-        return (connection != config.webDavConnections.end() ? connection->name : juce::String ("WebDAV"))
-            + " / " + track.source.path;
+        const auto* connection = impl->webDavConnection (track.source);
+        return (connection ? connection->name : juce::String ("WebDAV")) + " / " + track.source.path;
     }
     if (track.source.kind == TrackSource::Kind::catalog)
-    {
-        const auto* source = OnlineMusicCatalog::selected (config, track.source.provider, false);
-        return (source ? source->providers.at (track.source.provider).name : track.source.provider) + " / " + track.source.itemId;
-    }
+        return sourceName (track) + " / " + track.source.itemId;
     return track.file.getFullPathName();
 }
 

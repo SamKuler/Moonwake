@@ -36,11 +36,9 @@ inline void setActionGlyph (juce::Button& button, const juce::String& glyph)
         button.repaint();
 }
 
-inline int sourceActionWidth (JuceSkinAdapter& skin, juce::Button& button, int height,
-                              const juce::String& caption = {})
+inline int sourceTextActionWidth (JuceSkinAdapter& skin, juce::Button& button, int height,
+                                  int minimumInset, const juce::String& caption = {})
 {
-    if (isIconOnlyAction (button))
-        return juce::jmax (32, height);
     SkinRenderContext context;
     context.bounds = { 0, 0, 256.0f, static_cast<float> (height) };
     context.contentBounds = context.bounds;
@@ -50,7 +48,14 @@ inline int sourceActionWidth (JuceSkinAdapter& skin, juce::Button& button, int h
     const auto font = style ? style->font : button.getLookAndFeel().getPopupMenuFont();
     const int inset = style ? juce::roundToInt (context.bounds.getWidth() - style->bounds.getWidth()) : 0;
     return juce::GlyphArrangement::getStringWidthInt (font, context.primaryText)
-        + juce::jmax (height, inset);
+        + juce::jmax (minimumInset, inset);
+}
+
+inline int sourceActionWidth (JuceSkinAdapter& skin, juce::Button& button, int height,
+                              const juce::String& caption = {})
+{
+    return isIconOnlyAction (button) ? juce::jmax (32, height)
+                                    : sourceTextActionWidth (skin, button, height, height, caption);
 }
 
 inline void placeSourceActions (JuceSkinAdapter& skin, juce::Rectangle<int>& line, int gap,

@@ -59,7 +59,7 @@
     {
       "id": "glyph",
       "type": "path",
-      "data": "M3 12 L6 12 L8 5 L11 19 L14 9 L16 12 M18 8 L22 12 M22 8 L18 12",
+      "data": "M2 12 H5 L8 3 L11 21 L14 9 L16 12 M18 8 L22 12 M22 8 L18 12",
       "fill": "#00000000",
       "stroke": {
         "color": {
@@ -72,16 +72,16 @@
         "pivotX": 0,
         "pivotY": 0,
         "scaleX": {
-          "$expr": "clamp(bounds.height - 12, token.metrics.iconCompact, 20) / 24"
+          "$expr": "token.metrics.iconCompact / 24"
         },
         "scaleY": {
-          "$expr": "clamp(bounds.height - 12, token.metrics.iconCompact, 20) / 24"
+          "$expr": "token.metrics.iconCompact / 24"
         },
         "translateX": {
-          "$expr": "(bounds.width - clamp(bounds.height - 12, token.metrics.iconCompact, 20)) * 0.5"
+          "$expr": "(bounds.width - token.metrics.iconCompact) * 0.5"
         },
         "translateY": {
-          "$expr": "(bounds.height - clamp(bounds.height - 12, token.metrics.iconCompact, 20)) * 0.5"
+          "$expr": "(bounds.height - token.metrics.iconCompact) * 0.5"
         }
       },
       "visible": {
@@ -104,16 +104,16 @@
         "pivotX": 0,
         "pivotY": 0,
         "scaleX": {
-          "$expr": "clamp(bounds.height - 12, token.metrics.iconCompact, 20) / 24"
+          "$expr": "token.metrics.iconCompact / 24"
         },
         "scaleY": {
-          "$expr": "clamp(bounds.height - 12, token.metrics.iconCompact, 20) / 24"
+          "$expr": "token.metrics.iconCompact / 24"
         },
         "translateX": {
-          "$expr": "(bounds.width - clamp(bounds.height - 12, token.metrics.iconCompact, 20)) * 0.5"
+          "$expr": "(bounds.width - token.metrics.iconCompact) * 0.5"
         },
         "translateY": {
-          "$expr": "(bounds.height - clamp(bounds.height - 12, token.metrics.iconCompact, 20)) * 0.5"
+          "$expr": "(bounds.height - token.metrics.iconCompact) * 0.5"
         }
       },
       "visible": {

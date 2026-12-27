@@ -450,7 +450,18 @@ public:
         return MusicSourcesPanel::replacementWarnings (source);
     }
     static juce::PopupMenu extensionActions (MusicSourcesPanel& panel) { return panel.createExtensionActionsMenu(); }
+    static auto extensionRemoval (MusicSourcesPanel& panel)
+    { return panel.makeRemovalPrompt (MusicSourcesPanel::RemovalTarget::extension); }
+    static auto connectionRemoval (MusicSourcesPanel& panel)
+    { return panel.makeRemovalPrompt (MusicSourcesPanel::RemovalTarget::webDavConnection); }
     static int detailRows (MusicSourcesPanel& panel) { return panel.metadata.size(); }
+    static auto providerHeadings (const MusicSourcesPanel& panel)
+    {
+        std::vector<juce::Rectangle<int>> headings;
+        for (auto* row : panel.metadata)
+            if (row->heading) headings.push_back (row->getBounds());
+        return headings;
+    }
 };
 
 namespace {
@@ -463,6 +474,185 @@ template<class T> T* extensionFlowControl (juce::Component& root, const juce::St
     }
     return nullptr;
 }
+class SourceRemovalTests final : public juce::UnitTest
+{
+public:
+    SourceRemovalTests() : UnitTest ("Source removal confirmation", "ui") {}
+    void runTest() override
+    {
+        beginTest ("Cancelling or changing the selected extension preserves both installed sources");
+        const auto root = juce::File::getSpecialLocation (juce::File::tempDirectory)
+            .getChildFile ("moonwake-source-removal-" + juce::Uuid().toString());
+        expect (root.createDirectory().wasOk());
+        juce::ScopeGuard cleanup ([&] { root.deleteRecursively(); });
+        MusicSourceStore store (root.getChildFile ("sources.xml"));
+        MusicSourceConfiguration config;
+        for (const auto* id : { "first", "second" })
+        {
+            auto& source = config.importedSources.emplace_back();
+            source.id = source.name = source.digest = id;
+            source.scriptFile = root.getChildFile (source.id + ".js");
+            source.providers.emplace ("test", MusicSourceProvider { "Provider", { "resolve" }, { "128k" } });
+        }
+        config.webDavConnections.push_back ({ "server", "Archive", "https://example.invalid" });
+        expect (store.save (config).wasOk());
+        PlayerController player (std::make_unique<LibraryAudioBackend>(), {}, root.getChildFile ("art"), root.getChildFile ("audio"),
+            store, MusicSourceRuntime { juce::File (MOONWAKE_RUNNER_PATH) });
+        auto& api = player.musicSources();
+        SkinRenderer renderer;
+        JuceSkinAdapter adapter ([] (const juce::Component&, SkinRenderTarget, const juce::String&)
+            { return JuceSkinAdapter::RuntimeBinding {}; }, renderer);
+        MusicDirectoriesPanel folders (adapter);
+        MusicSourcesPanel panel (api, adapter, folders);
+        TestUiRoot host;
+        host.setSize (700, 700);
+        host.addToDesktop (0);
+        host.setVisible (true);
+        host.addAndMakeVisible (panel);
+        panel.setBounds (0, 0, 640, 600);
+        auto* area = extensionFlowControl<juce::ComboBox> (panel, "Music Sources");
+        auto* installed = extensionFlowControl<juce::ComboBox> (panel, "Installed extensions");
+        auto* connections = extensionFlowControl<juce::ComboBox> (panel, "Saved WebDAV connection");
+        if (! area || ! installed || ! connections) { expect (false); return; }
+        area->setSelectedId (2, juce::sendNotificationSync);
+        panel.refresh();
+        const auto& saved = api.view().configuration;
+        const auto cancelled = MusicSourcesPanelTestAccess::extensionRemoval (panel);
+        expect (cancelled.options.getAssociatedComponent() == &panel);
+        int cancelCode = -1, removeCode = -1;
+        for (const auto& button : cancelled.options.getButtons())
+        {
+            if (button.getRole() == juce::MessageBoxButtonRole::destroy)
+                removeCode = button.getCode();
+            if (button.getRole() == juce::MessageBoxButtonRole::cancel && button.isPreferredAction())
+                cancelCode = button.getCode();
+        }
+        expect (cancelCode >= 0 && removeCode >= 0 && cancelCode != removeCode, "Cancel is the default action");
+        cancelled.onResult (cancelCode);
+        expect (saved.importedSources.size() == 2);
+        auto stale = MusicSourcesPanelTestAccess::extensionRemoval (panel);
+        installed->setSelectedItemIndex (1, juce::sendNotificationSync);
+        stale.onResult (removeCode);
+        expect (saved.importedSources.size() == 2);
+        MusicSourcesPanelTestAccess::extensionRemoval (panel).onResult (removeCode);
+        expect (saved.importedSources.size() == 1 && saved.importedSources.front().id == "first");
+
+        beginTest ("WebDAV confirmation only removes the selected connection");
+        area->setSelectedId (1, juce::sendNotificationSync);
+        connections->setSelectedItemIndex (1, juce::sendNotificationSync);
+        MusicSourcesPanelTestAccess::connectionRemoval (panel).onResult (removeCode);
+        MusicSourceConfiguration persisted;
+        expect (store.load (persisted).wasOk());
+        expect (persisted.webDavConnections.empty() && persisted.importedSources.size() == 1);
+        host.removeFromDesktop();
+    }
+};
+SourceRemovalTests sourceRemovalTests;
+
+class ExtensionActionLayoutTests final : public juce::UnitTest
+{
+public:
+    ExtensionActionLayoutTests() : UnitTest ("Extension action layout", "ui") {}
+    void runTest() override
+    {
+        beginTest ("Detail and update actions share a row across source and update states");
+        const auto root = juce::File::getSpecialLocation (juce::File::tempDirectory)
+            .getChildFile ("moonwake-extension-layout-" + juce::Uuid().toString());
+        expect (root.createDirectory().wasOk());
+        juce::ScopeGuard cleanup ([&] { root.deleteRecursively(); });
+        MusicSourceStore store (root.getChildFile ("sources.xml"));
+        MusicSourceConfiguration config;
+        for (const auto* id : { "local", "linked", "available" })
+        {
+            auto& source = config.importedSources.emplace_back();
+            source.id = source.digest = id;
+            source.name = "Music Archive";
+            source.enabled = true;
+            source.version = "2.1.0";
+            source.scriptFile = root.getChildFile (source.id + ".js");
+            source.providers.emplace ("songs", MusicSourceProvider {
+                "Catalogue", { "search", "playlist", "resolve", "lyrics" }, { "128k", "320k", "flac" } });
+            source.providers.emplace ("radio", MusicSourceProvider { "Radio", { "search", "resolve" }, { "128k", "320k" } });
+            source.updateLog = "Added lossless playback and improved playlist search.";
+            if (source.id != "local")
+            {
+                source.scriptUrl = "https://example.invalid/" + source.id + ".js";
+                source.automaticUpdates = false;
+                source.lastUpdateCheckMs = juce::Time::currentTimeMillis();
+                source.updateAvailable = source.id == "available";
+            }
+        }
+        expect (store.save (config).wasOk());
+        PlayerController player (std::make_unique<LibraryAudioBackend>(), {}, root.getChildFile ("art"), root.getChildFile ("audio"),
+            store, MusicSourceRuntime { juce::File (MOONWAKE_RUNNER_PATH) });
+        SkinManager manager;
+        SkinValidationReport report;
+        expect (manager.initialise (root.getChildFile ("skins"), report), report.toText());
+        auto session = manager.activeSession();
+        if (! session) return;
+        session->animations().setReduceMotionEnabled (true);
+        SkinRenderer renderer;
+        JuceSkinAdapter adapter ([&] (const juce::Component&, SkinRenderTarget target, const juce::String& style)
+        {
+            return JuceSkinAdapter::RuntimeBinding {session->compiledSkin()->resolveStyle (target, style), &session->animations(), session.get(), false, session.get()};
+        }, renderer);
+        juce::Component host;
+        host.setLookAndFeel (&adapter);
+        MusicDirectoriesPanel folders (adapter);
+        MusicSourcesPanel panel (player.musicSources(), adapter, folders);
+        host.addAndMakeVisible (panel);
+        auto* area = extensionFlowControl<juce::ComboBox> (panel, "Music Sources");
+        auto* installed = extensionFlowControl<juce::ComboBox> (panel, "Installed extensions");
+        auto* details = extensionFlowControl<juce::TextButton> (panel, "Extension details");
+        auto* update = extensionFlowControl<juce::TextButton> (panel, "Check for extension updates");
+        auto* notice = extensionFlowControl<juce::TextEditor> (panel, "Source update");
+        auto* provider = extensionFlowControl<juce::ComboBox> (panel, "Provider");
+        if (! area || ! installed || ! details || ! update || ! notice || ! provider) { expect (false); return; }
+        area->setSelectedId (2, juce::sendNotificationSync);
+        expectEquals (installed->getNumItems(), 3);
+        for (const auto& theme : { juce::String ("listening"), juce::String ("studio") })
+        {
+            panel.getProperties().set (JuceSkinAdapter::styleProperty, "musicSources." + theme);
+            for (int width : { 300, 380, 640 })
+            {
+                panel.setSize (width, 660);
+                int restingY = 0;
+                for (int i = 0; i < installed->getNumItems(); ++i)
+                {
+                    installed->setSelectedItemIndex (i, juce::sendNotificationSync);
+                    expect (details->isVisible() && update->isVisible() && update->isEnabled() && provider->isVisible());
+                    expect (details->getRight() < update->getX() && details->getY() == update->getY());
+                    expect (update->getRight() <= update->getParentWidth() && installed->getBottom() < details->getY());
+                    if (i == 0) restingY = provider->getY();
+                    else expectEquals (provider->getY(), restingY);
+                    const auto commands = update->getBounds();
+                    details->setToggleState (true, juce::sendNotificationSync);
+                    expect (notice->isVisible() && notice->getY() > update->getBottom()
+                            && provider->getY() > notice->getBottom());
+                    expect (update->getBounds() == commands);
+                    expect (notice->getBorder().getLeft() > 0 && notice->getBorder().getTop() > 0);
+                    const auto headings = MusicSourcesPanelTestAccess::providerHeadings (panel);
+                    expect (headings.size() == 2);
+                    if (headings.size() == 2)
+                    {
+                        expect (! headings[0].intersects (headings[1]));
+                        expect ((headings[0].getY() == headings[1].getY()) == (width == 640),
+                                "Provider groups stack in a narrow panel and share a row in a wide panel");
+                    }
+                    details->setToggleState (false, juce::sendNotificationSync);
+                    expect (! notice->isVisible() && provider->getY() == restingY);
+                }
+            }
+        }
+        beginTest ("An in-flight check prevents reviewing a stale revision without moving the provider selector");
+        const int before = provider->getY();
+        player.musicSources().checkSourceUpdate ("available", [] (const auto&, const auto&) { return SourceHttpResponse {}; });
+        panel.refresh();
+        expect (! update->isEnabled() && provider->getY() == before);
+    }
+};
+ExtensionActionLayoutTests extensionActionLayoutTests;
+
 class ExtensionManagementFlowTests final : public juce::UnitTest
 {
 public:
@@ -785,6 +975,68 @@ public:
         if (expiredAction) expiredAction();
         expect (api.view().configuration.importedSources.front().allowInsecureHttp);
         expect (! api.view().configuration.importedSources.back().allowInsecureHttp);
+
+        beginTest ("Import and update show an inline link field and retain local file selection");
+        auto* url = extensionFlowControl<juce::TextEditor> (panel, "Extension URL");
+        auto* submit = extensionFlowControl<juce::TextButton> (panel, "Inspect extension link");
+        auto* pick = extensionFlowControl<juce::TextButton> (panel, "Choose local extension file");
+        auto* dismissImport = extensionFlowControl<juce::TextButton> (panel, "Cancel extension import");
+        auto* check = extensionFlowControl<juce::TextButton> (panel, "Check for extension updates");
+        expect (url && submit && pick && dismissImport && check);
+        if (! (url && submit && pick && dismissImport && check)) return;
+        panel.importExtension();
+        for (const auto width : { 300, 640 })
+        {
+            panel.setSize (width, 480);
+            expect (url->isShowing() && pick->isShowing() && submit->isShowing() && ! submit->isEnabled());
+            expect (! imported->isShowing() && ! install->isShowing());
+            expect (url->getBottom() < submit->getY() && ! pick->getBounds().intersects (submit->getBounds()));
+            capture ("import-url-" + juce::String (width));
+        }
+        url->setText ("http://example.test/source.js", false);
+        url->onReturnKey();
+        const auto waitForReview = [&]
+        {
+            const auto deadline = juce::Time::getMillisecondCounterHiRes() + 5000;
+            while ((api.view().busy || api.view().checkingUpdateId.isNotEmpty())
+                && juce::Time::getMillisecondCounterHiRes() < deadline)
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
+            panel.refresh();
+        };
+        waitForReview();
+        expect (api.view().error.isNotEmpty() && ! api.view().inspected && url->isShowing());
+        url->onEscapeKey();
+        expect (url->isEmpty() && ! url->isShowing() && check->isShowing() && imported->isShowing());
+
+        beginTest ("An existing local extension can link the same version and control scheduled checks");
+        const auto sourceId = api.view().configuration.importedSources.back().id;
+        check->onClick();
+        expect (url->isShowing());
+        const auto responseFor = [&] (const juce::String& text)
+        {
+            SourceHttpResponse response;
+            response.status = 200;
+            response.bytes.append (text.toRawUTF8(), text.getNumBytesAsUTF8());
+            return response;
+        };
+        const auto body = candidate.loadFileAsString();
+        api.inspectUrl ("https://extension.example/source.js", [&] (const auto&, const auto&) { return responseFor (body); });
+        waitForReview();
+        expect (install->isShowing() && ! url->isShowing() && url->isEmpty(), api.view().error);
+        if (! install->isShowing()) return;
+        capture ("link-review");
+        install->onClick();
+        expect (api.view().configuration.importedSources.size() == 2
+            && api.view().configuration.importedSources.back().automaticUpdates);
+        auto menu = MusicSourcesPanelTestAccess::extensionActions (panel);
+        for (juce::PopupMenu::MenuItemIterator item (menu); item.next();)
+            if (item.getItem().itemID == 5 && item.getItem().action) item.getItem().action();
+        expect (! api.view().configuration.importedSources.back().automaticUpdates);
+        api.checkSourceUpdate (sourceId, [&] (const auto&, const auto&) { return responseFor (body + "\n// revision"); });
+        waitForReview();
+        expect (api.view().configuration.importedSources.back().updateAvailable && check->isShowing()
+            && check->isEnabled() && ! install->isShowing() && ! api.view().inspected);
+        capture ("update-available");
 
         beginTest ("Removing every extension clears assignments and leaves import available");
         const auto lastId = api.view().configuration.importedSources.back().id;

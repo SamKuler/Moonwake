@@ -1,4 +1,5 @@
 #include "PluginManager.h"
+#include "IsolatedPluginInstance.h"
 #if JUCE_MAC && MOONWAKE_DISTRIBUTION_APPSTORE
  #include "PluginScanAccess_mac.h"
  #include <cerrno>
@@ -184,6 +185,10 @@ std::unique_ptr<juce::AudioPluginInstance> PluginManager::createPluginInstance (
                                                                                 int blockSize,
                                                                                 juce::String& errorMessage) const
 {
+   #if JUCE_MAC
+    if (isolatePlugins)
+        return IsolatedPluginInstance::create (description, sampleRate, blockSize, errorMessage);
+   #endif
     return formatManager.createPluginInstance (description, sampleRate, blockSize, errorMessage);
 }
 
@@ -192,6 +197,22 @@ void PluginManager::createPluginInstanceAsync (const juce::PluginDescription& de
                                                int blockSize,
                                                juce::AudioPluginFormat::PluginCreationCallback callback)
 {
+   #if JUCE_MAC
+    if (isolatePlugins)
+    {
+        if (! pluginLoaders) pluginLoaders = std::make_unique<juce::ThreadPool> (1);
+        pluginLoaders->addJob ([description, sampleRate, blockSize, completion = std::move (callback)] () mutable
+        {
+            juce::String error;
+            auto instance = IsolatedPluginInstance::create (description, sampleRate, blockSize, error);
+            juce::MessageManager::callAsync ([finish = std::move (completion), plugin = std::move (instance), error] () mutable
+            {
+                finish (std::move (plugin), error);
+            });
+        });
+        return;
+    }
+   #endif
     formatManager.createPluginInstanceAsync (description,
                                              sampleRate,
                                              blockSize,

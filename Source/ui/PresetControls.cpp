@@ -276,28 +276,30 @@ void PresetControls::showActions (bool secondaryClick)
     juce::PopupMenu menu;
     if (pendingAction)
     {
-        menu.addItem (20, I18n::tr ("studio.saveName"));
-        menu.addItem (21, I18n::tr ("studio.editName"));
-        menu.addItem (22, I18n::tr ("studio.cancelNameEdit"));
+        SkinMenu::add (menu, "save", 20, I18n::tr ("studio.saveName"));
+        SkinMenu::add (menu, "edit", 21, I18n::tr ("studio.editName"));
+        SkinMenu::add (menu, "close", 22, I18n::tr ("studio.cancelNameEdit"));
     }
     else
     {
         const auto saved = selectedName().isNotEmpty();
-        menu.addItem (1, I18n::tr ("studio.saveAs"));
-        menu.addItem (2, I18n::format ("studio.updateCurrent", {{ "noun", noun.toLowerCase() }}), saved);
-        menu.addItem (8, I18n::tr ("studio.revertToSaved"), saved && dirty);
+        SkinMenu::add (menu, "save", 1, I18n::tr ("studio.saveAs"));
+        SkinMenu::add (menu, "save", 2, I18n::tr ("studio.updateCurrentItem"), saved);
+        SkinMenu::add (menu, "undo", 8, I18n::tr ("studio.revertToSaved"), saved && dirty);
         menu.addSeparator();
-        menu.addItem (3, I18n::tr ("studio.renameLabel"), saved);
-        menu.addItem (4, I18n::tr ("studio.duplicateLabel"), saved);
-        menu.addItem (5, I18n::tr ("studio.delete"), saved);
+        SkinMenu::add (menu, "edit", 3, I18n::tr ("studio.renameLabel"), saved);
+        SkinMenu::add (menu, "copy", 4, I18n::tr ("studio.duplicateLabel"), saved);
+        SkinMenu::add (menu, "remove", 5, I18n::tr ("studio.delete"), saved);
         menu.addSeparator();
-        menu.addItem (6, I18n::tr ("studio.import"));
-        menu.addItem (7, I18n::tr ("studio.export"), saved);
+        SkinMenu::add (menu, "import", 6, I18n::tr ("studio.import"));
+        SkinMenu::add (menu, "export", 7, I18n::tr ("studio.export"), saved);
     }
+    const auto outputOptions = ! pendingAction && appendOutputOptions ? appendOutputOptions (menu) : MenuAction{};
     const auto safe = lifetime;
-    SkinMenu::show (std::move (menu), juce::PopupMenu::Options().withTargetComponent (&actions), [this, safe] (int result)
+    SkinMenu::show (std::move (menu), juce::PopupMenu::Options().withTargetComponent (&actions), [this, safe, outputOptions] (int result)
     {
         if (safe == nullptr) return;
+        if (outputOptions && result >= firstOutputOption) return outputOptions (result);
         if (result >= 1 && result <= 7) beginAction (static_cast<Action> (result - 1));
         if (result == 8) revertToSaved();
         if (! pendingAction) return;

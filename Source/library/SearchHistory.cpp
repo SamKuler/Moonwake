@@ -117,6 +117,13 @@ juce::Result SearchHistory::remember (SearchHistoryEntry entry)
     return save (std::move (rows), recording);
 }
 
+juce::Result SearchHistory::remove (const SearchHistoryEntry& entry)
+{
+    auto rows = recent;
+    std::erase_if (rows, [&] (const auto& saved) { return sameSearch (saved, entry); });
+    return save (std::move (rows), recording);
+}
+
 juce::Result SearchHistory::clear (const juce::String& scope)
 {
     auto rows = recent;

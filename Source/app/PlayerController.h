@@ -112,6 +112,15 @@ public:
     [[nodiscard]] bool isEffectPresetModified() const;
     [[nodiscard]] bool isListeningPresetModified() const;
     [[nodiscard]] bool isPresetApplyRunning() const noexcept { return restoringEffects; }
+    struct ListeningProfileTarget
+    {
+        enum class Kind { playlist, album, genre };
+        Kind kind;
+        juce::String key, name, presetId;
+    };
+    [[nodiscard]] std::vector<ListeningProfileTarget> listeningProfileTargets() const;
+    juce::Result setListeningProfile (const juce::String& target, const juce::String& presetId);
+    std::function<void()> beforeListeningProfileApply;
     juce::Result savePreset (PresetKind, const juce::String& name, const juce::String& overwriteId = {});
     juce::Result renamePreset (PresetKind, const juce::String& id, const juce::String& name);
     juce::Result duplicatePreset (PresetKind, const juce::String& id, const juce::String& name);
@@ -154,7 +163,7 @@ public:
     [[nodiscard]] DisplayPlayback displayPlayback() const;
     bool seekDisplayedTrack (double seconds, const juce::String& id);
     [[nodiscard]] auto getPlaybackQueueVersion() const
-    { return std::make_tuple (playbackGeneration, playbackSequence, playbackFailureRevision, playbackCoordinator.getLoadedTrackId()); }
+    { return std::make_tuple (playbackGeneration, playbackSequence, playbackQueueRevision, playbackCoordinator.getLoadedTrackId()); }
     [[nodiscard]] const MusicLibrary& getLibrary() const noexcept { return library; }
     [[nodiscard]] juce::File resolveArtworkFile (const juce::String& key) const { return artworkStore.resolve (key); }
     [[nodiscard]] juce::String getLoadedTrackId() const { return playbackCoordinator.getLoadedTrackId(); }
@@ -163,7 +172,8 @@ public:
     void setLibraryBrowseState (juce::String collectionId, juce::String query);
     juce::String importPreparedTracks (std::vector<TrackMetadataResult>,
                                       const juce::String& targetCollectionId,
-                                      juce::String* warningMessage = nullptr);
+                                      juce::String* warningMessage = nullptr,
+                                      std::vector<juce::String>* queuedOccurrenceIds = nullptr);
     bool playDroppedTracks (std::vector<TrackMetadataResult>, juce::String* warningMessage = nullptr);
     struct PreparedPlaylist
     {
@@ -195,8 +205,12 @@ public:
     bool moveSavedPlaylist (const juce::String& id, int toIndex);
     bool addTracksToSavedPlaylist (const juce::String& id, const std::vector<juce::String>& libraryIds);
     bool setTrackFavourites (const std::vector<juce::String>& libraryIds, bool favourite);
-    bool playLibraryTracks (const std::vector<juce::String>& libraryIds, int startIndex = 0);
-    bool enqueueLibraryTracks (const std::vector<juce::String>& libraryIds, bool playNext);
+    bool playQueueVersion (juce::String occurrenceId, juce::String libraryId);
+    bool playLibraryTracks (const std::vector<juce::String>& libraryIds, int startIndex = 0,
+                            const juce::String& sourceCollection = {});
+    bool enqueueLibraryTracks (const std::vector<juce::String>& libraryIds, bool playNext,
+                               const juce::String& sourceCollection = {},
+                               std::vector<juce::String>* queuedOccurrenceIds = nullptr);
     juce::String saveQueueAsPlaylist (juce::String name);
     bool removeCollectionEntries (const juce::String& collectionId,
                                   const std::vector<juce::String>& entryIds);
@@ -232,6 +246,8 @@ public:
     void checkpointPlaybackPosition();
     void setShuffleEnabled (bool shouldShuffle);
     void setRepeatMode (RepeatMode mode);
+    void setRadioEnabled (bool);
+    [[nodiscard]] bool isRadioEnabled() const noexcept { return radioEnabled; }
     void setVolume (double volume);
     void setSourceEffects (SourceEffects);
     SourceEffects getSourceEffects() const noexcept { return audioEngine.getSourceEffects(); }
@@ -357,7 +373,8 @@ public:
     bool clearEffectTails();
     bool setEffectScopeAtIndex (int effectIndex, const EffectScope&);
     [[nodiscard]] bool captureStateSnapshot (PlayerAppState&,
-                                             juce::String& errorMessage);
+                                             juce::String& errorMessage,
+                                             bool forcePluginState = false);
     juce::StringArray retainArtworkForStateSave (const PlayerAppState&);
     void acknowledgeSavedArtwork (juce::StringArray references);
     bool saveState (const juce::File& stateFile, const juce::File& pluginListFile);
@@ -374,6 +391,8 @@ public:
     [[nodiscard]] juce::StringArray getRegisteredPluginFormats() const;
     [[nodiscard]] PluginFormatPreferences getPluginFormatPreferences() const;
     bool setPluginFormatPreferences (PluginFormatPreferences);
+    [[nodiscard]] bool isPluginIsolationEnabled() const noexcept;
+    void setPluginIsolationEnabled (bool);
     [[nodiscard]] PluginReconfigurationMode getPluginReconfigurationMode() const noexcept;
     void setPluginReconfigurationMode (PluginReconfigurationMode);
     [[nodiscard]] juce::AudioPluginInstance* getEffectPluginForEditor (int effectIndex) const;
@@ -464,8 +483,14 @@ private:
     void refreshQueueMetadata();
     void setLibraryTrackAvailable (const juce::String& occurrenceId, bool available);
     bool finishQueueEdit();
-    bool makeQueueOccurrences (const std::vector<juce::String>&, std::vector<TrackItem>&);
+    bool insertLibraryTracks (const std::vector<juce::String>& ids, int beforeIndex, bool playNext = false,
+                              const juce::String& sourceCollection = {}, std::vector<juce::String>* queuedOccurrenceIds = nullptr);
+    bool makeQueueOccurrences (const std::vector<juce::String>&, std::vector<TrackItem>&,
+                               const juce::String& sourceCollection);
     ListeningPresetLibrary presetLibrary;
+    std::map<juce::String, juce::String> listeningProfiles;
+    juce::String lastProfileOccurrence;
+    void synchronizeListeningProfile();
     std::vector<SpatialPathPreset> spatialPathPresets;
     juce::String lastSpatialPathId;
     juce::File presetFile;
@@ -568,6 +593,7 @@ private:
     bool heldFileSystemPlayback = false;
     TransportIntent heldFileIntent = TransportIntent::stopped;
     juce::String reportedLiveInputError, pendingLiveInputError;
+    juce::String pendingPluginHostError;
     bool liveInputCaptureAttempted = false;
     void returnToMusicLibrary (bool restoreIntent);
     PluginManager pluginManager;
@@ -607,7 +633,7 @@ private:
     void installPolicy (OutputPolicy);
     std::optional<juce::String> selectDeviceProfile (const juce::String&, bool followDefault);
     juce::Result startPresetApply (PresetKind, const juce::String&, PluginInsertionCallback, std::function<void()>,
-                                   std::optional<DeviceProfile>, bool followDefault);
+                                   std::optional<DeviceProfile>, bool followDefault, juce::String automaticOccurrence = {});
     void rememberDeviceVolume();
     void resolveStartupProfile (PlayerAppState&);
     OutputLayout preferredOutputLayout = OutputLayout::stereo;
@@ -636,8 +662,14 @@ private:
     uint64_t playbackGeneration = 0;
     uint64_t playbackSequence = 0;
     uint64_t selectionRevision = 0;
-    uint64_t playbackFailureRevision = 0;
+    uint64_t playbackQueueRevision = 0;
     bool upcomingPlaybackDirty = false;
+    bool radioEnabled = false;
+    std::optional<TrackItem> radioCandidate;
+    std::unordered_set<std::string> radioExclusions;
+    bool radioExhausted = false;
+    juce::String commitRadioTrack();
+    bool prepareRadio (const AudioPlaybackProgress&);
     juce::StringArray restoreDiagnostics;
 
     bool execute (const PlaybackAction& action);
@@ -655,10 +687,12 @@ private:
         std::vector<uint64_t> sequences;
     };
     [[nodiscard]] PublishedQueue publishedQueueFrom (uint64_t sequence) const;
-    bool refreshUpcomingPlayback (const PlaylistPlaybackPlan* publishedTail = nullptr);
+    bool refreshUpcomingPlayback (const PlaylistPlaybackPlan* publishedTail = nullptr,
+                                  std::optional<TrackItem> radio = {});
     void refreshRemotePreloads();
     juce::String preloadPlanKey;
-    bool synchronizePlayback (const AudioPlaybackProgress&, bool finishQueue, bool* preparationFailed);
+    bool synchronizePlayback (const AudioPlaybackProgress&, bool finishQueue, bool* preparationFailed,
+                              bool planRadio = false);
     [[nodiscard]] juce::String getSelectedTrackId() const;
     [[nodiscard]] bool restoreStateSnapshot (PlayerAppState, juce::File recoveryDirectory, bool skipPlugins);
     void restoreNextEffect (std::shared_ptr<std::vector<RestoreSlot>> slots, size_t index,

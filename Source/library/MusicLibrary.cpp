@@ -1,4 +1,5 @@
 #include "MusicLibrary.h"
+#include "RecordingVersions.h"
 
 #include "playlist/TrackFileIdentity.h"
 
@@ -128,6 +129,8 @@ juce::String MusicLibrary::upsertTrack (TrackItem track)
             {
                 track.formatName = current.formatName;
                 track.sampleRate = current.sampleRate;
+                if (track.source.kind == TrackSource::Kind::webdav && track.durationSeconds <= 0)
+                    track.durationSeconds = current.durationSeconds;
                 track.channelCount = current.channelCount;
                 track.inspectedPresentation = true;
             }
@@ -139,6 +142,7 @@ juce::String MusicLibrary::upsertTrack (TrackItem track)
     while (track.id.isEmpty() || getTrack (track.id) != nullptr)
         track.id = juce::Uuid().toString();
     track.libraryId.clear();
+    track.sourcePlaylistId.clear();
     track.fileIdentity = std::move (identity);
     if (track.addedAtMs == 0) track.addedAtMs = juce::Time::currentTimeMillis();
     tracks.push_back (std::move (track));
@@ -216,10 +220,11 @@ bool MusicLibrary::replaceTrackAt (size_t index, TrackItem replacement, juce::St
     }
     replacement.id = tracks[index].id;
     replacement.libraryId.clear();
+    replacement.sourcePlaylistId.clear();
     replacement.addedAtMs = tracks[index].addedAtMs;
     retainLibraryMetadata (replacement, current);
     replacement.fileIdentity = std::move (identity);
-    const auto previous = recordingKey (current);
+    const auto previous = RecordingVersions::key (current);
     tracks[index] = std::move (replacement);
     reindexRecording (index, previous);
     return true;
@@ -392,51 +397,10 @@ bool MusicLibrary::replacePlaylistEntries (const juce::String& playlistId,
 
 void MusicLibrary::reindexRecording (size_t index, const std::string& previous)
 {
-    const auto key = recordingKey (tracks[index]);
+    const auto key = RecordingVersions::key (tracks[index]);
     if (key == previous) return;
     if (! previous.empty()) removeIndexEntry (recordingIndices, previous, index);
     if (! key.empty()) recordingIndices[key].insert (index);
-}
-
-std::vector<const TrackItem*> MusicLibrary::recordingVersions (const juce::String& id) const
-{
-    const auto* track = getTrack (id);
-    if (track == nullptr) return {};
-    if (remoteIndices.empty()) return { track };
-    const auto found = recordingIndices.find (recordingKey (*track));
-    if (found == recordingIndices.end() || found->second.size() < 2) return { track };
-
-    // Ambiguous releases stay independent. A chain of near matches must never
-    // connect two recordings whose lengths differ by more than two seconds.
-    std::set<std::pair<TrackSource::Kind, juce::String>> origins;
-    std::vector<const TrackItem*> versions;
-    double shortest = track->durationSeconds, longest = shortest;
-    for (const auto index : found->second)
-    {
-        const auto& item = tracks[index];
-        const auto& source = item.source;
-        const auto& provider = source.kind == TrackSource::Kind::catalog ? source.provider : source.connectionId;
-        shortest = std::min (shortest, item.durationSeconds);
-        longest = std::max (longest, item.durationSeconds);
-        if (longest - shortest > 2.0 || ! origins.emplace (source.kind, provider).second) return { track };
-        versions.push_back (&item);
-    }
-    return versions;
-}
-
-const TrackItem* MusicLibrary::findSavedRecording (const TrackItem& metadata) const
-{
-    const auto found = recordingIndices.find (recordingKey (metadata));
-    if (found == recordingIndices.end()) return nullptr;
-    const auto versions = recordingVersions (tracks[*found->second.begin()].id);
-    if (versions.size() != found->second.size()) return nullptr;
-    const TrackItem* match = nullptr;
-    for (auto* version : versions)
-    {
-        if (std::abs (metadata.durationSeconds - version->durationSeconds) > 2.0) return nullptr;
-        if (version->inLibrary && (! match || (! match->available && version->available))) match = version;
-    }
-    return match;
 }
 
 bool MusicLibrary::setFavourite (const juce::String& trackId, bool favourite)
@@ -471,10 +435,10 @@ void MusicLibrary::includeTrackInLibrary (const juce::String& id)
     tracks[trackIndices.at (id.toStdString())].inLibrary = true;
 }
 
-void MusicLibrary::recordPlay (const juce::String& trackId)
+void MusicLibrary::recordPlay (const juce::String& trackId, const juce::String& sourcePlaylistId)
 {
     if (getTrack (trackId) == nullptr) return;
-    playHistory.insert (playHistory.begin(), { juce::Uuid().toString(), trackId, juce::Time::currentTimeMillis() });
+    playHistory.insert (playHistory.begin(), { juce::Uuid().toString(), trackId, juce::Time::currentTimeMillis(), sourcePlaylistId });
     if (playHistory.size() > maxPlayHistoryEntries) playHistory.pop_back();
 }
 
@@ -510,6 +474,7 @@ bool MusicLibrary::restore (std::vector<TrackItem> restoredTracks,
     {
         if (track.id.isEmpty() || ! trackIds.insert (track.id).second) return false;
         track.libraryId.clear();
+        track.sourcePlaylistId.clear();
         if (track.source.isRemote())
         {
             const auto key = track.source.identity();

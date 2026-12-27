@@ -237,9 +237,15 @@ struct LibraryPanelFixture
     static bool activateMenuHost()
     {
        #if JUCE_MAC
-        // Desktop focus can change between tests; PopupMenu observes it on mouse-up.
-        juce::Process::makeForegroundProcess();
-        return waitUntil ([] { return juce::Process::isForegroundProcess(); });
+        // A background run dispatches to TestUiRoot without a native test window.
+        for (int index = 0; index < juce::ComponentPeer::getNumPeers(); ++index)
+            if (auto* peer = juce::ComponentPeer::getPeer (index);
+                peer->getComponent().getName() == "Moonwake UI Tests")
+            {
+                juce::Process::makeForegroundProcess();
+                return waitUntil ([] { return juce::Process::isForegroundProcess(); });
+            }
+        return true;
        #elif JUCE_WINDOWS
         // makeForegroundProcess is a no-op on Windows. Activate the native test
         // host; synthetic peers alone cannot keep a native PopupMenu active.
@@ -1070,6 +1076,10 @@ public:
                 expect (! play->isEnabled() && ! shuffle->isEnabled());
                 fixture.panel.setQuery ({});
                 expect (play->isEnabled() && shuffle->isEnabled());
+                dynamic_cast<juce::Button&> (*shuffle).onClick();
+                dynamic_cast<juce::Button&> (*play).onClick();
+                expect (fixture.controller.getPlaylist().isShuffleEnabled());
+                expectEquals (fixture.controller.getPlaylist().size(), static_cast<int> (fixture.entries().size()));
             }
         }
 
@@ -1175,6 +1185,11 @@ public:
                 expect (! titles.contains ("Play selected") && ! titles.contains ("Move up"));
                 expect (titles.contains ("Clear queue"));
             }
+            const auto previousRadio = fixture.controller.isRadioEnabled();
+            expect (fixture.chooseAction (fixture.activeMenu, 57));
+            expect (fixture.controller.isRadioEnabled() != previousRadio);
+            fixture.panel.showQueueActions (fixture.table());
+            fixture.activeMenu = juce::Component::getCurrentlyModalComponent();
             expect (fixture.chooseAction (fixture.activeMenu, 10));
             expect (fixture.controller.getPlaylist().isEmpty());
             fixture.panel.showQueueActions (fixture.table());

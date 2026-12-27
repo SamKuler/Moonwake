@@ -240,6 +240,12 @@ PlaylistGridComponent::~PlaylistGridComponent()
     viewport->setViewedComponent (nullptr, false);
 }
 
+void PlaylistGridComponent::clearArtwork()
+{
+    for (auto& card : cards) card->releaseCover();
+    triggerAsyncUpdate();
+}
+
 void PlaylistGridComponent::setCollections (std::vector<LibraryCollectionSummary> items, ArtworkResolver resolver)
 {
     resolveArtwork = std::move (resolver);

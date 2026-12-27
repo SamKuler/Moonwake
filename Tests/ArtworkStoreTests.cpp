@@ -206,7 +206,7 @@ public:
             expectEquals (trimmed.onlineBytes, refs.budget);
             expect (! store.resolve (old).exists() && store.isValid (recent));
             const auto writing = cache (juce::Colours::orange);
-            const auto cleared = store.inspect (ArtworkStore::Action::clearOnline, refs);
+            const auto cleared = store.inspect (ArtworkStore::Action::clearCache, refs);
             expect (! store.resolve (recent).exists() && cleared.freed > 0);
             expect (store.isValid (active) && store.isValid (offline) && store.isValid (writing));
         }

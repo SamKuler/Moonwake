@@ -99,6 +99,44 @@ public:
                 return root.createComponentSnapshot (bounds, true, UiMotionImage::snapshotScale (root, bounds));
             };
             apply (ListeningView::deck); host.finishAnimations();
+            if (entry == SkinLayoutEntry::listening && size.x == 1040)
+            {
+                beginTest (dark ? "Dark playback mode indicators" : "Light playback mode indicators");
+                const auto reduced = session->animations().isReduceMotionEnabled();
+                session->animations().setReduceMotionEnabled (true);
+                auto& shuffle = *dynamic_cast<juce::ToggleButton*> (bindings.find ("transport.shuffle"));
+                auto& repeat = *dynamic_cast<juce::TextButton*> (bindings.find ("transport.repeatCycle"));
+                const auto render = [&] (juce::Button& button, bool selected, bool hover)
+                {
+                    button.setToggleState (selected, juce::dontSendNotification);
+                    juce::Image image (juce::Image::ARGB, button.getWidth(), button.getHeight(), true);
+                    juce::Graphics g (image);
+                    if (&button == &shuffle) adapter.drawToggleButton (g, shuffle, hover, false);
+                    else adapter.drawButtonBackground (g, repeat, {}, hover, false);
+                    return image;
+                };
+                for (auto* button : std::initializer_list<juce::Button*> { &shuffle, &repeat })
+                {
+                    const int x = button->getWidth() / 2, y = button->getHeight() / 2;
+                    for (bool hover : { false, true })
+                    {
+                        const auto off = render (*button, false, hover);
+                        const auto on = render (*button, true, hover);
+                        expect (off.getPixelAt (x, y + 10).getAlpha() < 64 && on.getPixelAt (x, y + 10).getAlpha() > 192,
+                                "Only an active mode has a visible marker below the glyph, including on hover");
+                        if (button == &repeat)
+                        {
+                            repeat.getProperties().set (SkinComponentBindings::iconNameProperty, "repeatOne");
+                            const auto single = render (repeat, true, hover);
+                            expect (on.getPixelAt (x, y).getAlpha() < 64 && single.getPixelAt (x, y).getAlpha() > 128,
+                                    "Repeat one adds a visible numeral inside the arrows");
+                            repeat.getProperties().set (SkinComponentBindings::iconNameProperty, "repeat");
+                        }
+                    }
+                    button->setToggleState (false, juce::dontSendNotification);
+                }
+                session->animations().setReduceMotionEnabled (reduced);
+            }
             if (entry == SkinLayoutEntry::listening && size.x == 1040 && ! dark)
             {
                 auto& title = *dynamic_cast<PlaybackMetadataLabel*> (bindings.find ("nowPlaying.title"));

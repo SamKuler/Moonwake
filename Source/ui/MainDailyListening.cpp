@@ -1,4 +1,5 @@
 #include "i18n/TranslationManager.h"
+#include "i18n/NumberFormat.h"
 #include "MainComponent.h"
 #include "ui/SkinMenu.h"
 #include "app/ProductIdentity.h"
@@ -363,27 +364,27 @@ void MainComponent::showVideoOptions()
     const auto association = currentVideoAssociation (key);
     const bool visible = associatedVideo && associatedVideo->isVisible();
     juce::PopupMenu menu;
-    const auto add = [&] (Action action, const juce::String& text, bool enabled = true)
+    const auto add = [&] (Action action, juce::StringRef glyph, const juce::String& text, bool enabled = true)
     {
-        menu.addItem (text, enabled, false, [safe = juce::Component::SafePointer<MainComponent> (this), key, action]
+        SkinMenu::add (menu, glyph, text, enabled, false, [safe = juce::Component::SafePointer<MainComponent> (this), key, action]
         {
             if (safe) safe->performVideoAction (key, action);
         });
     };
-    add (Action::associate, I18n::tr ("player.associateALocalVideo"), key.isNotEmpty());
-    add (Action::show, I18n::tr ("player.showVideo"), association.has_value());
-    add (Action::hide, I18n::tr ("player.hideVideo"), visible);
-    add (Action::fullScreen, visible && associatedVideo->isFullScreen() ? I18n::tr ("player.exitFullScreen") : I18n::tr ("player.fullScreen"),
+    add (Action::associate, "folderOpen", I18n::tr ("player.associateALocalVideo"), key.isNotEmpty());
+    add (Action::show, "video", I18n::tr ("player.showVideo"), association.has_value());
+    add (Action::hide, "close", I18n::tr ("player.hideVideo"), visible);
+    add (Action::fullScreen, "fullscreen", visible && associatedVideo->isFullScreen() ? I18n::tr ("player.exitFullScreen") : I18n::tr ("player.fullScreen"),
          association.has_value());
     menu.addSeparator();
     menu.addItem (90, I18n::tr ("player.videoAudioIsMutedMusicUsesThe"), false);
     if (association)
     {
-        menu.addItem (91, I18n::tr ("player.videoOffset") + juce::String (association->offsetSeconds, 2) + I18n::tr ("player.s"), false);
-        add (Action::earlier, I18n::tr ("player.videoEarlier025S"));
-        add (Action::later, I18n::tr ("player.videoLater025S"));
-        add (Action::reset, I18n::tr ("player.resetVideoTiming"));
-        if (! association->embedded) add (Action::remove, I18n::tr ("player.removeAssociation"));
+        menu.addItem (91, I18n::tr ("player.videoOffset") + I18n::decimal (association->offsetSeconds, 2) + I18n::tr ("player.s"), false);
+        add (Action::earlier, "back", I18n::tr ("player.videoEarlier025S"));
+        add (Action::later, "forward", I18n::tr ("player.videoLater025S"));
+        add (Action::reset, "reset", I18n::tr ("player.resetVideoTiming"));
+        if (! association->embedded) add (Action::remove, "unlink", I18n::tr ("player.removeAssociation"));
     }
     SkinMenu::show (std::move (menu), juce::PopupMenu::Options().withTargetComponent (this));
    #endif

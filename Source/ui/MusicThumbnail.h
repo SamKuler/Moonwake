@@ -17,11 +17,11 @@ inline juce::Rectangle<float> takeMusicThumbnail (juce::Rectangle<float>& title,
 
 inline void drawMusicThumbnail (juce::Graphics& g, JuceSkinAdapter& skin, const juce::Component& owner,
                                 SkinRenderTarget target, juce::Rectangle<float> bounds, const juce::Image& image,
-                                const char* glyph, juce::Colour ink)
+                                const char* glyph, juce::Colour ink, bool mosaicCell = false)
 {
     if (bounds.isEmpty()) return;
     const auto side = juce::jmin (bounds.getWidth(), bounds.getHeight());
-    const auto radius = juce::jlimit (0.f, side * .5f, std::string_view (glyph) == "artist"
+    const auto radius = mosaicCell ? 0.f : juce::jlimit (0.f, side * .5f, std::string_view (glyph) == "artist"
         ? skin.metricTokenFor (owner, target, "metrics.thumbnail.artistRadius", side * .5f)
         : skin.metricTokenFor (owner, target, "metrics.thumbnail.radius", juce::jmin (6.f, side * .11f)));
     const juce::Graphics::ScopedSaveState state (g);

@@ -264,7 +264,8 @@ private:
     void drawPopupMenuPart (juce::Graphics&, const juce::Rectangle<int>&,
                             bool separator, bool active, bool highlighted,
                             bool ticked, bool hasSubMenu, const juce::String& text,
-                            const juce::String& shortcut, int itemIndex);
+                            const juce::String& shortcut, int itemIndex,
+                            const juce::String& glyph, bool reserveColumn);
     int popupItemIndexFor (const juce::PopupMenu::Item*, bool separator);
 
     struct AnimationOwner

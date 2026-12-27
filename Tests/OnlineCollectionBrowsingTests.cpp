@@ -936,9 +936,11 @@ moonwake.register({name:'Collection fixture',version:'1',providers:[
         }
         panel.setBounds (normalBounds);
         beginTest ("Header actions play all pages without a selected row or a second library import");
-        for (const auto shuffle : { true, false })
+        player.setShuffleEnabled (false);
+        for (const auto& action : { juce::String ("Play all"), juce::String ("Shuffle"), juce::String ("Play all") })
         {
-            invoke (shuffle ? "Shuffle" : "Play all");
+            const auto shuffle = action == "Shuffle" || player.getPlaylist().isShuffleEnabled();
+            invoke (action.toRawUTF8());
             if (! completed()) return;
             panel.refresh();
             expect (awaitCollections ([&] { player.synchronizePlayback(); return player.getPlaylist().size() == 3; }));
@@ -947,6 +949,7 @@ moonwake.register({name:'Collection fixture',version:'1',providers:[
             if (! shuffle) expectEquals (player.getPlaylist().getSelectedIndex(), 0);
             expectEquals (static_cast<int> (player.getLibrary().getPlaylists().size()), 1);
         }
+        player.setShuffleEnabled (false);
         beginTest ("Group headings stay out of the playlist selection and arrow navigation");
         list->getItemOnRow (2)->setSelected (true, true);
         expect (selectedRow() == 1 && ! api.view().busy);

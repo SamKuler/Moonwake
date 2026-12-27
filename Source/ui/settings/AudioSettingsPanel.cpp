@@ -378,17 +378,17 @@ AudioSettingsPanel::AudioSettingsPanel (PlayerController& controllerToUse,
         addMonitoringChoices (monitoring, controller.getOutputLayout(), controller.getMonitorMode(),
                               device.availableOutputChannels, firstMonitorAction, controller.getSpatialSettings().monitorBypassed,
                               controller.isLiveInputSelected() && ! controller.isSpatialSourceAvailable());
-        menu.addSubMenu (I18n::tr ("studio.speakersAndHeadphones"), std::move (monitoring));
+        SkinMenu::subMenu (menu, "headphones", I18n::tr ("studio.speakersAndHeadphones"), std::move (monitoring));
         menu.addSeparator();
-        menu.addItem (1, saved ? I18n::tr ("studio.updateDeviceProfile") : I18n::tr ("studio.saveAsDeviceProfile"), device.currentDeviceIdentifier.isNotEmpty());
-        if (saved) menu.addItem (2, I18n::tr ("studio.stopRestoringThisProfile"));
+        SkinMenu::add (menu, "save", 1, saved ? I18n::tr ("studio.updateDeviceProfile") : I18n::tr ("studio.saveAsDeviceProfile"), device.currentDeviceIdentifier.isNotEmpty());
+        if (saved) SkinMenu::add (menu, "unlink", 2, I18n::tr ("studio.stopRestore"));
         menu.addSeparator();
         menu.addItem (3, I18n::tr ("studio.highQualityResampling"), true, policy.highQuality);
        #if JUCE_MAC
         menu.addItem (4, I18n::tr ("studio.exclusiveOutputDuringPlayback"), ! controller.isLiveInputSelected(), policy.exclusive);
        #endif
         menu.addSeparator();
-        menu.addItem (5, I18n::tr ("studio.configureAudioDevice"));
+        SkinMenu::add (menu, "settings", 5, I18n::tr ("studio.configureAudioDevice"));
         SkinMenu::show (std::move (menu), juce::PopupMenu::Options().withTargetComponent (&deviceConfigurationButton),
             [this, owner = juce::Component::SafePointer<juce::TextButton> (&deviceConfigurationButton),
              uid = device.currentDeviceIdentifier] (int action)

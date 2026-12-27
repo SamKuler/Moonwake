@@ -75,6 +75,7 @@ class ConsoleMixerComponent final : public juce::Component, private juce::Scroll
 
   private:
     friend class ConsoleStripComponent;
+    friend class ConsoleMixerTests;
     class Route;
     class InputBank;
     class SourcePanel;

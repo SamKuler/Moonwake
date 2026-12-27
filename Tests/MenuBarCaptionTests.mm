@@ -1,9 +1,41 @@
 #include <juce_core/juce_core.h>
 #include <cmath>
 #import "app/MenuBarCaption_mac.h"
+#include "app/MenuBarIcons_mac.h"
 
 namespace
 {
+class MenuBarIconsTests final : public juce::UnitTest
+{
+public:
+    MenuBarIconsTests() : UnitTest ("Native menu command icons", "app") {}
+    void runTest() override
+    {
+        if (@available(macOS 11.0, *))
+        {
+            beginTest ("Menu rebuilds preserve command images and leave identically named user items alone");
+            NSMenu* bar = [NSMenu new];
+            [bar addItemWithTitle:@"Application" action:nil keyEquivalent:@""];
+            NSMenu* playback = [NSMenu new];
+            [bar addItemWithTitle:@"Playback" action:nil keyEquivalent:@""].submenu = playback;
+            auto* first = [playback addItemWithTitle:@"Play" action:nil keyEquivalent:@"p"];
+            MenuBarIcons::Groups symbols;
+            symbols[0].set ("Play", "play.fill");
+            auto detach = observeMenuBarIcons (bar, symbols);
+            expect (first.image != nil && [first.keyEquivalent isEqualToString:@"p"]);
+            [playback removeAllItems];
+            [playback addItemWithTitle:@"Pause" action:nil keyEquivalent:@""];
+            auto* rebuilt = [playback addItemWithTitle:@"Play" action:nil keyEquivalent:@"p"];
+            expect (rebuilt.image != nil);
+            NSMenu* children = [NSMenu new];
+            [playback addItemWithTitle:@"Playlists" action:nil keyEquivalent:@""].submenu = children;
+            expect ([children addItemWithTitle:@"Play" action:nil keyEquivalent:@""].image == nil);
+            detach();
+            expect ([playback addItemWithTitle:@"Play" action:nil keyEquivalent:@""].image == nil);
+        }
+    }
+} menuBarIconsTests;
+
 class MenuBarCaptionTests final : public juce::UnitTest
 {
 public:

@@ -126,7 +126,17 @@
                     "style": "onlineCatalog.default",
                     "focusOrder": 55,
                     "grow": 1,
-                    "height": 36
+                    "height": 36,
+                    "visibleWhen": "not view.librarySearch"
+                  },
+                  {
+                    "id": "room-library-17-search",
+                    "type": "component",
+                    "component": "library.breadcrumb",
+                    "style": "label.default",
+                    "grow": 1,
+                    "height": 30,
+                    "visibleWhen": "view.librarySearch"
                   },
                   {
                     "id": "room-library-20",
@@ -185,7 +195,17 @@
                     "component": "library.online.panel",
                     "grow": 1,
                     "style": "onlineCatalog.default",
-                    "focusOrder": 180
+                    "focusOrder": 180,
+                    "visibleWhen": "not view.librarySearch"
+                  },
+                  {
+                    "id": "library-online-panel-page0-search",
+                    "type": "component",
+                    "component": "library.globalSearch.panel",
+                    "grow": 1,
+                    "style": "onlineCatalog.default",
+                    "focusOrder": 181,
+                    "visibleWhen": "view.librarySearch"
                   }
                 ],
                 "minWidth": 0
@@ -613,24 +633,10 @@
                 "anchors": {
                   "left": 8,
                   "right": 8,
-                  "centerY": -20
+                  "centerY": 0
                 },
                 "visibleWhen": "not view.liveInput",
                 "height": 54
-              },
-              {
-                "id": "room-library-61-browse",
-                "type": "component",
-                "component": "queue.browseLibrary",
-                "style": "textButton.default",
-                "width": 144,
-                "height": 30,
-                "anchors": {
-                  "centerX": 0,
-                  "centerY": 26
-                },
-                "focusOrder": 294,
-                "visibleWhen": "not view.liveInput"
               }
             ]
           }
@@ -782,7 +788,17 @@
                         "style": "onlineCatalog.default",
                         "focusOrder": 55,
                         "grow": 1,
-                        "height": 36
+                        "height": 36,
+                        "visibleWhen": "not view.librarySearch"
+                      },
+                      {
+                        "id": "live-branch-00--room-library-82-search",
+                        "type": "component",
+                        "component": "library.breadcrumb",
+                        "style": "label.default",
+                        "grow": 1,
+                        "height": 30,
+                        "visibleWhen": "view.librarySearch"
                       },
                       {
                         "id": "live-branch-00--room-library-85",
@@ -841,7 +857,17 @@
                         "component": "library.online.panel",
                         "grow": 1,
                         "style": "onlineCatalog.default",
-                        "focusOrder": 180
+                        "focusOrder": 180,
+                        "visibleWhen": "not view.librarySearch"
+                      },
+                      {
+                        "id": "library-online-panel-page1-search",
+                        "type": "component",
+                        "component": "library.globalSearch.panel",
+                        "grow": 1,
+                        "style": "onlineCatalog.default",
+                        "focusOrder": 181,
+                        "visibleWhen": "view.librarySearch"
                       }
                     ],
                     "minWidth": 0
@@ -1159,24 +1185,10 @@
                     "anchors": {
                       "left": 8,
                       "right": 8,
-                      "centerY": -20
+                      "centerY": 0
                     },
                     "visibleWhen": "not view.liveInput",
                     "height": 54
-                  },
-                  {
-                    "id": "live-branch-00--room-library-126-browse",
-                    "type": "component",
-                    "component": "queue.browseLibrary",
-                    "style": "textButton.default",
-                    "width": 144,
-                    "height": 30,
-                    "anchors": {
-                      "centerX": 0,
-                      "centerY": 26
-                    },
-                    "focusOrder": 291,
-                    "visibleWhen": "not view.liveInput"
                   }
                 ]
               }
@@ -1333,7 +1345,17 @@
                         "style": "onlineCatalog.default",
                         "focusOrder": 55,
                         "grow": 1,
-                        "height": 36
+                        "height": 36,
+                        "visibleWhen": "not view.librarySearch"
+                      },
+                      {
+                        "id": "room-library-82-search",
+                        "type": "component",
+                        "component": "library.breadcrumb",
+                        "style": "label.default",
+                        "grow": 1,
+                        "height": 30,
+                        "visibleWhen": "view.librarySearch"
                       },
                       {
                         "id": "room-library-85",
@@ -1392,7 +1414,17 @@
                         "component": "library.online.panel",
                         "grow": 1,
                         "style": "onlineCatalog.default",
-                        "focusOrder": 180
+                        "focusOrder": 180,
+                        "visibleWhen": "not view.librarySearch"
+                      },
+                      {
+                        "id": "library-online-panel-page2-search",
+                        "type": "component",
+                        "component": "library.globalSearch.panel",
+                        "grow": 1,
+                        "style": "onlineCatalog.default",
+                        "focusOrder": 181,
+                        "visibleWhen": "view.librarySearch"
                       }
                     ],
                     "minWidth": 0
@@ -1820,24 +1852,10 @@
                     "anchors": {
                       "left": 8,
                       "right": 8,
-                      "centerY": -20
+                      "centerY": 0
                     },
                     "visibleWhen": "not view.liveInput",
                     "height": 54
-                  },
-                  {
-                    "id": "room-library-126-browse",
-                    "type": "component",
-                    "component": "queue.browseLibrary",
-                    "style": "textButton.default",
-                    "width": 144,
-                    "height": 30,
-                    "anchors": {
-                      "centerX": 0,
-                      "centerY": 26
-                    },
-                    "focusOrder": 294,
-                    "visibleWhen": "not view.liveInput"
                   }
                 ]
               }
@@ -1994,7 +2012,17 @@
                         "style": "onlineCatalog.default",
                         "focusOrder": 55,
                         "grow": 1,
-                        "height": 36
+                        "height": 36,
+                        "visibleWhen": "not view.librarySearch"
+                      },
+                      {
+                        "id": "live-branch-02--room-library-17-search",
+                        "type": "component",
+                        "component": "library.breadcrumb",
+                        "style": "label.default",
+                        "grow": 1,
+                        "height": 30,
+                        "visibleWhen": "view.librarySearch"
                       },
                       {
                         "id": "live-branch-02--room-library-20",
@@ -2053,7 +2081,17 @@
                         "component": "library.online.panel",
                         "grow": 1,
                         "style": "onlineCatalog.default",
-                        "focusOrder": 180
+                        "focusOrder": 180,
+                        "visibleWhen": "not view.librarySearch"
+                      },
+                      {
+                        "id": "library-online-panel-page3-search",
+                        "type": "component",
+                        "component": "library.globalSearch.panel",
+                        "grow": 1,
+                        "style": "onlineCatalog.default",
+                        "focusOrder": 181,
+                        "visibleWhen": "view.librarySearch"
                       }
                     ],
                     "minWidth": 0
@@ -2371,24 +2409,10 @@
                     "anchors": {
                       "left": 8,
                       "right": 8,
-                      "centerY": -20
+                      "centerY": 0
                     },
                     "visibleWhen": "not view.liveInput",
                     "height": 54
-                  },
-                  {
-                    "id": "live-branch-02--room-library-61-browse",
-                    "type": "component",
-                    "component": "queue.browseLibrary",
-                    "style": "textButton.default",
-                    "width": 144,
-                    "height": 30,
-                    "anchors": {
-                      "centerX": 0,
-                      "centerY": 26
-                    },
-                    "focusOrder": 291,
-                    "visibleWhen": "not view.liveInput"
                   }
                 ]
               }

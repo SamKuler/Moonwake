@@ -44,6 +44,7 @@ const juce::Identifier availableProperty { "available" };
 const juce::Identifier selectedIndexProperty { "selectedIndex" };
 const juce::Identifier selectedTrackIdProperty { "selectedTrackId" };
 const juce::Identifier shuffleProperty { "shuffle" };
+const juce::Identifier radioProperty { "radio" };
 const juce::Identifier repeatProperty { "repeat" };
 const juce::Identifier volumeProperty { "volume" };
 const juce::Identifier systemPlaybackProperty { "systemPlayback" };
@@ -406,7 +407,8 @@ bool restoreLibrary (const juce::ValueTree& root, MusicLibrary& library)
     {
         if (! child.hasType ("Play")) return false;
         history.push_back ({ child.getProperty (idProperty).toString(), child.getProperty ("trackId").toString(),
-                             static_cast<juce::int64> (child.getProperty ("playedAtMs")) });
+                             static_cast<juce::int64> (child.getProperty ("playedAtMs")),
+                             child.getProperty ("sourcePlaylistId").toString() });
     }
     return library.restore (std::move (tracks), std::move (playlists), std::move (favourites), std::move (history));
 }
@@ -643,6 +645,7 @@ juce::ValueTree AppStateStore::toValueTree (const PlayerAppState& state)
     formats.setProperty ("vst3", state.pluginFormats.vst3, nullptr);
     formats.setProperty ("audioUnit", state.pluginFormats.audioUnit, nullptr);
     root.appendChild (formats, nullptr);
+    root.setProperty ("pluginIsolationEnabled", state.pluginIsolationEnabled, nullptr);
     root.setProperty ("pluginReconfigurationMode",
                       state.pluginReconfigurationMode == PluginReconfigurationMode::temporaryDry
                           ? "temporaryDry" : "fadeToSilence", nullptr);
@@ -691,6 +694,8 @@ juce::ValueTree AppStateStore::toValueTree (const PlayerAppState& state)
                         finiteNonNegative (state.audioDevice.sampleRate), nullptr);
     device.setProperty ("bufferSize", juce::jmax (0, state.audioDevice.bufferSize), nullptr);
     root.appendChild (device, nullptr);
+    for (const auto& [target, presetId] : state.listeningProfiles)
+        root.appendChild ({ "ListeningProfile", { { "target", target }, { "preset", presetId } } }, nullptr);
     root.setProperty (workspaceModeProperty, toString (state.workspaceMode), nullptr);
     root.setProperty ("preferredListeningView", juce::String (listeningViewName (state.preferredListeningView).data()), nullptr);
     root.setProperty ("darkAppearance", state.darkAppearance, nullptr);
@@ -736,6 +741,7 @@ juce::ValueTree AppStateStore::toValueTree (const PlayerAppState& state)
     if (const auto* selectedTrack = state.playlist.getSelectedTrack())
         playlistTree.setProperty (selectedTrackIdProperty, selectedTrack->id, nullptr);
     playlistTree.setProperty (shuffleProperty, state.playlist.isShuffleEnabled(), nullptr);
+    playlistTree.setProperty (radioProperty, state.radioEnabled, nullptr);
     playlistTree.setProperty (repeatProperty, toString (state.playlist.getRepeatMode()), nullptr);
 
     auto library = state.library;
@@ -749,6 +755,8 @@ juce::ValueTree AppStateStore::toValueTree (const PlayerAppState& state)
         juce::ValueTree entry (trackType);
         entry.setProperty (idProperty, track.id, nullptr);
         entry.setProperty ("libraryId", libraryId, nullptr);
+        if (track.sourcePlaylistId.isNotEmpty())
+            entry.setProperty ("sourcePlaylistId", track.sourcePlaylistId, nullptr);
         playlistTree.appendChild (entry, nullptr);
     }
     juce::ValueTree libraryTree ("MusicLibrary");
@@ -760,6 +768,8 @@ juce::ValueTree AppStateStore::toValueTree (const PlayerAppState& state)
         play.setProperty (idProperty, entry.id, nullptr);
         play.setProperty ("trackId", entry.trackId, nullptr);
         play.setProperty ("playedAtMs", entry.playedAtMs, nullptr);
+        if (entry.sourcePlaylistId.isNotEmpty())
+            play.setProperty ("sourcePlaylistId", entry.sourcePlaylistId, nullptr);
         history.appendChild (play, nullptr);
     }
     libraryTree.appendChild (history, nullptr);
@@ -859,6 +869,7 @@ std::optional<PlayerAppState> restoreSession (const juce::ValueTree& tree, Conso
     const auto formats = tree.getChildWithName ("PluginFormats");
     state.pluginFormats.vst3 = static_cast<bool> (formats.getProperty ("vst3", state.pluginFormats.vst3));
     state.pluginFormats.audioUnit = static_cast<bool> (formats.getProperty ("audioUnit", state.pluginFormats.audioUnit));
+    state.pluginIsolationEnabled = static_cast<bool> (tree.getProperty ("pluginIsolationEnabled", false));
     const auto reconfigurationMode = tree.getProperty ("pluginReconfigurationMode");
     if (reconfigurationMode.isString() && reconfigurationMode.toString() == "temporaryDry")
         state.pluginReconfigurationMode = PluginReconfigurationMode::temporaryDry;
@@ -907,6 +918,13 @@ std::optional<PlayerAppState> restoreSession (const juce::ValueTree& tree, Conso
             && OutputCalibrationSerialization::boolean (item["trackHead"], profile.trackHead))
             state.audioDevice.profiles.push_back (std::move (profile));
     }
+    for (const auto item : tree)
+        if (item.hasType ("ListeningProfile"))
+        {
+            auto profileTarget = item["target"].toString(), preset = item["preset"].toString();
+            if (profileTarget.isNotEmpty() && preset.isNotEmpty())
+                state.listeningProfiles.emplace (std::move (profileTarget), std::move (preset));
+        }
     state.darkAppearance = static_cast<bool> (tree.getProperty ("darkAppearance", false));
     state.compactCollection = static_cast<bool> (tree.getProperty ("compactCollection", false));
     const auto appearance = tree.getProperty ("appearanceMode", state.darkAppearance ? "dark" : "light").toString();
@@ -994,6 +1012,7 @@ std::optional<PlayerAppState> restoreSession (const juce::ValueTree& tree, Conso
                 track = *record;
                 track.id = trackTree.getProperty (idProperty).toString();
                 track.libraryId = libraryId;
+                track.sourcePlaylistId = trackTree.getProperty ("sourcePlaylistId").toString();
             }
             else
             {
@@ -1017,6 +1036,7 @@ std::optional<PlayerAppState> restoreSession (const juce::ValueTree& tree, Conso
             playlistTree.getProperty (repeatProperty, "off").toString()));
         state.playlist.setShuffleEnabled (static_cast<bool> (
             playlistTree.getProperty (shuffleProperty, false)));
+        state.radioEnabled = static_cast<bool> (playlistTree.getProperty (radioProperty, false));
     }
 
     if (! migratedIds.empty())

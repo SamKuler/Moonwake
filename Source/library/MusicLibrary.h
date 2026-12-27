@@ -40,6 +40,7 @@ struct PlayHistoryEntry
 {
     juce::String id, trackId;
     juce::int64 playedAtMs;
+    juce::String sourcePlaylistId {};
     bool operator== (const PlayHistoryEntry&) const = default;
 };
 
@@ -88,7 +89,7 @@ public:
     bool setFavourite (const juce::String& trackId, bool favourite);
     [[nodiscard]] bool isFavourite (const juce::String& trackId) const;
     [[nodiscard]] const std::vector<juce::String>& getFavouriteTrackIds() const noexcept;
-    void recordPlay (const juce::String& trackId);
+    void recordPlay (const juce::String& trackId, const juce::String& sourcePlaylistId = {});
     [[nodiscard]] const std::vector<PlayHistoryEntry>& getPlayHistory() const noexcept { return playHistory; }
     juce::StringArray discardUnusedTracks (std::unordered_set<std::string> retained);
 
@@ -107,7 +108,6 @@ private:
     std::unordered_map<std::string, std::set<size_t>> filePathIndices, fileIdentityIndices;
 
     std::unordered_map<std::string, std::set<size_t>> recordingIndices;
-    static std::string recordingKey (const TrackItem&);
     void reindexRecording (size_t, const std::string& previous);
     void indexTrack (size_t index);
     void includeTrackInLibrary (const juce::String& id);

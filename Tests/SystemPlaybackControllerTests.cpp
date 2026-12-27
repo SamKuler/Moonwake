@@ -292,6 +292,85 @@ public:
         player.synchronizePlayback();
         expectEquals (static_cast<int> (player.getLibrary().getPlayHistory().size()), previousPlayCount + 1);
 
+        beginTest ("Radio waits for native readiness and skips a failed opener without recording it");
+        {
+            NativeState session;
+            TestPlayer radio (std::make_unique<LibraryAudioBackend>(), PluginScannerConfiguration {},
+                root.getChildFile ("radio-art"), root.getChildFile ("radio-cache"), MusicSourceStore {},
+                MusicSourceRuntime {}, {}, [&] { return std::make_unique<NativePlayer> (session); });
+            const auto rejected = root.getChildFile ("rejected.wav"), fallback = root.getChildFile ("fallback.wav");
+            expect (file.copyFileTo (rejected) && file.copyFileTo (fallback));
+            TrackMetadataReader reader;
+            auto seed = reader.read (file), first = reader.read (rejected), second = reader.read (fallback);
+            seed.track.artist = first.track.artist = "North";
+            second.track.artist = "West";
+            seed.track.genre = first.track.genre = second.track.genre = "Jazz";
+            radio.importPreparedTracks ({ seed, first, second }, "all");
+            expect (radio.setSystemPlaybackEnabled (true));
+            radio.setRadioEnabled (true);
+            expect (radio.playLibraryTracks ({ seed.track.id }));
+            radio.synchronizePlayback();
+            session.status.ended = true;
+            radio.synchronizePlayback();
+            expect (session.media.file == rejected && radio.getPlaylist().size() == 1);
+            session.status.ready = false;
+            PlayerAppState pending;
+            expect (radio.captureStateSnapshot (pending, snapshotError), snapshotError);
+            expect (pending.playlist.size() == 1 && pending.library.getPlayHistory().size() == 1);
+            session.status.error = "Native decoder rejected this file.";
+            radio.synchronizePlayback();
+            expect (radio.handlePlaybackReadError());
+            expect (session.media.file == fallback && radio.getPlaylist().size() == 1);
+            radio.synchronizePlayback();
+            expect (session.playing && radio.getPlaylist().size() == 2);
+            expectEquals (radio.getPlaylist().getSelectedTrack()->libraryId, second.track.id);
+            const auto& history = radio.getLibrary().getPlayHistory();
+            expect (history.size() == 2 && history.front().trackId == second.track.id);
+            expect (radio.getLibrary().getTrack (first.track.id)->available);
+        }
+
+       #if JUCE_MAC
+        beginTest ("Removing a WebDAV connection during a native Radio handoff replaces the pending source");
+        {
+            WavServer server (1000);
+            MusicSourceStore store (root.getChildFile ("radio-sources.xml"));
+            MusicSourceConfiguration config;
+            config.preloadTracks = 0;
+            config.webDavConnections.push_back ({ "fixture", "Fixture",
+                server.resource().url.toString (true).upToLastOccurrenceOf ("/", false, false) });
+            expect (store.save (config).wasOk());
+            NativeState session;
+            TestPlayer radio (std::make_unique<LibraryAudioBackend>(), PluginScannerConfiguration {},
+                root.getChildFile ("dav-art"), root.getChildFile ("dav-cache"), store,
+                MusicSourceRuntime {}, {}, [&] { return std::make_unique<NativePlayer> (session); });
+            const auto fallback = root.getChildFile ("alternative.wav");
+            expect (file.copyFileTo (fallback));
+            TrackMetadataReader reader;
+            auto seed = reader.read (file), local = reader.read (fallback);
+            TrackMetadataResult remote;
+            remote.ok = true;
+            remote.track.title = "Remote";
+            remote.track.source.kind = TrackSource::Kind::webdav;
+            remote.track.source.connectionId = "fixture";
+            remote.track.source.path = "media.wav";
+            seed.track.artist = remote.track.artist = "North";
+            local.track.artist = "West";
+            seed.track.genre = remote.track.genre = local.track.genre = "Jazz";
+            radio.importPreparedTracks ({ seed, remote, local }, "all");
+            expect (radio.setSystemPlaybackEnabled (true));
+            radio.setRadioEnabled (true);
+            expect (radio.playLibraryTracks ({ seed.track.id }));
+            radio.synchronizePlayback();
+            session.status.ended = true;
+            radio.synchronizePlayback();
+            expect (radio.getViewState().loading && ! session.open);
+            expect (radio.musicSources().removeConnection ("fixture").wasOk());
+            expect (session.media.file == fallback && session.playing);
+            radio.synchronizePlayback();
+            expect (radio.getPlaylist().size() == 2 && radio.getPlaylist().getSelectedTrack()->libraryId == local.track.id);
+        }
+       #endif
+
         beginTest ("Native format or output failures retain the file for processed playback");
         native.status.error = "Native decoder does not support this presentation.";
         player.synchronizePlayback();
@@ -303,6 +382,39 @@ public:
         expect (player.setPlaying (true));
         expect (! native.open);
         expect (player.isPlaying());
+
+        beginTest ("A mode change disables CUE playback in existing search results while preserving queue and save actions");
+        auto cue = TrackMetadataReader().read (file);
+        cue.track.title = "Excerpt";
+        cue.track.cueRange = AudioTrackRange { 48000, 144000, 48000 };
+        cue.track.durationSeconds = cue.track.cueRange->durationSeconds();
+        player.importPreparedTracks ({ cue }, "all");
+        auto& sources = player.musicSources();
+        sources.globalSearch ("Excerpt", false);
+        const auto& search = sources.globalSearchView();
+        expect (search.results.size() == 1);
+        if (search.results.size() != 1) return;
+        const auto hit = search.results.front();
+        expect (hit.track.available);
+        const auto original = player.getLoadedTrackId();
+        const auto size = player.getPlaylist().size();
+        expect (player.setSystemPlaybackEnabled (true));
+        expect (! search.results.front().track.available);
+        for (auto action : { CatalogTrackAction::play, CatalogTrackAction::enqueue, CatalogTrackAction::playNext })
+            expect (sources.useSearchResult (hit, action).failed());
+        expect (! player.playLibraryTracks ({ hit.track.libraryId }));
+        const auto destination = player.createSavedPlaylist ("CUE selections");
+        expect (sources.useSearchResult (hit, CatalogTrackAction::library, destination).wasOk());
+        expect (sources.useSearchResult (hit, CatalogTrackAction::favourite).wasOk());
+        expect (player.getLibrary().isFavourite (hit.track.libraryId));
+        const auto* list = player.getLibrary().getPlaylist (destination);
+        expect (list && list->entries.size() == 1 && list->entries.front().trackId == hit.track.libraryId);
+        expect (player.getPlaylist().size() == size && player.getLoadedTrackId() == original);
+        const auto disabled = search.results.front();
+        expect (player.setSystemPlaybackEnabled (false));
+        expect (search.results.front().track.available);
+        expect (sources.useSearchResult (disabled, CatalogTrackAction::play).wasOk());
+        expect (player.getPlaylist().size() == 1 && player.getPlaylist().getTrack (0)->cueRange == cue.track.cueRange);
     }
 };
 SystemPlaybackControllerTests systemPlaybackControllerTests;

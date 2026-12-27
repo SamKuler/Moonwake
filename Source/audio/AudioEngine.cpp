@@ -1405,11 +1405,33 @@ juce::String AudioEngine::replaceEffectPlugins (std::vector<PreparedEffect> effe
     return {};
 }
 
+bool AudioEngine::matchesListeningOutput (const ListeningOutputConfiguration& configuration) const
+{
+    if (! initialised || isSystemPlaybackActive() || sourcePlayer.isOutputIsolated()
+        || configuration.layout != outputLayout || configuration.monitorMode != getMonitorMode()
+        || configuration.routing != outputRouting || configuration.followsSystemDefault != followSystemDefault)
+        return false;
+    const auto device = deviceBackend->getCurrentDeviceState();
+    const auto uid = device.identifier.isNotEmpty() ? device.identifier : device.name;
+    const auto setup = deviceBackend->getAudioDeviceSetup();
+    juce::BigInteger mask;
+    return (configuration.deviceIdentifier.isNotEmpty() ? configuration.deviceIdentifier == uid
+                                                          : configuration.deviceName == device.name)
+        && (! followSystemDefault || deviceBackend->getSystemDefaultOutputDevice() == device.name)
+        && (configuration.sampleRate <= 0 || std::abs (configuration.sampleRate - device.sampleRate) < .01)
+        && (configuration.bufferSize == 0 || configuration.bufferSize == device.bufferSize)
+        && outputRoutingMask (outputRouting, getChannelCount (getDeviceOutputLayout()), device, mask).isEmpty()
+        && (setup.useDefaultOutputChannels || setup.outputChannels == mask) && device.activeOutputChannels == mask;
+}
+
 juce::String AudioEngine::applyListeningConfiguration (const ListeningOutputConfiguration& configuration,
-                                                       std::vector<PreparedEffect> effects, std::shared_ptr<PreparedAudioReader> replacement, const ConsoleState* console)
+                                                       std::vector<PreparedEffect> effects, std::shared_ptr<PreparedAudioReader> replacement,
+                                                       const ConsoleState* console, bool keepOutput,
+                                                       std::optional<AudioPlaybackProgress> expected)
 {
     if (isSystemPlaybackActive()) return systemProcessingHint;
     if (! initialised) return "Audio is not initialised.";
+    if (keepOutput && ! matchesListeningOutput (configuration)) return "The audio output changed during preset preparation.";
     if (std::none_of (outputLayouts().begin(), outputLayouts().end(), [&] (const auto& layout)
         { return layout.layout == configuration.layout; })) return "The requested output layout is unavailable.";
     if (! std::isfinite (configuration.sampleRate) || configuration.sampleRate < 0.0 || configuration.bufferSize < 0)
@@ -1474,6 +1496,24 @@ juce::String AudioEngine::applyListeningConfiguration (const ListeningOutputConf
                 strip->solo = mix.solo;
             }
     if (auto valid = validateConsoleState (nextConsole, configuration.layout); valid.failed()) return valid.getErrorMessage();
+    const auto occurrenceChanged = [&]
+    {
+        if (! expected) return false;
+        const auto now = getPlaybackProgress();
+        return now.generation != expected->generation || now.token != expected->token
+            || now.sequence != expected->sequence || now.finished || now.readError;
+    };
+    if (keepOutput && effects.empty() && getEffectPluginCount() == 0 && effectProcessingSource.stripInserts.empty())
+    {
+        std::optional<ScopedPlaybackEdit> edit;
+        if (expected) edit.emplace (*this);
+        if (occurrenceChanged()) return "Playback changed before the listening profile was ready.";
+        if (const auto result = setConsoleState (nextConsole); result.failed()) return result.getErrorMessage();
+        outputChannelMix = std::move (nextMix);
+        outputCalibration = std::move (nextCalibration);
+        updateOutputCalibrationTargets();
+        return {};
+    }
     ConsoleGraph::Inserts nextInserts;
     std::map<ConsoleChannelId, std::vector<PreparedEffect>> perChannel;
     for (auto& effect : effects) perChannel[effect.channelId].push_back (std::move (effect));
@@ -1507,9 +1547,43 @@ juce::String AudioEngine::applyListeningConfiguration (const ListeningOutputConf
     stopCalibrationTestSignal();
     const juce::ScopeGuard refreshExclusive { [this] { updateExclusiveOutput (effectProcessingSource.isPlaying()); } };
     ScopedAudioCallbackPause callbackPause (*deviceBackend, sourcePlayer);
+    if (occurrenceChanged())
+    {
+        graphReplacement.reset();
+        return "Playback changed before the listening profile was ready.";
+    }
     std::swap (effectProcessingSource.consoleState, nextConsole);
     effectProcessingSource.stripInserts.swap (nextInserts);
     const auto savedConsoleLayout = std::exchange (effectProcessingSource.consoleLayout, configuration.layout);
+    const auto publishGraph = [&]
+    {
+        for (auto& [id, chain] : nextInserts) chain->setStateTracking (false);
+        for (auto& [id, chain] : effectProcessingSource.stripInserts)
+        {
+            effectProcessingSource.bindGraph (*chain);
+            chain->resumeReconfiguration();
+        }
+        graphReplacement->commit();
+        graphReplacement.reset();
+        resetPlaybackMeasurements();
+    };
+    if (keepOutput)
+    {
+        // Join only for graph publication. The device clock and current reader stay in place.
+        if (auto result = graphReplacement->stage (before.sampleRate, before.bufferSize); result.failed())
+        {
+            std::swap (effectProcessingSource.consoleState, nextConsole);
+            effectProcessingSource.stripInserts.swap (nextInserts);
+            effectProcessingSource.consoleLayout = savedConsoleLayout;
+            graphReplacement.reset();
+            return result.getErrorMessage();
+        }
+        outputChannelMix = std::move (nextMix);
+        outputCalibration = std::move (nextCalibration);
+        updateOutputCalibrationTargets();
+        publishGraph();
+        return {};
+    }
     error = deviceBackend->setAudioDeviceSetup (requested, true);
     const auto applied = deviceBackend->getCurrentDeviceState();
     const auto appliedSetup = deviceBackend->getAudioDeviceSetup();
@@ -1583,15 +1657,7 @@ juce::String AudioEngine::applyListeningConfiguration (const ListeningOutputConf
     if (followSystemDefault) observedSystemDefaultOutput = deviceName;
     outputRouting.swap (nextRouting);
     updateOutputChannelMixTargets();
-    for (auto& [id, chain] : nextInserts) chain->setStateTracking (false);
-    for (auto& [id, chain] : effectProcessingSource.stripInserts)
-    {
-        effectProcessingSource.bindGraph (*chain);
-        chain->resumeReconfiguration();
-    }
-    graphReplacement->commit();
-    graphReplacement.reset();
-    resetPlaybackMeasurements();
+    publishGraph();
     return {};
 }
 

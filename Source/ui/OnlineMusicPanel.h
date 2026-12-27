@@ -18,7 +18,7 @@ public:
     ~OnlineMusicPanel() override;
     void refresh();
     [[nodiscard]] juce::Image cachedArtwork (const juce::String& url) const { return thumbnails.cached (url); }
-    void clearThumbnails() { thumbnails.clear(); }
+    void clearThumbnails() { thumbnails.clear(); albumGrid.clearArtwork(); }
     void focusSearch();
     juce::Component& toolbarComponent() { return toolbar; }
     void syncToolbar (bool sharedForward = false);
@@ -36,7 +36,7 @@ private:
         enum class Scope { panel, page, selection };
         using Callback = std::function<void (OnlineMusicPanel&)>;
         struct Action { Scope scope; Callback invoke; };
-        void add (juce::PopupMenu&, juce::String, Callback, bool enabled = true, Scope = Scope::selection, bool ticked = false);
+        void add (juce::PopupMenu&, juce::StringRef glyph, juce::String, Callback, bool enabled = true, Scope = Scope::selection, bool ticked = false);
         std::vector<Action> actions;
     };
     class ArtistAlbumListModel final : public juce::ListBoxModel

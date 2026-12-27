@@ -4,23 +4,26 @@
   "layers": [
     {
       "id": "body",
-      "type": "rect",
+      "type": "roundedRect",
       "frame": {
         "anchor": "bounds"
       },
-      "fill": "#00000000"
+      "fill": "#00000000",
+      "radius": {
+        "$ref": "metrics.workspaceRadius"
+      }
     },
     {
       "id": "keyboard-focus",
       "type": "roundedRect",
       "visible": {
-        "$expr": "state.focused"
+        "$expr": "state.focused and table.rowCount == 0"
       },
       "frame": {
         "anchor": "bounds"
       },
       "radius": {
-        "$ref": "metrics.controlRadius"
+        "$ref": "metrics.workspaceRadius"
       },
       "fill": "#00000000",
       "stroke": {

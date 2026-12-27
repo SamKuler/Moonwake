@@ -107,14 +107,17 @@ public:
     static bool supports (const ImportedMusicSource&, const juce::String& provider, const juce::String& action);
     static const ImportedMusicSource* selected (const MusicSourceConfiguration&, const juce::String& provider, bool playback);
     static std::vector<const ImportedMusicSource*> playbackSources (const MusicSourceConfiguration&, const juce::String& provider);
+    static juce::String playbackQuality (const MusicSourceConfiguration&, const juce::String& provider,
+                                         const ImportedMusicSource&);
     static bool canPlay (const MusicSourceConfiguration&, const juce::String& provider);
     static const ImportedMusicSource* contentSource (const MusicSourceConfiguration&, const juce::String& provider,
                                                      const juce::String& action);
     juce::Result page (const ImportedMusicSource&, const juce::String& provider, const juce::String& action,
                        const juce::String& input, const juce::String& cursor, const std::atomic_bool&, CatalogPage&,
-                       int searchGroup = 1) const;
+                       int searchGroup = 1, MusicSourceRuntime::SearchDeadline = {}) const;
+    enum class DetailPurpose { catalogue, playback };
     juce::Result details (const ImportedMusicSource&, const juce::String& provider, const juce::StringArray& ids,
-                          const std::atomic_bool&, std::vector<CatalogTrack>&) const;
+                          const std::atomic_bool&, std::vector<CatalogTrack>&, DetailPurpose = DetailPurpose::catalogue) const;
     juce::Result playlistTracks (const ImportedMusicSource&, const juce::String& provider, const juce::StringArray&,
                                  int offset, const std::atomic_bool&, CatalogPage&) const;
     juce::Result resolve (const MusicSourceConfiguration&, const TrackSource&, juce::var info,
@@ -123,7 +126,7 @@ public:
                           juce::var info, const std::atomic_bool&, juce::var& value) const;
 private:
     juce::Result prepareInfo (const MusicSourceConfiguration&, const ImportedMusicSource&, const TrackSource&,
-                              juce::var&, const std::atomic_bool&) const;
+                              juce::var&, const std::atomic_bool&, DetailPurpose) const;
     MusicSourceRuntime runtime;
     Notice notice;
     struct Requests;

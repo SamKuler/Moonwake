@@ -46,12 +46,14 @@ public:
         {
             juce::PopupMenu submenu;
             populate (submenu);
-            menu.addSubMenu (I18n::tr ("library.recentSearches"), submenu);
+            SkinMenu::subMenu (menu, "history", I18n::tr ("library.recentSearches"), std::move (submenu));
+            SkinMenu::alignColumns (menu);
         }
     }
 private:
     [[nodiscard]] juce::String scopeName() const
     {
+        if (historyScope == "global") return I18n::tr ("library.scopeGlobal");
         if (historyScope == "online") return I18n::tr ("library.scopeOnline");
         if (historyScope == "queue") return I18n::tr ("library.scopeQueue");
         return I18n::tr ("library.scopeLibrary");
@@ -80,16 +82,16 @@ private:
         menu.addSeparator();
         if (hasEntries)
         {
-            menu.addItem (I18n::format ("library.clearSearchesForScope", {{ "scope", scopeName() }}), [safe, scope = historyScope]
+            SkinMenu::add (menu, "remove", I18n::format ("library.clearSearchesForScope", {{ "scope", scopeName() }}), [safe, scope = historyScope]
                 { if (safe) safe->report (safe->history->clear (scope)); });
         }
         if (history->needsRepair())
-            menu.addItem (I18n::tr ("library.repairSearchHistory"), [safe]
+            SkinMenu::add (menu, "reload", I18n::tr ("library.repairSearchHistory"), [safe]
                 { if (safe) safe->report (safe->history->setEnabled (safe->history->enabled())); });
         else
         {
             const auto enabled = history->enabled();
-            menu.addItem (enabled ? I18n::tr ("library.pauseRecordingInAllViews") : I18n::tr ("library.resumeRecordingInAllViews"), [safe, enabled]
+            SkinMenu::add (menu, enabled ? "pause" : "play", enabled ? I18n::tr ("library.pauseRecordingInAllViews") : I18n::tr ("library.resumeRecordingInAllViews"), [safe, enabled]
                 { if (safe) safe->report (safe->history->setEnabled (! enabled)); });
         }
     }

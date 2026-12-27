@@ -3,16 +3,46 @@
   "target": "surface",
   "layers": [
     {
+      "id": "hover",
+      "type": "roundedRect",
+      "visible": {
+        "$expr": "state.hover and not state.selected"
+      },
+      "frame": {
+        "anchor": "bounds",
+        "inset": {
+          "top": 1,
+          "bottom": 1
+        }
+      },
+      "radius": {
+        "$ref": "metrics.workspaceRadius"
+      },
+      "fill": {
+        "$ref": "colors.studio.text"
+      },
+      "opacity": {
+        "$ref": "metrics.controlHoverOpacity"
+      }
+    },
+    {
       "id": "selection",
-      "type": "rect",
+      "type": "roundedRect",
       "visible": {
         "$context": "state.selected"
       },
       "frame": {
-        "anchor": "bounds"
+        "anchor": "bounds",
+        "inset": {
+          "top": 1,
+          "bottom": 1
+        }
       },
       "fill": {
         "$ref": "colors.studio.selection"
+      },
+      "radius": {
+        "$ref": "metrics.workspaceRadius"
       }
     },
     {
@@ -52,6 +82,32 @@
       "fill": {
         "$context": "appearance.accentDark"
       }
+    },
+    {
+      "id": "keyboard-focus",
+      "type": "roundedRect",
+      "visible": {
+        "$expr": "state.selected and state.focused"
+      },
+      "frame": {
+        "anchor": "bounds",
+        "inset": {
+          "top": 1,
+          "bottom": 1
+        }
+      },
+      "radius": {
+        "$ref": "metrics.workspaceRadius"
+      },
+      "fill": "#00000000",
+      "stroke": {
+        "color": {
+          "$ref": "colors.studio.focus"
+        },
+        "width": 1,
+        "placement": "inside"
+      },
+      "opacity": 0.45
     }
   ]
 }

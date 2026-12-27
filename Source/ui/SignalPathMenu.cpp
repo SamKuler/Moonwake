@@ -1,3 +1,4 @@
+#include "ui/SkinMenu.h"
 #include "SignalPathMenu.h"
 #include "i18n/TranslationManager.h"
 #include "SignalPath.h"
@@ -384,10 +385,10 @@ juce::PopupMenu menu (juce::Component& anchor, Report report, juce::PopupMenu re
     result.addCustomItem (3, std::make_unique<Diagram> (anchor, report, View::overview, time), nullptr, I18n::tr ("studio.signalPath"));
     details.addCustomItem (3, std::make_unique<Diagram> (anchor, report, View::details, time), nullptr, I18n::tr ("studio.allStages"));
     result.addSeparator();
-    result.addSubMenu (I18n::tr ("studio.allStages"), std::move (details));
-    result.addSubMenu (I18n::tr ("studio.resetStage"), std::move (resets));
-    result.addItem (audioSettings, I18n::tr ("studio.audioSettings"));
-    result.addItem (studio, I18n::tr ("studio.openStudioB"));
+    SkinMenu::subMenu (result, "routing", I18n::tr ("studio.allStages"), std::move (details));
+    SkinMenu::subMenu (result, "reset", I18n::tr ("studio.resetStage"), std::move (resets));
+    SkinMenu::add (result, "settings", audioSettings, I18n::tr ("studio.audioSettings"));
+    SkinMenu::add (result, "effects", studio, I18n::tr ("studio.openStudioB"));
     return result;
 }
 }

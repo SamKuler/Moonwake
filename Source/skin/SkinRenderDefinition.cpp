@@ -417,7 +417,10 @@ std::map<juce::String, SkinExpressionType> skinRenderContextForTarget (
             addAllText();
             addContext (result, { { "menu.part", Type::string },
                                   { "menu.itemIndex", Type::number },
-                                  { "icon.name", Type::string } });
+                                  { "menu.leadingWidth", Type::number },
+                                  { "menu.hasSubMenu", Type::boolean },
+                                  { "icon.name", Type::string },
+                                  { "icon.path", Type::string } });
             break;
         case SkinRenderTarget::table:
             addContext (result, { { "table.rowCount", Type::number },

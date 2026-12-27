@@ -3,6 +3,7 @@
 #include "LibraryImportService.h"
 #include "LibraryReadBatch.h"
 #include "MusicLibrary.h"
+#include "RecordingVersions.h"
 #include "TrackMetadataText.h"
 
 #include <algorithm>
@@ -11,15 +12,6 @@
 
 namespace
 {
-juce::String comparisonText (const juce::String& text)
-{
-    auto value = moonwake::compactTrackMetadataWhitespace (text);
-   #if JUCE_MAC
-    value = value.convertToPrecomposedUnicode();
-   #endif
-    return value.toLowerCase();
-}
-
 juce::String numberText (int value) { return value == 0 ? juce::String {} : juce::String (value); }
 
 bool matchesAudio (const TrackItem& previous, const TrackItem& read)
@@ -64,16 +56,6 @@ void retainLibraryMetadata (TrackItem& refreshed, const TrackItem& saved)
     if (keep (Field::discNumber)) refreshed.discNumber = saved.discNumber;
 }
 
-std::string MusicLibrary::recordingKey (const TrackItem& track)
-{
-    if (track.durationSeconds <= 0 || ! std::isfinite (track.durationSeconds)) return {};
-    const auto title = comparisonText (track.title);
-    const auto artist = comparisonText (track.artist);
-    if (title.isEmpty() || artist.isEmpty()) return {};
-    return (juce::String (title.length()) + ":" + title + juce::String (artist.length()) + ":" + artist
-            + comparisonText (track.album)).toStdString();
-}
-
 juce::Result MusicLibrary::editMetadata (const std::vector<juce::String>& ids, LibraryMetadataEdit changes)
 {
     using Field = LibraryMetadataField;
@@ -108,7 +90,7 @@ juce::Result MusicLibrary::editMetadata (const std::vector<juce::String>& ids, L
     for (const auto index : selected)
     {
         auto& track = tracks[index];
-        const auto previous = recordingKey (track);
+        const auto previous = RecordingVersions::key (track);
         for (const auto& [field, value] : changes)
         {
             if (libraryMetadataValue (track, field) == value) continue;
@@ -138,8 +120,8 @@ std::vector<TrackItem> possibleDuplicateTracks (std::span<const TrackItem> libra
     for (const auto& track : library)
     {
         if (! track.inLibrary || track.durationSeconds <= 0) continue;
-        auto title = comparisonText (track.title);
-        auto artist = comparisonText (track.artist);
+        auto title = moonwake::trackMetadataComparisonText (track.title);
+        auto artist = moonwake::trackMetadataComparisonText (track.artist);
         if (title.isEmpty() || artist.isEmpty()) continue;
         groups[{ std::move (title), std::move (artist) }].push_back (&track);
     }
@@ -250,8 +232,9 @@ LibraryRelocationScan findMissingLibraryFiles (std::span<const TrackItem> librar
         const auto& file = read.track;
         const auto sameIdentity = old.fileIdentity == file.fileIdentity && ! old.fileIdentity.startsWith ("path:");
         const auto sameTimestamp = old.fileModifiedAtMs > 0 && old.fileModifiedAtMs == file.fileModifiedAtMs;
-        const auto sameTags = ! old.cueRange && old.artist.isNotEmpty() && comparisonText (old.artist) == comparisonText (file.artist)
-            && comparisonText (old.title) == comparisonText (file.title);
+        const auto sameTags = ! old.cueRange && old.artist.isNotEmpty()
+            && moonwake::trackMetadataComparisonText (old.artist) == moonwake::trackMetadataComparisonText (file.artist)
+            && moonwake::trackMetadataComparisonText (old.title) == moonwake::trackMetadataComparisonText (file.title);
         if (! read.ok || ! matchesAudio (old, file) || (! sameIdentity && ! sameTimestamp && ! sameTags)
             || (old.available && old.file.existsAsFile())
             || ! file.fileStamp().matches (file.file))

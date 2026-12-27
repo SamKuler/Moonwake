@@ -140,6 +140,7 @@ void copyWorkspace (const PlayerAppState& from, PlayerAppState& to)
     to.activeSkinId = from.activeSkinId;
     to.activeSkinVersion = from.activeSkinVersion;
     to.pluginFormats = from.pluginFormats;
+    to.pluginIsolationEnabled = from.pluginIsolationEnabled;
     to.pluginReconfigurationMode = from.pluginReconfigurationMode;
     to.console = from.console;
     to.effectChain = from.effectChain;

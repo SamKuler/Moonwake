@@ -22,6 +22,7 @@ public:
     void setCollections (std::vector<LibraryCollectionSummary>, ArtworkResolver);
     // Online catalogues resolve visible covers from a message-thread cache.
     std::function<juce::Image (const juce::String&)> previewArtwork;
+    void clearArtwork();
     void refreshPreviewArtwork() { triggerAsyncUpdate(); }
     void setQuery (juce::String);
     [[nodiscard]] int scrollPosition() const;

@@ -46,12 +46,14 @@
         "$expr": "menu.part == 'separator'"
       },
       "frame": {
-        "x": 12,
+        "x": {
+          "$expr": "bounds.x + 10"
+        },
         "y": {
           "$expr": "bounds.height * 0.5"
         },
         "width": {
-          "$expr": "max(0, bounds.width - 24)"
+          "$expr": "max(0, bounds.width - 20)"
         },
         "height": 1
       },
@@ -68,8 +70,10 @@
       "frame": {
         "anchor": "contentBounds",
         "inset": {
-          "left": 14,
-          "right": 30
+          "left": {
+            "$expr": "10 + menu.leadingWidth"
+          },
+          "right": 24
         }
       },
       "text": {
@@ -95,7 +99,7 @@
       "frame": {
         "anchor": "contentBounds",
         "inset": {
-          "left": 14,
+          "left": 10,
           "right": 14
         }
       },
@@ -114,6 +118,36 @@
       "overflow": "ellipsis"
     },
     {
+      "id": "action",
+      "type": "path",
+      "visible": {
+        "$expr": "menu.part == 'item' and icon.path != '' and not state.selected"
+      },
+      "fill": "#00000000",
+      "stroke": {
+        "color": {
+          "$ref": "colors.text"
+        },
+        "width": 1.8,
+        "cap": "round"
+      },
+      "data": {
+        "$context": "icon.path"
+      },
+      "transform": {
+        "pivotX": 0,
+        "pivotY": 0,
+        "scaleX": 0.708333,
+        "scaleY": 0.708333,
+        "translateX": {
+          "$expr": "bounds.x + 7"
+        },
+        "translateY": {
+          "$expr": "(bounds.height - 17) * 0.5"
+        }
+      }
+    },
+    {
       "id": "check",
       "type": "text",
       "visible": {
@@ -121,7 +155,7 @@
       },
       "frame": {
         "x": {
-          "$expr": "bounds.width - 27"
+          "$expr": "bounds.x + 7"
         },
         "y": 0,
         "width": 17,
@@ -144,11 +178,13 @@
       "id": "submenu",
       "type": "path",
       "visible": {
-        "$expr": "menu.part == 'item' and icon.name == 'submenu'"
+        "$expr": "menu.part == 'item' and menu.hasSubMenu"
       },
       "fill": "#00000000",
       "stroke": {
-        "color": { "$ref": "colors.textMuted" },
+        "color": {
+          "$ref": "colors.textMuted"
+        },
         "width": 1.4,
         "cap": "round"
       },
@@ -156,8 +192,12 @@
       "transform": {
         "pivotX": 0,
         "pivotY": 0,
-        "translateX": { "$expr": "bounds.width - 18" },
-        "translateY": { "$expr": "(bounds.height - 10) * 0.5" }
+        "translateX": {
+          "$expr": "bounds.x + bounds.width - 17"
+        },
+        "translateY": {
+          "$expr": "(bounds.height - 10) * 0.5"
+        }
       }
     },
     {
@@ -168,7 +208,9 @@
       },
       "fill": "#00000000",
       "stroke": {
-        "color": { "$ref": "colors.textMuted" },
+        "color": {
+          "$ref": "colors.textMuted"
+        },
         "width": 1.4,
         "cap": "round"
       },
@@ -176,8 +218,12 @@
       "transform": {
         "pivotX": 0,
         "pivotY": 0,
-        "translateX": { "$expr": "(bounds.width - 10) * 0.5" },
-        "translateY": { "$expr": "(bounds.height - 10) * 0.5" }
+        "translateX": {
+          "$expr": "(bounds.width - 10) * 0.5"
+        },
+        "translateY": {
+          "$expr": "(bounds.height - 10) * 0.5"
+        }
       }
     },
     {
@@ -188,7 +234,9 @@
       },
       "fill": "#00000000",
       "stroke": {
-        "color": { "$ref": "colors.textMuted" },
+        "color": {
+          "$ref": "colors.textMuted"
+        },
         "width": 1.4,
         "cap": "round"
       },
@@ -196,8 +244,12 @@
       "transform": {
         "pivotX": 0,
         "pivotY": 0,
-        "translateX": { "$expr": "(bounds.width - 10) * 0.5" },
-        "translateY": { "$expr": "(bounds.height - 10) * 0.5" }
+        "translateX": {
+          "$expr": "(bounds.width - 10) * 0.5"
+        },
+        "translateY": {
+          "$expr": "(bounds.height - 10) * 0.5"
+        }
       }
     }
   ],
@@ -206,7 +258,8 @@
       "label.opacity": 0.45,
       "check.opacity": 0.45,
       "submenu.opacity": 0.45,
-      "highlight.opacity": 0
+      "highlight.opacity": 0,
+      "action.opacity": 0.45
     }
   },
   "rowLayout": {

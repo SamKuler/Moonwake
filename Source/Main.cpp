@@ -8,7 +8,9 @@
 #include "plugins/PluginControlScope.h"
 #include "ui/PlayerWindow.h"
 
-#if JUCE_WINDOWS
+#if JUCE_MAC
+ #include "app/MenuBarIcons_mac.h"
+#elif JUCE_WINDOWS
  #include "app/WindowsApplicationIdentity.h"
 #endif
 
@@ -129,6 +131,7 @@ private:
         if (mainWindow) mainWindow->showSettings();
         return true;
     }
+    MenuBarIcons menuIcons;
     void rebuildMenu()
     {
         // JUCE caches a copy of the application menu for native file dialogs.
@@ -136,27 +139,35 @@ private:
         if (juce::MenuBarModel::getMacMainMenu() == this)
             juce::MenuBarModel::setMacMainMenu (nullptr);
         applicationMenu.clear();
-        applicationMenu.addItem (30, I18n::tr ("player.aboutMoonwake"));
+        addCommand (applicationMenu, -1, 30, I18n::tr ("player.aboutMoonwake"), "info.circle");
         applicationMenu.addCommandItem (&commands, settingsCommand, I18n::tr ("player.settings"));
+        menuIcons.set (-1, I18n::tr ("player.settings"), "gearshape");
         applicationMenu.addSeparator();
-        applicationMenu.addItem (33, I18n::tr ("player.exportWorkspace"));
-        applicationMenu.addItem (34, I18n::tr ("player.importWorkspace"));
+        addCommand (applicationMenu, -1, 33, I18n::tr ("player.exportWorkspace"), "square.and.arrow.up");
+        addCommand (applicationMenu, -1, 34, I18n::tr ("player.importWorkspace"), "square.and.arrow.down");
         applicationMenu.addSeparator();
-        applicationMenu.addItem (31, I18n::tr ("player.exportEncryptedBackup"));
-        applicationMenu.addItem (32, I18n::tr ("player.restoreFromBackup"));
+        addCommand (applicationMenu, -1, 31, I18n::tr ("player.exportEncryptedBackup"), "lock");
+        addCommand (applicationMenu, -1, 32, I18n::tr ("player.restoreFromBackup"), "arrow.counterclockwise");
         applicationMenu.addSeparator();
         juce::MenuBarModel::setMacMainMenu (this, &applicationMenu);
+        menuIcons.attach();
     }
     juce::PopupMenu applicationMenu;
+    void addCommand (juce::PopupMenu& menu, int group, int id, const juce::String& label,
+                     const char* symbol, bool enabled = true)
+    {
+        menuIcons.set (group, label, symbol);
+        menu.addItem (id, label, enabled);
+    }
     juce::StringArray getMenuBarNames() override { return { I18n::tr ("player.playback"), I18n::tr ("player.view"), I18n::tr ("player.help") }; }
     juce::PopupMenu getMenuForIndex (int index, const juce::String&) override
     {
         juce::PopupMenu menu;
         if (index == 0)
         {
-            menu.addItem (40, I18n::tr ("player.playPause"), mainWindow && mainWindow->isPlaybackActionEnabled (DesktopAction::playPause));
-            menu.addItem (41, I18n::tr ("player.previous"), mainWindow && mainWindow->isPlaybackActionEnabled (DesktopAction::previous));
-            menu.addItem (42, I18n::tr ("player.next"), mainWindow && mainWindow->isPlaybackActionEnabled (DesktopAction::next));
+            addCommand (menu, index, 40, I18n::tr ("player.playPause"), "playpause.fill", mainWindow && mainWindow->isPlaybackActionEnabled (DesktopAction::playPause));
+            addCommand (menu, index, 41, I18n::tr ("player.previous"), "backward.end.fill", mainWindow && mainWindow->isPlaybackActionEnabled (DesktopAction::previous));
+            addCommand (menu, index, 42, I18n::tr ("player.next"), "forward.end.fill", mainWindow && mainWindow->isPlaybackActionEnabled (DesktopAction::next));
             menu.addSeparator();
             juce::PopupMenu players;
             const auto selected = mainWindow ? mainWindow->selectedSystemPlayer() : juce::String{};
@@ -166,7 +177,7 @@ private:
             for (const auto& target : SystemPlayers::targets())
                 players.addItem (item++, target.name, true, selected == target.id);
             menu.addSubMenu (I18n::tr ("player.systemPlayer"), players, mainWindow != nullptr);
-            menu.addItem (24, I18n::tr ("player.videoForCurrentSong"));
+            addCommand (menu, index, 24, I18n::tr ("player.videoForCurrentSong"), "film");
         }
         else if (index == 1)
         {
@@ -176,15 +187,16 @@ private:
                 languages.addItem (1000 + static_cast<int> (option.id), option.label(), true, selected == option.id);
             menu.addSubMenu (I18n::tr ("player.language"), languages);
             menu.addSeparator();
+            addCommand (menu, index, 26, I18n::tr ("player.quickSearch"), "magnifyingglass", mainWindow != nullptr);
             if (MusicSourceRuntime::available)
             {
-                menu.addItem (2, I18n::tr ("player.onlineCatalogue"));
+                addCommand (menu, index, 2, I18n::tr ("player.onlineCatalogue"), "globe");
                 menu.addSeparator();
             }
-            menu.addItem (20, I18n::tr ("player.showHideDesktopLyrics"));
-            menu.addItem (21, I18n::tr ("player.unlockDesktopLyrics"));
+            addCommand (menu, index, 20, I18n::tr ("player.showHideDesktopLyrics"), "text.quote");
+            addCommand (menu, index, 21, I18n::tr ("player.unlockDesktopLyrics"), "lock.open");
             menu.addSeparator();
-            menu.addItem (1, I18n::tr ("player.visualizer"));
+            addCommand (menu, index, 1, I18n::tr ("player.visualizer"), "waveform");
             juce::PopupMenu plots;
             for (const auto plot : visualiserPlots)
                 plots.addItem (4 + static_cast<int> (plot), I18n::format ("player.newPlotWindow", {{ "plot", visualiserPlotTitle (plot) }}),
@@ -193,18 +205,18 @@ private:
         }
         else if (index == 2)
         {
-            menu.addItem (50, I18n::tr ("player.moonwakeHelp"));
-            menu.addItem (51, I18n::tr ("player.keyboardShortcuts"));
+            addCommand (menu, index, 50, I18n::tr ("player.moonwakeHelp"), "questionmark.circle");
+            addCommand (menu, index, 51, I18n::tr ("player.keyboardShortcuts"), "keyboard");
             menu.addSeparator();
-            menu.addItem (52, I18n::tr ("player.checkSignalPath"));
-            menu.addItem (53, I18n::tr ("player.sendFeedback"));
-            menu.addItem (54, I18n::tr ("player.exportDiagnostics"));
-            menu.addItem (25, I18n::tr ("player.copyAudioDiagnostics"), mainWindow != nullptr);
+            addCommand (menu, index, 52, I18n::tr ("player.checkSignalPath"), "arrow.triangle.branch");
+            addCommand (menu, index, 53, I18n::tr ("player.sendFeedback"), "envelope");
+            addCommand (menu, index, 54, I18n::tr ("player.exportDiagnostics"), "square.and.arrow.up");
+            addCommand (menu, index, 25, I18n::tr ("player.copyAudioDiagnostics"), "doc.on.doc", mainWindow != nullptr);
             menu.addSeparator();
-            menu.addItem (55, I18n::tr ("player.privacyPolicy"));
-            menu.addItem (56, I18n::tr ("player.thirdPartyLicences"));
+            addCommand (menu, index, 55, I18n::tr ("player.privacyPolicy"), "hand.raised");
+            addCommand (menu, index, 56, I18n::tr ("player.thirdPartyLicences"), "doc.text");
             if (! UpdateService::managedByStore)
-                menu.addItem (23, I18n::tr ("player.checkForUpdates"));
+                addCommand (menu, index, 23, I18n::tr ("player.checkForUpdates"), "arrow.triangle.2.circlepath");
         }
         return menu;
     }
@@ -215,6 +227,7 @@ private:
             mainWindow->showVisualizerWindow (static_cast<VisualiserPlot> (item - 4));
         if (item == 1) mainWindow->showVisualizer();
         if (item == 2) mainWindow->showOnlineCatalogue();
+        if (item == 26) mainWindow->showQuickSearch();
         if (item == 20) mainWindow->toggleDesktopLyrics();
         if (item == 21) mainWindow->unlockDesktopLyrics();
         if (item == 23) mainWindow->checkForUpdates();

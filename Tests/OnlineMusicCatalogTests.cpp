@@ -346,6 +346,7 @@ static OnlineMusicCatalogTests onlineMusicCatalogTests;
 #include "fixtures/WavServer.h"
 #include <sys/stat.h>
 #include "fixtures/LoopbackHttp.h"
+#include "sources/SourceScriptLimits.h"
 
 namespace
 {
@@ -374,6 +375,181 @@ public:
     }
     mutable int calls = 0;
 };
+
+class MusicSourceUrlImportTests final : public juce::UnitTest
+{
+public:
+    MusicSourceUrlImportTests() : UnitTest ("Music source URL import", "Sources") {}
+    void runTest() override
+    {
+        beginTest ("A signed raw URL is inspected in the helper before a private, disabled installation");
+        const auto root = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile (juce::Uuid().toString());
+        expect (root.createDirectory().wasOk());
+        juce::ScopeGuard cleanup ([&] { root.deleteRecursively(); });
+        const MusicSourceStore store (root.getChildFile ("sources.xml"));
+        OfflineSourcePlayer player (std::make_unique<LibraryAudioBackend>(), {}, root.getChildFile ("covers"),
+            root.getChildFile ("cache"), store, MusicSourceRuntime (juce::File { MOONWAKE_RUNNER_PATH }));
+        auto& api = player.musicSources();
+        const auto& view = api.view();
+        const auto ready = [&] { return await ([&] { return ! view.busy; }); };
+        const juce::String address = "https://extensions.example/raw?a=a%2Bb&v=1&v=2";
+        const juce::String code = R"JS(moonwake.register({name:'Collection',version:'1',
+            providers:[{id:'fixture',name:'Fixture',actions:['search']}]},async()=>({items:[],nextCursor:null}));)JS";
+        const auto response = [] (const juce::String& body)
+        {
+            SourceHttpResponse result;
+            result.status = 200;
+            result.bytes.append (body.toRawUTF8(), body.getNumBytesAsUTF8());
+            return result;
+        };
+        std::atomic_int calls { 0 };
+        const auto download = [&] (const SourceHttpRequest& request, const std::atomic_bool&)
+        {
+            ++calls;
+            if (request.url.toString (true) != address || request.allowInsecureHttp
+                || request.maxResponseBytes != sourceScriptLimits::script || request.method != "GET")
+                return SourceHttpResponse {};
+            return response (code);
+        };
+        api.inspectUrl ("  " + address + "  ", download);
+        expect (ready() && view.inspected.has_value(), view.error);
+        if (! view.inspected) return;
+        const auto staged = view.inspected->scriptFile;
+        expect (view.configuration.importedSources.empty() && staged.loadFileAsString() == code);
+        api.discardInspected();
+        expect (! staged.exists() && ! view.inspected && view.configuration.importedSources.empty());
+        api.inspectUrl (address, download);
+        expect (ready() && view.inspected.has_value(), view.error);
+        expect (api.acceptInspected().wasOk(), view.error);
+        if (view.configuration.importedSources.size() != 1) return;
+        const auto first = view.configuration.importedSources.front();
+        expect (! first.enabled && ! first.allowInsecureHttp && first.scriptFile.loadFileAsString() == code);
+        MusicSourceConfiguration persisted;
+        expect (first.scriptUrl.isEmpty() && ! first.automaticUpdates);
+        expect (store.load (persisted).wasOk() && ! persisted.importedSources.empty()
+            && persisted.importedSources.front().scriptUrl.isEmpty());
+        struct stat info {};
+        expect (::stat (first.scriptFile.getFullPathName().toRawUTF8(), &info) == 0 && (info.st_mode & 077) == 0);
+
+        beginTest ("A replacement keeps the installed source until review and supports rollback");
+        const auto next = code.replace ("version:'1'", "version:'2'");
+        api.inspectUrl (address, [&] (const auto&, const auto&) { return response (next); });
+        expect (ready() && view.inspected && view.configuration.importedSources.front().digest == first.digest);
+        expect (api.acceptInspected (first.id).wasOk(), view.error);
+        const auto& installed = view.configuration.importedSources.front();
+        expect (installed.id == first.id && installed.rollbackDigest == first.digest && installed.scriptFile.loadFileAsString() == next);
+        api.rollback (first.id);
+        expect (ready() && view.configuration.importedSources.front().digest == first.digest, view.error);
+
+        beginTest ("Invalid addresses never reach the transport and unusable responses cannot be installed");
+        for (const auto* invalid : { "file:///local.js", "http://example.test/music.js", "https://name@example.test/raw" })
+        {
+            api.inspectUrl (invalid, download);
+            expect (ready() && ! view.inspected && view.error.isNotEmpty());
+        }
+        expectEquals (calls.load(), 2);
+        for (const auto kind : { 0, 1, 2, 3 })
+        {
+            api.inspectUrl (address, [&, kind] (const auto&, const auto&)
+            {
+                auto result = response (code);
+                if (kind == 0) result.status = 404;
+                if (kind == 1) result.headers.set ("Content-Type", "text/html; charset=utf-8");
+                if (kind == 2) result.bytes.setSize (sourceScriptLimits::script + 1, true);
+                if (kind == 3) result.bytes.reset();
+                return result;
+            });
+            expect (ready() && ! view.inspected && view.error.isNotEmpty() && api.acceptInspected().failed());
+        }
+
+        beginTest ("Cancelling an in-flight download leaves no candidate and a subsequent import succeeds");
+        juce::WaitableEvent started, release;
+        std::atomic_bool observed { false };
+        api.inspectUrl (address, [&] (const auto&, const std::atomic_bool& cancelled)
+        {
+            started.signal();
+            release.wait (3000);
+            observed = cancelled.load();
+            return response (next);
+        });
+        expect (started.wait (3000));
+        api.cancel();
+        release.signal();
+        expect (! view.busy && ! view.inspected);
+        api.inspectUrl (address, download);
+        expect (ready() && observed && view.inspected && view.inspected->digest == first.digest, view.error);
+        api.discardInspected();
+        expect (store.scriptsDirectory().findChildFiles (juce::File::findFiles, false, "*.stage").isEmpty());
+
+        beginTest ("An unchanged script can acquire a reusable link without replacing its installed file");
+        const juce::String link = "https://extensions.example/collection.js";
+        const auto original = [&] (const auto&, const auto&) { return response (code); };
+        const auto revised = [&] (const auto&, const auto&) { return response (next); };
+        api.inspectUrl (link, original);
+        expect (ready() && view.inspected && view.inspected->scriptUrl == link);
+        expect (api.acceptInspected (first.id).wasOk(), view.error);
+        const auto linked = view.configuration.importedSources.front();
+        expect (linked.automaticUpdates && linked.scriptUrl == link && linked.lastUpdateCheckMs > 0);
+        expect (linked.scriptFile == first.scriptFile && ! linked.updateAvailable);
+        api.checkForSourceUpdates (revised);
+        expect (view.checkingUpdateId.isEmpty());
+
+        beginTest ("Manual checks bypass the interval and opt-out without running or installing the downloaded script");
+        expect (api.setAutomaticUpdates (first.id, false).wasOk());
+        const auto checked = [&] { return await ([&] { return view.checkingUpdateId.isEmpty(); }); };
+        api.checkSourceUpdate (first.id, [&] (const auto&, const auto&) { return response ("throw new Error('do not execute')"); });
+        expect (! view.busy && ! view.inspected && view.checkingUpdateId == first.id);
+        expect (checked() && view.updateErrors.empty());
+        expect (view.configuration.importedSources.front().updateAvailable && ! view.inspected && first.scriptFile.loadFileAsString() == code);
+        expect (store.load (persisted).wasOk() && persisted.importedSources.front().updateAvailable
+            && ! persisted.importedSources.front().automaticUpdates);
+        api.checkSourceUpdate (first.id, original);
+        expect (checked() && ! view.configuration.importedSources.front().updateAvailable);
+        api.inspectUrl (link, revised);
+        expect (ready() && api.acceptInspected (first.id).wasOk(), view.error);
+        expect (! view.configuration.importedSources.front().automaticUpdates);
+        api.rollback (first.id);
+        expect (ready() && view.configuration.importedSources.front().scriptUrl == link
+            && ! view.configuration.importedSources.front().automaticUpdates);
+
+        beginTest ("A due background check uses only a linked script URL, and errors retain the previous notification");
+        expect (store.load (persisted).wasOk());
+        auto& saved = persisted.importedSources.front();
+        saved.lastUpdateCheckMs = juce::Time::currentTimeMillis() - 24 * 60 * 60 * 1000;
+        saved.updateUrl = "https://publisher.example/notes";
+        expect (store.save (persisted).wasOk());
+        OfflineSourcePlayer restarted (std::make_unique<LibraryAudioBackend>(), {}, root.getChildFile ("covers"),
+            root.getChildFile ("cache"), store, MusicSourceRuntime (juce::File { MOONWAKE_RUNNER_PATH }));
+        auto& checks = restarted.musicSources();
+        const auto& status = checks.view();
+        const auto finished = [&] { return await ([&] { return status.checkingUpdateId.isEmpty(); }); };
+        checks.checkForSourceUpdates (revised);
+        expect (status.checkingUpdateId.isEmpty());
+        expect (checks.setAutomaticUpdates (first.id, true).wasOk());
+        checks.checkForSourceUpdates ([&] (const SourceHttpRequest& request, const auto&)
+            { return request.url.toString (true) == link ? response (next) : SourceHttpResponse {}; });
+        expect (status.checkingUpdateId == first.id && ! status.busy);
+        expect (finished() && status.updateErrors.empty() && status.configuration.importedSources.front().updateAvailable);
+        checks.checkForSourceUpdates (original);
+        expect (status.checkingUpdateId.isEmpty());
+        checks.checkSourceUpdate (first.id, [] (const auto&, const auto&) { return SourceHttpResponse {}; });
+        expect (finished() && status.updateErrors.contains (first.id) && status.configuration.importedSources.front().updateAvailable);
+        expect (status.error.isEmpty() && ! status.busy);
+
+        beginTest ("Deleting an extension retires its in-flight update without recreating the source");
+        checks.checkSourceUpdate (first.id, original);
+        expect (checks.removeSource (first.id).wasOk());
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
+        expect (status.checkingUpdateId.isEmpty() && status.updateErrors.empty() && status.configuration.importedSources.empty());
+        expect (store.load (persisted).wasOk() && persisted.importedSources.empty());
+
+        beginTest ("A stale update check cannot restore an extension removed by another instance");
+        api.checkSourceUpdate (first.id, original);
+        expect (checked() && view.updateErrors.contains (first.id));
+        expect (view.configurationError.isNotEmpty() && view.updateErrors.at (first.id) == view.configurationError);
+        expect (store.load (persisted).wasOk() && persisted.importedSources.empty());
+    }
+} musicSourceUrlImportTests;
 
 class SourceHttpSettingsTests final : public juce::UnitTest
 {
@@ -1156,6 +1332,16 @@ moonwake.register({name:'Recording texts',providers:[{id:'recordings',name:'Reco
         expect (await ([&] { return coverDone; }));
         const auto libraryCover = player.resolveArtworkFile (key);
         expect (libraryCover.existsAsFile());
+        beginTest ("Explicit cover cleanup includes the selected online recording without editing the queue");
+        const auto playingId = player.getPlaylist().getSelectedTrack()->id;
+        bool cleared = false;
+        api.inspectArtworkCache (ArtworkStore::Action::clearCache, [&] (auto usage)
+        {
+            expect (usage.error.isEmpty(), usage.error);
+            cleared = true;
+        });
+        expect (await ([&] { return cleared; }));
+        expect (! libraryCover.existsAsFile() && player.getPlaylist().getSelectedTrack()->id == playingId);
         api.search (native, "performances", "field"); completed();
         TrackMetadataResult customCover;
         customCover.ok = true;
@@ -1605,6 +1791,12 @@ moonwake.register({name:'Live sets',providers:[
         if (params.id === 'preparing') return {url:'PREPARING_URL'};
         return {url:'AUDIO_URL'};
     }
+    if (action === 'playlist' && params.input === 'large') {
+        if (params.cursor) throw Error('The full track order was supplied on the first page');
+        const order = Array.from({length:3389}, (_,n) => 'N' + n);
+        return {id:'large',name:'Favourites',orderedTrackIds:order,total:order.length,
+                items:order.slice(0,50).map(track),nextCursor:'more'};
+    }
     if (action === 'playlist' && ['throttled','snapshot','mismatch'].includes(params.input)) {
         if (params.cursor) throw Error('406: too many playlist requests');
         const first = ['10','11','12','13','14','15'];
@@ -1776,18 +1968,72 @@ moonwake.register({name:'Live sets',providers:[
         api.playlist (source, "sets", "preparation");
         if (! done()) return;
         api.playCollection (true, 1);
+        const auto beforeAppend = player.getPlaybackQueueVersion();
         api.appendPage();
         expect (await ([&] { return ! view.appending; }));
         expect (queue.size() == 3 && player.getViewState().loading);
+        expect (player.getPlaybackQueueVersion() != beforeAppend);
+        const auto beforeToggle = player.getPlaybackQueueVersion();
+        player.setShuffleEnabled (false);
+        expect (player.getPlaybackQueueVersion() != beforeToggle);
+        player.setShuffleEnabled (true);
+        const auto preview = player.getPlaybackQueue();
+        expect (preview.size() == 3 && preview.front().track.id == queue.getTrack (1)->id);
         preparing.hold = false;
         if (! playing()) return;
         expectEquals (queue.getSelectedIndex(), 1);
-        expectEquals (static_cast<int> (player.getPlaybackQueue().size()), 3);
+        const auto published = player.getPlaybackQueue();
+        expect (std::ranges::equal (preview, published, [] (const auto& a, const auto& b) { return a.track.id == b.track.id; }));
 
-        beginTest ("Shuffle starts on available tracks and a pause defers the next album page");
+        beginTest ("Shuffle draws from all 3389 positions before the remaining pages are loaded");
+        api.playlist (source, "shelf", "large");
+        if (! done()) return;
+        expect (view.page->items.size() == 50 && view.page->total == 3389);
+        // Advance to a draw in the unloaded suffix without replacing the thread's random seed.
+        const auto nextUnloadedRow = [] (int count, int first)
+        {
+            auto& random = juce::Random::getSystemRandom();
+            for (;;)
+            {
+                const auto row = juce::Random (random.getSeed()).nextInt (count);
+                if (row >= first) return row;
+                random.nextInt();
+            }
+        };
+        const auto expectedRow = nextUnloadedRow (3389, 100);
+        api.playCollection (true);
+        if (! done() || ! playing()) return;
+        expect (queue.isShuffleEnabled() && queue.getSelectedTrack() != nullptr);
+        if (! queue.getSelectedTrack()) return;
+        const auto seedId = queue.getSelectedTrack()->id;
+        expectEquals (queue.getSelectedTrack()->source.itemId, "N" + juce::String (expectedRow));
+        expect (player.getLoadedTrackId() == seedId && view.page->items.size() < 3389);
+        expect (player.setPlaying (false));
+        if (! view.appending) api.appendPage();
+        expect (await ([&] { return ! view.appending; }));
+        expect (queue.getSelectedTrack() && queue.getSelectedTrack()->id == seedId
+            && queue.getTrack (50) && queue.getTrack (50)->source.itemId == "N50");
+        expect (player.setPlaying (true));
+
+        beginTest ("An incomplete shuffle cannot silently replace playback with only the loaded prefix");
+        api.playlist (source, "sets", "broken");
+        if (! done()) return;
+        const auto beforeFailure = ids (true);
+        api.playCollection (true);
+        if (! done (false)) return;
+        expect (ids (true) == beforeFailure && player.getLoadedTrackId() == seedId);
+
+        beginTest ("Without a track order, shuffle collects the full set before drawing the first track");
         api.album (source, "sets", "concert");
         if (! done()) return;
         api.playCollection (true);
+        if (! done() || ! playing()) return;
+        expect (queue.isShuffleEnabled() && queue.size() == 3 && view.page->nextCursor.isEmpty());
+
+        beginTest ("An explicit row starts immediately with shuffle on and a pause defers the next album page");
+        api.album (source, "sets", "concert");
+        if (! done()) return;
+        api.playCollection (true, 0);
         expect (queue.size() == 1 && queue.isShuffleEnabled() && ! view.busy);
         if (! playing()) return;
         expect (player.setPlaying (false));
@@ -1821,7 +2067,20 @@ moonwake.register({name:'Live sets',providers:[
         saved.add ("1");
         const auto binding = juce::Uuid().toString();
         const auto digest = view.configuration.importedSources.front().digest;
-        expect (api.saveWebsitePlaylists (source, "shelf", digest, { { "7", "Weekly", saved } }, binding).wasOk());
+        auto repeated = saved;
+        for (int i = 2; i <= 50; ++i) repeated.add (juce::String (i));
+        expect (api.saveWebsitePlaylists (source, "shelf", digest,
+            { { "7", "Weekly", saved }, { "8", "Repeated", repeated } }, binding).wasOk());
+        api.accountPlaylist (source, "shelf", "8");
+        if (! done()) return;
+        const auto picked = nextUnloadedRow (repeated.size(), 50);
+        api.playCollection (true);
+        if (! done() || ! playing() || ! filled (repeated.size())) return;
+        expect (ids() == repeated && queue.getSelectedIndex() == picked);
+        expect (queue.getTrack (picked)->id == player.getLoadedTrackId()
+                && queue.getTrack (picked - 50)->id != player.getLoadedTrackId());
+        player.setShuffleEnabled (false);
+        expect (queue.getSelectedIndex() == picked && ids() == repeated);
         api.accountPlaylist (source, "shelf", "7");
         if (! done()) return;
         api.playCollection (false, 1);

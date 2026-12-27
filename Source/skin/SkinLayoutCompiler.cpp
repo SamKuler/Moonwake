@@ -694,7 +694,9 @@ private:
             fail ("COMPONENT001", common.id, "Layout references an unknown Component ID.");
             return false;
         }
-        if ((descriptor->kind == SkinComponentKind::onlineCatalog && entry != SkinLayoutEntry::online)
+        const bool homePanel = descriptor->id == "library.home.panel";
+        if ((descriptor->kind == SkinComponentKind::onlineCatalog
+             && entry != (homePanel ? SkinLayoutEntry::library : SkinLayoutEntry::online))
             || (descriptor->kind == SkinComponentKind::musicSources && entry != SkinLayoutEntry::settings)
             || (descriptor->id == "settings.section.sources" && entry != SkinLayoutEntry::settings))
         {
@@ -872,6 +874,16 @@ private:
                 if (task && (viewState.settingsTaskActive ? descriptor.id == task->start
                     : descriptor.id == task->cancel || (task->apply && descriptor.id == task->apply)
                         || (task->progress && descriptor.id == task->progress))) continue;
+                if (descriptor.id == "library.online.panel" && viewState.librarySearch && statePaths.contains ("view.librarySearch"))
+                {
+                    if (! require ("library.globalSearch.panel", true)) return false;
+                    continue;
+                }
+                if (descriptor.id == "library.grid" && viewState.libraryHome && statePaths.contains ("view.libraryHome"))
+                {
+                    if (! require ("library.home.panel", true)) return false;
+                    continue;
+                }
                 auto alternatives = descriptor.requiredAlternatives;
                 alternatives.add (descriptor.id);
                 const auto containsAny = [&alternatives] (const auto& components)

@@ -18,6 +18,7 @@ Spatial 使用当前布局为 `console.mixer` 选定的 `channelMixer` 样式。
 
 | 槽名 | 目标 | 区域与状态 |
 |---|---|---|
+| `view.power` | `textButton` | Spatial 场景电源，0.14.0 起可选。旁路时 `state.selected` 为真。默认皮肤与 Mixer 的插件总旁路共用按钮样式，两个开关独立生效 |
 | `spatial.header` | `surface` | 场景顶部的工具栏和状态行。场景旁路时 `state.selected` 为真 |
 | `spatial.footer` | `surface` | 场景下方的图例、角度、播放位置和跟踪读数 |
 | `spatial.inspector` | `surface` | 侧栏底板和三类编辑页共用的控件样式 |

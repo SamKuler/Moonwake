@@ -9,6 +9,11 @@ namespace HelpTopics
 {
 static std::vector<Topic> makeGuides()
 {
+   #if JUCE_MAC
+    constexpr auto quickSearchKey = "Command+K";
+   #else
+    constexpr auto quickSearchKey = "Ctrl+K";
+   #endif
     return
     {
         { Id::gettingStarted, I18n::tr ("help.guide.gettingStarted.title"), I18n::tr ("help.group.start"),
@@ -16,7 +21,7 @@ static std::vector<Topic> makeGuides()
           I18n::tr ("help.guide.gettingStarted.keywords") },
 
         { Id::playing, I18n::tr ("help.guide.playing.title"), I18n::tr ("help.group.start"),
-          I18n::tr ("help.guide.playing.body"),
+          I18n::format ("help.guide.playing.body", {{ "key", quickSearchKey }}),
           I18n::tr ("help.guide.playing.keywords") },
 
        #if JUCE_MAC

@@ -235,9 +235,11 @@ public:
     void clearConsoleMeter (const ConsoleChannelId&);
     // Non-reentrant message-thread transactions, serialised by the controller.
     juce::String replaceEffectPlugins (std::vector<PreparedEffect>);
+    [[nodiscard]] bool matchesListeningOutput (const ListeningOutputConfiguration&) const;
     juce::String applyListeningConfiguration (const ListeningOutputConfiguration&,
                                               std::vector<PreparedEffect>, std::shared_ptr<PreparedAudioReader> replacement = {},
-                                              const ConsoleState* console = nullptr);
+                                              const ConsoleState* console = nullptr, bool keepOutput = false,
+                                              std::optional<AudioPlaybackProgress> expected = {});
     juce::String setOutputLayout (OutputLayout layout,
                                  const std::vector<AudioOutputRoute>& savedRoutes = {},
                                  juce::String* routingWarning = nullptr,

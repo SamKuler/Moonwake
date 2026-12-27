@@ -4,6 +4,7 @@
 #include "OutputLayoutMenu.h"
 #include "SignalPath.h"
 #include "ConsoleActions.h"
+#include "ConsoleLayout.h"
 #include "EqControls.h"
 #include "ConsoleMixerComponent.h"
 #include "JuceSkinAdapter.h"
@@ -530,7 +531,10 @@ void SpeakerRoomComponent::sync()
         actions.apply (panner, "mini", "strip.action", showControls ? "sidebarRight" : "sidebarOpen");
         for (auto* key : { &spatialTab, &monitorTab, &editor->setup })
             skin->applySlotStyle (*key, mixer, mixerTarget, "view.tab", "master.speakers");
-        skin->applySlotStyle (bypass, mixer, mixerTarget, "strip.route", "strip.action");
+        if (skin->hasSlotStyle (mixer, mixerTarget, "view.power"))
+            skin->applySlotStyle (bypass, mixer, mixerTarget, "view.power");
+        else
+            skin->applySlotStyle (bypass, mixer, mixerTarget, "strip.route", "strip.action");
 
         constexpr auto surface = SkinRenderTarget::surface;
         const bool explicitInspector = skin->hasSlotStyle (mixer, mixerTarget, "spatial.inspector");
@@ -583,8 +587,16 @@ void SpeakerRoomComponent::resized()
     const auto& style = editor->style;
     const auto& frame = style.frame;
     auto area = getLocalBounds();
-    auto header = area.removeFromTop (frame.captionHeight).reduced (0, 4);
-    const auto maxSidebar = area.getWidth() - sideBySideMeterWidth - 2 * meterInset;
+    const auto takeHeader = [&]
+    {
+        auto band = area.removeFromTop (frame.captionHeight);
+        const auto height = juce::jmax (ConsoleLayout::toolbarControlHeight, frame.captionHeight - 8);
+        return band.withSizeKeepingCentre (band.getWidth(), juce::jmin (band.getHeight(), height));
+    };
+    auto header = takeHeader();
+    const int gap = ConsoleLayout::StripMetrics (mixer).panelGap (0);
+    area.removeFromBottom (gap);
+    const auto maxSidebar = area.getWidth() - sideBySideMeterWidth - 2 * meterInset - gap;
     const auto sidebarWidth = frame.sidebarWidth == 0 ? juce::jlimit (324, 344, area.getWidth() * 31 / 100)
                                                      : std::min (frame.sidebarWidth, std::max (324, maxSidebar));
     // Keep the active editor and camera intact while a drawer occupies the side of the room.
@@ -622,7 +634,7 @@ void SpeakerRoomComponent::resized()
         for (auto* button : { &speakers, &objects, &combined })
             button->setBounds (header.removeFromLeft (choiceWidth));
     }
-    if (split) header = area.removeFromTop (frame.captionHeight).reduced (2, 4);
+    if (split) header = takeHeader().reduced (2, 0);
     const float scale = header.getWidth() < actions ? static_cast<float> (header.getWidth()) / static_cast<float> (actions) : 1.f;
     for (auto* button : { &reset, &objectList })
         if (button->isVisible())
@@ -631,6 +643,7 @@ void SpeakerRoomComponent::resized()
     if (panelVisible)
     {
         editor->viewport.setBounds (area.removeFromRight (sidebarWidth));
+        area.removeFromRight (gap);
         layoutSidebar();
     }
     scene = area.withTrimmedBottom (frame.footerHeight);
@@ -1190,10 +1203,18 @@ void SpeakerRoomComponent::paint (juce::Graphics& g)
         = updateProjection (settings);
     const bool upmixing = ! settings.bypassed && editor->canUpmix && settings.upmix && settings.upmixAmount > 0 && ! movingSource;
     const auto& source = editor->displayed;
-    g.setColour (style.surface);
-    g.fillRect (getLocalBounds().withTop (bypass.getY() - 4));
     const auto footerBounds = scene.withY (scene.getBottom()).withHeight (style.frame.footerHeight);
-    SpatialRoom::drawRegion (g, mixer, "spatial.header", getLocalBounds().withHeight (scene.getY()), settings.bypassed);
+    const auto radius = ConsoleLayout::StripMetrics (mixer).panelRadius (0);
+    const auto header = getLocalBounds().withHeight (scene.getY());
+    juce::Path panels;
+    panels.addRoundedRectangle (scene.getUnion (footerBounds).toFloat(), radius);
+    if (editor->viewport.isVisible())
+        panels.addRoundedRectangle (editor->viewport.getBounds().toFloat(), radius);
+    g.setColour (style.surface);
+    g.fillPath (panels);
+    panels.addRectangle (header);
+    g.reduceClipRegion (panels);
+    SpatialRoom::drawRegion (g, mixer, "spatial.header", header, settings.bypassed);
     SpatialRoom::drawRegion (g, mixer, "spatial.footer", footerBounds);
     if (editor->viewport.isVisible())
     {

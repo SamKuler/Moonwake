@@ -18,22 +18,22 @@
     {
       "id": "expand",
       "type": "path",
-      "data": "M2 8 L2 2 L8 2 M2 2 L8 8 M10 16 L16 16 L16 10 M16 16 L10 10",
+      "data": "M3 10 V3 H10 M3 3 L10 10 M14 21 H21 V14 M21 21 L14 14",
       "stroke": {
         "color": {
           "$ref": "colors.studio.text"
         },
-        "width": 1.5,
+        "width": 2,
         "cap": "round"
       },
       "transform": {
         "pivotX": 0,
         "pivotY": 0,
         "scaleX": {
-          "$expr": "token.metrics.iconCompact / 18"
+          "$expr": "token.metrics.iconCompact / 24"
         },
         "scaleY": {
-          "$expr": "token.metrics.iconCompact / 18"
+          "$expr": "token.metrics.iconCompact / 24"
         },
         "translateX": {
           "$expr": "(bounds.width - token.metrics.iconCompact) * 0.5"

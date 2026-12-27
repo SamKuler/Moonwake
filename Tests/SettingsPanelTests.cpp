@@ -1811,7 +1811,7 @@ public:
                 { "settings.music.directories", "settings.music.add", "settings.music.scan",
                   "settings.music.remove", "settings.music.automatic" },
                 { "settings.plugins.knownList", "settings.plugins.scanAll", "settings.plugins.scanFolder",
-                  "settings.plugins.filter", "settings.plugins.enableVst3", "settings.plugins.enableAu",
+                  "settings.plugins.filter", "settings.plugins.isolation", "settings.plugins.enableVst3", "settings.plugins.enableAu",
                   "settings.plugins.reconfigurationTransitionLabel", "settings.plugins.reconfigurationTransition" },
                 { "settings.skins.library", "settings.skins.import", "settings.skins.actions", "settings.skins.preview" },
                 { "settings.sources.panel" }

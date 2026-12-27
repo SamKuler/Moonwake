@@ -10,7 +10,7 @@
         "inset": 0.5
       },
       "radius": {
-        "$ref": "metrics.controlRadius"
+        "$ref": "metrics.workspaceRadius"
       },
       "fill": "#00000000",
       "stroke": {

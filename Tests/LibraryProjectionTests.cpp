@@ -319,6 +319,28 @@ public:
             expectEquals (static_cast<int> (libraryTracks (library, queue, "playlist:" + playlist).size()), 2);
         }
 
+        beginTest ("Playlist mosaics share artwork across tracks on the same release without merging songs");
+        {
+            MusicLibrary library;
+            PlaylistModel queue;
+            const auto playlist = library.createPlaylist ("Night drive");
+            std::vector<juce::String> ids;
+            for (int i = 0; i < 5; ++i)
+            {
+                const auto name = "Song " + juce::String (i);
+                TrackItem track { juce::File ("/music/" + name + ".wav"), name, 12.0 };
+                track.album = "Live";
+                track.albumArtist = i < 3 ? "Sea" : "Sky";
+                track.artworkCacheKey = "cover-" + juce::String (i);
+                ids.push_back (library.upsertTrack (track));
+            }
+            library.addToPlaylist (playlist, ids);
+            const auto card = libraryCollectionSummaries (library, "playlists").back();
+            expectEquals (card.trackCount, 5);
+            expect (card.artworkKeys == juce::StringArray { "cover-0", "cover-3" });
+            expect (libraryCollectionSummary (library, queue, "playlist:" + playlist).artworkKeys == card.artworkKeys);
+        }
+
         beginTest ("playlist gallery summaries count occurrences and keep the first four distinct artwork references");
         {
             MusicLibrary library;

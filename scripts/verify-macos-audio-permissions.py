@@ -50,16 +50,16 @@ if store:
         "com.spotify.client": ["com.spotify.playback", "com.spotify.library"],
     }
 player = verify_process(app, expected)
+for helper in ("MoonwakePluginScanner", "MoonwakePluginHost"):
+    verify_process(app / f"Contents/Helpers/{helper}.app", {
+        "com.apple.security.app-sandbox": True,
+        "com.apple.security.inherit": True,
+    } if store else plugin_host, require_runtime=not store)
 media_service = app / "Contents/XPCServices/MoonwakeMediaSession.xpc"
 if store:
     if media_service.exists():
         sys.exit("Unexpected private media service in the App Store build")
-    verify_process(app / "Contents/Helpers/MoonwakePluginScanner.app", {
-        "com.apple.security.app-sandbox": True,
-        "com.apple.security.inherit": True,
-    }, require_runtime=False)
 else:
-    verify_process(app / "Contents/Helpers/MoonwakePluginScanner.app", plugin_host)
     verify_process(app / "Contents/Helpers/MoonwakeSourceRunner.app", {})
     media = verify_process(media_service, {})
     if (media.get("CFBundleIdentifier") != "com.samkuler.moonwake.media-session"

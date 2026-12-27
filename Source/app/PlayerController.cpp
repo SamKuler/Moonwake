@@ -8,7 +8,9 @@
 
 #include "app/ProductPaths.h"
 #include "library/CueSheet.h"
+#include "library/LibraryProjection.h"
 #include "plugins/PluginControlScope.h"
+#include "plugins/IsolatedPluginInstance.h"
 
 #include <algorithm>
 #include <cmath>
@@ -378,6 +380,11 @@ bool PlayerController::nextTrack()
 {
     if (isLiveInputSelected()) return false;
     synchronizePlayback();
+    if (radioCandidate && isSystemPlaybackActive())
+        return refreshUpcomingPlayback (nullptr, *radioCandidate);
+    if (radioCandidate)
+        return loadTrackById (commitRadioTrack(), playbackCoordinator.getIntent() == TransportIntent::playing,
+                              PlaylistNavigation::manualNext);
     return navigatePlayback (PlaylistNavigation::manualNext,
                              playbackCoordinator.getIntent() == TransportIntent::playing);
 }
@@ -412,6 +419,7 @@ juce::String PlayerController::takeAudioOutputError()
     if (error.isNotEmpty() && error == pendingLiveInputError) pendingLiveInputError.clear();
     if (error.isEmpty()) std::swap (error, pendingDefaultOutputError);
     if (error.isEmpty()) std::swap (error, pendingLiveInputError);
+    if (error.isEmpty()) std::swap (error, pendingPluginHostError);
     if (error.isNotEmpty()) lastStatusMessage = error;
     return error;
 }
@@ -421,13 +429,30 @@ bool PlayerController::handlePlaybackReadError()
     if (isLiveInputSelected()) return false;
     if (! audioEngine.hasReadError()) return false;
     audioEngine.pause();
-    synchronizePlayback (audioEngine.getPlaybackProgress(), false, nullptr);
+    const auto progress = audioEngine.getPlaybackProgress();
+    synchronizePlayback (progress, false, nullptr);
     const auto id = playbackCoordinator.getLoadedTrackId();
     const auto shouldPlay = playbackCoordinator.getIntent() == TransportIntent::playing;
     const auto* failedTrack = playlist.getTrack (playlist.indexOfId (id));
     const bool systemFailure = isSystemPlaybackActive();
     const auto playbackFailure = systemFailure ? audioEngine.getPlaybackReadError()
         : failedTrack && usesPreparedPlayback (*failedTrack) ? remoteError.text() : juce::String();
+    if (systemFailure && radioCandidate && radioEnabled && shouldPlay)
+    {
+        const auto failed = playbackTracks.find (progress.token);
+        if (failed != playbackTracks.end() && failed->second.id == radioCandidate->id)
+        {
+            radioExclusions.insert (radioCandidate->libraryId.toStdString());
+            radioCandidate.reset();
+            if (prepareRadio (progress))
+            {
+                lastStatusMessage = playbackFailure;
+                ++stateRevision;
+                return true;
+            }
+        }
+    }
+    radioCandidate.reset();
     if (systemFailure)
     {
         playbackCheckpoint.reset (id, audioEngine.getCurrentPositionSeconds());
@@ -547,6 +572,7 @@ PlayerController::DisplayPlayback PlayerController::displayPlayback() const
         const auto found = playbackTracks.find (token);
         if (found == playbackTracks.end()) return nullptr;
         if (found->second.id == selected->id) return selected;
+        if (radioCandidate && found->second.id == radioCandidate->id) return &*radioCandidate;
         return playlist.getTrack (playlist.indexOfId (found->second.id));
     };
     if (const auto* playing = lookup (clock.current.token)) display.outgoing = playing;
@@ -571,6 +597,9 @@ bool PlayerController::seekDisplayedTrack (double seconds, const juce::String& i
     if (display.track() != display.incoming) return seekToSeconds (seconds, id);
     // A seek into the incoming recording commits the same queue occurrence as
     // the natural handoff, without applying its position to the outgoing song.
+    if (radioCandidate && id == radioCandidate->id)
+        return loadTrackById (commitRadioTrack(), playbackCoordinator.getIntent() == TransportIntent::playing,
+                              PlaylistNavigation::naturalCompletion, nullptr, juce::jlimit (0., display.duration, seconds));
     const auto tail = publishedQueueFrom (display.sequence + 1);
     if (tail.navigation.trackIds.empty() || tail.navigation.trackIds.front() != id) return false;
     return loadTrackById (id, playbackCoordinator.getIntent() == TransportIntent::playing, {},
@@ -623,23 +652,31 @@ std::vector<PlaybackQueueEntry> PlayerController::getPlaybackQueue() const
     return result;
 }
 
-bool PlayerController::refreshUpcomingPlayback (const PlaylistPlaybackPlan* publishedTail)
+bool PlayerController::refreshUpcomingPlayback (const PlaylistPlaybackPlan* publishedTail,
+                                                 std::optional<TrackItem> radio)
 {
     if (pendingRemote)
     {
+        // Queue edits during preparation precede the decoder's next generation.
+        ++playbackQueueRevision;
         pendingRemote->queueEdited = true;
         pendingRemote->tail.reset();
         return true;
     }
     if (isLiveInputSelected())
     {
+        ++playbackQueueRevision;
         if (heldRemote) { heldRemote->tail.reset(); heldRemote->queueEdited = true; }
         upcomingPlaybackDirty = true;
         return true;
     }
     upcomingPlaybackDirty = false;
     const auto expected = audioEngine.getPlaybackProgress();
-    synchronizePlayback (expected, true, nullptr);
+    // An ended or failed native session cannot consume an appended item. Explicit
+    // Next also opens the staged item immediately, retaining it until ready.
+    const bool openNative = radio && isSystemPlaybackActive()
+        && (expected.finished || expected.readError || radioCandidate);
+    if (! openNative) synchronizePlayback (expected, ! radio, nullptr);
     const auto currentId = playbackCoordinator.getLoadedTrackId();
     const auto* current = playlist.getTrack (playlist.indexOfId (currentId));
     if (current == nullptr)
@@ -647,30 +684,52 @@ bool PlayerController::refreshUpcomingPlayback (const PlaylistPlaybackPlan* publ
     const auto currentToken = expected.token;
     AudioPlaybackPlan nextPlan;
     std::unordered_map<uint64_t, PublishedTrack> ids;
-    nextPlan.items.push_back (playbackItem (*current, currentToken));
     const auto prior = playbackTracks.find (currentToken);
-    ids.emplace (currentToken, PublishedTrack { currentId,
-        prior != playbackTracks.end() && prior->second.id == currentId ? prior->second.observed : nullptr });
-    const auto navigation = publishedTail != nullptr ? *publishedTail : playlist.continuousPlaybackPlan();
-    if (navigation.trackIds.size() > 1)
+    if (! openNative)
     {
-        std::unordered_map<std::string, const TrackItem*> tracks;
-        for (const auto& track : playlist.getTracks()) tracks.emplace (track.id.toStdString(), &track);
-        uint64_t token = 1;
-        for (size_t index = 1; index < navigation.trackIds.size(); ++index)
+        if (radioCandidate && isSystemPlaybackActive() && prior != playbackTracks.end()
+            && prior->second.id == radioCandidate->id)
         {
-            const auto& id = navigation.trackIds[index];
-            const auto found = tracks.find (id.toStdString());
-            if (found == tracks.end()) continue;
-            if (token == currentToken) ++token;
-            PublishedTrack published { id, {} };
-            nextPlan.items.push_back (playbackItem (*found->second, token, &published.observed));
-            ids.emplace (token++, std::move (published));
+            // The previous native song has ended while the recommendation opens.
+            const auto next = playlist.navigationCandidates (PlaylistNavigation::naturalCompletion);
+            if (! next.empty())
+                return loadTrackById (next.front(), playbackCoordinator.getIntent() == TransportIntent::playing,
+                                      PlaylistNavigation::naturalCompletion);
+            if (radioEnabled) return true;
+            radioCandidate.reset();
+            audioEngine.unload();
+            playbackCoordinator.loadFailed();
+            return true;
+        }
+        nextPlan.items.push_back (playbackItem (*current, currentToken));
+        ids.emplace (currentToken, PublishedTrack { currentId,
+            prior != playbackTracks.end() && prior->second.id == currentId ? prior->second.observed : nullptr });
+    }
+    uint64_t token = 1;
+    const auto append = [&] (const TrackItem& item)
+    {
+        if (token == currentToken) ++token;
+        PublishedTrack published { item.id, {} };
+        nextPlan.items.push_back (playbackItem (item, token, &published.observed));
+        ids.emplace (token++, std::move (published));
+    };
+    if (radio) append (*radio);
+    else
+    {
+        const auto navigation = publishedTail != nullptr ? *publishedTail : playlist.continuousPlaybackPlan();
+        nextPlan.repeatFrom = navigation.repeatFrom;
+        if (navigation.trackIds.size() > 1)
+        {
+            std::unordered_map<std::string, const TrackItem*> tracks;
+            for (const auto& track : playlist.getTracks()) tracks.emplace (track.id.toStdString(), &track);
+            for (size_t index = 1; index < navigation.trackIds.size(); ++index)
+                if (const auto found = tracks.find (navigation.trackIds[index].toStdString()); found != tracks.end())
+                    append (*found->second);
         }
     }
-    nextPlan.repeatFrom = navigation.repeatFrom;
-    std::vector<AudioPlaybackItem> upcoming (nextPlan.items.begin() + 1, nextPlan.items.end());
-    if (! audioEngine.setUpcomingPlayback (std::move (upcoming), nextPlan.repeatFrom, expected))
+    const auto publishedPlan = openNative ? audioEngine.loadPlaybackPlan (nextPlan)
+        : audioEngine.setUpcomingPlayback ({ nextPlan.items.begin() + 1, nextPlan.items.end() }, nextPlan.repeatFrom, expected);
+    if (! publishedPlan)
     {
         const auto latest = audioEngine.getPlaybackProgress();
         if (latest.generation != expected.generation || latest.sequence != expected.sequence
@@ -684,6 +743,8 @@ bool PlayerController::refreshUpcomingPlayback (const PlaylistPlaybackPlan* publ
         return false;
     }
     playbackPlan = std::move (nextPlan);
+    radioCandidate = std::move (radio);
+    radioExhausted = false;
     playbackTracks = std::move (ids);
     const auto progress = audioEngine.getPlaybackProgress();
     playbackGeneration = progress.generation;
@@ -693,7 +754,7 @@ bool PlayerController::refreshUpcomingPlayback (const PlaylistPlaybackPlan* publ
     refreshRemotePreloads();
     // A new tail can extend an exhausted queue. Fresh loads start only after
     // the caller has committed its selection and stopped calibration.
-    if (expected.finished && playbackCoordinator.getIntent() == TransportIntent::playing)
+    if ((openNative || expected.finished) && playbackCoordinator.getIntent() == TransportIntent::playing)
         audioEngine.play();
     return true;
 }
@@ -773,8 +834,9 @@ bool PlayerController::synchronizePlayback (bool finishQueue, bool* preparationF
         }
         return outputChanged;
     }
-    const auto changed = synchronizePlayback (audioEngine.getPlaybackProgress(), finishQueue, preparationFailed);
+    const auto changed = synchronizePlayback (audioEngine.getPlaybackProgress(), finishQueue, preparationFailed, true);
     const auto rateChanged = matchSourceRate();
+    synchronizeListeningProfile();
     if (changed || preloadPlanKey.isEmpty()) refreshRemotePreloads();
     if (sourceActions && ! pendingRemote) sourceActions->continuePlaybackQueue();
     if (upcomingPlaybackDirty) return refreshUpcomingPlayback() || changed || outputChanged || rateChanged;
@@ -782,7 +844,7 @@ bool PlayerController::synchronizePlayback (bool finishQueue, bool* preparationF
 }
 
 bool PlayerController::synchronizePlayback (const AudioPlaybackProgress& progress, bool finishQueue,
-                                             bool* preparationFailed)
+                                             bool* preparationFailed, bool planRadio)
 {
     if (preparationFailed != nullptr) *preparationFailed = false;
     if (isLiveInputSelected() || pendingRemote) return false;
@@ -791,9 +853,22 @@ bool PlayerController::synchronizePlayback (const AudioPlaybackProgress& progres
         audioEngine.setSpatialSettings (std::move (spatial));
     bool changed = false;
     if (progress.generation == playbackGeneration)
-        if (const auto found = playbackTracks.find (progress.token);
-            found != playbackTracks.end() && playlist.indexOfId (found->second.id) < 0)
+    {
+        const auto found = playbackTracks.find (progress.token);
+        if (found != playbackTracks.end() && radioCandidate && found->second.id == radioCandidate->id)
         {
+            if (isSystemPlaybackActive() && (progress.buffering || progress.readError)) return false;
+            const auto id = commitRadioTrack();
+            if (progress.sequence == 0)
+            {
+                playlist.recordPlayback (id);
+                playbackCoordinator.trackStarted (id, playbackCoordinator.getIntent());
+                changed = true;
+            }
+        }
+        if (found != playbackTracks.end() && playlist.indexOfId (found->second.id) < 0)
+        {
+            radioCandidate.reset();
             audioEngine.unload();
             playbackCoordinator.loadFailed();
             playbackCheckpoint.reset ({}, 0.0);
@@ -805,6 +880,7 @@ bool PlayerController::synchronizePlayback (const AudioPlaybackProgress& progres
             ++stateRevision;
             return true;
         }
+    }
     juce::StringArray failures;
     for (const auto& failure : audioEngine.drainPreparationFailures())
     {
@@ -815,11 +891,16 @@ bool PlayerController::synchronizePlayback (const AudioPlaybackProgress& progres
         if (inserted || firstUnplayed < position->second)
         {
             position->second = firstUnplayed;
-            ++playbackFailureRevision;
+            ++playbackQueueRevision;
         }
         if (const auto found = playbackTracks.find (failure.token); found != playbackTracks.end())
         {
             setLibraryTrackAvailable (found->second.id, false);
+            if (radioCandidate && radioCandidate->id == found->second.id && ! failure.hadBufferedAudio)
+            {
+                radioExclusions.insert (radioCandidate->libraryId.toStdString());
+                radioCandidate.reset();
+            }
             // Only a failure of the active occurrence belongs to the transport's read error.
             if (failure.generation == progress.generation && failure.sequence == progress.sequence)
                 if (const auto* track = playlist.getTrack (playlist.indexOfId (found->second.id)); track && usesPreparedPlayback (*track))
@@ -866,14 +947,20 @@ bool PlayerController::synchronizePlayback (const AudioPlaybackProgress& progres
                 lastStatusMessage = (playbackCoordinator.getIntent() == TransportIntent::playing
                                          ? I18n::tr ("status.playing") : I18n::tr ("status.loaded")) + track->title;
         }
-        if (finishQueue && progress.finished && ! progress.readError
+        if (finishQueue && (progress.finished || (planRadio && radioEnabled)) && ! progress.readError
             && playbackCoordinator.getIntent() == TransportIntent::playing
             && ! (sourceActions && sourceActions->hasPlaybackContinuation()))
         {
-            execute (playbackCoordinator.playbackFinished ({}));
-            ++stateRevision;
-            changed = true;
-            lastStatusMessage = I18n::tr ("status.endOfQueue");
+            if (planRadio && radioEnabled && ! upcomingPlaybackDirty
+                && playlist.getRepeatMode() == RepeatMode::off && prepareRadio (progress))
+                changed = true;
+            else if (progress.finished)
+            {
+                execute (playbackCoordinator.playbackFinished ({}));
+                ++stateRevision;
+                changed = true;
+                lastStatusMessage = I18n::tr ("status.endOfQueue");
+            }
         }
     }
     if (! failures.isEmpty())
@@ -901,6 +988,9 @@ bool PlayerController::moveTrack (int fromIndex, int toIndex)
 void PlayerController::clearPlaylist()
 {
     if (playlist.isEmpty()) return;
+    // The decoder can cross into a new occurrence before the UI sees the handoff.
+    if (! isLiveInputSelected() && playbackCoordinator.getIntent() == TransportIntent::playing)
+        setPlaying (false);
     std::vector<juce::String> ids;
     for (const auto& track : playlist.getTracks()) ids.push_back (track.id);
     removeCollectionEntries ("queue", ids);
@@ -1007,6 +1097,50 @@ void PlayerController::setRepeatMode (RepeatMode mode)
     ++stateRevision;
 }
 
+void PlayerController::setRadioEnabled (bool enabled)
+{
+    if (enabled == radioEnabled) return;
+    radioEnabled = enabled;
+    radioExhausted = false;
+    radioExclusions.clear();
+    synchronizePlayback();
+    if (! enabled && radioCandidate) refreshUpcomingPlayback();
+    ++stateRevision;
+}
+
+juce::String PlayerController::commitRadioTrack()
+{
+    playlist.addTrack (std::move (*radioCandidate));
+    radioCandidate.reset();
+    invalidateCollectionUndo ("queue");
+    ++stateRevision;
+    return playlist.getTracks().back().id;
+}
+
+bool PlayerController::prepareRadio (const AudioPlaybackProgress& progress)
+{
+    if (radioCandidate && ! isSystemPlaybackActive())
+    {
+        // The final callback of the old plan can stop transport as its replacement is published.
+        if (progress.finished || audioEngine.isPlaying()) return false;
+        audioEngine.play();
+        return true;
+    }
+    if (radioExhausted) return false;
+    for (auto next = progress.sequence + 1; next < playbackPlan.items.size(); ++next)
+        if (! failedPlaybackItems.contains (playbackPlan.items[static_cast<size_t> (next)].token)) return false;
+
+    // Scan once per exhausted tail. The candidate stays outside the editable queue
+    // until audio reaches it, so manual additions and repeat always take priority.
+    radioExhausted = true;
+    const auto* pick = libraryRadioTrack (library, playlist, sourceActions->view().configuration,
+                                          radioExclusions, isSystemPlaybackEnabled());
+    if (! pick) return false;
+    std::vector<TrackItem> occurrences;
+    if (! makeQueueOccurrences ({ pick->id }, occurrences, {})) return false;
+    return refreshUpcomingPlayback (nullptr, std::move (occurrences.front()));
+}
+
 bool PlayerController::setSystemPlaybackEnabled (bool enabled)
 {
     if (enabled == isSystemPlaybackEnabled()) return true;
@@ -1032,6 +1166,7 @@ bool PlayerController::setSystemPlaybackEnabled (bool enabled)
         return false;
     }
     ++stateRevision;
+    sourceActions->refreshSearchPlaybackMode();
     if (! live && id.isNotEmpty() && playlist.indexOfId (id) >= 0)
     {
         if (! loadTrackById (id, false, {}, nullptr, position)) return false;
@@ -2502,7 +2637,7 @@ bool PlayerController::saveState (const juce::File& stateFile, const juce::File&
         static_cast<void> (setPlaying (false));
     juce::String stateError;
     PlayerAppState snapshot;
-    const auto stateCaptured = captureStateSnapshot (snapshot, stateError);
+    const auto stateCaptured = captureStateSnapshot (snapshot, stateError, true);
     const auto artworkReferences = stateCaptured ? retainArtworkForStateSave (snapshot) : juce::StringArray {};
     const auto stateSaved = stateCaptured
                          && AppStateStore::writeAtomically (
@@ -2557,6 +2692,8 @@ bool PlayerController::applyPreparedState (StateRestoreResult result, bool skipP
         pluginManager.restoreKnownPluginsFromXml (*result.pluginCache);
     if (! result.state || failed)
     {
+        if (! restoringEffects && result.pluginRecoveryDirectory != juce::File {})
+            restoreGuard.reset (result.pluginRecoveryDirectory, skipPlugins);
         if (! restoreDiagnostics.isEmpty())
             lastStatusMessage = restoreDiagnostics.joinIntoString (" ");
         return ! failed;
@@ -2611,6 +2748,19 @@ juce::Array<juce::PluginDescription> PlayerController::getInsertEffectPlugins() 
 PluginFormatPreferences PlayerController::getPluginFormatPreferences() const
 {
     return pluginManager.getFormatPreferences();
+}
+
+bool PlayerController::isPluginIsolationEnabled() const noexcept
+{
+    return pluginManager.isPluginIsolationEnabled();
+}
+
+void PlayerController::setPluginIsolationEnabled (bool enabled)
+{
+    const auto previous = pluginManager.isPluginIsolationEnabled();
+    pluginManager.setPluginIsolationEnabled (enabled);
+    if (previous != pluginManager.isPluginIsolationEnabled())
+        ++stateRevision;
 }
 
 PluginReconfigurationMode PlayerController::getPluginReconfigurationMode() const noexcept
@@ -2865,7 +3015,8 @@ PlayerViewState PlayerController::getViewState() const
         ? (state.isPlaying ? TransportIntent::playing : TransportIntent::paused)
         : playbackCoordinator.getIntent();
     state.canPlay = state.liveInputSelected || state.selectedIndex >= 0;
-    state.canGoNext = ! state.liveInputSelected && playlist.hasNavigationCandidate (PlaylistNavigation::manualNext);
+    state.canGoNext = ! state.liveInputSelected
+        && (radioCandidate || playlist.hasNavigationCandidate (PlaylistNavigation::manualNext));
     state.canGoPrevious = ! state.liveInputSelected && (playbackCoordinator.getLoadedTrackId().isNotEmpty()
         || playlist.hasNavigationCandidate (PlaylistNavigation::previous));
     state.systemPlaybackEnabled = isSystemPlaybackEnabled();
@@ -2880,6 +3031,7 @@ PlayerViewState PlayerController::getViewState() const
     state.playbackRate = getPlaybackRate();
     state.volume = audioEngine.getGain();
     state.shuffleEnabled = playlist.isShuffleEnabled();
+    state.radioEnabled = radioEnabled;
     state.repeatMode = playlist.getRepeatMode();
     state.outputLayout = audioEngine.getOutputLayout();
     state.monitorMode = getMonitorMode();
@@ -2919,7 +3071,7 @@ void PlayerController::recordStartedOccurrence()
     const auto* track = playlist.getSelectedTrack();
     if (track != nullptr && track->id != lastPlayedOccurrence)
     {
-        library.recordPlay (track->libraryId);
+        library.recordPlay (track->libraryId, track->sourcePlaylistId);
         lastPlayedOccurrence = track->id;
         ++stateRevision;
     }
@@ -3115,13 +3267,13 @@ bool PlayerController::captureConsoleSnapshot (ConsoleState& snapshot,
 }
 
 bool PlayerController::captureStateSnapshot (PlayerAppState& state,
-                                             juce::String& errorMessage)
+                                             juce::String& errorMessage, bool forcePluginState)
 {
     const PluginControlScope controlScope;
     synchronizePlayback();
     errorMessage.clear();
     ConsoleState captured;
-    if (! captureConsoleSnapshot (captured, errorMessage, false)) return false;
+    if (! captureConsoleSnapshot (captured, errorMessage, forcePluginState)) return false;
 
     std::unordered_set<std::string> retained;
     for (const auto& track : playlist.getTracks()) retained.insert (track.libraryId.toStdString());
@@ -3133,6 +3285,7 @@ bool PlayerController::captureStateSnapshot (PlayerAppState& state,
     state.effectChain = captured.findChannel ("master")->inserts;
     state.console = std::move (captured);
     state.playlist = playlist;
+    state.radioEnabled = radioEnabled;
     // The saved target will start a new preparation; its copy has no outstanding request.
     state.playlist.commitPreview();
     state.library = library;
@@ -3140,6 +3293,7 @@ bool PlayerController::captureStateSnapshot (PlayerAppState& state,
     state.libraryCollectionId = libraryCollectionId;
     state.librarySearchQuery = librarySearchQuery;
     state.pluginFormats = pluginManager.getFormatPreferences();
+    state.pluginIsolationEnabled = pluginManager.isPluginIsolationEnabled();
     state.pluginReconfigurationMode = audioEngine.getPluginReconfigurationMode();
     state.systemPlaybackEnabled = isSystemPlaybackEnabled();
     state.customVst3Directories = pluginManager.getCustomVst3Directories();
@@ -3157,6 +3311,7 @@ bool PlayerController::captureStateSnapshot (PlayerAppState& state,
     state.headphoneEqualizers = audioEngine.getHeadphoneEqualizers();
     rememberDeviceVolume();
     state.audioDevice = audioDevicePreferences;
+    state.listeningProfiles = listeningProfiles;
     state.workspaceMode = workspaceMode;
     state.darkAppearance = darkAppearance;
     state.appearanceMode = appearanceMode;
@@ -3235,12 +3390,15 @@ bool PlayerController::restoreStateSnapshot (PlayerAppState state, juce::File re
     static_cast<void> (pluginManager.setCustomVst3Directories (state.customVst3Directories));
     if (const auto error = audioEngine.setSystemPlaybackEnabled (false); error.isNotEmpty())
     { lastStatusMessage = error; return false; }
+    pluginManager.setPluginIsolationEnabled (state.pluginIsolationEnabled);
     audioEngine.setPluginReconfigurationMode (state.pluginReconfigurationMode);
     ++effectRestoreGeneration;
     restoreGuard.reset (std::move (recoveryDirectory), skipPlugins);
     restoringEffects = false;
     activeEffectPresetId.clear();
     activeListeningPresetId.clear();
+    lastProfileOccurrence.clear();
+    listeningProfiles = std::move (state.listeningProfiles);
     stopCalibrationTestSignal();
     returnToMusicLibrary (false);
     console = makeDefaultConsoleState();
@@ -3259,6 +3417,9 @@ bool PlayerController::restoreStateSnapshot (PlayerAppState state, juce::File re
     setMasterMonoCheck (false);
     retainArtworkForStateSave (state);
     playlist = std::move (state.playlist);
+    radioEnabled = state.radioEnabled;
+    radioExclusions.clear();
+    radioExhausted = false;
     library = std::move (state.library);
     lastPlayedOccurrence.clear();
     musicDirectories = std::move (state.musicDirectories);
@@ -3585,6 +3746,26 @@ void PlayerController::synchronizeNativeEffectBypass()
     for (const auto& slot : channel.inserts.getSlots())
         if (slot.available)
             if (auto* plugin = audioEngine.getChannelEffectPlugin (channel.id, slot.id))
+            {
+               #if JUCE_MAC
+                if (auto* isolated = dynamic_cast<IsolatedPluginInstance*> (plugin))
+                {
+                    const auto failure = isolated->getFailure();
+                    if (failure.isNotEmpty())
+                    {
+                        if (! audioEngine.removeChannelEffectPlugin (channel.id, slot.id))
+                        {
+                            pluginStateRevision.fetch_add (1, std::memory_order_relaxed);
+                            continue;
+                        }
+                        pendingPluginHostError = slot.pluginName + ": " + I18n::diagnostic (failure)
+                            + I18n::tr ("status.insertBypassed");
+                        channel.inserts.setAvailability (slot.id, false, pendingPluginHostError);
+                        changed = true;
+                        continue;
+                    }
+                }
+               #endif
                 if (auto* bypass = plugin->getBypassParameter())
                 {
                     const auto bypassed = ! juce::approximatelyEqual (bypass->getValue(), 0.0f);
@@ -3594,6 +3775,7 @@ void PlayerController::synchronizeNativeEffectBypass()
                         changed = true;
                     }
                 }
+            }
     if (changed)
     {
         ++effectChainRevision;
@@ -3626,19 +3808,24 @@ void PlayerController::recordRemotePresentation (const juce::String& occurrenceI
 {
     const auto index = playlist.indexOfId (occurrenceId);
     const auto* occurrence = playlist.getTrack (index);
-    if (! occurrence || ! occurrence->source.isRemote()) return;
+    if (! occurrence || ! occurrence->source.isRemote() || format.frames <= 0 || format.sampleRate <= 0) return;
     // An alternate soundtrack belongs to this playback occurrence only.
     if (format.presentation && format.presentation->selection.stream >= 0) return;
+    const auto* canonical = library.getTrack (occurrence->libraryId);
+    const auto& previous = canonical ? *canonical : *occurrence;
+    // WebDAV identifies a complete file. Catalogue streams can be shorter previews.
+    const auto duration = previous.source.kind == TrackSource::Kind::webdav
+        ? static_cast<double> (format.frames) / format.sampleRate : previous.durationSeconds;
     const auto recordFormat = [&] (TrackItem& track)
     {
         track.formatName = format.sourceFormatName;
         track.sampleRate = format.sampleRate;
+        track.durationSeconds = duration;
         track.channelCount = format.sourceChannels;
         track.inspectedPresentation = true;
     };
-    const auto* canonical = library.getTrack (occurrence->libraryId);
-    const auto& previous = canonical ? *canonical : *occurrence;
     if (previous.inspectedPresentation && previous.formatName == format.sourceFormatName
+        && juce::exactlyEqual (previous.durationSeconds, duration)
         && previous.channelCount == format.sourceChannels && juce::exactlyEqual (previous.sampleRate, format.sampleRate)) return;
     if (canonical)
     {
@@ -3695,6 +3882,7 @@ AudioPlaybackItem PlayerController::playbackItem (const TrackItem& track, uint64
 
 void PlayerController::cancelRemotePlayback (const TrackSource* preserveAddress)
 {
+    radioCandidate.reset();
     ++remoteRequest;
     if (preparingDefaultTarget && ! pendingDefaultTarget) pendingDefaultTarget = preparingDefaultTarget;
     preparingDefaultTarget.reset();
@@ -3718,6 +3906,7 @@ void PlayerController::setRemotePlaybackResolver (RemotePlaybackService::Resolve
 
 void PlayerController::refreshRemoteSources (const std::function<bool (const TrackSource&)>& affected, bool representationChanged)
 {
+    radioExhausted = false;
     preloadPlanKey.clear();
     remotePlayback.clearPreloads (affected);
     if (representationChanged)
@@ -3732,6 +3921,7 @@ void PlayerController::refreshRemoteSources (const std::function<bool (const Tra
         {
             record.inspectedPresentation = false;
             record.formatName.clear();
+            if (record.source.kind == TrackSource::Kind::webdav) record.durationSeconds = 0;
             record.sampleRate = 0;
             record.channelCount = 0;
         };
@@ -3771,6 +3961,25 @@ void PlayerController::refreshRemoteSources (const std::function<bool (const Tra
     edit.emplace (audioEngine);
     const auto progress = audioEngine.getPlaybackProgress();
     synchronizePlayback (progress, false, nullptr);
+    if (radioCandidate && isSystemPlaybackActive())
+    {
+        const auto opening = playbackTracks.find (progress.token);
+        if (opening != playbackTracks.end() && opening->second.id == radioCandidate->id)
+        {
+            // The selected song has already ended. Replace only the pending native request.
+            if (! affected (radioCandidate->source)) return;
+            edit.reset();
+            if (! prepareRadio (progress))
+            {
+                radioCandidate.reset();
+                audioEngine.unload();
+                playbackCoordinator.loadFailed();
+                lastStatusMessage = I18n::tr ("status.endOfQueue");
+            }
+            ++stateRevision;
+            return;
+        }
+    }
     const auto* current = playlist.getTrack (playlist.indexOfId (playbackCoordinator.getLoadedTrackId()));
     if (current && affected (current->source))
     {
@@ -3793,6 +4002,11 @@ void PlayerController::refreshRemoteSources (const std::function<bool (const Tra
     }
     if (pendingRemote) return;
     // Discard each affected factory’s captured representation when the selection changes.
+    if (radioCandidate && affected (radioCandidate->source))
+    {
+        refreshUpcomingPlayback();
+        return;
+    }
     for (size_t index = 0; index < playbackPlan.items.size(); ++index)
     {
         if (index <= playbackSequence && (playbackPlan.repeatFrom < 0
@@ -3993,6 +4207,11 @@ void PlayerController::refreshRemotePreloads()
                 if (track->source.isRemote()) targets.push_back (playbackSourceFor (*track));
                 if (i > 0) covers.push_back (*track);
             }
+        }
+        if (radioCandidate && config.preloadTracks > 0)
+        {
+            if (radioCandidate->source.isRemote()) targets.push_back (playbackSourceFor (*radioCandidate));
+            covers.push_back (*radioCandidate);
         }
     }
     juce::String key = juce::String (config.cacheCurrentTrack ? 1 : 0) + ":" + juce::String (config.preloadTracks);

@@ -577,7 +577,7 @@ void MainComponent::requestPresentation (PlayerPresentation mode)
 
 bool MainComponent::canChangePresentation() const
 {
-    return ! (smartPlaylistEditor && smartPlaylistEditor->isVisible())
+    return ! quickSearch.isVisible() && ! (smartPlaylistEditor && smartPlaylistEditor->isVisible())
         && juce::Component::getCurrentlyModalComponent() == nullptr;
 }
 
@@ -640,6 +640,8 @@ SkinLayoutState MainComponent::layoutState() const
     result.consoleSpatial = speakerRoom.isVisible();
     result.onlineCatalogue = MusicSourceRuntime::available;
     result.compactCollection = controller.isCompactCollection();
+    result.librarySearch = musicLibraryPanel.page() == MusicLibraryPanel::Page::search;
+    result.libraryHome = musicLibraryPanel.page() == MusicLibraryPanel::Page::home;
     result.navigationCanGoBack = musicLibraryPanel.canGoBack();
     result.artworkStyle = controller.getArtworkStyle();
     result.skinError = skinLibraryPanel.hasError();
@@ -826,6 +828,7 @@ void MainComponent::revealPlayerControls (bool updateLayout)
 
 void MainComponent::mouseMove (const juce::MouseEvent& event)
 {
+    if (quickSearch.isVisible() || event.originalComponent == &quickSearch || quickSearch.isParentOf (event.originalComponent)) return;
     revealPlayerControls();
     if (! queueOpen) return;
     const auto p = event.getEventRelativeTo (&playlistTable).getPosition();
@@ -838,6 +841,7 @@ void MainComponent::mouseMove (const juce::MouseEvent& event)
 
 void MainComponent::mouseDown (const juce::MouseEvent& event)
 {
+    if (quickSearch.isVisible() || event.originalComponent == &quickSearch || quickSearch.isParentOf (event.originalComponent)) return;
     // Embedded controls can open the queue synchronously during the same mouse-up.
     dismissQueueOnRelease = queueOpen && ! isQueueTarget (event.originalComponent);
     if (effectsBrowserOpen && event.originalComponent != browserAnchor.getComponent())
@@ -1365,7 +1369,7 @@ public:
         const auto area = getLocalBounds().withTrimmedRight (dialWidth);
         look.drawPopupMenuItem (g, area.expanded (look.getPopupMenuBorderSize(), 0), false, isEnabled(),
             isItemHighlighted(), false, false, separate ? title : title + "   " + value,
-            separate ? value : juce::String {}, nullptr, nullptr);
+            separate ? value : juce::String {}, getItem() ? getItem()->image.get() : nullptr, nullptr);
     }
 private:
     int dialWidth = 54;
@@ -1379,8 +1383,9 @@ void addSpeedOptions (juce::PopupMenu& menu, const SourceEffects& fx, SourceDeck
 {
     const auto add = [&] (int action, const juce::String& text, bool ticked = false)
     {
-        if (edit) menu.addItem (text, true, ticked, [edit, action] { edit (action); });
-        else menu.addItem (action, text, true, ticked);
+        const auto glyph = action == resetSpeed ? "reset" : "";
+        if (edit) SkinMenu::add (menu, glyph, text, true, ticked, [edit, action] { edit (action); });
+        else SkinMenu::add (menu, glyph, action, text, true, ticked);
     };
     if (deck == SourceDeck::vinyl)
     {
@@ -1532,8 +1537,8 @@ juce::PopupMenu MainComponent::sourceEffectsMenu (juce::Component& anchor)
             if (available()) safe->applySourceEffects (changeSpeed (safe->controller.getSourceEffects(), deck, action));
         });
     }
-    menu.addSubMenu (I18n::tr ("player.vinylSettings"), std::move (vinylOptions));
-    if (! fx.active (SourceDeck::tape)) menu.addSubMenu (I18n::tr ("player.tapeSettings"), std::move (tapeOptions));
+    SkinMenu::subMenu (menu, "settings", I18n::tr ("player.vinylSettings"), std::move (vinylOptions));
+    if (! fx.active (SourceDeck::tape)) SkinMenu::subMenu (menu, "settings", I18n::tr ("player.tapeSettings"), std::move (tapeOptions));
     return menu;
 }
 
@@ -1589,13 +1594,14 @@ void MainComponent::showArtworkActions()
         {
             menu.addSeparator();
             if (! systemSource)
-                menu.addItem (queueAction, queueOpen ? I18n::tr ("player.hidePlayQueue") : I18n::tr ("player.showPlayQueue"), queueToggleButton.isEnabled());
+                SkinMenu::add (menu, "queue", queueAction, queueOpen ? I18n::tr ("player.hidePlayQueue") : I18n::tr ("player.showPlayQueue"), queueToggleButton.isEnabled());
             auto& shuffle = systemSource ? systemShuffleButton : shuffleButton;
             auto& repeat = systemSource ? systemRepeatButton : repeatButton;
-            menu.addItem (shuffleAction, I18n::tr ("player.shuffle"), shuffle.isEnabled(), shuffle.getToggleState());
-            menu.addItem (repeatAction, repeat.getButtonText(), repeat.isEnabled(), repeat.getToggleState());
+            SkinMenu::add (menu, "shuffle", shuffleAction, I18n::tr ("player.shuffle"), shuffle.isEnabled(), shuffle.getToggleState());
+            SkinMenu::add (menu, "repeat", repeatAction, repeat.getButtonText(), repeat.isEnabled(), repeat.getToggleState());
             if (systemSource)
-                menu.addItem (processingAction, playPauseButton.getTooltip(), playPauseButton.isEnabled());
+                SkinMenu::add (menu, playPauseButton.getProperties()[SkinComponentBindings::iconNameProperty].toString(),
+                               processingAction, playPauseButton.getTooltip(), playPauseButton.isEnabled());
             menu.addSeparator();
         }
         juce::PopupMenu reference;
@@ -1607,8 +1613,8 @@ void MainComponent::showArtworkActions()
         menu.addSubMenu ("0 VU", reference);
     }
     menu.addSeparator();
-    menu.addItem (8, I18n::tr ("player.signalPath"));
-    menu.addItem (4, I18n::tr ("player.videoForCurrentSong"));
+    SkinMenu::add (menu, "routing", 8, I18n::tr ("player.signalPath"));
+    SkinMenu::add (menu, "video", 4, I18n::tr ("player.videoForCurrentSong"));
     SkinMenu::show (std::move (menu), juce::PopupMenu::Options().withTargetComponent (&artworkActionsButton),
         [safe = juce::Component::SafePointer<MainComponent> (this), style, presentation, systemSource, deck] (int action) mutable
         {
@@ -1658,16 +1664,16 @@ void MainComponent::showArtworkActions()
 void MainComponent::showMiniOptions()
 {
     juce::PopupMenu menu;
-    menu.addItem (1, miniExpanded ? I18n::tr ("player.compactPlayer") : I18n::tr ("player.expandArtwork"));
+    SkinMenu::add (menu, miniExpanded ? "mini" : "restore", 1, miniExpanded ? I18n::tr ("player.compactPlayer") : I18n::tr ("player.expandArtwork"));
     menu.addItem (2, I18n::tr ("player.keepOnTop"), true, pinPlayerButton.getToggleState());
     menu.addItem (3, I18n::tr ("player.darkAppearance"), true, controller.isDarkAppearance());
     menu.addSeparator();
-    menu.addItem (4, I18n::tr ("player.openLyrics"));
+    SkinMenu::add (menu, "lyrics", 4, I18n::tr ("player.openLyrics"));
     menu.addItem (12, I18n::tr ("player.desktopLyrics"), true, desktopLyrics && desktopLyrics->preferences().open);
-    menu.addItem (13, I18n::tr ("player.desktopLyricsSettings"));
-    menu.addItem (14, I18n::tr ("player.songTransitionsAction"));
-    menu.addItem (15, I18n::tr ("player.associatedVideo"));
-    menu.addItem (16, I18n::tr ("player.signalPath"));
+    SkinMenu::add (menu, "settings", 13, I18n::tr ("player.desktopLyricsSettings"));
+    SkinMenu::add (menu, "transitions", 14, I18n::tr ("player.songTransitionsAction"));
+    SkinMenu::add (menu, "video", 15, I18n::tr ("player.associatedVideo"));
+    SkinMenu::add (menu, "routing", 16, I18n::tr ("player.signalPath"));
     SkinMenu::show (std::move (menu), juce::PopupMenu::Options().withTargetComponent (&miniOptionsButton),
         [safe = juce::Component::SafePointer<MainComponent> (this)] (int action)
         {
@@ -1725,7 +1731,7 @@ void MainComponent::showLyricsActions()
         addSource (Source::system, I18n::tr ("player.systemPlayer"));
         addSource (Source::lrclib, "LRCLIB");
         if (MusicSourceRuntime::available) addSource (Source::external, I18n::tr ("player.musicSourceExtensions"));
-        menu.addSubMenu (I18n::tr ("player.lyricsSource"), sources);
+        SkinMenu::subMenu (menu, "globe", I18n::tr ("player.lyricsSource"), sources);
         menu.addSeparator();
     }
     menu.addItem (9, I18n::tr ("player.showTranslation"), true, lyricsService->isTranslationVisible());
@@ -1739,30 +1745,30 @@ void MainComponent::showLyricsActions()
                                        { LyricsAppearance::Blur::deep, I18n::tr ("player.deep") } })
         blurMenu.addItem (firstBlur + static_cast<int> (level), name, true, level == blur);
     menu.addSubMenu (I18n::tr ("player.backgroundLyricsBlur"), blurMenu);
-    menu.addItem (11, I18n::tr ("player.lyricsAppearance"));
+    SkinMenu::add (menu, "settings", 11, I18n::tr ("player.lyricsAppearance"));
     menu.addSeparator();
     const bool synced = lyricsDocument && lyricsDocument->isSynced();
     juce::PopupMenu timing;
-    timing.addItem (5, I18n::tr ("player.showLyricsEarlier025S"), synced);
-    timing.addItem (6, I18n::tr ("player.showLyricsLater025S"), synced);
-    timing.addItem (7, I18n::tr ("player.resetTiming"), ! juce::exactlyEqual (offset, 0.0));
-    menu.addSubMenu (I18n::tr ("player.timing") + juce::String (offset, 2) + I18n::tr ("player.s"), timing, synced || ! juce::exactlyEqual (offset, 0.0));
+    SkinMenu::add (timing, "back", 5, I18n::tr ("player.showLyricsEarlier025S"), synced);
+    SkinMenu::add (timing, "forward", 6, I18n::tr ("player.showLyricsLater025S"), synced);
+    SkinMenu::add (timing, "reset", 7, I18n::tr ("player.resetTiming"), ! juce::exactlyEqual (offset, 0.0));
+    SkinMenu::subMenu (menu, "history", I18n::tr ("player.timing") + juce::String (offset, 2) + I18n::tr ("player.s"), timing, synced || ! juce::exactlyEqual (offset, 0.0));
     if (preferred == Source::automatic || preferred == Source::lrclib)
-        menu.addItem (1, I18n::tr ("player.searchLRCLIB"));
+        SkinMenu::add (menu, "search", 1, I18n::tr ("player.searchLRCLIB"));
     if (preferred == Source::automatic)
-        menu.addItem (2, I18n::tr ("player.importLRCOrText"));
-    menu.addItem (3, I18n::tr ("player.reloadLyrics"), ! lyricsLoading);
+        SkinMenu::add (menu, "import", 2, I18n::tr ("player.importLRCOrText"));
+    SkinMenu::add (menu, "reload", 3, I18n::tr ("player.reloadLyrics"), ! lyricsLoading);
     if (preferred == Source::automatic || preferred == Source::lrclib)
-        ResetMenu::addLyricsClear (menu, systemAudio, 4);
+        SkinMenu::add (menu, systemAudio ? "remove" : "reset", 4, systemAudio ? I18n::tr ("player.clearSavedLyricsForThisSong") : I18n::tr ("player.autoLyrics"));
     if (preferred != Source::system)
         menu.addItem (8, I18n::tr ("player.findOnlineAutomatically"), true, lyricsService->isOnlineLookupEnabled());
     menu.addSeparator();
     juce::PopupMenu desktopMenu;
     desktopMenu.addItem (12, I18n::tr ("player.showDesktopLyrics"), true, desktopLyrics && desktopLyrics->preferences().open);
     if (desktopLyrics && (desktopLyrics->preferences().locked || desktopLyrics->preferences().clickThrough))
-        desktopMenu.addItem (14, I18n::tr ("player.unlockDesktopLyricsLabel"));
-    desktopMenu.addItem (13, I18n::tr ("player.desktopLyricsSettings"));
-    menu.addSubMenu (I18n::tr ("player.desktopLyrics"), desktopMenu, desktopLyrics != nullptr);
+        SkinMenu::add (desktopMenu, "unlock", 14, I18n::tr ("player.unlockDesktopLyricsLabel"));
+    SkinMenu::add (desktopMenu, "settings", 13, I18n::tr ("player.desktopLyricsSettings"));
+    SkinMenu::subMenu (menu, "lyrics", I18n::tr ("player.desktopLyrics"), desktopMenu, desktopLyrics != nullptr);
     SkinMenu::show (std::move (menu), juce::PopupMenu::Options().withTargetComponent (&lyricsActionsButton),
         [safe = juce::Component::SafePointer<MainComponent> (this), track, offset, lookup] (int action)
         {
@@ -1888,7 +1894,7 @@ void MainComponent::showVisualizerWindowsMenu()
     for (auto plot : visualiserPlots)
         create.addItem (visualiserPlotTitle (plot), [safe, plot]
             { if (safe) safe->visualizerWindows.requestOpen (plot); });
-    menu.addSubMenu (I18n::tr ("player.newWindow"), create);
+    SkinMenu::subMenu (menu, "openWindow", I18n::tr ("player.newWindow"), create);
     const auto records = visualizerWindows.records();
     if (! records.empty()) menu.addSeparator();
     std::array<int, visualiserPlots.size()> totals {}, ordinals {};
@@ -1899,13 +1905,13 @@ void MainComponent::showVisualizerWindowsMenu()
         auto title = visualiserPlotTitle (record.panel.plot);
         if (totals[plot] > 1) title += " " + juce::String (++ordinals[plot]);
         juce::PopupMenu item;
-        item.addItem (I18n::tr ("player.open"), true, visualizerWindows.isOpen (record.panel.id), [safe, record]
+        SkinMenu::add (item, "openWindow", I18n::tr ("player.open"), true, visualizerWindows.isOpen (record.panel.id), [safe, record]
         {
             if (! safe || safe->controller.isSystemPlaybackActive()) return;
             const auto session = safe->skinManager.sessionForListeningView (SkinLayoutEntry::listening, ListeningView::visualizer);
             if (session) safe->visualizerWindows.open (record, session, safe->layoutState());
         });
-        item.addItem (I18n::tr ("player.removeSavedWindow"), [safe, id = record.panel.id]
+        SkinMenu::add (item, "remove", I18n::tr ("player.removeSavedWindow"), [safe, id = record.panel.id]
             { if (safe) safe->visualizerWindows.forget (id); });
         menu.addSubMenu (title, item);
     }

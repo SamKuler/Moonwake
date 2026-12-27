@@ -619,7 +619,6 @@
     "listeningActionEditor": "components/listeningActionEditor.json",
     "listeningActionExpand": "components/listeningActionExpand.json",
     "listeningActionPreset": "components/listeningActionPreset.json",
-    "listeningActionBack": "components/listeningActionBack.json",
     "studioActionMore": "components/studioActionMore.json",
     "studioActionClose": "components/studioActionClose.json",
     "studioActionReset": "components/studioActionReset.json",
@@ -628,7 +627,6 @@
     "studioActionEditor": "components/studioActionEditor.json",
     "studioActionExpand": "components/studioActionExpand.json",
     "studioActionPreset": "components/studioActionPreset.json",
-    "studioActionBack": "components/studioActionBack.json",
     "listeningActionPlay": "components/listeningActionPlay.json",
     "listeningActionShuffle": "components/listeningActionShuffle.json",
     "studioActionPlay": "components/studioActionPlay.json",
@@ -1499,6 +1497,7 @@
         "strip.insertSlot": "textButton.stripInsertLight",
         "strip.sendGain": "linearSlider.stripSendLight",
         "strip.sendSlot": "textButton.stripRouteLight",
+        "view.power": "textButton.listeningActionPower",
         "view.icon": "textButton.listeningIconNeutral"
       }
     },
@@ -1534,6 +1533,7 @@
         "strip.insertSlot": "textButton.stripInsertDark",
         "strip.sendGain": "linearSlider.stripSendDark",
         "strip.sendSlot": "textButton.stripRouteDark",
+        "view.power": "textButton.studioActionPower",
         "view.icon": "textButton.studioIconNeutral"
       }
     }
@@ -1952,6 +1952,8 @@
         "section": "label.listeningSection",
         "action.primary": "textButton.listeningPrimary",
         "action.secondary": "textButton.listeningFieldAction",
+        "action.disclosure": "textButton.consoleGhostLight",
+        "action.update": "textButton.consoleLeadingLight",
         "notice": "textEditor.listeningReadOnlyNotice",
         "folders": "directoryList.listening",
         "cache.mode": "comboBox.listening",
@@ -1976,6 +1978,8 @@
         "section": "label.studioSection",
         "action.primary": "textButton.studioPrimary",
         "action.secondary": "textButton.studioFieldAction",
+        "action.disclosure": "textButton.consoleGhostDark",
+        "action.update": "textButton.consoleLeadingDark",
         "notice": "textEditor.studioReadOnlyNotice",
         "folders": "directoryList.studio",
         "cache.mode": "comboBox.studio",

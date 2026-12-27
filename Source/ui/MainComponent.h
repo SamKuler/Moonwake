@@ -21,6 +21,8 @@
 #include "ConsoleInspectorComponent.h"
 #include "OutputCalibrationComponent.h"
 #include "PresetControls.h"
+#include "GlobalSearchPanel.h"
+#include "ListeningHomePanel.h"
 #include "LoudnessControls.h"
 #include "LyricsComponent.h"
 #include "DesktopLyricsWindow.h"
@@ -90,6 +92,8 @@ public:
     void showVisualizer();
     void showVisualizerWindow (VisualiserPlot plot) { visualizerWindows.requestOpen (plot); }
     void showOnlineCatalogue();
+    void showGlobalSearch();
+    void showQuickSearch();
     void showMusicSources();
     void toggleDesktopLyrics();
     void unlockDesktopLyrics();
@@ -133,6 +137,11 @@ private:
     friend class ConsoleMixerTests;
     friend class HelpPanelTests;
     friend class TranslationTests;
+    friend class ListeningDiscoveryTests;
+    void initialiseDiscovery();
+    void refreshDiscovery();
+    void closeQuickSearch();
+    void layoutQuickSearch();
     MainComponent (std::unique_ptr<IAudioDeviceBackend>, std::unique_ptr<NowPlayingBridge>);
     class EffectSlotRow;
     void refreshConsole();
@@ -338,6 +347,20 @@ private:
     SkinLibraryPanel skinLibraryPanel;
     LyricsAppearancePanel lyricsAppearancePanel { skinAdapter };
     MusicLibraryPanel musicLibraryPanel;
+    ListeningHomePanel listeningHome { controller, skinAdapter };
+    juce::TextButton homeButton { "Home" }, searchMusicButton { "Search" },
+                     profilesButton { "Listening presets" };
+    juce::ToggleButton radioButton { "Radio" };
+    GlobalSearchPanel globalSearch { controller, skinAdapter };
+    struct QuickSearchOverlay final : juce::Component
+    {
+        QuickSearchOverlay (PlayerController&, JuceSkinAdapter&);
+        void paint (juce::Graphics&) override;
+        void resized() override;
+        void mouseDown (const juce::MouseEvent&) override;
+        GlobalSearchPanel panel;
+        juce::Component::SafePointer<juce::Component> previousFocus;
+    } quickSearch { controller, skinAdapter };
     OnlineMusicPanel onlineMusicPanel { controller, skinAdapter };
     MusicSourcesPanel musicSourcesPanel { controller.musicSources(), skinAdapter, musicDirectoriesPanel };
     uint64_t sourceViewRevision = 0;

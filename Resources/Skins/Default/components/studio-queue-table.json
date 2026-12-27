@@ -4,33 +4,14 @@
   "layers": [
     {
       "id": "body",
-      "type": "rect",
-      "frame": {
-        "anchor": "bounds"
-      },
-      "fill": "#00000000"
-    },
-    {
-      "id": "keyboard-focus",
       "type": "roundedRect",
-      "visible": {
-        "$expr": "state.focused"
-      },
       "frame": {
         "anchor": "bounds"
-      },
-      "radius": {
-        "$ref": "metrics.controlRadius"
       },
       "fill": "#00000000",
-      "stroke": {
-        "color": {
-          "$ref": "colors.studio.focus"
-        },
-        "width": 1,
-        "placement": "inside"
-      },
-      "opacity": 0.45
+      "radius": {
+        "$ref": "metrics.workspaceRadius"
+      }
     }
   ],
   "rowLayout": {

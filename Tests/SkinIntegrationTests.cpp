@@ -7,6 +7,7 @@
 #include "skin/SkinLayoutEngine.h"
 #include "skin/SkinRenderer.h"
 #include "ui/JuceSkinAdapter.h"
+#include "ui/SkinMenu.h"
 #include "ui/AppTooltipWindow.h"
 #include "fixtures/TestComponentPeer.h"
 #include "skin/SkinSession.h"
@@ -738,6 +739,14 @@ std::optional<double> variantNumber (
     return std::nullopt;
 }
 
+constexpr auto legacyPopup = R"json({"apiVersion":1,"target":"popupMenu","layers":[
+    {"id":"body","type":"rect","frame":{"anchor":"bounds"},"fill":"#222222FF",
+     "visible":{"$expr":"menu.part == 'background'"}},
+    {"id":"label","type":"text","text":{"$context":"text.primary"},"color":"#FFFFFFFF",
+     "visible":{"$expr":"menu.part == 'item'"},"frame":{"anchor":"contentBounds","inset":8},
+     "font":{"$ref":"fonts.body"},"fontSize":14,"align":"left","maxLines":1,"overflow":"ellipsis"}
+]})json";
+
 class SkinIntegrationTests final : public juce::UnitTest
 {
 public:
@@ -884,11 +893,7 @@ public:
                 else if (path == "components/output-calibration.json")
                     files.push_back ({ path, bytes (calibration013) });
                 else if (path == "components/popup-menu.json")
-                {
-                    auto renderer = juce::JSON::parse (foundationPackage.readText (path, legacyReport));
-                    renderer.getDynamicObject()->removeProperty ("controlStyle");
-                    files.push_back ({ path, bytes (juce::JSON::toString (renderer)) });
-                }
+                    files.push_back ({ path, bytes (legacyPopup) });
                 else if (path == "components/progress-bar.json")
                 {
                     auto renderer = juce::JSON::parse (foundationPackage.readText (path, legacyReport));
@@ -1331,8 +1336,7 @@ public:
                 for (const auto* version : { "0.11.0", "0.12.0" })
                 {
                     SkinValidationReport report;
-                    auto renderer = juce::JSON::parse (foundationPackage.readText ("components/popup-menu.json", report));
-                    renderer.getDynamicObject()->removeProperty ("controlStyle");
+                    auto renderer = juce::JSON::parse (legacyPopup);
                     const auto declared = juce::String (padding).isNotEmpty();
                     if (declared)
                     {
@@ -1358,6 +1362,22 @@ public:
                             expect (style->renderer.controlStyle->properties.contains ("padding"));
                     }
                 }
+
+        beginTest ("Popup action columns require app 0.14 only when declared locally");
+        for (const auto* version : { "0.13.0", "0.14.0" })
+        {
+            SkinValidationReport report;
+            const auto package = embedded ("popup-actions", {
+                { "manifest.json", bytes (manifestFor ("test.popup-actions", R"("components":"components/index.json")",
+                                                       1, version, R"("renderers")")) },
+                { "components/index.json", bytes (R"({"popupMenu":{"default":"components/popup.json"}})") },
+                { "components/popup.json", foundationPackage.readBinary ("components/popup-menu.json", report) }
+            }, report);
+            const auto skin = package ? SkinCompiler::compile (*package, foundation, report) : nullptr;
+            const bool supported = juce::String (version) == "0.14.0";
+            expect ((skin != nullptr) == supported, report.toText());
+            expect (report.hasCode ("COMPAT005") == ! supported, report.toText());
+        }
 
         beginTest ("legacy lyrics padding keeps its original application compatibility");
         if (foundation)
@@ -1670,12 +1690,29 @@ public:
                                 for (const auto* id : { "workspace.studio", "workspace.listening" })
                                     if (playerPage) require (id);
                                     else expect (layout->component (id) == nullptr, "Workspace switches belong to Now playing");
+                                if (entry == SkinLayoutEntry::online)
+                                {
+                                    require (state.librarySearch ? "library.globalSearch.panel" : "library.online.panel");
+                                    expect (layout->component (state.librarySearch ? "library.online.panel" : "library.globalSearch.panel") == nullptr);
+                                    if (state.librarySearch) require ("library.breadcrumb");
+                                }
                                 if (entry == SkinLayoutEntry::library)
                                 {
                                     const auto* title = layout->component ("library.breadcrumb");
                                     const auto* create = layout->component ("library.newPlaylist");
-                                    expect (title && create && std::abs (title->bounds.getCentreY() - create->bounds.getCentreY()) < 1.0f,
-                                            "Playlist creation belongs to the page header");
+                                    require ("library.breadcrumb");
+                                    if (state.libraryHome)
+                                    {
+                                        require ("library.home.panel");
+                                        expect (create == nullptr && layout->component ("library.grid") == nullptr);
+                                    }
+                                    else
+                                    {
+                                        require ("library.grid");
+                                        expect (layout->component ("library.home.panel") == nullptr);
+                                        expect (title && create && std::abs (title->bounds.getCentreY() - create->bounds.getCentreY()) < 1.0f,
+                                                "Playlist creation belongs to the page header");
+                                    }
                                 }
                                 if (entry == SkinLayoutEntry::effects)
                                 {
@@ -1732,9 +1769,13 @@ public:
                                     require ("console.monitoring");
                                     require ("console.views");
                                     require ("console.mixer");
-                                    require ("console.inspector");
-                                    require ("console.racksMenu");
-                                    require ("console.addChannel");
+                                    for (const auto* id : { "console.inspector", "console.racksMenu", "console.addChannel",
+                                                            "effects.bypassAll", "effects.clearTails", "effects.open", "output.mode", "output.reset",
+                                                            "effects.preset.select", "effects.preset.actions" })
+                                    {
+                                        if (! state.consoleMixing) expect (layout->component (id) == nullptr, id);
+                                        else require (id);
+                                    }
                                 }
                                 expect (layout->component ("effects.browser.open") == nullptr);
                                 if (state.effectsBrowserOpen) { require ("effects.filter"); require ("effects.browser.list"); require ("effects.add"); require ("effects.browser.close"); }
@@ -1824,7 +1865,8 @@ public:
                                 expect (closedInspector && inspector->bounds.getRight() < closedInspector->bounds.getRight());
                                 expect (mixer->bounds.getRight() <= inspector->bounds.getX());
                                 expect (queue->bounds.getWidth() >= 280 && queue->bounds.getHeight() >= 240);
-                                expectWithinAbsoluteError (drawer->bounds.getRight(), bounds.getRight(), 0.1f);
+                                expectWithinAbsoluteError (drawer->bounds.getRight(), bounds.getRight() - 16, 0.1f);
+                                expectWithinAbsoluteError (drawer->bounds.getWidth(), 328.0f, 0.1f);
                                 expect (mixer->bounds.getRight() <= drawer->bounds.getX());
                                 expect (inspector->bounds.getRight() <= drawer->bounds.getX());
                             }
@@ -1872,7 +1914,8 @@ public:
                         expect (bounds.contains (panel->bounds) && panel->bounds.contains (table->bounds));
                         expect (table->bounds.getWidth() >= 280.0f && table->bounds.getHeight() >= 240.0f,
                                 "Queue rows need a usable viewport at the minimum window size");
-                        expectWithinAbsoluteError (panel->bounds.getRight(), bounds.getRight(), 0.01f);
+                        expectWithinAbsoluteError (panel->bounds.getRight(), bounds.getRight() - 16, 0.01f);
+                        expectWithinAbsoluteError (panel->bounds.getWidth(), 328.0f, 0.01f);
 
                         for (const auto& [id, component] : after)
                             if (id.startsWith ("transport.")
@@ -1894,6 +1937,8 @@ public:
                             expect (! title->bounds.intersects (count->bounds)
                                     && ! title->bounds.intersects (actions->bounds)
                                     && ! count->bounds.intersects (actions->bounds));
+                            expect (juce::approximatelyEqual (count->bounds.getCentreY(), actions->bounds.getCentreY()));
+                            expect (actions->clipBounds.contains (actions->bounds));
                             expect (table->bounds.getY() >= title->bounds.getBottom());
                             expect (table->bounds.contains (empty->bounds));
                         }
@@ -2042,7 +2087,8 @@ public:
             }, renderer);
             juce::ListBox list;
             const auto renderRow = [&] (const juce::String& theme, const juce::String& artist,
-                                       const juce::String& album, bool compact)
+                                       const juce::String& album, bool compact,
+                                       const juce::String& title = "Track title")
             {
                 list.getProperties().set (JuceSkinAdapter::styleProperty, "table." + theme);
                 juce::Image image (juce::Image::ARGB, 460, 84, true);
@@ -2052,7 +2098,7 @@ public:
                     compact ? juce::Rectangle<float> (188, 10, 192, 40) : juce::Rectangle<float>(),
                     { 386.0f, 10.0f, 62.0f, compact ? 40.0f : 56.0f }
                 };
-                adapter.drawListBoxRow (graphics, list, 0, 460, 84, false, "Track title",
+                adapter.drawListBoxRow (graphics, list, 0, 460, 84, false, title,
                     "/Music/Album/Track.flac", "3:12", geometry, false, false, true, artist, album);
                 return image;
             };
@@ -2068,15 +2114,21 @@ public:
                             ++changed;
                             inside = inside && expected.contains (x, y);
                         }
-                expect (changed > 0, "row.artist and row.album must reach the resolved label renderer");
-                expect (inside, "metadata must not draw in the title or duration column");
+                expect (changed > 0, "Changing row text must affect the resolved label renderer");
+                expect (inside, "Row text must stay within its expected bounds");
             };
             const auto& listTitle = defaultSkin->renderers.at (
                 defaultSkin->renderers.at ("table.listening").slotStyles.at ("cell.title"));
             expect (listTitle.renderer.contextPaths.contains ("row.title"));
             expect (listTitle.renderer.contextPaths.contains ("row.artist"));
-            expectChangesOnlyWithin (renderRow ("listening", "", "", false),
-                                     renderRow ("listening", "Artist name", "", false),
+            // With no artist the title moves to the middle of the cell. Test that
+            // layout separately so an artist edit only changes the second line.
+            const auto single = renderRow ("listening", "", "", false);
+            const auto withArtist = renderRow ("listening", "First artist", "", false);
+            expectChangesOnlyWithin (single, renderRow ("listening", "", "", false, "Another title"),
+                                     { 12, 27, 350, 22 });
+            expectChangesOnlyWithin (single, withArtist, { 12, 10, 350, 56 });
+            expectChangesOnlyWithin (withArtist, renderRow ("listening", "Second artist", "", false),
                                      { 12, 38, 350, 28 });
             expectChangesOnlyWithin (renderRow ("studio", "First artist", "First album", true),
                                      renderRow ("studio", "Second artist", "Second album", true),
@@ -3038,8 +3090,9 @@ public:
                 int width = 0, height = 0;
                 adapter.getIdealPopupMenuItemSize (text, false, 0, width, height);
                 const auto textWidth = juce::GlyphArrangement::getStringWidth (adapter.getPopupMenuFont(), text);
-                expect (width >= static_cast<int> (std::ceil (textWidth + 62.0f)) + 2 * adapter.getPopupMenuBorderSize(),
-                        juce::String (text) + " includes the skin insets and menu border");
+                expect (width >= static_cast<int> (std::ceil (textWidth + 56.0f)),
+                        juce::String (text) + " includes room for the check and submenu arrow");
+                width += 2 * adapter.getPopupMenuBorderSize();
                 juce::Image image (juce::Image::ARGB, width, height, true);
                 juce::PopupMenu::Item item;
                 item.itemID = 1;
@@ -3048,11 +3101,73 @@ public:
                     juce::Graphics graphics (image);
                     adapter.drawPopupMenuItemWithOptions (graphics, image.getBounds(), false, item, {});
                 }
-                int textPixels = 0;
-                for (int y = 0; y < height; ++y)
-                    for (int x = 34; x < width - 28; ++x)
-                        if (image.getPixelAt (x, y).getAlpha() > 0) ++textPixels;
-                expect (textPixels > 0, juce::String (text) + " draws visible menu text");
+                juce::RectangleList<int> inkBounds;
+                image.createSolidAreaMask (inkBounds, 0.1f);
+                const auto inkArea = inkBounds.getBounds();
+                expect (! inkArea.isEmpty() && inkArea.getX() >= adapter.getPopupMenuBorderSize()
+                        && inkArea.getX() < 24 && inkArea.getRight() < width - adapter.getPopupMenuBorderSize(),
+                        juce::String (text) + " draws visible, compact text inside the padded item");
+            }
+
+            juce::PopupMenu mixed, children;
+            children.addItem (1, "Play");
+            mixed.addItem (1, "Play");
+            SkinMenu::add (mixed, "play", 2, "Play");
+            mixed.addItem (3, "Play", true, true);
+            SkinMenu::subMenu (mixed, "playlistAdd", "Play", children);
+            SkinMenu::alignColumns (mixed);
+            const juce::PopupMenu copy (mixed);
+            const auto ink = [&] (const juce::PopupMenu::Item& item, int from, int to)
+            {
+                juce::Image image (juce::Image::ARGB, 180, 30, true, juce::SoftwareImageType());
+                juce::Graphics graphics (image);
+                adapter.drawPopupMenuItemWithOptions (graphics, image.getBounds(), false, item, {});
+                for (int x = from; x < to; ++x)
+                    for (int y = 0; y < image.getHeight(); ++y)
+                        if (image.getPixelAt (x, y).getAlpha() > 0) return x;
+                return -1;
+            };
+            juce::PopupMenu::MenuItemIterator rows (copy);
+            if (! rows.next()) { expect (false); return; }
+            const int label = ink (rows.getItem(), 0, 80);
+            expect (label > 30, "An undecorated sibling reserves the leading column");
+            for (int i = 0; i < 3; ++i)
+            {
+                if (! rows.next()) { expect (false); return; }
+                const auto& row = rows.getItem();
+                expect (ink (row, 0, 32) >= 0, "Command images and checks survive a JUCE menu copy");
+                expectEquals (ink (row, 32, 80), label, "All sibling labels align");
+                expect ((ink (row, 140, 180) >= 0) == (row.subMenu != nullptr), "Submenus retain the trailing arrow");
+                if (row.subMenu)
+                {
+                    juce::PopupMenu::MenuItemIterator child (*row.subMenu);
+                    if (! child.next()) { expect (false); return; }
+                    const int plain = ink (child.getItem(), 0, 80);
+                    expect (plain >= adapter.getPopupMenuBorderSize() && plain < label - 16,
+                            "Text-only submenus release the icon column independently");
+                }
+            }
+        }
+
+        beginTest ("Tooltip text and overlay shadows leave room at the edge of the window");
+        for (const auto& theme : { juce::String ("studio"), juce::String ("listening") })
+        {
+            SkinRenderer renderer;
+            JuceSkinAdapter adapter ([&] (const juce::Component&, SkinRenderTarget target, const juce::String&)
+                { return JuceSkinAdapter::RuntimeBinding { skin->resolveStyle (target, "tooltip." + theme), nullptr, nullptr, false }; }, renderer);
+            const juce::Rectangle<int> pane (12, 24, 280, 158);
+            for (const auto& point : { pane.getTopLeft(), pane.getBottomRight() - juce::Point<int> (1, 1) })
+            {
+                const auto tip = adapter.getTooltipBounds ("Replace from a file or link an HTTPS script for updates.", point, pane);
+                expect (pane.reduced (5).contains (tip) && tip.getHeight() > 32, theme + " wrapped tooltip");
+            }
+            for (const auto* surface : { "EffectDrawer", "QueueOverlay" })
+            {
+                const auto& style = skin->renderers.at ("surface." + theme + surface);
+                const auto alpha = [&] (int x, int y) { return renderPixelWithContext (style, {}, 120, 100, x, y).getAlpha(); };
+                expect (alpha (60, 50) > 220 && alpha (60, 95) > 0, theme + surface + " surface and shadow");
+                expect (alpha (60, 0) == 0 && alpha (60, 99) == 0 && alpha (0, 50) == 0 && alpha (119, 50) == 0,
+                        theme + surface + " shadow fades inside the layer");
             }
         }
     }
@@ -3290,6 +3405,22 @@ public:
                 return image;
             };
             const auto idle = draw();
+            if (style == skin->resolveStyle (SkinRenderTarget::linearSlider, "linearSlider.listeningSeek")
+                || style == skin->resolveStyle (SkinRenderTarget::linearSlider, "linearSlider.studioSeek"))
+            {
+                JuceSkinAdapter adapter ([&] (const juce::Component&, SkinRenderTarget, const juce::String&)
+                    { return JuceSkinAdapter::RuntimeBinding { style, nullptr, nullptr, false }; }, renderer);
+                juce::Slider slider (juce::Slider::LinearHorizontal, juce::Slider::NoTextBox);
+                slider.setBounds (idle.getBounds());
+                juce::RectangleList<int> ink;
+                idle.createSolidAreaMask (ink, 0.02f);
+                expect (ink.getBounds() == adapter.getSliderLayout (slider).sliderBounds,
+                        "The painted rail and the seek gesture span the same interval");
+                const auto played = idle.getPixelAt (50, 16);
+                const auto remaining = idle.getPixelAt (150, 16);
+                expect (played.isOpaque() && ! remaining.isTransparent() && ! remaining.isOpaque(),
+                        "Only the unplayed rail lets the cover backdrop show through");
+            }
             const auto difference = [&] (const juce::Image& image)
             {
                 int sum = 0;
@@ -3959,13 +4090,14 @@ public:
                             expect (otherView.has_value(), layoutReport.toText());
                             if (! otherView) continue;
                             for (const auto* id : { "console.mixLabel", "effects.outputLayout",
-                                                    "console.monitorLabel", "console.monitoring", "effects.preset.select" })
+                                                    "console.monitorLabel", "console.monitoring" })
                             {
                                 const auto* before = layout->component (id);
                                 const auto* after = otherView->component (id);
                                 expect (before && after && before->bounds == after->bounds, id);
                             }
-                            for (const auto* id : { "console.addChannel", "console.racksMenu" })
+                            for (const auto* id : { "console.addChannel", "console.racksMenu", "effects.preset.select", "effects.preset.actions",
+                                                    "effects.bypassAll", "effects.clearTails", "effects.open", "output.mode", "output.reset" })
                                 expect (otherView->component (id) == nullptr, id);
                             const auto* tabs = layout->component ("console.views");
                             const auto* otherTabs = otherView->component ("console.views");

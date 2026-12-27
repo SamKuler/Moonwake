@@ -5,6 +5,8 @@
 #include "ui/SkinMenu.h"
 #include "ui/SourcePanelActions.h"
 
+#include <cmath>
+
 namespace
 {
 constexpr std::array<int, 6> cacheBudgetsMiB { 256, 512, 1024, 2048, 4096, 8192 };
@@ -72,29 +74,25 @@ juce::String capabilityName (const juce::String& action)
 
 juce::String summarise (const ImportedMusicSource& source)
 {
-    juce::StringArray summary, actions;
+    juce::StringArray summary;
     if (source.version.isNotEmpty()) summary.add ("v" + source.version.trimCharactersAtStart ("vV"));
     summary.add (juce::String (static_cast<int> (source.providers.size()))
                  + (source.providers.size() == 1 ? I18n::tr ("library.providerSuffix") : I18n::tr ("library.providersSuffix")));
-    for (const auto& [id, provider] : source.providers)
-        for (const auto& action : provider.actions)
-            actions.addIfNotAlreadyThere (capabilityName (action));
-    summary.addArray (actions);
     return summary.joinIntoString (juce::String::fromUTF8 (" · "));
 }
 
-juce::StringArray describe (const ImportedMusicSource& source, bool reviewing)
+void describe (const ImportedMusicSource& source, bool reviewing, const auto& add)
 {
     const auto separator = juce::String::fromUTF8 (" · ");
-    juce::StringArray lines, identity;
-    if (reviewing) lines.add (source.name);
-    if (reviewing && source.version.isNotEmpty()) identity.add (I18n::tr ("library.versionPrefix") + source.version);
+    juce::StringArray identity;
+    if (reviewing) identity.add (source.name);
+    if (reviewing && source.version.isNotEmpty()) identity.add ("v" + source.version.trimCharactersAtStart ("vV"));
     if (source.author.isNotEmpty()) identity.add (source.author);
-    if (! identity.isEmpty()) lines.add (identity.joinIntoString (separator));
+    if (! identity.isEmpty()) add (identity.joinIntoString (separator));
     for (const auto& [id, provider] : source.providers)
     {
-        const auto name = provider.name + " (" + id + ")";
-        lines.add (name);
+        const auto name = provider.name.equalsIgnoreCase (id) ? provider.name : provider.name + " (" + id + ")";
+        add (name, true);
         juce::StringArray browse, details, media;
         for (const auto& action : provider.actions)
         {
@@ -102,19 +100,15 @@ juce::StringArray describe (const ImportedMusicSource& source, bool reviewing)
                         : action == "artist" || action == "album" || action == "details" ? details : media;
             group.addIfNotAlreadyThere (capabilityName (action));
         }
-        if (! browse.isEmpty()) lines.add (I18n::tr ("library.browse") + separator + browse.joinIntoString (", "));
-        if (! details.isEmpty()) lines.add (I18n::tr ("library.details") + separator + details.joinIntoString (", "));
-        if (! media.isEmpty())
-        {
-            if (browse.isEmpty() && details.isEmpty()) lines.set (lines.size() - 1, name + separator + media.joinIntoString (", "));
-            else lines.add (I18n::tr ("library.media") + separator + media.joinIntoString (", "));
-        }
-        if (! provider.qualities.isEmpty()) lines.add (I18n::tr ("library.quality") + separator + provider.qualities.joinIntoString (", "));
+        if (! browse.isEmpty()) add (I18n::tr ("library.browse") + separator + browse.joinIntoString (", "));
+        if (! details.isEmpty()) add (I18n::tr ("library.details") + separator + details.joinIntoString (", "));
+        if (! media.isEmpty()) add (I18n::tr ("library.media") + separator + media.joinIntoString (", "));
+        if (! provider.qualities.isEmpty()) add (I18n::tr ("library.quality") + separator + provider.qualities.joinIntoString (", "));
        #if JUCE_MAC && ! MOONWAKE_DISTRIBUTION_APPSTORE
         if (provider.hasValidAccount (source.protocol))
         {
             const auto& account = provider.account;
-            lines.add ((account.usesWebsite() ? I18n::tr ("library.websiteWebKit") : I18n::tr ("library.accountAPI")) + separator + account.serviceUrl);
+            add ((account.usesWebsite() ? I18n::tr ("library.websiteWebKit") : I18n::tr ("library.accountAPI")) + separator + account.serviceUrl);
             const auto& features = account.capabilities;
             const bool legacy = features.isEmpty();
             juce::StringArray access { account.usesWebsite() ? I18n::tr ("library.signIn") : I18n::tr ("library.qrSignIn") }, library { I18n::tr ("library.playlists") };
@@ -123,13 +117,12 @@ juce::StringArray describe (const ImportedMusicSource& source, bool reviewing)
             if (features.contains ("liked") || (legacy && account.website.likedPage.isNotEmpty())) library.add (I18n::tr ("library.likedSongs"));
             if (features.contains ("daily") || (legacy && account.website.dailyPage.isNotEmpty())) library.add (I18n::tr ("library.dailyPicks"));
             if (features.contains ("recommendations")) library.add (I18n::tr ("library.recommendations"));
-            lines.add (I18n::tr ("library.account") + separator + access.joinIntoString (", "));
-            lines.add (I18n::tr ("library.library") + separator + library.joinIntoString (", "));
-            if (account.scope.isNotEmpty()) lines.add (I18n::tr ("library.requestedAccess") + separator + account.scope);
+            add (I18n::tr ("library.account") + separator + access.joinIntoString (", "));
+            add (I18n::tr ("library.library") + separator + library.joinIntoString (", "));
+            if (account.scope.isNotEmpty()) add (I18n::tr ("library.requestedAccess") + separator + account.scope);
         }
        #endif
     }
-    return lines;
 }
 }
 
@@ -162,7 +155,7 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
         tab.onClick = [this, i] { area.setSelectedItemIndex (static_cast<int> (i), juce::sendNotificationSync); };
         addControl (tab);
     }
-    addControl (connectionLabel); addControl (connections); addControl (connectionActions);
+    addControl (connectionLabel); addControl (connections); addControl (removeConnection);
     for (size_t i = 0; i < fields.size(); ++i)
     {
         addControl (fieldLabels[i]); addControl (fields[i]);
@@ -176,10 +169,11 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
     fields[4].setPasswordCharacter (0x2022);
     for (auto* c : std::initializer_list<juce::Component*> { &test, &list, &save, &directory, &up, &edit, &open, &add, &items,
         &budgetLabel, &cacheBudget, &usage, &measure, &clear, &cacheModeLabel, &cacheMode, &preloadLabel, &preloadCount, &preloadStatus,
-        &playbackHeading, &storageHeading, &offlineHeading, &coverBudgetLabel, &coverBudget, &coverUsage, &coverDetail, &cleanCovers, &clearOnline }) addControl (*c);
+        &playbackHeading, &storageHeading, &offlineHeading, &coverBudgetLabel, &coverBudget, &coverUsage, &coverDetail, &cleanCovers, &clearCoverCache }) addControl (*c);
     if constexpr (MusicSourceRuntime::available)
         for (auto* c : std::initializer_list<juce::Component*> { &extensionLabel, &installed, &enabled, &extensionActions,
-            &guide, &inspect, &accept, &dismiss, &providerLabel, &provider, &catalogueLabel, &catalogue, &playbackLabel,
+            &guide, &inspect, &importTitle, &scriptLabel, &trustHint, &scriptUrl, &inspectLink, &chooseFile, &closeImport,
+            &updateStatus, &checkUpdate, &accept, &dismiss, &providerLabel, &provider, &catalogueLabel, &catalogue, &playbackLabel,
             &playback, &qualityLabel, &quality, &lyricsLabel, &lyrics, &updateNotice, &homepage, &updateLink,
             &assignments, &candidate, &extensionSummary, &extensionDetails }) addControl (*c);
     feedback.addAndMakeVisible (status); feedback.addAndMakeVisible (progress); feedback.addAndMakeVisible (cancel);
@@ -235,7 +229,7 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
     test.onClick = [this] { browse ({}, false); };
     list.onClick = [this] { browse(); };
     save.onClick = [this] { saveConnection(); };
-    connectionActions.onClick = [this] { confirmRemoval (true); };
+    removeConnection.onClick = [this] { confirmRemoval (RemovalTarget::webDavConnection); };
     edit.onClick = [this] { resetWebDavListing(); refresh(); fields[0].grabKeyboardFocus(); };
     up.onClick = [this]
     {
@@ -279,7 +273,50 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
     { if (! updating) { extensionId = extensionIds[installed.getSelectedItemIndex()]; refresh(); } };
     guide.setComponentID ("musicSources.extensionGuide");
     guide.onClick = [this] { if (onOpenExtensionGuide) onOpenExtensionGuide(); };
-    inspect.onClick = [this] { chooseScript ({}); };
+    inspect.onClick = [this] { beginScriptImport ({}); };
+    scriptUrl.setMultiLine (false);
+    scriptUrl.setReturnKeyStartsNewLine (false);
+    scriptUrl.onTextChange = [this]
+    {
+        inspectLink.setEnabled (! sources.view().busy && scriptUrl.getText().trim().isNotEmpty());
+    };
+    inspectLink.onClick = [this]
+    {
+        const auto url = scriptUrl.getText().trim();
+        if (sources.view().busy || url.isEmpty()) return;
+        sources.inspectUrl (url);
+        refresh();
+    };
+    scriptUrl.onReturnKey = inspectLink.onClick;
+    chooseFile.onClick = [this] { chooseScript (replacementId); };
+    closeImport.onClick = [this]
+    {
+        if (sources.view().busy) return;
+        importingScript = false;
+        scriptUrl.clear();
+        replacementId.clear();
+        sources.discardInspected();
+        refresh();
+        if (inspect.isShowing()) inspect.grabKeyboardFocus();
+    };
+    scriptUrl.onEscapeKey = closeImport.onClick;
+    updateStatus.setJustificationType (juce::Justification::centredRight);
+    checkUpdate.getProperties().set (SkinComponentBindings::iconNameProperty, "reload");
+    checkUpdate.onClick = [this]
+    {
+        const auto* source = extension();
+        if (! source || sources.view().busy || sources.view().inspected) return;
+        if (source->scriptUrl.isEmpty()) return beginScriptImport (source->id);
+        if (source->updateAvailable)
+        {
+            replacementId = source->id;
+            sources.inspectUrl (source->scriptUrl);
+        }
+        else sources.checkSourceUpdate (source->id);
+        refresh();
+    };
+    dismiss.setTitle (I18n::tr ("library.cancelExtensionReview"));
+    dismiss.setTooltip (I18n::tr ("library.discardPackageHint"));
     dismiss.onClick = [this]
     {
         sources.discardInspected();
@@ -364,9 +401,9 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
     coverUsage.setComponentID ("musicSources.coverUsage");
     coverDetail.setComponentID ("musicSources.coverDetail");
     cleanCovers.setComponentID ("musicSources.cleanCovers");
-    clearOnline.setComponentID ("musicSources.clearOnline");
+    clearCoverCache.setComponentID ("musicSources.clearOnline");
     cleanCovers.onClick = [this] { inspectCovers (ArtworkStore::Action::cleanUnused); };
-    clearOnline.onClick = [this] { inspectCovers (ArtworkStore::Action::clearOnline); };
+    clearCoverCache.onClick = [this] { inspectCovers (ArtworkStore::Action::clearCache); };
     measure.onClick = [this] { sources.inspectAudioCache(); inspectCovers (ArtworkStore::Action::measure); };
     clear.onClick = [this] { sources.inspectAudioCache (true); };
     scroll.watchNestedViewports();
@@ -376,12 +413,12 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
     {
         for (const auto& [control, caption] : std::initializer_list<std::pair<juce::Button*, juce::String>> {
             { &cleanCovers, I18n::tr ("library.cleanUnusedCovers") },
-            { &clearOnline, I18n::tr ("library.clearOnlineCovers") },
+            { &clearCoverCache, I18n::tr ("library.clearCoverCache") },
             { &extensionDetails, I18n::tr ("library.details") },
             { &test, I18n::tr ("library.test") },
             { &save, I18n::tr ("library.save") },
             { &list, I18n::tr ("library.browse") },
-            { &connectionActions, I18n::tr ("library.actions") },
+            { &removeConnection, I18n::tr ("library.remove") },
             { &edit, I18n::tr ("library.editConnection") },
             { &up, I18n::tr ("library.up") },
             { &open, I18n::tr ("library.openFolder") },
@@ -441,13 +478,28 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
         items.setTitle (I18n::tr ("library.webdavDirectory"));
         guide.setTitle (I18n::tr ("library.musicSourceDeveloperGuide"));
         guide.setTooltip (I18n::tr ("library.writeAMusicSourceExtensionAndSaveAn"));
+        inspectLink.setButtonText (I18n::tr ("library.inspectLink"));
+        closeImport.setButtonText (I18n::tr ("library.cancel"));
         inspect.setTitle (I18n::tr ("library.importExtension"));
-        inspect.setTooltip (I18n::tr ("library.importExtensionHint"));
+        inspect.setTooltip (I18n::tr ("library.importScriptHint"));
+        label (scriptLabel, I18n::tr ("library.directLink"));
+        label (trustHint, I18n::tr ("library.inspectTrusted"));
+        scriptUrl.setTitle (I18n::tr ("library.extensionUrl"));
+        scriptUrl.setTooltip (I18n::tr ("library.pasteRaw"));
+        inspectLink.setTitle (I18n::tr ("library.inspectExtensionLink"));
+        inspectLink.setTooltip (I18n::tr ("library.downloadInspect"));
+        chooseFile.setButtonText (I18n::tr ("library.chooseScript"));
+        chooseFile.setTitle (I18n::tr ("library.chooseLocalScript"));
+        chooseFile.setTooltip (I18n::tr ("library.inspectLocal"));
+        closeImport.setTitle (I18n::tr ("library.cancelImport"));
+        closeImport.setTooltip (closeImport.getTitle() + " (Esc)");
+        updateStatus.setTitle (I18n::tr ("library.scriptUpdateStatus"));
+        checkUpdate.setTitle (I18n::tr ("library.checkScriptUpdates"));
         dismiss.setTitle (I18n::tr ("library.cancelExtensionReview"));
         dismiss.setTooltip (I18n::tr ("library.discardPackageHint"));
         extensionDetails.setTitle (I18n::tr ("library.extensionDetails"));
         for (const auto& [button, name] : { std::pair { &extensionActions, I18n::tr ("library.extensionActions") },
-             { &connectionActions, I18n::tr ("library.connectionActions") }, { &up, I18n::tr ("library.parentFolder") }, { &measure, I18n::tr ("library.refreshCacheUsage") },
+             { &removeConnection, I18n::tr ("library.removeConnection") }, { &up, I18n::tr ("library.parentFolder") }, { &measure, I18n::tr ("library.refreshCacheUsage") },
              { &edit, I18n::tr ("library.editConnection") }, { &open, I18n::tr ("library.openFolder") }, { &homepage, I18n::tr ("library.homepage") }, { &updateLink, I18n::tr ("library.updateLink") } })
         {
             button->setTitle (name);
@@ -468,9 +520,9 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
         coverDetail.setTitle (I18n::tr ("library.coverCacheDetails"));
         refreshCoverLabels();
         cleanCovers.setTitle (cleanCovers.getButtonText());
-        clearOnline.setTitle (clearOnline.getButtonText());
+        clearCoverCache.setTitle (clearCoverCache.getButtonText());
         cleanCovers.setTooltip (I18n::tr ("library.unusedCoversHint"));
-        clearOnline.setTooltip (I18n::tr ("library.clearCoversHint"));
+        clearCoverCache.setTooltip (I18n::tr ("library.clearCoversHint"));
         clear.setTitle (clear.getButtonText());
         clear.setTooltip (I18n::tr ("library.clearAudioHint"));
         measure.setTooltip (I18n::tr ("library.refreshAudioAndCoverStorage"));
@@ -523,6 +575,15 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
 }
 void MusicSourcesPanel::timerCallback()
 {
+    if constexpr (MusicSourceRuntime::available)
+    {
+        const auto now = juce::Time::getMillisecondCounterHiRes();
+        if (now >= nextUpdatePoll)
+        {
+            nextUpdatePoll = now + 15 * 60 * 1000;
+            sources.checkForSourceUpdates();
+        }
+    }
     if (! isShowing() || displayedArea != cache) return;
     const auto text = sources.audioPreloadStatus();
     if (preloadStatus.getText() != text)
@@ -639,6 +700,12 @@ void MusicSourcesPanel::switchArea()
     scroll.setViewPosition (0, 0);
     for (size_t i = 0; i < navigation.size(); ++i)
         navigation[i].setToggleState (area.getSelectedItemIndex() == static_cast<int> (i), juce::dontSendNotification);
+    if (area.getSelectedId() != extensions && importingScript && ! sources.view().busy)
+    {
+        importingScript = false;
+        scriptUrl.clear();
+        replacementId.clear();
+    }
     if (area.getSelectedId() != webDav && (tested || sources.isBrowsePending (pendingWebDavListing))) resetWebDavListing();
     completedBeforeCache.clear();
     cacheReadPending = area.getSelectedId() == cache;
@@ -654,8 +721,20 @@ void MusicSourcesPanel::importExtension()
 {
     if (! MusicSourceRuntime::available) return;
     area.setSelectedId (extensions, juce::sendNotificationSync);
-    chooseScript ({});
+    beginScriptImport ({});
 }
+
+void MusicSourcesPanel::beginScriptImport (juce::String replaceId)
+{
+    if (sources.view().busy || sources.view().inspected) return;
+    replacementId = std::move (replaceId);
+    importingScript = true;
+    scriptUrl.clear();
+    scroll.setViewPosition (0, 0);
+    refresh();
+    if (scriptUrl.isShowing()) scriptUrl.grabKeyboardFocus();
+}
+
 bool MusicSourcesPanel::isInterestedInFileDrag (const juce::StringArray& files)
 {
     return MusicSourceRuntime::available && ! sources.view().busy && files.size() == 1 && juce::File (files[0]).hasFileExtension ("js");
@@ -665,7 +744,7 @@ void MusicSourcesPanel::filesDropped (const juce::StringArray& files, int, int)
 {
     if (! isInterestedInFileDrag (files)) return;
     area.setSelectedId (extensions, juce::sendNotificationSync);
-    replacementId.clear();
+    if (! importingScript) replacementId.clear();
     sources.inspect (juce::File (files[0]));
     refresh();
 }
@@ -714,24 +793,42 @@ juce::PopupMenu MusicSourcesPanel::createExtensionActionsMenu()
             || safe->sources.view().busy || safe->sources.view().inspected) return;
         const auto* current = safe->extension();
         if (! current || current->digest != revision) return;
-        if (action == 1) safe->chooseScript (id);
+        if (action == 1) safe->beginScriptImport (id);
+        if (action == 5)
+        {
+            safe->sources.setAutomaticUpdates (id, ! current->automaticUpdates);
+            safe->refresh();
+        }
+        if (action == 6)
+        {
+            safe->sources.checkSourceUpdate (id);
+            safe->refresh();
+        }
         if (action == 2 && current->rollbackDigest.isNotEmpty()) safe->confirmRollback (*current);
-        if (action == 3) safe->confirmRemoval (false);
+        if (action == 3) safe->confirmRemoval (RemovalTarget::extension);
         if (action == 4)
         {
             safe->sources.setAllowInsecureHttp (id, allowHttp);
             safe->refresh();
         }
     };
-    menu.addItem (juce::PopupMenu::Item (I18n::tr ("library.replaceExtensionAction")).setID (1)
+    if (selected->scriptUrl.isNotEmpty())
+    {
+        menu.addItem (SkinMenu::item ("reload", I18n::tr ("library.checkUpdates")).setID (6)
+            .setEnabled (sources.view().checkingUpdateId.isEmpty()).setAction ([invoke] { invoke (6); }));
+        menu.addItem (juce::PopupMenu::Item (I18n::tr ("library.dailyChecks")).setID (5)
+            .setTicked (selected->automaticUpdates).setAction ([invoke] { invoke (5); }));
+        menu.addSeparator();
+    }
+    menu.addItem (SkinMenu::item ("replace", I18n::tr ("library.replaceExtensionAction")).setID (1)
         .setAction ([invoke] { invoke (1); }));
-    menu.addItem (juce::PopupMenu::Item (I18n::tr ("library.rollBackExtension")).setID (2).setEnabled (selected->rollbackDigest.isNotEmpty())
+    menu.addItem (SkinMenu::item ("undo", I18n::tr ("library.rollBackExtension")).setID (2).setEnabled (selected->rollbackDigest.isNotEmpty())
         .setAction ([invoke] { invoke (2); }));
     menu.addSeparator();
     menu.addItem (juce::PopupMenu::Item (I18n::tr ("library.allowHTTP")).setID (4).setTicked (selected->allowInsecureHttp)
         .setAction ([invoke] { invoke (4); }));
     menu.addSeparator();
-    menu.addItem (juce::PopupMenu::Item (I18n::tr ("library.removeExtensionAction")).setID (3)
+    menu.addItem (SkinMenu::item ("remove", I18n::tr ("library.removeExtensionAction")).setID (3)
         .setAction ([invoke] { invoke (3); }));
     return menu;
 }
@@ -774,36 +871,63 @@ void MusicSourcesPanel::confirmRollback (const ImportedMusicSource& selected)
         });
 }
 
-void MusicSourcesPanel::confirmRemoval (bool connection)
+MusicSourcesPanel::RemovalPrompt MusicSourcesPanel::makeRemovalPrompt (RemovalTarget target)
 {
-    juce::PopupMenu menu;
-    menu.addSectionHeader (connection ? I18n::tr ("library.removeConnectionWarning")
-                                      : I18n::tr ("library.extensionRemovalWarning"));
-    menu.addItem (1, I18n::tr ("library.removePrefix") + (connection ? connections.getText() : installed.getText()));
-    SkinMenu::show (std::move (menu), juce::PopupMenu::Options().withTargetComponent (connection ? &connectionActions : &extensionActions),
-        [safe = juce::Component::SafePointer<MusicSourcesPanel> (this), id = connection ? connectionId : extensionId, connection] (int result)
+    const bool connection = target == RemovalTarget::webDavConnection;
+    const auto* source = connection ? nullptr : extension();
+    const auto name = connection ? connections.getText() : installed.getText();
+    const auto hasAccount = source && std::any_of (source->providers.begin(), source->providers.end(),
+        [source] (const auto& entry) { return entry.second.hasValidAccount (source->protocol); });
+    const auto detail = connection ? I18n::tr ("library.forgetWebDav")
+                      : hasAccount ? I18n::tr ("library.removeLogin")
+                                   : I18n::tr ("library.reimportLater");
+
+    using Role = juce::MessageBoxButtonRole;
+    constexpr int removeCode = 1;
+    auto options = juce::MessageBoxOptions()
+        .withAssociatedComponent (this)
+        .withIconType (juce::MessageBoxIconType::InfoIcon)
+        .withTitle (I18n::format ("library.confirmRemoveName", {{ "name", name }}))
+        .withMessage (detail)
+        .withButton (juce::MessageBoxButtonOptions (I18n::tr ("library.cancel"), 0).setRole (Role::cancel).setPreferredAction())
+        .withButton (juce::MessageBoxButtonOptions (I18n::tr ("library.remove"), removeCode).setRole (Role::destroy));
+
+    return { std::move (options),
+        [safe = juce::Component::SafePointer<MusicSourcesPanel> (this), connection,
+         id = connection ? connectionId : extensionId, revision = source ? source->digest : juce::String {}] (int result)
         {
-            if (! safe || result != 1 || safe->sources.view().busy
-                || ! (connection ? safe->connectionActions : safe->extensionActions).isShowing()
-                || id != (connection ? safe->connectionId : safe->extensionId)) return;
-            if (connection && safe->sources.removeConnection (id).wasOk())
-                safe->showConnection ({});
-            else if (! connection) safe->sources.removeSource (id);
+            if (result != removeCode || ! safe || safe->sources.view().busy) return;
             if (connection)
             {
+                if (! safe->removeConnection.isShowing() || safe->connectionId != id) return;
+                if (safe->sources.removeConnection (id).wasOk()) safe->showConnection ({});
                 const auto& view = safe->sources.view();
                 safe->connectionFeedback = taskFeedback (view);
             }
+            else
+            {
+                const auto* current = safe->extension();
+                if (! safe->extensionActions.isShowing() || ! current || current->id != id
+                    || current->digest != revision || safe->sources.view().inspected) return;
+                safe->sources.removeSource (id);
+            }
             safe->refresh();
-        });
+        } };
 }
+
+void MusicSourcesPanel::confirmRemoval (RemovalTarget target)
+{
+    auto prompt = makeRemovalPrompt (target);
+    removalDialog = juce::NativeMessageBox::showScopedAsync (prompt.options, std::move (prompt.onResult));
+}
+
 void MusicSourcesPanel::inspectCovers (ArtworkStore::Action action)
 {
     if (readingCovers) return;
     readingCovers = true;
     coverAction = action;
     cleanCovers.setEnabled (false);
-    clearOnline.setEnabled (false);
+    clearCoverCache.setEnabled (false);
     coverBudget.setEnabled (false);
     refreshCoverLabels();
     sources.inspectArtworkCache (action, [safe = juce::Component::SafePointer<MusicSourcesPanel> (this), action]
@@ -811,13 +935,13 @@ void MusicSourcesPanel::inspectCovers (ArtworkStore::Action action)
     {
         if (! safe) return;
         safe->readingCovers = false;
+        if (action != ArtworkStore::Action::measure && safe->onArtworkCacheCleaned)
+            safe->onArtworkCacheCleaned (action == ArtworkStore::Action::clearCache && result.error.isEmpty());
         safe->coverStats = result;
         safe->refreshCoverLabels();
         safe->cleanCovers.setEnabled (result.error.isEmpty() && result.count > 0);
-        safe->clearOnline.setEnabled (result.error.isEmpty() && result.online > 0);
+        safe->clearCoverCache.setEnabled (result.error.isEmpty() && result.clearable > 0);
         safe->coverBudget.setEnabled (! safe->sources.view().busy);
-        if (action != ArtworkStore::Action::measure && safe->onArtworkCacheCleaned)
-            safe->onArtworkCacheCleaned();
     });
 }
 
@@ -840,6 +964,7 @@ void MusicSourcesPanel::refreshCoverLabels()
     label (coverUsage, summary);
     label (coverDetail, stats.error.isNotEmpty() ? I18n::mediaError (stats.error)
         : I18n::format ("library.unusedCoverCount", {{ "count", juce::String (stats.unused) }})
+            + separator + I18n::fileSize (stats.bytes - stats.onlineBytes) + I18n::tr ("library.localSuffix")
             + separator + I18n::fileSize (stats.onlineBytes) + I18n::tr ("library.onlineSuffix"));
 }
 
@@ -992,40 +1117,81 @@ void MusicSourcesPanel::refreshContent (bool languageOnly)
     enabled.setTooltip (enabled.getToggleState() ? I18n::tr ("library.disableThisExtension") : I18n::tr ("library.enableThisExtension"));
     enabled.setEnabled (source && ! v.busy);
     extensionActions.setEnabled (source && ! v.busy && ! v.inspected);
+    if (source)
+    {
+        const auto linked = source->scriptUrl.isNotEmpty();
+        const auto pending = v.checkingUpdateId == source->id;
+        const auto error = v.updateErrors.find (source->id);
+        const auto failed = error != v.updateErrors.end();
+        const auto changed = source->updateAvailable;
+        const auto mode = source->automaticUpdates ? I18n::tr ("library.dailyMode") : I18n::tr ("library.manualMode");
+        const auto message = ! linked || pending ? "" : failed ? I18n::tr ("library.checkFailed")
+                           : changed ? "" : source->lastUpdateCheckMs > 0 ? I18n::tr ("library.upToDate") : mode;
+        label (updateStatus, message);
+        updateStatus.setTooltip (failed ? error->second : linked
+            ? juce::URL::createWithoutParsing (source->scriptUrl).getDomain()
+                + (source->lastUpdateCheckMs > 0 ? I18n::tr ("library.lastChecked") + juce::Time (source->lastUpdateCheckMs).toString (true, true) : juce::String {})
+            : juce::String {});
+        checkUpdate.setButtonText (! linked ? I18n::tr ("library.updateScript")
+            : pending ? I18n::tr ("library.checking") : changed ? I18n::tr ("library.reviewUpdate") : I18n::tr ("library.checkUpdates"));
+        checkUpdate.setTooltip (! linked ? I18n::tr ("library.replaceOrLink")
+            : pending ? I18n::tr ("library.checkingLink")
+            : changed ? I18n::tr ("library.inspectUpdate")
+                      : I18n::tr ("library.checkLinkNow"));
+        checkUpdate.setEnabled (! v.busy && ! pending && (changed || ! linked || v.checkingUpdateId.isEmpty()));
+    }
+    if (importingScript && v.inspected)
+    {
+        importingScript = false;
+        scriptUrl.clear();
+        scroll.setViewPosition (0, 0);
+    }
+    if (importingScript)
+        label (importTitle, replacementId.isNotEmpty() && source ? I18n::tr ("library.replacePrefix") + source->name : I18n::tr ("library.importExtension"));
+    scriptUrl.setReadOnly (v.busy);
+    inspectLink.setEnabled (! v.busy && scriptUrl.getText().trim().isNotEmpty());
+    chooseFile.setEnabled (! v.busy);
+    closeImport.setEnabled (! v.busy);
     inspect.setEnabled (! v.busy);
     accept.setEnabled (v.inspected.has_value() && ! v.busy);
     dismiss.setEnabled (! v.busy);
     const bool expanded = extensionDetails.getToggleState();
     label (extensionSummary, source ? summarise (*source) : juce::String {});
     extensionDetails.setTooltip (expanded ? I18n::tr ("library.hideExtensionDetails") : I18n::tr ("library.extensionDetailsHint"));
-    JuceSkinAdapter::setButtonMark (extensionDetails, expanded ? JuceSkinAdapter::ButtonMark::hideSection
-                                                              : JuceSkinAdapter::ButtonMark::showSection);
+    JuceSkinAdapter::setButtonMark (extensionDetails, expanded ? JuceSkinAdapter::ButtonMark::sectionExpanded
+                                                              : JuceSkinAdapter::ButtonMark::sectionCollapsed);
     auto* detail = v.inspected ? &*v.inspected : expanded ? source : nullptr;
-    auto lines = detail ? describe (*detail, v.inspected.has_value()) : juce::StringArray {};
-    if (v.inspected && replacementId.isNotEmpty())
-        for (const auto& installedSource : config.importedSources)
-            if (installedSource.id == replacementId && installedSource.digest != v.inspected->digest)
-            {
-                auto warnings = replacementWarnings (installedSource);
-                warnings.addArray (lines);
-                lines = std::move (warnings);
-                break;
-            }
+    int row = 0;
+    const auto addDetail = [&] (const juce::String& text, bool heading = false)
+    {
+        if (row == metadata.size()) form.addAndMakeVisible (metadata.add (std::make_unique<DetailLabel>()));
+        metadata[row]->heading = heading;
+        label (*metadata[row++], text);
+    };
+    if (v.inspected && source && source->id == replacementId && source->digest != v.inspected->digest)
+        for (const auto& warning : replacementWarnings (*source)) addDetail (warning);
     if (MusicSourceRuntime::available && ! source && ! v.inspected && displayedArea == extensions)
-        lines = { I18n::tr ("library.trustedExtensionHint"),
-                  I18n::tr ("library.offlineExampleHint") };
+    {
+        addDetail (I18n::tr ("library.trustedScript"));
+        addDetail (I18n::tr ("library.offlineExampleHint"));
+    }
+    if (detail && detail->scriptUrl.isNotEmpty())
+    {
+        const auto host = juce::URL::createWithoutParsing (detail->scriptUrl).getDomain();
+        const auto automatic = v.inspected ? ! source || source->id != replacementId || source->scriptUrl.isEmpty()
+                                            || source->automaticUpdates : detail->automaticUpdates;
+        addDetail ((automatic ? I18n::tr ("library.dailyHost") : I18n::tr ("library.manualHost")) + host);
+    }
+    if (detail) describe (*detail, v.inspected.has_value(), addDetail);
+    while (metadata.size() > row) metadata.removeLast();
     const auto log = detail ? detail->updateLog : juce::String {};
     if (updateNotice.getText() != log) updateNotice.setText (log, false);
     homepage.setTooltip (detail ? detail->homepage : juce::String {});
     updateLink.setTooltip (detail ? detail->updateUrl : juce::String {});
-    while (metadata.size() > lines.size()) metadata.removeLast();
-    for (int i = 0; i < lines.size(); ++i)
-    {
-        if (i == metadata.size()) form.addAndMakeVisible (metadata.add (std::make_unique<juce::Label>()));
-        label (*metadata[i], lines[i]);
-    }
     candidate.setText (replacementId.isEmpty() ? I18n::tr ("library.reviewExtension") : I18n::tr ("library.reviewReplacement"), juce::dontSendNotification);
-    accept.setButtonText (replacementId.isEmpty() ? I18n::tr ("library.install") : I18n::tr ("library.installReplacement"));
+    const bool linking = v.inspected && source && replacementId == source->id && v.inspected->digest == source->digest
+        && v.inspected->scriptUrl.isNotEmpty() && source->scriptUrl != v.inspected->scriptUrl;
+    accept.setButtonText (linking ? I18n::tr ("library.linkUpdates") : replacementId.isEmpty() ? I18n::tr ("library.install") : I18n::tr ("library.installReplacement"));
     updatePreferences();
     const bool isCache = displayedArea == cache;
     if (isCache)
@@ -1061,7 +1227,7 @@ void MusicSourcesPanel::refreshContent (bool languageOnly)
         label (directory, fields[0].getText().trim() + "  /" + v.directory);
         updateDirectoryActions();
     }
-    connectionActions.setEnabled (! v.busy && connectionId.isNotEmpty());
+    removeConnection.setEnabled (! v.busy && connectionId.isNotEmpty());
     juce::StringArray statusParts;
     const bool isWebDav = displayedArea == webDav;
     if (isCache && completedBeforeCache.isNotEmpty()) statusParts.add (I18n::mediaError (completedBeforeCache));
@@ -1176,29 +1342,38 @@ void MusicSourcesPanel::applyStyles()
 {
     const auto target = SkinRenderTarget::musicSources;
     const bool isCache = displayedArea == cache;
+    const auto* selected = extension();
+    const bool reviewUpdate = selected && selected->updateAvailable && sources.view().checkingUpdateId != selected->id;
     for (auto* c : form.getChildren())
     {
         if (c == &folderContent) continue;
-        const char* slot = c == &usage || c == &coverUsage || c == &coverDetail ? "status" : dynamic_cast<juce::Label*> (c) ? "field.label"
+        const char* slot = c == &usage || c == &coverUsage || c == &coverDetail || c == &trustHint || c == &updateStatus ? "status" : dynamic_cast<juce::Label*> (c) ? "field.label"
             : dynamic_cast<juce::TextEditor*> (c) ? "field.editor" : dynamic_cast<juce::ComboBox*> (c) ? "selector"
             : c == &enabled ? "enabled" : c == &items ? "items" : "action";
-        const char* glyph = c == &up ? "parentFolder" : c == &measure ? "reload"
+        const char* glyph = c == &closeImport ? "close"
+            : c == &up ? "parentFolder" : c == &measure ? "reload"
             : c == &edit ? "edit" : c == &open && ! isCache ? "folderOpen"
             : c == &homepage ? "globe" : c == &updateLink ? "externalLink"
-            : c == &extensionActions || c == &connectionActions ? "more" : nullptr;
+            : c == &removeConnection ? "remove" : c == &extensionActions ? "more" : nullptr;
         if (c == &cacheMode) adapter.applySlotStyle (*c, *this, target, "cache.mode", "selector");
         else if (c == &preloadCount) adapter.applySlotStyle (*c, *this, target, "cache.preload", "selector");
         else if (c == &preloadStatus) adapter.applySlotStyle (*c, *this, target, "cache.status", "status");
         else if (glyph) adapter.applyActionIcon (*static_cast<juce::TextButton*> (c), *this, target, "action.icon", "action", glyph);
         else if (c == &areaLabel) adapter.applySlotStyle (*c, *this, target, "heading", slot);
-        else if (c == &extensionLabel || c == &assignments || c == &candidate
+        else if (c == &extensionLabel || c == &assignments || c == &candidate || c == &importTitle
                  || c == &storageHeading || c == &offlineHeading || c == &playbackHeading || (c == &connectionLabel && connectionIds.size() == 1))
             adapter.applySlotStyle (*c, *this, target, "section", slot);
         else if (c == &updateNotice) adapter.applySlotStyle (*c, *this, target, "notice", slot);
-        else if (c == &inspect || c == &save || c == &accept || c == (isCache ? &open : &add))
+        else if (c == &inspect || c == &inspectLink || c == &save || c == &accept || (c == &checkUpdate && reviewUpdate)
+                 || c == (isCache ? &open : &add))
             adapter.applySlotStyle (*c, *this, target, "action.primary", slot);
-        else if (c == &guide || c == &extensionDetails || c == &test || c == &list || c == &dismiss || c == &clear
-                 || c == &cleanCovers || c == &clearOnline || (isCache && c == &add))
+        else if (auto* detail = dynamic_cast<DetailLabel*> (c))
+            adapter.applySlotStyle (*c, *this, target, detail->heading ? "section" : "status", slot);
+        else if (c == &extensionDetails || c == &checkUpdate)
+            adapter.applySlotStyle (*c, *this, target, c == &extensionDetails ? "action.disclosure" : "action.update",
+                                    adapter.hasSlotStyle (*this, target, "action.secondary") ? "action.secondary" : "action");
+        else if (c == &guide || c == &chooseFile || c == &test || c == &list || c == &dismiss || c == &clear
+                 || c == &cleanCovers || c == &clearCoverCache || (isCache && c == &add))
             adapter.applySlotStyle (*c, *this, target, "action.secondary", slot);
         else if (std::any_of (navigation.begin(), navigation.end(), [c] (const auto& tab) { return c == &tab; }))
             adapter.applySlotStyle (*c, *this, target, "navigation", slot);
@@ -1238,7 +1413,7 @@ void MusicSourcesPanel::resized()
     const int progressSize = length ("metrics.sources.progressSize", 18, 12, 36);
     const int feedbackHeight = juce::jmax (controlHeight, progressSize + gap + 6,
                                            length ("metrics.sources.feedbackHeight", 32, 28, 72));
-    const int feedbackSpace = isFolders ? 0 : feedbackHeight + gap;
+    const int feedbackSpace = isFolders || (displayedArea == extensions && ! hasFeedback) ? 0 : feedbackHeight + gap;
     const int viewHeight = getHeight() - feedbackSpace;
     const int tableMinimum = items.getHeaderHeight() + items.getRowHeight() + 2 * items.getOutlineThickness();
     const int rowPitch = controlHeight + gap;
@@ -1335,7 +1510,7 @@ void MusicSourcesPanel::resized()
             {
                 auto selector = line (fieldHeight);
                 place (connectionLabel, selector.removeFromTop (labelHeight)); selector.removeFromTop (gap);
-                if (connectionId.isNotEmpty()) { actions (selector, { &connectionActions }, true); selector.removeFromRight (gap); }
+                if (connectionId.isNotEmpty()) { actions (selector, { &removeConnection }, true); selector.removeFromRight (gap); }
                 place (connections, selector);
             }
             else place (connectionLabel, line (24));
@@ -1366,6 +1541,25 @@ void MusicSourcesPanel::resized()
             actions (tools, { &add }, true);
             place (items, { left, y, width, juce::jmax (tableMinimum, viewHeight - pad - y) });
             y = items.getBottom();
+        }
+    }
+    else if (MusicSourceRuntime::available && displayedArea == extensions && importingScript)
+    {
+        auto heading = line (controlHeight);
+        actions (heading, { &closeImport }, true);
+        place (importTitle, heading.withTrimmedRight (gap));
+        field (line (fieldHeight), scriptLabel, scriptUrl);
+        place (trustHint, line (labelHeight));
+        y += gap;
+        auto controls = line (controlHeight);
+        if (sourceActionWidth (adapter, inspectLink, controlHeight) + gap
+            + sourceActionWidth (adapter, chooseFile, controlHeight) <= width)
+            actions (controls, { &inspectLink, &chooseFile });
+        else
+        {
+            actions (controls, { &inspectLink });
+            auto local = line (controlHeight);
+            actions (local, { &chooseFile });
         }
     }
     else if (MusicSourceRuntime::available && displayedArea == extensions)
@@ -1406,18 +1600,65 @@ void MusicSourcesPanel::resized()
                 place (enabled, selector.removeFromRight (stateWidth));
                 selector.removeFromRight (gap);
                 place (installed, selector);
-                auto summary = line (controlHeight);
-                place (extensionDetails, summary.removeFromRight (sourceActionWidth (adapter, extensionDetails, controlHeight) + 20));
-                summary.removeFromRight (gap);
-                place (extensionSummary, summary);
+                const auto detailsWidth = sourceActionWidth (adapter, extensionDetails, controlHeight);
+                const bool compact = width < pairWidth + 2 * groupGap;
+                auto info = compact ? line (labelHeight + gap) : juce::Rectangle<int>();
+                auto commands = line (controlHeight);
+                place (extensionDetails, commands.removeFromLeft (detailsWidth));
+                commands.removeFromLeft (groupGap);
+                actions (commands, { &checkUpdate }, true);
+                if (! compact) info = commands.withTrimmedRight (gap);
+                if (updateStatus.getText().isNotEmpty())
+                {
+                    place (updateStatus, info.removeFromRight (info.getWidth() / 2));
+                    info.removeFromRight (gap);
+                }
+                place (extensionSummary, info);
             }
         }
-        for (auto* detail : metadata) place (*detail, line (22));
+        const auto indent = ! reviewing && extension() ? groupGap : 0;
+        const bool paired = width >= pairWidth && std::count_if (metadata.begin(), metadata.end(),
+            [] (const auto* detail) { return detail->heading; }) > 1;
+        int column = 0, rowTop = y, rowBottom = y;
+        for (auto* detail : metadata)
+        {
+            if (detail->heading)
+            {
+                column = paired && column == 1 ? 2 : 1;
+                if (column == 1) rowTop = rowBottom + gap;
+                y = rowTop;
+            }
+            auto bounds = juce::Rectangle<int> (left, y, width, controlHeight);
+            if (paired && column != 0)
+            {
+                const int columnWidth = (width - groupGap) / 2;
+                bounds = column == 1 ? bounds.removeFromLeft (columnWidth) : bounds.removeFromRight (columnWidth);
+            }
+            bounds.removeFromLeft (detail->heading ? indent : 2 * indent);
+            SkinRenderContext context;
+            context.bounds = bounds.withPosition (0, 0).toFloat();
+            context.primaryText = detail->getText();
+            const auto text = adapter.textStyleFor (*detail, SkinRenderTarget::label, context);
+            int height = detail->heading ? labelHeight + gap : labelHeight;
+            if (text)
+            {
+                const auto wraps = text->maxLines > 1
+                    && juce::GlyphArrangement::getStringWidth (text->font, context.primaryText) > text->bounds.getWidth();
+                const auto textHeight = text->font.getHeight() * (wraps ? 2.f : 1.f) + text->verticalInset;
+                height = juce::jmax (height, static_cast<int> (std::ceil (textHeight)));
+            }
+            place (*detail, bounds.withHeight (height));
+            y += height + gap;
+            rowBottom = juce::jmax (rowBottom, y);
+        }
+        y = rowBottom;
         if (updateNotice.getText().isNotEmpty())
         {
-            updateNotice.setSize (width, controlHeight);
+            y += gap;
+            updateNotice.setSize (width - indent, controlHeight);
+            adapter.configureTextEditor (updateNotice);
             place (updateNotice, line (juce::jmax (28, updateNotice.getTextHeight()
-                + updateNotice.getBorder().getTopAndBottom() + 2 * updateNotice.getTopIndent())));
+                + updateNotice.getBorder().getTopAndBottom() + 2 * updateNotice.getTopIndent())).withTrimmedLeft (indent));
         }
         const bool hasHome = homepage.getTooltip().isNotEmpty()
             && SourceHttp::isHttpUrl (juce::URL::createWithoutParsing (homepage.getTooltip()));
@@ -1425,7 +1666,7 @@ void MusicSourcesPanel::resized()
             && SourceHttp::isHttpUrl (juce::URL::createWithoutParsing (updateLink.getTooltip()));
         if (hasHome || hasUpdate)
         {
-            auto links = line (controlHeight);
+            auto links = line (controlHeight).withTrimmedLeft (indent);
             if (hasHome && hasUpdate) actions (links, { &homepage, &updateLink });
             else actions (links, { hasHome ? &homepage : &updateLink });
         }
@@ -1447,7 +1688,7 @@ void MusicSourcesPanel::resized()
     {
         int cacheFocus = 20;
         for (auto* control : std::initializer_list<juce::Component*> {
-                 &cacheMode, &preloadCount, &measure, &cacheBudget, &clear, &coverBudget, &cleanCovers, &clearOnline })
+                 &cacheMode, &preloadCount, &measure, &cacheBudget, &clear, &coverBudget, &cleanCovers, &clearCoverCache })
             control->setExplicitFocusOrder (++cacheFocus);
         place (playbackHeading, line (22));
         pair (cacheModeLabel, cacheMode, preloadLabel, preloadCount);
@@ -1457,7 +1698,7 @@ void MusicSourcesPanel::resized()
         place (storageHeading, storage);
 
         const auto coverButtons = sourceActionWidth (adapter, cleanCovers, controlHeight) + gap
-                                + sourceActionWidth (adapter, clearOnline, controlHeight);
+                                + sourceActionWidth (adapter, clearCoverCache, controlHeight);
         const auto columnMinimum = length ("metrics.sources.cacheColumnWidth", 240, 200, 800);
         const bool columns = width >= 2 * juce::jmax (columnMinimum, coverButtons) + groupGap;
         const int columnWidth = columns ? (width - groupGap) / 2 : width;
@@ -1476,12 +1717,12 @@ void MusicSourcesPanel::resized()
         auto covers = cacheColumn (columns ? left + columnWidth + groupGap : left,
                                    coverBudgetLabel, coverBudget, coverUsage, coverDetail);
         if (columnWidth >= coverButtons)
-            actions (covers, { &cleanCovers, &clearOnline });
+            actions (covers, { &cleanCovers, &clearCoverCache });
         else
         {
             actions (covers, { &cleanCovers });
             auto onlineAction = line (controlHeight);
-            actions (onlineAction, { &clearOnline });
+            actions (onlineAction, { &clearCoverCache });
         }
         y += gap;
         auto offline = line (22);
@@ -1525,6 +1766,8 @@ void MusicSourcesPanel::resized()
     form.setSize (available + 2 * pad, juce::jmax (viewHeight, contentBottom));
     contentBounds = getLocalBounds().withTrimmedTop (juce::jlimit (0, getHeight(),
         getLocalPoint (&form, juce::Point<int> (0, bodyTop)).y));
+    cancel.setVisible (busy || offlineDownload);
+    progress.setVisible ((busy && ! isCache) || offlineDownload);
     feedback.setVisible (hasFeedback);
     if (hasFeedback)
     {
@@ -1532,16 +1775,18 @@ void MusicSourcesPanel::resized()
         feedback.setBounds (pad, juce::jmin (viewHeight, contentBottom) + gap - trailingPadding,
                             available, feedbackHeight);
         auto bounds = feedback.getLocalBounds();
-        const int cancelWidth = juce::jmin (sourceActionWidth (adapter, cancel, controlHeight), bounds.getWidth() / 3);
-        cancel.setBounds (bounds.removeFromRight (cancelWidth).withSizeKeepingCentre (cancelWidth, controlHeight));
-        bounds.removeFromRight (gap);
-        if (! isCache || offlineDownload)
+        // Keep the cache status line the same width when its cancel button disappears.
+        if (isCache || cancel.isVisible())
+        {
+            const int cancelWidth = juce::jmin (sourceActionWidth (adapter, cancel, controlHeight), bounds.getWidth() / 3);
+            cancel.setBounds (bounds.removeFromRight (cancelWidth).withSizeKeepingCentre (cancelWidth, controlHeight));
+            bounds.removeFromRight (gap);
+        }
+        if (progress.isVisible())
         {
             progress.setBounds (bounds.removeFromLeft (progressSize).withSizeKeepingCentre (progressSize, progressSize));
             bounds.removeFromLeft (gap);
         }
         status.setBounds (bounds);
     }
-    cancel.setVisible (busy || offlineDownload);
-    progress.setVisible ((busy && ! isCache) || offlineDownload);
 }

@@ -4,6 +4,7 @@
 #include "i18n/NumberFormat.h"
 #include "ConsoleKnob.h"
 #include "PluginEditorHost.h"
+#include "plugins/IsolatedPluginInstance.h"
 #include "ui/SkinMenu.h"
 #include "MainComponent.h"
 
@@ -65,6 +66,37 @@ SpatialResetScope spatialResetScope (const PlayerController& player)
     const bool objects = mix.active();
     return { settings.pathSize > 0, settings.sourcePositions != decltype (settings.sourcePositions) {},
              objects, objects ? mix.generation : 0, objects ? mix.token : 0 };
+}
+
+
+struct RepeatControl
+{
+    juce::String label;
+    juce::String tooltip;
+    RepeatMode next;
+};
+
+RepeatControl repeatControl (RepeatMode mode)
+{
+    switch (mode)
+    {
+        case RepeatMode::all: return { I18n::tr ("player.repeatAll"), I18n::tr ("player.queueRepeatHint"), RepeatMode::one };
+        case RepeatMode::one: return { I18n::tr ("player.repeatOne"), I18n::tr ("player.trackRepeatHint"), RepeatMode::off };
+        case RepeatMode::off: break;
+    }
+    return { I18n::tr ("player.repeatOff"), I18n::tr ("player.noRepeatHint"), RepeatMode::all };
+}
+
+void updateRepeatButton (juce::TextButton& button, RepeatMode mode, bool sourcePlayer)
+{
+    const auto control = repeatControl (mode);
+    const bool unavailable = sourcePlayer && ! button.isEnabled();
+    button.setToggleState (mode != RepeatMode::off, juce::dontSendNotification);
+    button.setButtonText (unavailable ? I18n::tr ("player.noRepeat") : control.label);
+    button.setTitle (button.getButtonText() + (sourcePlayer ? I18n::tr ("player.inSourcePlayer") : ""));
+    button.setTooltip (unavailable ? I18n::tr ("player.sourcePlayerDoesNotProvideRepeatControl")
+        : sourcePlayer ? button.getTitle() + I18n::tr ("player.changeRepeatHint") : juce::String (control.tooltip));
+    button.getProperties().set (SkinComponentBindings::iconNameProperty, mode == RepeatMode::one ? "repeatOne" : "repeat");
 }
 
 void updateConsoleMeters (ConsoleMixerComponent& mixer, int selection)
@@ -457,6 +489,15 @@ public:
     void showEditorWindow()
     {
         const PluginControlScope control;
+       #if JUCE_MAC
+        if (const auto node = owner.controller.retainChannelPluginForEditor (channelId, slotId))
+            if (auto* isolated = dynamic_cast<IsolatedPluginInstance*> (node->getProcessor()))
+            {
+                if (const auto result = isolated->showEditor(); result.failed())
+                    owner.showStatus (result.getErrorMessage(), true);
+                return;
+            }
+       #endif
         if (ensureEditor (control)) editorHost->showWindow();
     }
 
@@ -1096,6 +1137,8 @@ MainComponent::MainComponent (std::unique_ptr<IAudioDeviceBackend> device, std::
     listeningModeButton.setRadioGroupId (101);
     settingsButton.setClickingTogglesState (true);
     effectsButton.setClickingTogglesState (true);
+    for (auto* back : { &effectsCloseButton, &settingsCloseButton })
+        back->getProperties().set (SkinComponentBindings::iconGlyphProperty, "back");
     clearEffectTailsButton.onClick = [this]
     {
         const auto cleared = controller.clearEffectTails();
@@ -1288,10 +1331,23 @@ MainComponent::MainComponent (std::unique_ptr<IAudioDeviceBackend> device, std::
     };
     addAndMakeVisible (musicSourcesPanel);
     musicSourcesPanel.onOpenExtensionGuide = [this] { showHelp (HelpTopics::Id::extensions); };
-    musicSourcesPanel.onArtworkCacheCleaned = [this]
+    musicSourcesPanel.onArtworkCacheCleaned = [this] (bool clearCache)
     {
         musicLibraryPanel.clearThumbnails();
         onlineMusicPanel.clearThumbnails();
+        listeningHome.clearThumbnails();
+        globalSearch.clearThumbnails();
+        quickSearch.panel.clearThumbnails();
+        if (clearCache)
+        {
+            currentArtwork.preload ({});
+            if (! controller.isLiveInputSelected() && ! currentCoverFile.existsAsFile())
+            {
+                currentCoverPreview = {};
+                currentCoverFile = juce::File {};
+                currentArtwork.setImage ({}, {}, {});
+            }
+        }
     };
     onlineMusicPanel.onManageSources = [this] (bool import)
     {
@@ -1299,6 +1355,7 @@ MainComponent::MainComponent (std::unique_ptr<IAudioDeviceBackend> device, std::
         if (import) musicSourcesPanel.importExtension();
     };
     musicLibraryPanel.addTo (*this);
+    initialiseDiscovery();
     musicLibraryPanel.onChanged = [this] { refreshPlaylist(); updateTransportState(); };
     const auto repairArtwork = [safe = juce::Component::SafePointer<MainComponent> (this)] (const juce::File& file)
     {
@@ -1327,6 +1384,9 @@ MainComponent::MainComponent (std::unique_ptr<IAudioDeviceBackend> device, std::
         lyricsAmbience.setImage (id, title, images.cover, images.ambience, images.ambienceBrightness);
     };
     musicLibraryPanel.onArtworkReadFailure = repairArtwork;
+    listeningHome.onArtworkReadFailure = repairArtwork;
+    globalSearch.onArtworkReadFailure = repairArtwork;
+    quickSearch.panel.onArtworkReadFailure = repairArtwork;
     musicLibraryPanel.onPageWillChange = [this] { skinLayoutHost.animateNextContentChange(); };
     musicLibraryPanel.onPageChanged = [this]
     {
@@ -1588,8 +1648,7 @@ MainComponent::MainComponent (std::unique_ptr<IAudioDeviceBackend> device, std::
     repeatButton.onClick = [this]
     {
         const auto mode = controller.getViewState().repeatMode;
-        controller.setRepeatMode (mode == RepeatMode::off ? RepeatMode::all
-                                  : mode == RepeatMode::all ? RepeatMode::one : RepeatMode::off);
+        controller.setRepeatMode (repeatControl (mode).next);
         refreshPlaylist();
         updateTransportState();
     };
@@ -1736,6 +1795,7 @@ MainComponent::MainComponent (std::unique_ptr<IAudioDeviceBackend> device, std::
 
 MainComponent::~MainComponent()
 {
+    controller.beforeListeningProfileApply = {};
     if (controller.singleTrackDop().progress().carrierRate > 0)
         static_cast<void> (controller.singleTrackDop().stop());
     if (dailySettings) dailySettings->setActiveSection (std::nullopt);
@@ -1789,6 +1849,11 @@ void MainComponent::setRestoreControlsEnabled (bool enabled)
 {
     loudnessControls.refresh (enabled);
     musicLibraryPanel.setEnabled (enabled);
+    listeningHome.setEnabled (enabled);
+    globalSearch.setEnabled (enabled);
+    quickSearch.panel.setEnabled (enabled);
+    for (auto* button : std::initializer_list<juce::Button*> { &homeButton, &searchMusicButton, &profilesButton, &radioButton })
+        button->setEnabled (enabled);
     onlineMusicPanel.setEnabled (enabled);
     onlineMusicPanel.toolbarComponent().setEnabled (enabled);
     musicSourcesPanel.setEnabled (enabled);
@@ -1891,6 +1956,12 @@ void MainComponent::bindSkinComponents()
         { "workspace.listening", &listeningModeButton },
         { "settings.open", &settingsButton },
         { "library.add", &addFilesButton },
+        { "library.home", &homeButton },
+        { "library.home.panel", &listeningHome },
+        { "library.globalSearch", &searchMusicButton },
+        { "library.globalSearch.panel", &globalSearch },
+        { "listeningProfile.open", &profilesButton },
+        { "queue.radio", &radioButton },
         { "library.search", &librarySearchEditor },
         { "library.search.history", &librarySearchHistoryButton },
         { "queue.toggle", &queueToggleButton },
@@ -2110,10 +2181,12 @@ void MainComponent::resized()
     const auto libraryPages = hasLibraryPages();
     if (! settingsDrawerOpen && ! effectsDrawerOpen && libraryPages)
     {
-        if (musicLibraryPanel.page() == MusicLibraryPanel::Page::overview) requestedEntry = SkinLayoutEntry::library;
+        if (musicLibraryPanel.page() == MusicLibraryPanel::Page::overview
+            || musicLibraryPanel.page() == MusicLibraryPanel::Page::home) requestedEntry = SkinLayoutEntry::library;
         if (musicLibraryPanel.page() == MusicLibraryPanel::Page::collection) requestedEntry = SkinLayoutEntry::collection;
     }
-    if (! settingsDrawerOpen && ! effectsDrawerOpen && musicLibraryPanel.page() == MusicLibraryPanel::Page::online)
+    if (! settingsDrawerOpen && ! effectsDrawerOpen && (musicLibraryPanel.page() == MusicLibraryPanel::Page::online
+        || musicLibraryPanel.page() == MusicLibraryPanel::Page::search))
         requestedEntry = SkinLayoutEntry::online;
     if (requestedEntry == SkinLayoutEntry::collection)
         librarySearchEditor.setText (controller.getLibrarySearchQuery(), false);
@@ -2245,6 +2318,14 @@ void MainComponent::resized()
     musicLibraryPanel.updateVisibility();
     onlineMusicPanel.syncToolbar (skinBindings.find ("library.forward")->isVisible());
     musicLibraryPanel.updateNavigation (libraryPages, ! settingsDrawerOpen && ! effectsDrawerOpen);
+    if (listeningHome.isVisible())
+    {
+        const auto* drawer = skinLayoutHost.queueDrawer();
+        listeningHome.setQueueWidth (queueOpen && drawer ? drawer->getWidth() : 0);
+    }
+    homeButton.setToggleState (listeningHome.isVisible(), juce::dontSendNotification);
+    searchMusicButton.setToggleState (globalSearch.isVisible(), juce::dontSendNotification);
+    refreshDiscovery();
     layoutEffects();
     if (effectsBrowserOpen && browserAnchor != nullptr)
         skinLayoutHost.positionEffectPopover (getLocalArea (browserAnchor, browserAnchor->getLocalBounds()));
@@ -2257,6 +2338,7 @@ void MainComponent::resized()
         smartPlaylistEditor->setBounds (getLocalBounds());
         smartPlaylistEditor->toFront (false);
     }
+    layoutQuickSearch();
     for (auto* window : { helpWindow.get(), privacyWindow.get(), licencesWindow.get() })
         if (window && window->isVisible())
             window->applySkin (appliedSkinSession, controller.isDarkAppearance());
@@ -2265,6 +2347,7 @@ void MainComponent::resized()
 
 std::unique_ptr<juce::ComponentTraverser> MainComponent::createKeyboardFocusTraverser()
 {
+    if (quickSearch.isVisible()) return quickSearch.createKeyboardFocusTraverser();
     return skinLayoutHost.createKeyboardFocusTraverser();
 }
 
@@ -2411,6 +2494,18 @@ void MainComponent::showSignalPath (juce::Component& anchor)
 
 bool MainComponent::keyPressed (const juce::KeyPress& key)
 {
+    if (key.getModifiers().isCommandDown() && !key.getModifiers().isShiftDown() && !key.getModifiers().isAltDown()
+        && (key.getKeyCode() == 'K' || key.getKeyCode() == 'k'))
+    {
+        showQuickSearch();
+        return true;
+    }
+    if (quickSearch.isVisible())
+    {
+        if (key == juce::KeyPress::escapeKey) closeQuickSearch();
+        else if (key.getModifiers().isCommandDown() && key.getKeyCode() == 'F') quickSearch.panel.focusSearch();
+        return key.getKeyCode() != juce::KeyPress::tabKey;
+    }
     if (key == juce::KeyPress::F1Key) { showHelp(); return true; }
     if (consoleMixer.isVisible() && speakerRoom.isVisible() && key == juce::KeyPress::escapeKey)
         return speakerRoom.keyPressed (key);
@@ -2508,6 +2603,7 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
 
     if (key.getModifiers().isCommandDown() && (key.getKeyCode() == 'f' || key.getKeyCode() == 'F'))
     {
+        if (globalSearch.isShowing()) { globalSearch.focusSearch(); return true; }
         if (onlineMusicPanel.isShowing()) { onlineMusicPanel.focusSearch(); return true; }
         if (! settingsDrawerOpen && ! effectsDrawerOpen && musicLibraryPanel.focusOverviewSearch()) return true;
         if (settingsDrawerOpen && pluginSettingsPanel.filters.search.isShowing())
@@ -2715,6 +2811,8 @@ void MainComponent::applyWorkspaceVisuals()
     switch (musicLibraryPanel.page())
     {
         case MusicLibraryPanel::Page::player: effectsReturnPage = I18n::tr ("player.nowPlaying"); break;
+        case MusicLibraryPanel::Page::search: effectsReturnPage = I18n::tr ("help.panel.search"); break;
+        case MusicLibraryPanel::Page::home: effectsReturnPage = I18n::tr ("player.home"); break;
         case MusicLibraryPanel::Page::overview: effectsReturnPage = I18n::tr ("player.library"); break;
         case MusicLibraryPanel::Page::online: effectsReturnPage = I18n::tr ("player.online"); break;
         case MusicLibraryPanel::Page::collection:
@@ -2853,6 +2951,7 @@ void MainComponent::StatusActionsButton::clicked (const juce::ModifierKeys& mods
 
 void MainComponent::mouseUp (const juce::MouseEvent& event)
 {
+    if (quickSearch.isVisible() || event.originalComponent == &quickSearch || quickSearch.isParentOf (event.originalComponent)) return;
     if (event.originalComponent == &statusActions) return;
     if (event.originalComponent == &statusLabel)
     {
@@ -3446,10 +3545,10 @@ void MainComponent::startLibraryImport (juce::Array<juce::File> files, LibraryIm
         pendingLibraryImports.push_back ({ std::move (files), {}, "queue", {}, purpose });
     else if (hasNewFiles)
     {
-        const auto target = musicLibraryPanel.isActive()
-            ? (musicLibraryPanel.page() == MusicLibraryPanel::Page::overview ? juce::String ("all")
-                                                                           : controller.getLibraryCollectionId())
-            : juce::String ("queue");
+        const auto target = listeningHome.isShowing() ? juce::String ("all")
+            : ! musicLibraryPanel.isActive() ? juce::String ("queue")
+            : musicLibraryPanel.page() == MusicLibraryPanel::Page::overview ? juce::String ("all")
+            : controller.getLibraryCollectionId();
         juce::Array<juce::File> audioFiles, playlists;
         for (const auto& file : files)
             if (PlaylistFile::supports (file) && ! file.isDirectory()) playlists.add (file);
@@ -3683,7 +3782,9 @@ void MainComponent::setQueueOpen (bool open, bool updateLayout)
     if (open && playlistTable.isShowing())
     {
         if (currentQueueRow >= 0) playlistTable.scrollToEnsureRowIsOnscreen (currentQueueRow);
-        playlistTable.grabKeyboardFocus();
+        if (queueBrowseLibraryButton.isShowing()) queueBrowseLibraryButton.grabKeyboardFocus();
+        else if (visibleQueue.empty() && queueActionsButton.isShowing()) queueActionsButton.grabKeyboardFocus();
+        else playlistTable.grabKeyboardFocus();
     }
     if (restoreQueueFocus)
     {
@@ -3895,6 +3996,7 @@ void MainComponent::refreshPlaylist()
         juce::dontSendNotification);
     updateEmptyQueueState();
     musicLibraryPanel.refresh();
+    listeningHome.refresh();
     if (smartPlaylistEditor && smartPlaylistEditor->isVisible()) smartPlaylistEditor->refreshPreview();
     repaint();
 }
@@ -4468,19 +4570,14 @@ void MainComponent::updateTransportState()
         systemRepeatButton.setEnabled (hasSystemMedia && systemMedia->canRepeat);
         const auto systemShuffleOn = systemMedia->shuffleMode == 2 || systemMedia->shuffleMode == 3;
         systemShuffleButton.setToggleState (systemShuffleOn, juce::dontSendNotification);
-        systemShuffleButton.setTooltip (systemMedia->canShuffle
-            ? (systemShuffleOn ? I18n::tr ("player.shuffleOnInSourcePlayer") : I18n::tr ("player.shuffleOffInSourcePlayer"))
-            : I18n::tr ("player.sourcePlayerDoesNotProvideShuffleControl"));
-        const auto systemRepeatName = systemMedia->repeatMode == 2 ? I18n::tr ("player.repeatOne")
-            : systemMedia->repeatMode == 3 ? I18n::tr ("player.repeatAll") : I18n::tr ("player.repeatOff");
-        systemRepeatButton.setButtonText (systemRepeatName);
-        systemRepeatButton.setTitle (juce::String (systemRepeatName) + I18n::tr ("player.inSourcePlayer"));
-        systemRepeatButton.setToggleState (systemMedia->repeatMode > 1, juce::dontSendNotification);
-        systemRepeatButton.setTooltip (systemMedia->canRepeat
-            ? juce::String (systemRepeatName) + I18n::tr ("player.cycleRepeatModeInSourcePlayer")
-            : I18n::tr ("player.sourcePlayerDoesNotProvideRepeatControl"));
-        systemRepeatButton.getProperties().set (SkinComponentBindings::iconNameProperty,
-            systemMedia->repeatMode == 2 ? "repeatOne" : "repeat");
+        systemShuffleButton.setTitle (! systemShuffleButton.isEnabled() ? I18n::tr ("player.noSourceShuffle")
+            : systemShuffleOn ? I18n::tr ("player.shuffleOnInSourcePlayer") : I18n::tr ("player.shuffleOffInSourcePlayer"));
+        systemShuffleButton.setTooltip (! systemShuffleButton.isEnabled() ? I18n::tr ("player.sourcePlayerDoesNotProvideShuffleControl")
+            : systemShuffleOn ? I18n::tr ("player.sourceShuffleOnHint")
+                              : I18n::tr ("player.sourceShuffleOffHint"));
+        const auto systemRepeat = systemMedia->repeatMode == 2 ? RepeatMode::one
+                                : systemMedia->repeatMode == 3 ? RepeatMode::all : RepeatMode::off;
+        updateRepeatButton (systemRepeatButton, systemRepeat, true);
         const auto displayedSystemPosition = systemPlaybackPosition (*systemMedia);
         if (! systemSeekGestureInProgress)
             systemSeekSlider.setValue (systemMedia->durationSeconds > 0.0
@@ -4553,13 +4650,10 @@ void MainComponent::updateTransportState()
             juce::dontSendNotification);
         nowPlayingPositionLabel.setTooltip (hasSystemMedia ? I18n::tr ("player.playbackPositionReportedByTheSourcePlayer") : juce::String {});
         shuffleButton.setToggleState (state.shuffleEnabled, juce::dontSendNotification);
-        shuffleButton.setTooltip (state.shuffleEnabled ? I18n::tr ("player.shuffleOn") : I18n::tr ("player.shuffleOff"));
-        repeatButton.setToggleState (state.repeatMode != RepeatMode::off, juce::dontSendNotification);
-        repeatButton.setButtonText (state.repeatMode == RepeatMode::one ? I18n::tr ("player.repeatOne")
-            : state.repeatMode == RepeatMode::all ? I18n::tr ("player.repeatAll") : I18n::tr ("player.repeatOff"));
-        repeatButton.setTooltip (repeatButton.getButtonText() + I18n::tr ("player.clickToCycleOffAllOne"));
-        repeatButton.getProperties().set (SkinComponentBindings::iconNameProperty,
-                                         state.repeatMode == RepeatMode::one ? "repeatOne" : "repeat");
+        shuffleButton.setTitle (state.shuffleEnabled ? I18n::tr ("player.shuffleOn") : I18n::tr ("player.shuffleOff"));
+        shuffleButton.setTooltip (state.shuffleEnabled ? I18n::tr ("player.shuffleOnHint")
+                                                       : I18n::tr ("player.shuffleOffHint"));
+        updateRepeatButton (repeatButton, state.repeatMode, false);
 
         // Polling must not overwrite a choice before ComboBox delivers its asynchronous notification.
         if (lastSyncedRepeatMode != state.repeatMode)
@@ -4852,6 +4946,7 @@ void MainComponent::updateTransportState()
     updateQueueSelectionActions();
     clearPlaylistButton.setEnabled (state.playlistSize > 0);
     musicLibraryPanel.updatePlayback();
+    refreshDiscovery();
     if (indicatorPlaybackActive != state.isPlaying)
     {
         indicatorPlaybackActive = state.isPlaying;
@@ -5060,7 +5155,7 @@ void MainComponent::runSessionBackup (bool importing, const juce::File& file, co
         lyricsAppearancePanel.commitPendingChanges();
         updateSkinPersistenceStateFromManager();
         juce::String error;
-        if (! controller.captureStateSnapshot (snapshot->state, error))
+        if (! controller.captureStateSnapshot (snapshot->state, error, true))
         {
             backupBusy = false;
             showStatus (error, true);

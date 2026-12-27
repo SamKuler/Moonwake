@@ -27,6 +27,7 @@ Mixer 绑定 `master.levels`，宽度达到 370、高度达到 460 个逻辑像�
 | `strip.insertSlot` | `textButton` | `insert` 打开插件，`insertPower` 旁路，`insertMenu` 菜单，总览的 `addInsert` 添加插件。`overflow` 保留用于兼容早期皮肤 |
 | `strip.sendSlot` | `textButton` | `addSend` 添加发送，`send` 选择目标，`sendTap` 切换取样点。选中态为 Pre，常态为 Post。两个状态都保留文字 |
 | `strip.sendGain` | `linearSlider` | `sendGain`，紧凑布局中的水平发送推子。省略此槽时使用 `linearSlider.default` |
+| `view.power` | `textButton` | 0.14.0 起，Spatial 场景电源。旁路时 `state.selected` 为真，省略时沿用 `strip.route` |
 | `view.icon` | `textButton` | Source 和 Spatial 工具栏图标按钮。可在按钮主体中使用 `icon.name`、`icon.path`，也可绑定 `icon.<语义名>` 子槽 |
 
 工具栏按动作选择呈现方式。若 `view.icon` 的主体读取 `icon.name` 或 `icon.path`，它负责绘制整组动作的图标。只绑定部分图标子槽时，应用对其余动作保留文字和对应宽度。例如仅绑定 `icon.reload` 时，重置使用图标，播放模式和视频窗口按钮使用文字。
@@ -68,7 +69,9 @@ Source、Input、Spatial 和视图工具栏会复用部分通道样式。复用�
 
 `state.enabled`、`state.hover`、`state.pressed` 和 `state.focused` 描述具体控件。`state.selected` 在底板和名称上表示通道选中，在峰值上表示削波，在按钮上表示开关状态，插入效果的电源按钮选中表示旁路。图块上的 `text.primary` 是缩写。列表优先显示全名，宽度不足时可省去厂商前缀、格式后缀或缩写多词名称。`insert.name` 和悬停提示保留全名。添加和溢出按钮提供适合当前宽度的文字。`icon.name` 为添加插入效果提供 `add`，为电源按钮提供 `power`。
 
-开关按钮随通道宽度排列，每个按钮最大宽度为 64，按钮组居中。VU 表底板随通道铺满，表盘在推子行程允许时随通道加宽而等比放大。
+开关按钮随通道宽度排列，每个按钮最大宽度为 64，按钮组居中。
+
+总览中 VU 行高由普通通道宽度、Master 单个表盘的可用宽度和推子行程共同决定。立体声 Master 将表区平分给 L、R，分别调用一次 `strip.vu`。内置表盘的针轴在同一行对齐，标签居中放在针轴下方。窄表优先标注 −5 和 0，空间充足时成对补上 −20 和 +3。自定义表盘可按每次调用的 `bounds` 调整标注密度，刻度和指针共用同一偏转比例。
 
 Dim、Mono 和极性反转按键的选中状态可以和悬停、按下、焦点同时生效。建议为选中底色与交互反馈各设一层，焦点描边保持单层。拖动效果时，若将 A 移到 B 的位置，原顺序 A、B、C 变为 B、A、C，提示落在 C 上。按住 Option 复制时，提示落在 B 上。
 

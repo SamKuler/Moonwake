@@ -13,7 +13,7 @@
         "color": {
           "$ref": "colors.studio.artworkTextShadow"
         },
-        "width": 2.4,
+        "width": 2,
         "cap": "round"
       },
       "transform": {
@@ -42,9 +42,9 @@
       "fill": "#00000000",
       "stroke": {
         "color": {
-          "$ref": "colors.studio.text"
+          "$expr": "mix(token.colors.studio.text, token.colors.studio.muted, 0.65)"
         },
-        "width": 2.4,
+        "width": 2,
         "cap": "round"
       },
       "transform": {
@@ -68,7 +68,7 @@
   "variants": {
     "selected": {
       "icon.stroke.color": {
-        "$context": "appearance.accentDark"
+        "$expr": "mix(appearance.accentDark, token.colors.studio.text, 0.78)"
       }
     },
     "pressed": {
@@ -80,13 +80,8 @@
       }
     },
     "disabled": {
-      "icon.opacity": 0.55,
-      "icon-shadow.opacity": 0.55
-    },
-    "hover": {
-      "icon.stroke.color": {
-        "$ref": "colors.studio.text"
-      }
+      "icon.opacity": 0.4,
+      "icon-shadow.opacity": 0.4
     }
   }
 }

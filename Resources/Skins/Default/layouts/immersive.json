@@ -497,17 +497,17 @@
                     "type": "component",
                     "component": "queue.title",
                     "style": "label.listeningSection",
-                    "height": 30,
+                    "height": 32,
                     "shrink": 0,
-                    "width": 112
+                    "width": 88
                   },
                   {
                     "id": "room-immersive-61",
                     "type": "component",
                     "component": "queue.count",
-                    "style": "label.listening",
-                    "height": 30,
-                    "shrink": 0,
+                    "style": "label.listeningRoomCaption",
+                    "height": 32,
+                    "shrink": 1,
                     "grow": 1
                   },
                   {
@@ -521,8 +521,12 @@
                     "shrink": 0
                   }
                 ],
-                "gap": 10,
-                "height": 30
+                "gap": 4,
+                "height": 38,
+                "padding": {
+                  "left": 10,
+                  "right": 0
+                }
               },
               {
                 "id": "room-immersive-66",
@@ -547,45 +551,32 @@
                     "id": "room-immersive-65",
                     "type": "component",
                     "component": "queue.empty",
-                    "style": "label.listeningRoomCaption",
+                    "style": "label.listeningMuted",
                     "anchors": {
-                      "left": 12,
-                      "right": 12,
-                      "top": 48
+                      "left": 8,
+                      "right": 8,
+                      "centerY": 0
                     },
-                    "height": 64
-                  },
-                  {
-                    "id": "room-immersive-65-browse",
-                    "type": "component",
-                    "component": "queue.browseLibrary",
-                    "style": "textButton.listeningNeutral",
-                    "width": 144,
-                    "height": 30,
-                    "anchors": {
-                      "centerX": 0,
-                      "top": 116
-                    },
-                    "focusOrder": 221
+                    "height": 54
                   }
                 ]
               }
             ],
-            "gap": 10,
-            "width": 360,
+            "gap": 5,
+            "width": 328,
             "padding": {
-              "left": 40,
-              "right": 20,
-              "top": 12,
+              "left": 12,
+              "right": 12,
+              "top": 10,
               "bottom": 12
             },
-            "style": "surface.listeningRoomDrawer",
+            "style": "surface.listeningQueueOverlay",
             "visibleWhen": "view.queueOpen",
             "pointerEvents": "block",
             "anchors": {
-              "right": 0,
-              "top": 64,
-              "bottom": 0
+              "right": 16,
+              "top": 80,
+              "bottom": 16
             },
             "zIndex": 30
           }
@@ -1055,18 +1046,18 @@
                                 "type": "component",
                                 "component": "queue.title",
                                 "style": "label.listeningSection",
-                                "height": 30,
+                                "height": 32,
                                 "shrink": 0,
                                 "visibleWhen": "not view.liveInput",
-                                "width": 96
+                                "width": 88
                               },
                               {
                                 "id": "system-live-branch-00--room-complete-24",
                                 "type": "component",
                                 "component": "queue.count",
                                 "style": "label.listeningRoomCaption",
-                                "height": 30,
-                                "shrink": 0,
+                                "height": 32,
+                                "shrink": 1,
                                 "visibleWhen": "not view.liveInput",
                                 "grow": 1
                               },
@@ -1117,24 +1108,10 @@
                                 "anchors": {
                                   "left": 8,
                                   "right": 8,
-                                  "centerY": -20
+                                  "centerY": 0
                                 },
                                 "visibleWhen": "not view.liveInput",
                                 "height": 54
-                              },
-                              {
-                                "id": "system-live-branch-00--room-complete-28-browse",
-                                "type": "component",
-                                "component": "queue.browseLibrary",
-                                "style": "textButton.listeningNeutral",
-                                "width": 144,
-                                "height": 30,
-                                "anchors": {
-                                  "centerX": 0,
-                                  "centerY": 26
-                                },
-                                "focusOrder": 171,
-                                "visibleWhen": "not view.liveInput"
                               }
                             ]
                           }
@@ -1674,18 +1651,18 @@
                                 "type": "component",
                                 "component": "queue.title",
                                 "style": "label.listeningSection",
-                                "height": 30,
+                                "height": 32,
                                 "shrink": 0,
                                 "visibleWhen": "not view.liveInput",
-                                "width": 96
+                                "width": 88
                               },
                               {
                                 "id": "live-branch-00--room-complete-24",
                                 "type": "component",
                                 "component": "queue.count",
                                 "style": "label.listeningRoomCaption",
-                                "height": 30,
-                                "shrink": 0,
+                                "height": 32,
+                                "shrink": 1,
                                 "visibleWhen": "not view.liveInput",
                                 "grow": 1
                               },
@@ -1736,24 +1713,10 @@
                                 "anchors": {
                                   "left": 8,
                                   "right": 8,
-                                  "centerY": -20
+                                  "centerY": 0
                                 },
                                 "visibleWhen": "not view.liveInput",
                                 "height": 54
-                              },
-                              {
-                                "id": "live-branch-00--room-complete-28-browse",
-                                "type": "component",
-                                "component": "queue.browseLibrary",
-                                "style": "textButton.listeningNeutral",
-                                "width": 144,
-                                "height": 30,
-                                "anchors": {
-                                  "centerX": 0,
-                                  "centerY": 26
-                                },
-                                "focusOrder": 171,
-                                "visibleWhen": "not view.liveInput"
                               }
                             ]
                           }
@@ -2175,17 +2138,17 @@
                                 "type": "component",
                                 "component": "queue.title",
                                 "style": "label.listeningSection",
-                                "height": 30,
+                                "height": 32,
                                 "shrink": 0,
-                                "width": 96
+                                "width": 88
                               },
                               {
                                 "id": "room-complete-24",
                                 "type": "component",
                                 "component": "queue.count",
                                 "style": "label.listeningRoomCaption",
-                                "height": 30,
-                                "shrink": 0,
+                                "height": 32,
+                                "shrink": 1,
                                 "grow": 1
                               },
                               {
@@ -2233,22 +2196,9 @@
                                 "anchors": {
                                   "left": 8,
                                   "right": 8,
-                                  "centerY": -20
+                                  "centerY": 0
                                 },
                                 "height": 54
-                              },
-                              {
-                                "id": "room-complete-28-browse",
-                                "type": "component",
-                                "component": "queue.browseLibrary",
-                                "style": "textButton.listeningNeutral",
-                                "width": 144,
-                                "height": 30,
-                                "anchors": {
-                                  "centerX": 0,
-                                  "centerY": 26
-                                },
-                                "focusOrder": 171
                               }
                             ]
                           }
@@ -2788,18 +2738,18 @@
                                 "type": "component",
                                 "component": "queue.title",
                                 "style": "label.studioSection",
-                                "height": 30,
+                                "height": 32,
                                 "shrink": 0,
                                 "visibleWhen": "not view.liveInput",
-                                "width": 96
+                                "width": 88
                               },
                               {
                                 "id": "system-live-branch-02--room-complete-35",
                                 "type": "component",
                                 "component": "queue.count",
                                 "style": "label.studioRoomCaption",
-                                "height": 30,
-                                "shrink": 0,
+                                "height": 32,
+                                "shrink": 1,
                                 "visibleWhen": "not view.liveInput",
                                 "grow": 1
                               },
@@ -2850,24 +2800,10 @@
                                 "anchors": {
                                   "left": 8,
                                   "right": 8,
-                                  "centerY": -20
+                                  "centerY": 0
                                 },
                                 "visibleWhen": "not view.liveInput",
                                 "height": 54
-                              },
-                              {
-                                "id": "system-live-branch-02--room-complete-39-browse",
-                                "type": "component",
-                                "component": "queue.browseLibrary",
-                                "style": "textButton.studioNeutral",
-                                "width": 144,
-                                "height": 30,
-                                "anchors": {
-                                  "centerX": 0,
-                                  "centerY": 26
-                                },
-                                "focusOrder": 171,
-                                "visibleWhen": "not view.liveInput"
                               }
                             ]
                           }
@@ -3407,18 +3343,18 @@
                                 "type": "component",
                                 "component": "queue.title",
                                 "style": "label.studioSection",
-                                "height": 30,
+                                "height": 32,
                                 "shrink": 0,
                                 "visibleWhen": "not view.liveInput",
-                                "width": 96
+                                "width": 88
                               },
                               {
                                 "id": "live-branch-02--room-complete-35",
                                 "type": "component",
                                 "component": "queue.count",
                                 "style": "label.studioRoomCaption",
-                                "height": 30,
-                                "shrink": 0,
+                                "height": 32,
+                                "shrink": 1,
                                 "visibleWhen": "not view.liveInput",
                                 "grow": 1
                               },
@@ -3469,24 +3405,10 @@
                                 "anchors": {
                                   "left": 8,
                                   "right": 8,
-                                  "centerY": -20
+                                  "centerY": 0
                                 },
                                 "visibleWhen": "not view.liveInput",
                                 "height": 54
-                              },
-                              {
-                                "id": "live-branch-02--room-complete-39-browse",
-                                "type": "component",
-                                "component": "queue.browseLibrary",
-                                "style": "textButton.studioNeutral",
-                                "width": 144,
-                                "height": 30,
-                                "anchors": {
-                                  "centerX": 0,
-                                  "centerY": 26
-                                },
-                                "focusOrder": 171,
-                                "visibleWhen": "not view.liveInput"
                               }
                             ]
                           }
@@ -3908,17 +3830,17 @@
                                 "type": "component",
                                 "component": "queue.title",
                                 "style": "label.studioSection",
-                                "height": 30,
+                                "height": 32,
                                 "shrink": 0,
-                                "width": 96
+                                "width": 88
                               },
                               {
                                 "id": "room-complete-35",
                                 "type": "component",
                                 "component": "queue.count",
                                 "style": "label.studioRoomCaption",
-                                "height": 30,
-                                "shrink": 0,
+                                "height": 32,
+                                "shrink": 1,
                                 "grow": 1
                               },
                               {
@@ -3966,22 +3888,9 @@
                                 "anchors": {
                                   "left": 8,
                                   "right": 8,
-                                  "centerY": -20
+                                  "centerY": 0
                                 },
                                 "height": 54
-                              },
-                              {
-                                "id": "room-complete-39-browse",
-                                "type": "component",
-                                "component": "queue.browseLibrary",
-                                "style": "textButton.studioNeutral",
-                                "width": 144,
-                                "height": 30,
-                                "anchors": {
-                                  "centerX": 0,
-                                  "centerY": 26
-                                },
-                                "focusOrder": 171
                               }
                             ]
                           }
@@ -4964,18 +4873,18 @@
                     "type": "component",
                     "component": "queue.title",
                     "style": "label.listeningSection",
-                    "height": 30,
+                    "height": 32,
                     "shrink": 0,
                     "visibleWhen": "not view.liveInput",
-                    "width": 112
+                    "width": 88
                   },
                   {
                     "id": "system-live-branch-04--room-complete-46",
                     "type": "component",
                     "component": "queue.count",
-                    "style": "label.listening",
-                    "height": 30,
-                    "shrink": 0,
+                    "style": "label.listeningRoomCaption",
+                    "height": 32,
+                    "shrink": 1,
                     "visibleWhen": "not view.liveInput",
                     "grow": 1
                   },
@@ -4991,8 +4900,12 @@
                     "visibleWhen": "not view.liveInput"
                   }
                 ],
-                "gap": 10,
-                "height": 30
+                "gap": 4,
+                "height": 38,
+                "padding": {
+                  "left": 10,
+                  "right": 0
+                }
               },
               {
                 "id": "system-live-branch-04--room-complete-48",
@@ -5022,43 +4935,29 @@
                     "anchors": {
                       "left": 8,
                       "right": 8,
-                      "centerY": -20
+                      "centerY": 0
                     },
                     "visibleWhen": "not view.liveInput",
                     "height": 54
-                  },
-                  {
-                    "id": "system-live-branch-04--room-complete-50-browse",
-                    "type": "component",
-                    "component": "queue.browseLibrary",
-                    "style": "textButton.listeningNeutral",
-                    "width": 144,
-                    "height": 30,
-                    "anchors": {
-                      "centerX": 0,
-                      "centerY": 26
-                    },
-                    "focusOrder": 191,
-                    "visibleWhen": "not view.liveInput"
                   }
                 ]
               }
             ],
-            "gap": 10,
-            "width": 360,
+            "gap": 5,
+            "width": 328,
             "padding": {
-              "left": 40,
-              "right": 20,
-              "top": 12,
+              "left": 12,
+              "right": 12,
+              "top": 10,
               "bottom": 12
             },
-            "style": "surface.listeningRoomDrawer",
+            "style": "surface.listeningQueueOverlay",
             "visibleWhen": "view.queueOpen",
             "pointerEvents": "block",
             "anchors": {
-              "right": 0,
-              "top": 64,
-              "bottom": 112
+              "right": 16,
+              "top": 80,
+              "bottom": 128
             },
             "zIndex": 30
           }
@@ -5560,18 +5459,18 @@
                     "type": "component",
                     "component": "queue.title",
                     "style": "label.listeningSection",
-                    "height": 30,
+                    "height": 32,
                     "shrink": 0,
                     "visibleWhen": "not view.liveInput",
-                    "width": 112
+                    "width": 88
                   },
                   {
                     "id": "live-branch-04--room-complete-46",
                     "type": "component",
                     "component": "queue.count",
-                    "style": "label.listening",
-                    "height": 30,
-                    "shrink": 0,
+                    "style": "label.listeningRoomCaption",
+                    "height": 32,
+                    "shrink": 1,
                     "visibleWhen": "not view.liveInput",
                     "grow": 1
                   },
@@ -5587,8 +5486,12 @@
                     "visibleWhen": "not view.liveInput"
                   }
                 ],
-                "gap": 10,
-                "height": 30
+                "gap": 4,
+                "height": 38,
+                "padding": {
+                  "left": 10,
+                  "right": 0
+                }
               },
               {
                 "id": "live-branch-04--room-complete-48",
@@ -5618,43 +5521,29 @@
                     "anchors": {
                       "left": 8,
                       "right": 8,
-                      "centerY": -20
+                      "centerY": 0
                     },
                     "visibleWhen": "not view.liveInput",
                     "height": 54
-                  },
-                  {
-                    "id": "live-branch-04--room-complete-50-browse",
-                    "type": "component",
-                    "component": "queue.browseLibrary",
-                    "style": "textButton.listeningNeutral",
-                    "width": 144,
-                    "height": 30,
-                    "anchors": {
-                      "centerX": 0,
-                      "centerY": 26
-                    },
-                    "focusOrder": 191,
-                    "visibleWhen": "not view.liveInput"
                   }
                 ]
               }
             ],
-            "gap": 10,
-            "width": 360,
+            "gap": 5,
+            "width": 328,
             "padding": {
-              "left": 40,
-              "right": 20,
-              "top": 12,
+              "left": 12,
+              "right": 12,
+              "top": 10,
               "bottom": 12
             },
-            "style": "surface.listeningRoomDrawer",
+            "style": "surface.listeningQueueOverlay",
             "visibleWhen": "view.queueOpen",
             "pointerEvents": "block",
             "anchors": {
-              "right": 0,
-              "top": 64,
-              "bottom": 112
+              "right": 16,
+              "top": 80,
+              "bottom": 128
             },
             "zIndex": 30
           }
@@ -6311,17 +6200,17 @@
                     "type": "component",
                     "component": "queue.title",
                     "style": "label.listeningSection",
-                    "height": 30,
+                    "height": 32,
                     "shrink": 0,
-                    "width": 112
+                    "width": 88
                   },
                   {
                     "id": "room-complete-46",
                     "type": "component",
                     "component": "queue.count",
-                    "style": "label.listening",
-                    "height": 30,
-                    "shrink": 0,
+                    "style": "label.listeningRoomCaption",
+                    "height": 32,
+                    "shrink": 1,
                     "grow": 1
                   },
                   {
@@ -6335,8 +6224,12 @@
                     "shrink": 0
                   }
                 ],
-                "gap": 10,
-                "height": 30
+                "gap": 4,
+                "height": 38,
+                "padding": {
+                  "left": 10,
+                  "right": 0
+                }
               },
               {
                 "id": "room-complete-48",
@@ -6365,41 +6258,28 @@
                     "anchors": {
                       "left": 8,
                       "right": 8,
-                      "centerY": -20
+                      "centerY": 0
                     },
                     "height": 54
-                  },
-                  {
-                    "id": "room-complete-50-browse",
-                    "type": "component",
-                    "component": "queue.browseLibrary",
-                    "style": "textButton.listeningNeutral",
-                    "width": 144,
-                    "height": 30,
-                    "anchors": {
-                      "centerX": 0,
-                      "centerY": 26
-                    },
-                    "focusOrder": 191
                   }
                 ]
               }
             ],
-            "gap": 10,
-            "width": 360,
+            "gap": 5,
+            "width": 328,
             "padding": {
-              "left": 40,
-              "right": 20,
-              "top": 12,
+              "left": 12,
+              "right": 12,
+              "top": 10,
               "bottom": 12
             },
-            "style": "surface.listeningRoomDrawer",
+            "style": "surface.listeningQueueOverlay",
             "visibleWhen": "view.queueOpen",
             "pointerEvents": "block",
             "anchors": {
-              "right": 0,
-              "top": 64,
-              "bottom": 112
+              "right": 16,
+              "top": 80,
+              "bottom": 128
             },
             "zIndex": 30
           }
@@ -7056,18 +6936,18 @@
                     "type": "component",
                     "component": "queue.title",
                     "style": "label.studioSection",
-                    "height": 30,
+                    "height": 32,
                     "shrink": 0,
                     "visibleWhen": "not view.liveInput",
-                    "width": 112
+                    "width": 88
                   },
                   {
                     "id": "system-live-branch-06--room-complete-57",
                     "type": "component",
                     "component": "queue.count",
-                    "style": "label.studio",
-                    "height": 30,
-                    "shrink": 0,
+                    "style": "label.studioRoomCaption",
+                    "height": 32,
+                    "shrink": 1,
                     "visibleWhen": "not view.liveInput",
                     "grow": 1
                   },
@@ -7083,8 +6963,12 @@
                     "visibleWhen": "not view.liveInput"
                   }
                 ],
-                "gap": 10,
-                "height": 30
+                "gap": 4,
+                "height": 38,
+                "padding": {
+                  "left": 10,
+                  "right": 0
+                }
               },
               {
                 "id": "system-live-branch-06--room-complete-59",
@@ -7114,43 +6998,29 @@
                     "anchors": {
                       "left": 8,
                       "right": 8,
-                      "centerY": -20
+                      "centerY": 0
                     },
                     "visibleWhen": "not view.liveInput",
                     "height": 54
-                  },
-                  {
-                    "id": "system-live-branch-06--room-complete-61-browse",
-                    "type": "component",
-                    "component": "queue.browseLibrary",
-                    "style": "textButton.studioNeutral",
-                    "width": 144,
-                    "height": 30,
-                    "anchors": {
-                      "centerX": 0,
-                      "centerY": 26
-                    },
-                    "focusOrder": 191,
-                    "visibleWhen": "not view.liveInput"
                   }
                 ]
               }
             ],
-            "gap": 10,
-            "width": 360,
+            "gap": 5,
+            "width": 328,
             "padding": {
-              "left": 40,
-              "right": 20,
-              "top": 12,
+              "left": 12,
+              "right": 12,
+              "top": 10,
               "bottom": 12
             },
-            "style": "surface.studioRoomDrawer",
+            "style": "surface.studioQueueOverlay",
             "visibleWhen": "view.queueOpen",
             "pointerEvents": "block",
             "anchors": {
-              "right": 0,
-              "top": 64,
-              "bottom": 112
+              "right": 16,
+              "top": 80,
+              "bottom": 128
             },
             "zIndex": 30
           }
@@ -7652,18 +7522,18 @@
                     "type": "component",
                     "component": "queue.title",
                     "style": "label.studioSection",
-                    "height": 30,
+                    "height": 32,
                     "shrink": 0,
                     "visibleWhen": "not view.liveInput",
-                    "width": 112
+                    "width": 88
                   },
                   {
                     "id": "live-branch-06--room-complete-57",
                     "type": "component",
                     "component": "queue.count",
-                    "style": "label.studio",
-                    "height": 30,
-                    "shrink": 0,
+                    "style": "label.studioRoomCaption",
+                    "height": 32,
+                    "shrink": 1,
                     "visibleWhen": "not view.liveInput",
                     "grow": 1
                   },
@@ -7679,8 +7549,12 @@
                     "visibleWhen": "not view.liveInput"
                   }
                 ],
-                "gap": 10,
-                "height": 30
+                "gap": 4,
+                "height": 38,
+                "padding": {
+                  "left": 10,
+                  "right": 0
+                }
               },
               {
                 "id": "live-branch-06--room-complete-59",
@@ -7710,43 +7584,29 @@
                     "anchors": {
                       "left": 8,
                       "right": 8,
-                      "centerY": -20
+                      "centerY": 0
                     },
                     "visibleWhen": "not view.liveInput",
                     "height": 54
-                  },
-                  {
-                    "id": "live-branch-06--room-complete-61-browse",
-                    "type": "component",
-                    "component": "queue.browseLibrary",
-                    "style": "textButton.studioNeutral",
-                    "width": 144,
-                    "height": 30,
-                    "anchors": {
-                      "centerX": 0,
-                      "centerY": 26
-                    },
-                    "focusOrder": 191,
-                    "visibleWhen": "not view.liveInput"
                   }
                 ]
               }
             ],
-            "gap": 10,
-            "width": 360,
+            "gap": 5,
+            "width": 328,
             "padding": {
-              "left": 40,
-              "right": 20,
-              "top": 12,
+              "left": 12,
+              "right": 12,
+              "top": 10,
               "bottom": 12
             },
-            "style": "surface.studioRoomDrawer",
+            "style": "surface.studioQueueOverlay",
             "visibleWhen": "view.queueOpen",
             "pointerEvents": "block",
             "anchors": {
-              "right": 0,
-              "top": 64,
-              "bottom": 112
+              "right": 16,
+              "top": 80,
+              "bottom": 128
             },
             "zIndex": 30
           }
@@ -8403,17 +8263,17 @@
                     "type": "component",
                     "component": "queue.title",
                     "style": "label.studioSection",
-                    "height": 30,
+                    "height": 32,
                     "shrink": 0,
-                    "width": 112
+                    "width": 88
                   },
                   {
                     "id": "room-complete-57",
                     "type": "component",
                     "component": "queue.count",
-                    "style": "label.studio",
-                    "height": 30,
-                    "shrink": 0,
+                    "style": "label.studioRoomCaption",
+                    "height": 32,
+                    "shrink": 1,
                     "grow": 1
                   },
                   {
@@ -8427,8 +8287,12 @@
                     "shrink": 0
                   }
                 ],
-                "gap": 10,
-                "height": 30
+                "gap": 4,
+                "height": 38,
+                "padding": {
+                  "left": 10,
+                  "right": 0
+                }
               },
               {
                 "id": "room-complete-59",
@@ -8457,41 +8321,28 @@
                     "anchors": {
                       "left": 8,
                       "right": 8,
-                      "centerY": -20
+                      "centerY": 0
                     },
                     "height": 54
-                  },
-                  {
-                    "id": "room-complete-61-browse",
-                    "type": "component",
-                    "component": "queue.browseLibrary",
-                    "style": "textButton.studioNeutral",
-                    "width": 144,
-                    "height": 30,
-                    "anchors": {
-                      "centerX": 0,
-                      "centerY": 26
-                    },
-                    "focusOrder": 191
                   }
                 ]
               }
             ],
-            "gap": 10,
-            "width": 360,
+            "gap": 5,
+            "width": 328,
             "padding": {
-              "left": 40,
-              "right": 20,
-              "top": 12,
+              "left": 12,
+              "right": 12,
+              "top": 10,
               "bottom": 12
             },
-            "style": "surface.studioRoomDrawer",
+            "style": "surface.studioQueueOverlay",
             "visibleWhen": "view.queueOpen",
             "pointerEvents": "block",
             "anchors": {
-              "right": 0,
-              "top": 64,
-              "bottom": 112
+              "right": 16,
+              "top": 80,
+              "bottom": 128
             },
             "zIndex": 30
           }
@@ -8743,27 +8594,53 @@
                                     "alignSelf": "stretch"
                                   },
                                   {
-                                    "id": "system-live-branch-08--room-immersive-184-console-effects-preset-select",
-                                    "type": "component",
-                                    "component": "effects.preset.select",
-                                    "style": "comboBox.consoleSelectorLight",
+                                    "id": "system-live-branch-08--room-immersive-184-console-effects-preset-select-slot",
+                                    "type": "stack",
                                     "height": 28,
-                                    "focusOrder": 10,
                                     "width": 132,
                                     "maxWidth": 172,
-                                    "grow": 0.45
+                                    "grow": 0.45,
+                                    "children": [
+                                      {
+                                        "id": "system-live-branch-08--room-immersive-184-console-effects-preset-select",
+                                        "type": "component",
+                                        "component": "effects.preset.select",
+                                        "style": "comboBox.consoleSelectorLight",
+                                        "focusOrder": 10,
+                                        "visibleWhen": "view.consoleMixing",
+                                        "anchors": {
+                                          "left": 0,
+                                          "right": 0,
+                                          "top": 0,
+                                          "bottom": 0
+                                        }
+                                      }
+                                    ]
                                   },
                                   {
-                                    "id": "system-live-branch-08--room-immersive-184-console-effects-preset-actions",
-                                    "type": "component",
-                                    "component": "effects.preset.actions",
-                                    "style": "textButton.listeningActionPreset",
+                                    "id": "system-live-branch-08--room-immersive-184-console-effects-preset-actions-slot",
+                                    "type": "stack",
                                     "height": 28,
-                                    "focusOrder": 11,
                                     "width": 28,
                                     "grow": 0.15,
                                     "maxWidth": 34,
-                                    "shrink": 0
+                                    "shrink": 0,
+                                    "children": [
+                                      {
+                                        "id": "system-live-branch-08--room-immersive-184-console-effects-preset-actions",
+                                        "type": "component",
+                                        "component": "effects.preset.actions",
+                                        "style": "textButton.listeningActionPreset",
+                                        "focusOrder": 11,
+                                        "visibleWhen": "view.consoleMixing",
+                                        "anchors": {
+                                          "left": 0,
+                                          "right": 0,
+                                          "top": 0,
+                                          "bottom": 0
+                                        }
+                                      }
+                                    ]
                                   }
                                 ]
                               },
@@ -8798,7 +8675,7 @@
                                           },
                                           {
                                             "id": "system-live-branch-08--room-immersive-184-console-channel-actions",
-                                            "visibleWhen": "not view.consoleSpatial",
+                                            "visibleWhen": "view.consoleMixing",
                                             "type": "row",
                                             "align": "center",
                                             "gap": 8,
@@ -8834,7 +8711,7 @@
                                           },
                                           {
                                             "id": "system-live-branch-08--room-immersive-184-console-view-row",
-                                            "visibleWhen": "not view.consoleSpatial",
+                                            "visibleWhen": "view.consoleMixing",
                                             "type": "row",
                                             "align": "center",
                                             "gap": 4,
@@ -9002,18 +8879,18 @@
                             "type": "component",
                             "component": "queue.title",
                             "style": "label.listeningSection",
-                            "height": 30,
+                            "height": 32,
                             "shrink": 0,
                             "visibleWhen": "not view.liveInput",
-                            "width": 112
+                            "width": 88
                           },
                           {
                             "id": "system-live-branch-08--room-immersive-225",
                             "type": "component",
                             "component": "queue.count",
-                            "style": "label.listening",
-                            "height": 30,
-                            "shrink": 0,
+                            "style": "label.listeningRoomCaption",
+                            "height": 32,
+                            "shrink": 1,
                             "visibleWhen": "not view.liveInput",
                             "grow": 1
                           },
@@ -9022,15 +8899,19 @@
                             "type": "component",
                             "component": "queue.actions",
                             "style": "textButton.listeningActionMore",
-                            "focusOrder": 22,
+                            "focusOrder": 23,
                             "width": 32,
                             "height": 32,
                             "shrink": 0,
                             "visibleWhen": "not view.liveInput"
                           }
                         ],
-                        "gap": 10,
-                        "height": 30
+                        "gap": 4,
+                        "height": 38,
+                        "padding": {
+                          "left": 10,
+                          "right": 0
+                        }
                       },
                       {
                         "id": "system-live-branch-08--room-immersive-230",
@@ -9049,54 +8930,40 @@
                               "top": 0,
                               "bottom": 0
                             },
-                            "focusOrder": 23,
+                            "focusOrder": 24,
                             "visibleWhen": "not view.liveInput"
                           },
                           {
                             "id": "system-live-branch-08--room-immersive-229",
                             "type": "component",
                             "component": "queue.empty",
-                            "style": "label.listeningRoomCaption",
+                            "style": "label.listeningMuted",
                             "anchors": {
-                              "left": 12,
-                              "right": 12,
-                              "top": 48
+                              "left": 8,
+                              "right": 8,
+                              "centerY": 0
                             },
-                            "height": 64,
-                            "visibleWhen": "not view.liveInput"
-                          },
-                          {
-                            "id": "system-live-branch-08--room-immersive-229-browse",
-                            "type": "component",
-                            "component": "queue.browseLibrary",
-                            "style": "textButton.listeningNeutral",
-                            "width": 144,
-                            "height": 30,
-                            "anchors": {
-                              "centerX": 0,
-                              "top": 116
-                            },
-                            "focusOrder": 24,
+                            "height": 54,
                             "visibleWhen": "not view.liveInput"
                           }
                         ]
                       }
                     ],
-                    "gap": 10,
+                    "gap": 5,
                     "padding": {
-                      "left": 40,
-                      "right": 20,
-                      "top": 12,
+                      "left": 12,
+                      "right": 12,
+                      "top": 10,
                       "bottom": 12
                     },
-                    "style": "surface.listeningRoomDrawer",
+                    "style": "surface.listeningQueueOverlay",
                     "visibleWhen": "view.queueOpen",
                     "pointerEvents": "block",
                     "anchors": {
-                      "left": 0,
-                      "right": 0,
-                      "top": 0,
-                      "bottom": 0
+                      "left": 16,
+                      "right": 16,
+                      "top": 16,
+                      "bottom": 16
                     },
                     "zIndex": 30
                   },
@@ -9122,7 +8989,7 @@
                             "type": "component",
                             "component": "effects.browser.close",
                             "style": "textButton.listeningActionClose",
-                            "focusOrder": 25,
+                            "focusOrder": 26,
                             "width": 28,
                             "height": 28,
                             "shrink": 0
@@ -9134,7 +9001,7 @@
                         "type": "component",
                         "component": "effects.filter",
                         "style": "textEditor.listening",
-                        "focusOrder": 26,
+                        "focusOrder": 27,
                         "height": 32,
                         "shrink": 0
                       },
@@ -9152,7 +9019,7 @@
                             "style": "comboBox.listening",
                             "height": 32,
                             "shrink": 0,
-                            "focusOrder": 27
+                            "focusOrder": 28
                           },
                           {
                             "id": "system-live-branch-08--room-immersive-159-filters-kind",
@@ -9167,7 +9034,7 @@
                                 "style": "comboBox.listening",
                                 "height": 32,
                                 "shrink": 0,
-                                "focusOrder": 28,
+                                "focusOrder": 29,
                                 "grow": 1
                               },
                               {
@@ -9177,7 +9044,7 @@
                                 "style": "comboBox.listening",
                                 "height": 32,
                                 "shrink": 0,
-                                "focusOrder": 29,
+                                "focusOrder": 30,
                                 "grow": 1
                               }
                             ]
@@ -9191,7 +9058,7 @@
                         "presentation": "popover",
                         "style": "pluginList.listeningChooser",
                         "grow": 1,
-                        "focusOrder": 30,
+                        "focusOrder": 31,
                         "shrink": 1
                       },
                       {
@@ -9206,7 +9073,7 @@
                             "type": "component",
                             "component": "effects.scope",
                             "style": "comboBox.listening",
-                            "focusOrder": 31,
+                            "focusOrder": 32,
                             "height": 32,
                             "shrink": 0,
                             "grow": 1
@@ -9216,7 +9083,7 @@
                             "type": "component",
                             "component": "effects.add",
                             "style": "textButton.listeningNeutral",
-                            "focusOrder": 32,
+                            "focusOrder": 33,
                             "width": 136,
                             "height": 32,
                             "shrink": 0
@@ -9228,15 +9095,15 @@
                     "visibleWhen": "view.effectsBrowserOpen",
                     "shrink": 0,
                     "style": "surface.listeningEffectDrawer",
-                    "padding": 12,
+                    "padding": 17,
                     "anchors": {
                       "right": 0,
                       "top": 0
                     },
                     "zIndex": 20,
                     "pointerEvents": "block",
-                    "width": 328,
-                    "height": 417
+                    "width": 338,
+                    "height": 427
                   }
                 ],
                 "anchors": {
@@ -9310,7 +9177,7 @@
                         "type": "component",
                         "component": "transport.systemShuffle",
                         "style": "toggleButton.listeningShuffle",
-                        "focusOrder": 33,
+                        "focusOrder": 34,
                         "width": 34,
                         "height": 32,
                         "shrink": 0
@@ -9320,7 +9187,7 @@
                         "type": "component",
                         "component": "transport.systemPrevious",
                         "style": "textButton.listeningIconNeutral",
-                        "focusOrder": 34,
+                        "focusOrder": 35,
                         "width": 31,
                         "height": 31,
                         "shrink": 0
@@ -9330,7 +9197,7 @@
                         "type": "component",
                         "component": "transport.systemPlayPause",
                         "style": "textButton.listeningRoomPlay",
-                        "focusOrder": 35,
+                        "focusOrder": 36,
                         "width": 40,
                         "height": 34,
                         "shrink": 0
@@ -9340,7 +9207,7 @@
                         "type": "component",
                         "component": "transport.systemNext",
                         "style": "textButton.listeningIconNeutral",
-                        "focusOrder": 36,
+                        "focusOrder": 37,
                         "width": 31,
                         "height": 31,
                         "shrink": 0
@@ -9350,7 +9217,7 @@
                         "type": "component",
                         "component": "transport.systemRepeat",
                         "style": "textButton.listeningRepeat",
-                        "focusOrder": 37,
+                        "focusOrder": 38,
                         "width": 34,
                         "height": 32,
                         "shrink": 0
@@ -9394,7 +9261,7 @@
                             "component": "transport.systemSeek",
                             "style": "linearSlider.listeningSeek",
                             "presentation": "linearHorizontal",
-                            "focusOrder": 38,
+                            "focusOrder": 39,
                             "anchors": {
                               "left": 48,
                               "right": 48,
@@ -9431,7 +9298,7 @@
                         "id": "system-live-branch-08--room-immersive-210-live-toggle",
                         "type": "component",
                         "height": 34,
-                        "focusOrder": 39,
+                        "focusOrder": 40,
                         "width": 152,
                         "shrink": 0
                       },
@@ -9474,7 +9341,7 @@
                     "width": 52,
                     "height": 52,
                     "shrink": 0,
-                    "focusOrder": 40
+                    "focusOrder": 41
                   }
                 ],
                 "gap": 10,
@@ -9751,27 +9618,53 @@
                                     "alignSelf": "stretch"
                                   },
                                   {
-                                    "id": "live-branch-08--room-immersive-184-console-effects-preset-select",
-                                    "type": "component",
-                                    "component": "effects.preset.select",
-                                    "style": "comboBox.consoleSelectorLight",
+                                    "id": "live-branch-08--room-immersive-184-console-effects-preset-select-slot",
+                                    "type": "stack",
                                     "height": 28,
-                                    "focusOrder": 10,
                                     "width": 132,
                                     "maxWidth": 172,
-                                    "grow": 0.45
+                                    "grow": 0.45,
+                                    "children": [
+                                      {
+                                        "id": "live-branch-08--room-immersive-184-console-effects-preset-select",
+                                        "type": "component",
+                                        "component": "effects.preset.select",
+                                        "style": "comboBox.consoleSelectorLight",
+                                        "focusOrder": 10,
+                                        "visibleWhen": "view.consoleMixing",
+                                        "anchors": {
+                                          "left": 0,
+                                          "right": 0,
+                                          "top": 0,
+                                          "bottom": 0
+                                        }
+                                      }
+                                    ]
                                   },
                                   {
-                                    "id": "live-branch-08--room-immersive-184-console-effects-preset-actions",
-                                    "type": "component",
-                                    "component": "effects.preset.actions",
-                                    "style": "textButton.listeningActionPreset",
+                                    "id": "live-branch-08--room-immersive-184-console-effects-preset-actions-slot",
+                                    "type": "stack",
                                     "height": 28,
-                                    "focusOrder": 11,
                                     "width": 28,
                                     "grow": 0.15,
                                     "maxWidth": 34,
-                                    "shrink": 0
+                                    "shrink": 0,
+                                    "children": [
+                                      {
+                                        "id": "live-branch-08--room-immersive-184-console-effects-preset-actions",
+                                        "type": "component",
+                                        "component": "effects.preset.actions",
+                                        "style": "textButton.listeningActionPreset",
+                                        "focusOrder": 11,
+                                        "visibleWhen": "view.consoleMixing",
+                                        "anchors": {
+                                          "left": 0,
+                                          "right": 0,
+                                          "top": 0,
+                                          "bottom": 0
+                                        }
+                                      }
+                                    ]
                                   }
                                 ]
                               },
@@ -9806,7 +9699,7 @@
                                           },
                                           {
                                             "id": "live-branch-08--room-immersive-184-console-channel-actions",
-                                            "visibleWhen": "not view.consoleSpatial",
+                                            "visibleWhen": "view.consoleMixing",
                                             "type": "row",
                                             "align": "center",
                                             "gap": 8,
@@ -9842,7 +9735,7 @@
                                           },
                                           {
                                             "id": "live-branch-08--room-immersive-184-console-view-row",
-                                            "visibleWhen": "not view.consoleSpatial",
+                                            "visibleWhen": "view.consoleMixing",
                                             "type": "row",
                                             "align": "center",
                                             "gap": 4,
@@ -10010,18 +9903,18 @@
                             "type": "component",
                             "component": "queue.title",
                             "style": "label.listeningSection",
-                            "height": 30,
+                            "height": 32,
                             "shrink": 0,
                             "visibleWhen": "not view.liveInput",
-                            "width": 112
+                            "width": 88
                           },
                           {
                             "id": "live-branch-08--room-immersive-225",
                             "type": "component",
                             "component": "queue.count",
-                            "style": "label.listening",
-                            "height": 30,
-                            "shrink": 0,
+                            "style": "label.listeningRoomCaption",
+                            "height": 32,
+                            "shrink": 1,
                             "visibleWhen": "not view.liveInput",
                             "grow": 1
                           },
@@ -10030,15 +9923,19 @@
                             "type": "component",
                             "component": "queue.actions",
                             "style": "textButton.listeningActionMore",
-                            "focusOrder": 22,
+                            "focusOrder": 23,
                             "width": 32,
                             "height": 32,
                             "shrink": 0,
                             "visibleWhen": "not view.liveInput"
                           }
                         ],
-                        "gap": 10,
-                        "height": 30
+                        "gap": 4,
+                        "height": 38,
+                        "padding": {
+                          "left": 10,
+                          "right": 0
+                        }
                       },
                       {
                         "id": "live-branch-08--room-immersive-230",
@@ -10057,54 +9954,40 @@
                               "top": 0,
                               "bottom": 0
                             },
-                            "focusOrder": 23,
+                            "focusOrder": 24,
                             "visibleWhen": "not view.liveInput"
                           },
                           {
                             "id": "live-branch-08--room-immersive-229",
                             "type": "component",
                             "component": "queue.empty",
-                            "style": "label.listeningRoomCaption",
+                            "style": "label.listeningMuted",
                             "anchors": {
-                              "left": 12,
-                              "right": 12,
-                              "top": 48
+                              "left": 8,
+                              "right": 8,
+                              "centerY": 0
                             },
-                            "height": 64,
-                            "visibleWhen": "not view.liveInput"
-                          },
-                          {
-                            "id": "live-branch-08--room-immersive-229-browse",
-                            "type": "component",
-                            "component": "queue.browseLibrary",
-                            "style": "textButton.listeningNeutral",
-                            "width": 144,
-                            "height": 30,
-                            "anchors": {
-                              "centerX": 0,
-                              "top": 116
-                            },
-                            "focusOrder": 24,
+                            "height": 54,
                             "visibleWhen": "not view.liveInput"
                           }
                         ]
                       }
                     ],
-                    "gap": 10,
+                    "gap": 5,
                     "padding": {
-                      "left": 40,
-                      "right": 20,
-                      "top": 12,
+                      "left": 12,
+                      "right": 12,
+                      "top": 10,
                       "bottom": 12
                     },
-                    "style": "surface.listeningRoomDrawer",
+                    "style": "surface.listeningQueueOverlay",
                     "visibleWhen": "view.queueOpen",
                     "pointerEvents": "block",
                     "anchors": {
-                      "left": 0,
-                      "right": 0,
-                      "top": 0,
-                      "bottom": 0
+                      "left": 16,
+                      "right": 16,
+                      "top": 16,
+                      "bottom": 16
                     },
                     "zIndex": 30
                   },
@@ -10130,7 +10013,7 @@
                             "type": "component",
                             "component": "effects.browser.close",
                             "style": "textButton.listeningActionClose",
-                            "focusOrder": 25,
+                            "focusOrder": 26,
                             "width": 28,
                             "height": 28,
                             "shrink": 0
@@ -10142,7 +10025,7 @@
                         "type": "component",
                         "component": "effects.filter",
                         "style": "textEditor.listening",
-                        "focusOrder": 26,
+                        "focusOrder": 27,
                         "height": 32,
                         "shrink": 0
                       },
@@ -10160,7 +10043,7 @@
                             "style": "comboBox.listening",
                             "height": 32,
                             "shrink": 0,
-                            "focusOrder": 27
+                            "focusOrder": 28
                           },
                           {
                             "id": "live-branch-08--room-immersive-159-filters-kind",
@@ -10175,7 +10058,7 @@
                                 "style": "comboBox.listening",
                                 "height": 32,
                                 "shrink": 0,
-                                "focusOrder": 28,
+                                "focusOrder": 29,
                                 "grow": 1
                               },
                               {
@@ -10185,7 +10068,7 @@
                                 "style": "comboBox.listening",
                                 "height": 32,
                                 "shrink": 0,
-                                "focusOrder": 29,
+                                "focusOrder": 30,
                                 "grow": 1
                               }
                             ]
@@ -10199,7 +10082,7 @@
                         "presentation": "popover",
                         "style": "pluginList.listeningChooser",
                         "grow": 1,
-                        "focusOrder": 30,
+                        "focusOrder": 31,
                         "shrink": 1
                       },
                       {
@@ -10214,7 +10097,7 @@
                             "type": "component",
                             "component": "effects.scope",
                             "style": "comboBox.listening",
-                            "focusOrder": 31,
+                            "focusOrder": 32,
                             "height": 32,
                             "shrink": 0,
                             "grow": 1
@@ -10224,7 +10107,7 @@
                             "type": "component",
                             "component": "effects.add",
                             "style": "textButton.listeningNeutral",
-                            "focusOrder": 32,
+                            "focusOrder": 33,
                             "width": 136,
                             "height": 32,
                             "shrink": 0
@@ -10236,15 +10119,15 @@
                     "visibleWhen": "view.effectsBrowserOpen",
                     "shrink": 0,
                     "style": "surface.listeningEffectDrawer",
-                    "padding": 12,
+                    "padding": 17,
                     "anchors": {
                       "right": 0,
                       "top": 0
                     },
                     "zIndex": 20,
                     "pointerEvents": "block",
-                    "width": 328,
-                    "height": 417
+                    "width": 338,
+                    "height": 427
                   }
                 ],
                 "anchors": {
@@ -10298,7 +10181,7 @@
                     "id": "live-branch-08--room-immersive-210-live-toggle",
                     "type": "component",
                     "height": 34,
-                    "focusOrder": 33,
+                    "focusOrder": 34,
                     "width": 152,
                     "shrink": 0
                   },
@@ -10354,7 +10237,7 @@
                     "width": 52,
                     "height": 52,
                     "shrink": 0,
-                    "focusOrder": 34
+                    "focusOrder": 35
                   }
                 ],
                 "width": 160,
@@ -10614,27 +10497,53 @@
                                     "alignSelf": "stretch"
                                   },
                                   {
-                                    "id": "room-immersive-184-console-effects-preset-select",
-                                    "type": "component",
-                                    "component": "effects.preset.select",
-                                    "style": "comboBox.consoleSelectorLight",
+                                    "id": "room-immersive-184-console-effects-preset-select-slot",
+                                    "type": "stack",
                                     "height": 28,
-                                    "focusOrder": 10,
                                     "width": 132,
                                     "maxWidth": 172,
-                                    "grow": 0.45
+                                    "grow": 0.45,
+                                    "children": [
+                                      {
+                                        "id": "room-immersive-184-console-effects-preset-select",
+                                        "type": "component",
+                                        "component": "effects.preset.select",
+                                        "style": "comboBox.consoleSelectorLight",
+                                        "focusOrder": 10,
+                                        "visibleWhen": "view.consoleMixing",
+                                        "anchors": {
+                                          "left": 0,
+                                          "right": 0,
+                                          "top": 0,
+                                          "bottom": 0
+                                        }
+                                      }
+                                    ]
                                   },
                                   {
-                                    "id": "room-immersive-184-console-effects-preset-actions",
-                                    "type": "component",
-                                    "component": "effects.preset.actions",
-                                    "style": "textButton.listeningActionPreset",
+                                    "id": "room-immersive-184-console-effects-preset-actions-slot",
+                                    "type": "stack",
                                     "height": 28,
-                                    "focusOrder": 11,
                                     "width": 28,
                                     "grow": 0.15,
                                     "maxWidth": 34,
-                                    "shrink": 0
+                                    "shrink": 0,
+                                    "children": [
+                                      {
+                                        "id": "room-immersive-184-console-effects-preset-actions",
+                                        "type": "component",
+                                        "component": "effects.preset.actions",
+                                        "style": "textButton.listeningActionPreset",
+                                        "focusOrder": 11,
+                                        "visibleWhen": "view.consoleMixing",
+                                        "anchors": {
+                                          "left": 0,
+                                          "right": 0,
+                                          "top": 0,
+                                          "bottom": 0
+                                        }
+                                      }
+                                    ]
                                   }
                                 ]
                               },
@@ -10669,7 +10578,7 @@
                                           },
                                           {
                                             "id": "room-immersive-184-console-channel-actions",
-                                            "visibleWhen": "not view.consoleSpatial",
+                                            "visibleWhen": "view.consoleMixing",
                                             "type": "row",
                                             "align": "center",
                                             "gap": 8,
@@ -10705,7 +10614,7 @@
                                           },
                                           {
                                             "id": "room-immersive-184-console-view-row",
-                                            "visibleWhen": "not view.consoleSpatial",
+                                            "visibleWhen": "view.consoleMixing",
                                             "type": "row",
                                             "align": "center",
                                             "gap": 4,
@@ -10873,17 +10782,17 @@
                             "type": "component",
                             "component": "queue.title",
                             "style": "label.listeningSection",
-                            "height": 30,
+                            "height": 32,
                             "shrink": 0,
-                            "width": 112
+                            "width": 88
                           },
                           {
                             "id": "room-immersive-225",
                             "type": "component",
                             "component": "queue.count",
-                            "style": "label.listening",
-                            "height": 30,
-                            "shrink": 0,
+                            "style": "label.listeningRoomCaption",
+                            "height": 32,
+                            "shrink": 1,
                             "grow": 1
                           },
                           {
@@ -10891,14 +10800,18 @@
                             "type": "component",
                             "component": "queue.actions",
                             "style": "textButton.listeningActionMore",
-                            "focusOrder": 22,
+                            "focusOrder": 23,
                             "width": 32,
                             "height": 32,
                             "shrink": 0
                           }
                         ],
-                        "gap": 10,
-                        "height": 30
+                        "gap": 4,
+                        "height": 38,
+                        "padding": {
+                          "left": 10,
+                          "right": 0
+                        }
                       },
                       {
                         "id": "room-immersive-230",
@@ -10917,51 +10830,38 @@
                               "top": 0,
                               "bottom": 0
                             },
-                            "focusOrder": 23
+                            "focusOrder": 24
                           },
                           {
                             "id": "room-immersive-229",
                             "type": "component",
                             "component": "queue.empty",
-                            "style": "label.listeningRoomCaption",
+                            "style": "label.listeningMuted",
                             "anchors": {
-                              "left": 12,
-                              "right": 12,
-                              "top": 48
+                              "left": 8,
+                              "right": 8,
+                              "centerY": 0
                             },
-                            "height": 64
-                          },
-                          {
-                            "id": "room-immersive-229-browse",
-                            "type": "component",
-                            "component": "queue.browseLibrary",
-                            "style": "textButton.listeningNeutral",
-                            "width": 144,
-                            "height": 30,
-                            "anchors": {
-                              "centerX": 0,
-                              "top": 116
-                            },
-                            "focusOrder": 24
+                            "height": 54
                           }
                         ]
                       }
                     ],
-                    "gap": 10,
+                    "gap": 5,
                     "padding": {
-                      "left": 40,
-                      "right": 20,
-                      "top": 12,
+                      "left": 12,
+                      "right": 12,
+                      "top": 10,
                       "bottom": 12
                     },
-                    "style": "surface.listeningRoomDrawer",
+                    "style": "surface.listeningQueueOverlay",
                     "visibleWhen": "view.queueOpen",
                     "pointerEvents": "block",
                     "anchors": {
-                      "left": 0,
-                      "right": 0,
-                      "top": 0,
-                      "bottom": 0
+                      "left": 16,
+                      "right": 16,
+                      "top": 16,
+                      "bottom": 16
                     },
                     "zIndex": 30
                   },
@@ -10987,7 +10887,7 @@
                             "type": "component",
                             "component": "effects.browser.close",
                             "style": "textButton.listeningActionClose",
-                            "focusOrder": 25,
+                            "focusOrder": 26,
                             "width": 28,
                             "height": 28,
                             "shrink": 0
@@ -10999,7 +10899,7 @@
                         "type": "component",
                         "component": "effects.filter",
                         "style": "textEditor.listening",
-                        "focusOrder": 26,
+                        "focusOrder": 27,
                         "height": 32,
                         "shrink": 0
                       },
@@ -11017,7 +10917,7 @@
                             "style": "comboBox.listening",
                             "height": 32,
                             "shrink": 0,
-                            "focusOrder": 27
+                            "focusOrder": 28
                           },
                           {
                             "id": "room-immersive-159-filters-kind",
@@ -11032,7 +10932,7 @@
                                 "style": "comboBox.listening",
                                 "height": 32,
                                 "shrink": 0,
-                                "focusOrder": 28,
+                                "focusOrder": 29,
                                 "grow": 1
                               },
                               {
@@ -11042,7 +10942,7 @@
                                 "style": "comboBox.listening",
                                 "height": 32,
                                 "shrink": 0,
-                                "focusOrder": 29,
+                                "focusOrder": 30,
                                 "grow": 1
                               }
                             ]
@@ -11056,7 +10956,7 @@
                         "presentation": "popover",
                         "style": "pluginList.listeningChooser",
                         "grow": 1,
-                        "focusOrder": 30,
+                        "focusOrder": 31,
                         "shrink": 1
                       },
                       {
@@ -11071,7 +10971,7 @@
                             "type": "component",
                             "component": "effects.scope",
                             "style": "comboBox.listening",
-                            "focusOrder": 31,
+                            "focusOrder": 32,
                             "height": 32,
                             "shrink": 0,
                             "grow": 1
@@ -11081,7 +10981,7 @@
                             "type": "component",
                             "component": "effects.add",
                             "style": "textButton.listeningNeutral",
-                            "focusOrder": 32,
+                            "focusOrder": 33,
                             "width": 136,
                             "height": 32,
                             "shrink": 0
@@ -11093,15 +10993,15 @@
                     "visibleWhen": "view.effectsBrowserOpen",
                     "shrink": 0,
                     "style": "surface.listeningEffectDrawer",
-                    "padding": 12,
+                    "padding": 17,
                     "anchors": {
                       "right": 0,
                       "top": 0
                     },
                     "zIndex": 20,
                     "pointerEvents": "block",
-                    "width": 328,
-                    "height": 417
+                    "width": 338,
+                    "height": 427
                   }
                 ],
                 "anchors": {
@@ -11174,7 +11074,7 @@
                         "type": "component",
                         "component": "transport.shuffle",
                         "style": "toggleButton.listeningShuffle",
-                        "focusOrder": 33,
+                        "focusOrder": 34,
                         "width": 34,
                         "height": 32,
                         "shrink": 0
@@ -11184,7 +11084,7 @@
                         "type": "component",
                         "component": "transport.previous",
                         "style": "textButton.listeningIconNeutral",
-                        "focusOrder": 34,
+                        "focusOrder": 35,
                         "width": 31,
                         "height": 31,
                         "shrink": 0
@@ -11194,7 +11094,7 @@
                         "type": "component",
                         "component": "transport.playPause",
                         "style": "textButton.listeningRoomPlay",
-                        "focusOrder": 35,
+                        "focusOrder": 36,
                         "width": 40,
                         "height": 34,
                         "shrink": 0
@@ -11204,7 +11104,7 @@
                         "type": "component",
                         "component": "transport.next",
                         "style": "textButton.listeningIconNeutral",
-                        "focusOrder": 36,
+                        "focusOrder": 37,
                         "width": 31,
                         "height": 31,
                         "shrink": 0
@@ -11214,7 +11114,7 @@
                         "type": "component",
                         "component": "transport.repeatCycle",
                         "style": "textButton.listeningRepeat",
-                        "focusOrder": 37,
+                        "focusOrder": 38,
                         "width": 34,
                         "height": 32,
                         "shrink": 0
@@ -11258,7 +11158,7 @@
                             "component": "transport.seek",
                             "style": "linearSlider.listeningSeek",
                             "presentation": "linearHorizontal",
-                            "focusOrder": 38,
+                            "focusOrder": 39,
                             "anchors": {
                               "left": 48,
                               "right": 48,
@@ -11289,7 +11189,7 @@
                     "width": 28,
                     "height": 28,
                     "shrink": 0,
-                    "focusOrder": 39
+                    "focusOrder": 40
                   },
                   {
                     "id": "room-immersive-209-sourceStatus",
@@ -11299,7 +11199,7 @@
                     "width": 92,
                     "height": 28,
                     "shrink": 0,
-                    "focusOrder": 40
+                    "focusOrder": 41
                   },
                   {
                     "id": "room-immersive-208",
@@ -11331,7 +11231,7 @@
                     "component": "transport.volume",
                     "style": "rotarySlider.listening",
                     "presentation": "rotary",
-                    "focusOrder": 41,
+                    "focusOrder": 42,
                     "width": 52,
                     "height": 52,
                     "shrink": 0
@@ -11344,7 +11244,7 @@
                     "width": 30,
                     "height": 32,
                     "shrink": 0,
-                    "focusOrder": 42
+                    "focusOrder": 43
                   }
                 ],
                 "gap": 5,
@@ -11616,27 +11516,53 @@
                                     "alignSelf": "stretch"
                                   },
                                   {
-                                    "id": "system-live-branch-10--room-immersive-184-dark-console-effects-preset-select",
-                                    "type": "component",
-                                    "component": "effects.preset.select",
-                                    "style": "comboBox.consoleSelectorDark",
+                                    "id": "system-live-branch-10--room-immersive-184-dark-console-effects-preset-select-slot",
+                                    "type": "stack",
                                     "height": 28,
-                                    "focusOrder": 10,
                                     "width": 132,
                                     "maxWidth": 172,
-                                    "grow": 0.45
+                                    "grow": 0.45,
+                                    "children": [
+                                      {
+                                        "id": "system-live-branch-10--room-immersive-184-dark-console-effects-preset-select",
+                                        "type": "component",
+                                        "component": "effects.preset.select",
+                                        "style": "comboBox.consoleSelectorDark",
+                                        "focusOrder": 10,
+                                        "visibleWhen": "view.consoleMixing",
+                                        "anchors": {
+                                          "left": 0,
+                                          "right": 0,
+                                          "top": 0,
+                                          "bottom": 0
+                                        }
+                                      }
+                                    ]
                                   },
                                   {
-                                    "id": "system-live-branch-10--room-immersive-184-dark-console-effects-preset-actions",
-                                    "type": "component",
-                                    "component": "effects.preset.actions",
-                                    "style": "textButton.studioActionPreset",
+                                    "id": "system-live-branch-10--room-immersive-184-dark-console-effects-preset-actions-slot",
+                                    "type": "stack",
                                     "height": 28,
-                                    "focusOrder": 11,
                                     "width": 28,
                                     "grow": 0.15,
                                     "maxWidth": 34,
-                                    "shrink": 0
+                                    "shrink": 0,
+                                    "children": [
+                                      {
+                                        "id": "system-live-branch-10--room-immersive-184-dark-console-effects-preset-actions",
+                                        "type": "component",
+                                        "component": "effects.preset.actions",
+                                        "style": "textButton.studioActionPreset",
+                                        "focusOrder": 11,
+                                        "visibleWhen": "view.consoleMixing",
+                                        "anchors": {
+                                          "left": 0,
+                                          "right": 0,
+                                          "top": 0,
+                                          "bottom": 0
+                                        }
+                                      }
+                                    ]
                                   }
                                 ]
                               },
@@ -11671,7 +11597,7 @@
                                           },
                                           {
                                             "id": "system-live-branch-10--room-immersive-184-dark-console-channel-actions",
-                                            "visibleWhen": "not view.consoleSpatial",
+                                            "visibleWhen": "view.consoleMixing",
                                             "type": "row",
                                             "align": "center",
                                             "gap": 8,
@@ -11707,7 +11633,7 @@
                                           },
                                           {
                                             "id": "system-live-branch-10--room-immersive-184-dark-console-view-row",
-                                            "visibleWhen": "not view.consoleSpatial",
+                                            "visibleWhen": "view.consoleMixing",
                                             "type": "row",
                                             "align": "center",
                                             "gap": 4,
@@ -11875,18 +11801,18 @@
                             "type": "component",
                             "component": "queue.title",
                             "style": "label.studioSection",
-                            "height": 30,
+                            "height": 32,
                             "shrink": 0,
                             "visibleWhen": "not view.liveInput",
-                            "width": 112
+                            "width": 88
                           },
                           {
                             "id": "system-live-branch-10--room-immersive-225-dark",
                             "type": "component",
                             "component": "queue.count",
-                            "style": "label.studio",
-                            "height": 30,
-                            "shrink": 0,
+                            "style": "label.studioRoomCaption",
+                            "height": 32,
+                            "shrink": 1,
                             "visibleWhen": "not view.liveInput",
                             "grow": 1
                           },
@@ -11895,15 +11821,19 @@
                             "type": "component",
                             "component": "queue.actions",
                             "style": "textButton.studioActionMore",
-                            "focusOrder": 22,
+                            "focusOrder": 23,
                             "width": 32,
                             "height": 32,
                             "shrink": 0,
                             "visibleWhen": "not view.liveInput"
                           }
                         ],
-                        "gap": 10,
-                        "height": 30
+                        "gap": 4,
+                        "height": 38,
+                        "padding": {
+                          "left": 10,
+                          "right": 0
+                        }
                       },
                       {
                         "id": "system-live-branch-10--room-immersive-230-dark",
@@ -11922,54 +11852,40 @@
                               "top": 0,
                               "bottom": 0
                             },
-                            "focusOrder": 23,
+                            "focusOrder": 24,
                             "visibleWhen": "not view.liveInput"
                           },
                           {
                             "id": "system-live-branch-10--room-immersive-229-dark",
                             "type": "component",
                             "component": "queue.empty",
-                            "style": "label.studioRoomCaption",
+                            "style": "label.studioMuted",
                             "anchors": {
-                              "left": 12,
-                              "right": 12,
-                              "top": 48
+                              "left": 8,
+                              "right": 8,
+                              "centerY": 0
                             },
-                            "height": 64,
-                            "visibleWhen": "not view.liveInput"
-                          },
-                          {
-                            "id": "system-live-branch-10--room-immersive-229-dark-browse",
-                            "type": "component",
-                            "component": "queue.browseLibrary",
-                            "style": "textButton.studioNeutral",
-                            "width": 144,
-                            "height": 30,
-                            "anchors": {
-                              "centerX": 0,
-                              "top": 116
-                            },
-                            "focusOrder": 24,
+                            "height": 54,
                             "visibleWhen": "not view.liveInput"
                           }
                         ]
                       }
                     ],
-                    "gap": 10,
+                    "gap": 5,
                     "padding": {
-                      "left": 40,
-                      "right": 20,
-                      "top": 12,
+                      "left": 12,
+                      "right": 12,
+                      "top": 10,
                       "bottom": 12
                     },
-                    "style": "surface.studioRoomDrawer",
+                    "style": "surface.studioQueueOverlay",
                     "visibleWhen": "view.queueOpen",
                     "pointerEvents": "block",
                     "anchors": {
-                      "left": 0,
-                      "right": 0,
-                      "top": 0,
-                      "bottom": 0
+                      "left": 16,
+                      "right": 16,
+                      "top": 16,
+                      "bottom": 16
                     },
                     "zIndex": 30
                   },
@@ -11995,7 +11911,7 @@
                             "type": "component",
                             "component": "effects.browser.close",
                             "style": "textButton.studioActionClose",
-                            "focusOrder": 25,
+                            "focusOrder": 26,
                             "width": 28,
                             "height": 28,
                             "shrink": 0
@@ -12007,7 +11923,7 @@
                         "type": "component",
                         "component": "effects.filter",
                         "style": "textEditor.studio",
-                        "focusOrder": 26,
+                        "focusOrder": 27,
                         "height": 32,
                         "shrink": 0
                       },
@@ -12025,7 +11941,7 @@
                             "style": "comboBox.studio",
                             "height": 32,
                             "shrink": 0,
-                            "focusOrder": 27
+                            "focusOrder": 28
                           },
                           {
                             "id": "system-live-branch-10--room-immersive-159-dark-filters-kind",
@@ -12040,7 +11956,7 @@
                                 "style": "comboBox.studio",
                                 "height": 32,
                                 "shrink": 0,
-                                "focusOrder": 28,
+                                "focusOrder": 29,
                                 "grow": 1
                               },
                               {
@@ -12050,7 +11966,7 @@
                                 "style": "comboBox.studio",
                                 "height": 32,
                                 "shrink": 0,
-                                "focusOrder": 29,
+                                "focusOrder": 30,
                                 "grow": 1
                               }
                             ]
@@ -12064,7 +11980,7 @@
                         "presentation": "popover",
                         "style": "pluginList.studioChooser",
                         "grow": 1,
-                        "focusOrder": 30,
+                        "focusOrder": 31,
                         "shrink": 1
                       },
                       {
@@ -12079,7 +11995,7 @@
                             "type": "component",
                             "component": "effects.scope",
                             "style": "comboBox.studio",
-                            "focusOrder": 31,
+                            "focusOrder": 32,
                             "height": 32,
                             "shrink": 0,
                             "grow": 1
@@ -12089,7 +12005,7 @@
                             "type": "component",
                             "component": "effects.add",
                             "style": "textButton.studioNeutral",
-                            "focusOrder": 32,
+                            "focusOrder": 33,
                             "width": 136,
                             "height": 32,
                             "shrink": 0
@@ -12101,15 +12017,15 @@
                     "visibleWhen": "view.effectsBrowserOpen",
                     "shrink": 0,
                     "style": "surface.studioEffectDrawer",
-                    "padding": 12,
+                    "padding": 17,
                     "anchors": {
                       "right": 0,
                       "top": 0
                     },
                     "zIndex": 20,
                     "pointerEvents": "block",
-                    "width": 328,
-                    "height": 417
+                    "width": 338,
+                    "height": 427
                   }
                 ],
                 "anchors": {
@@ -12183,7 +12099,7 @@
                         "type": "component",
                         "component": "transport.systemShuffle",
                         "style": "toggleButton.studioShuffle",
-                        "focusOrder": 33,
+                        "focusOrder": 34,
                         "width": 34,
                         "height": 32,
                         "shrink": 0
@@ -12193,7 +12109,7 @@
                         "type": "component",
                         "component": "transport.systemPrevious",
                         "style": "textButton.studioIconNeutral",
-                        "focusOrder": 34,
+                        "focusOrder": 35,
                         "width": 31,
                         "height": 31,
                         "shrink": 0
@@ -12203,7 +12119,7 @@
                         "type": "component",
                         "component": "transport.systemPlayPause",
                         "style": "textButton.studioRoomPlay",
-                        "focusOrder": 35,
+                        "focusOrder": 36,
                         "width": 40,
                         "height": 34,
                         "shrink": 0
@@ -12213,7 +12129,7 @@
                         "type": "component",
                         "component": "transport.systemNext",
                         "style": "textButton.studioIconNeutral",
-                        "focusOrder": 36,
+                        "focusOrder": 37,
                         "width": 31,
                         "height": 31,
                         "shrink": 0
@@ -12223,7 +12139,7 @@
                         "type": "component",
                         "component": "transport.systemRepeat",
                         "style": "textButton.studioRepeat",
-                        "focusOrder": 37,
+                        "focusOrder": 38,
                         "width": 34,
                         "height": 32,
                         "shrink": 0
@@ -12267,7 +12183,7 @@
                             "component": "transport.systemSeek",
                             "style": "linearSlider.studioSeek",
                             "presentation": "linearHorizontal",
-                            "focusOrder": 38,
+                            "focusOrder": 39,
                             "anchors": {
                               "left": 48,
                               "right": 48,
@@ -12304,7 +12220,7 @@
                         "id": "system-live-branch-10--room-immersive-210-dark-live-toggle",
                         "type": "component",
                         "height": 34,
-                        "focusOrder": 39,
+                        "focusOrder": 40,
                         "width": 152,
                         "shrink": 0
                       },
@@ -12347,7 +12263,7 @@
                     "width": 52,
                     "height": 52,
                     "shrink": 0,
-                    "focusOrder": 40
+                    "focusOrder": 41
                   }
                 ],
                 "gap": 10,
@@ -12624,27 +12540,53 @@
                                     "alignSelf": "stretch"
                                   },
                                   {
-                                    "id": "live-branch-10--room-immersive-184-dark-console-effects-preset-select",
-                                    "type": "component",
-                                    "component": "effects.preset.select",
-                                    "style": "comboBox.consoleSelectorDark",
+                                    "id": "live-branch-10--room-immersive-184-dark-console-effects-preset-select-slot",
+                                    "type": "stack",
                                     "height": 28,
-                                    "focusOrder": 10,
                                     "width": 132,
                                     "maxWidth": 172,
-                                    "grow": 0.45
+                                    "grow": 0.45,
+                                    "children": [
+                                      {
+                                        "id": "live-branch-10--room-immersive-184-dark-console-effects-preset-select",
+                                        "type": "component",
+                                        "component": "effects.preset.select",
+                                        "style": "comboBox.consoleSelectorDark",
+                                        "focusOrder": 10,
+                                        "visibleWhen": "view.consoleMixing",
+                                        "anchors": {
+                                          "left": 0,
+                                          "right": 0,
+                                          "top": 0,
+                                          "bottom": 0
+                                        }
+                                      }
+                                    ]
                                   },
                                   {
-                                    "id": "live-branch-10--room-immersive-184-dark-console-effects-preset-actions",
-                                    "type": "component",
-                                    "component": "effects.preset.actions",
-                                    "style": "textButton.studioActionPreset",
+                                    "id": "live-branch-10--room-immersive-184-dark-console-effects-preset-actions-slot",
+                                    "type": "stack",
                                     "height": 28,
-                                    "focusOrder": 11,
                                     "width": 28,
                                     "grow": 0.15,
                                     "maxWidth": 34,
-                                    "shrink": 0
+                                    "shrink": 0,
+                                    "children": [
+                                      {
+                                        "id": "live-branch-10--room-immersive-184-dark-console-effects-preset-actions",
+                                        "type": "component",
+                                        "component": "effects.preset.actions",
+                                        "style": "textButton.studioActionPreset",
+                                        "focusOrder": 11,
+                                        "visibleWhen": "view.consoleMixing",
+                                        "anchors": {
+                                          "left": 0,
+                                          "right": 0,
+                                          "top": 0,
+                                          "bottom": 0
+                                        }
+                                      }
+                                    ]
                                   }
                                 ]
                               },
@@ -12679,7 +12621,7 @@
                                           },
                                           {
                                             "id": "live-branch-10--room-immersive-184-dark-console-channel-actions",
-                                            "visibleWhen": "not view.consoleSpatial",
+                                            "visibleWhen": "view.consoleMixing",
                                             "type": "row",
                                             "align": "center",
                                             "gap": 8,
@@ -12715,7 +12657,7 @@
                                           },
                                           {
                                             "id": "live-branch-10--room-immersive-184-dark-console-view-row",
-                                            "visibleWhen": "not view.consoleSpatial",
+                                            "visibleWhen": "view.consoleMixing",
                                             "type": "row",
                                             "align": "center",
                                             "gap": 4,
@@ -12883,18 +12825,18 @@
                             "type": "component",
                             "component": "queue.title",
                             "style": "label.studioSection",
-                            "height": 30,
+                            "height": 32,
                             "shrink": 0,
                             "visibleWhen": "not view.liveInput",
-                            "width": 112
+                            "width": 88
                           },
                           {
                             "id": "live-branch-10--room-immersive-225-dark",
                             "type": "component",
                             "component": "queue.count",
-                            "style": "label.studio",
-                            "height": 30,
-                            "shrink": 0,
+                            "style": "label.studioRoomCaption",
+                            "height": 32,
+                            "shrink": 1,
                             "visibleWhen": "not view.liveInput",
                             "grow": 1
                           },
@@ -12903,15 +12845,19 @@
                             "type": "component",
                             "component": "queue.actions",
                             "style": "textButton.studioActionMore",
-                            "focusOrder": 22,
+                            "focusOrder": 23,
                             "width": 32,
                             "height": 32,
                             "shrink": 0,
                             "visibleWhen": "not view.liveInput"
                           }
                         ],
-                        "gap": 10,
-                        "height": 30
+                        "gap": 4,
+                        "height": 38,
+                        "padding": {
+                          "left": 10,
+                          "right": 0
+                        }
                       },
                       {
                         "id": "live-branch-10--room-immersive-230-dark",
@@ -12930,54 +12876,40 @@
                               "top": 0,
                               "bottom": 0
                             },
-                            "focusOrder": 23,
+                            "focusOrder": 24,
                             "visibleWhen": "not view.liveInput"
                           },
                           {
                             "id": "live-branch-10--room-immersive-229-dark",
                             "type": "component",
                             "component": "queue.empty",
-                            "style": "label.studioRoomCaption",
+                            "style": "label.studioMuted",
                             "anchors": {
-                              "left": 12,
-                              "right": 12,
-                              "top": 48
+                              "left": 8,
+                              "right": 8,
+                              "centerY": 0
                             },
-                            "height": 64,
-                            "visibleWhen": "not view.liveInput"
-                          },
-                          {
-                            "id": "live-branch-10--room-immersive-229-dark-browse",
-                            "type": "component",
-                            "component": "queue.browseLibrary",
-                            "style": "textButton.studioNeutral",
-                            "width": 144,
-                            "height": 30,
-                            "anchors": {
-                              "centerX": 0,
-                              "top": 116
-                            },
-                            "focusOrder": 24,
+                            "height": 54,
                             "visibleWhen": "not view.liveInput"
                           }
                         ]
                       }
                     ],
-                    "gap": 10,
+                    "gap": 5,
                     "padding": {
-                      "left": 40,
-                      "right": 20,
-                      "top": 12,
+                      "left": 12,
+                      "right": 12,
+                      "top": 10,
                       "bottom": 12
                     },
-                    "style": "surface.studioRoomDrawer",
+                    "style": "surface.studioQueueOverlay",
                     "visibleWhen": "view.queueOpen",
                     "pointerEvents": "block",
                     "anchors": {
-                      "left": 0,
-                      "right": 0,
-                      "top": 0,
-                      "bottom": 0
+                      "left": 16,
+                      "right": 16,
+                      "top": 16,
+                      "bottom": 16
                     },
                     "zIndex": 30
                   },
@@ -13003,7 +12935,7 @@
                             "type": "component",
                             "component": "effects.browser.close",
                             "style": "textButton.studioActionClose",
-                            "focusOrder": 25,
+                            "focusOrder": 26,
                             "width": 28,
                             "height": 28,
                             "shrink": 0
@@ -13015,7 +12947,7 @@
                         "type": "component",
                         "component": "effects.filter",
                         "style": "textEditor.studio",
-                        "focusOrder": 26,
+                        "focusOrder": 27,
                         "height": 32,
                         "shrink": 0
                       },
@@ -13033,7 +12965,7 @@
                             "style": "comboBox.studio",
                             "height": 32,
                             "shrink": 0,
-                            "focusOrder": 27
+                            "focusOrder": 28
                           },
                           {
                             "id": "live-branch-10--room-immersive-159-dark-filters-kind",
@@ -13048,7 +12980,7 @@
                                 "style": "comboBox.studio",
                                 "height": 32,
                                 "shrink": 0,
-                                "focusOrder": 28,
+                                "focusOrder": 29,
                                 "grow": 1
                               },
                               {
@@ -13058,7 +12990,7 @@
                                 "style": "comboBox.studio",
                                 "height": 32,
                                 "shrink": 0,
-                                "focusOrder": 29,
+                                "focusOrder": 30,
                                 "grow": 1
                               }
                             ]
@@ -13072,7 +13004,7 @@
                         "presentation": "popover",
                         "style": "pluginList.studioChooser",
                         "grow": 1,
-                        "focusOrder": 30,
+                        "focusOrder": 31,
                         "shrink": 1
                       },
                       {
@@ -13087,7 +13019,7 @@
                             "type": "component",
                             "component": "effects.scope",
                             "style": "comboBox.studio",
-                            "focusOrder": 31,
+                            "focusOrder": 32,
                             "height": 32,
                             "shrink": 0,
                             "grow": 1
@@ -13097,7 +13029,7 @@
                             "type": "component",
                             "component": "effects.add",
                             "style": "textButton.studioNeutral",
-                            "focusOrder": 32,
+                            "focusOrder": 33,
                             "width": 136,
                             "height": 32,
                             "shrink": 0
@@ -13109,15 +13041,15 @@
                     "visibleWhen": "view.effectsBrowserOpen",
                     "shrink": 0,
                     "style": "surface.studioEffectDrawer",
-                    "padding": 12,
+                    "padding": 17,
                     "anchors": {
                       "right": 0,
                       "top": 0
                     },
                     "zIndex": 20,
                     "pointerEvents": "block",
-                    "width": 328,
-                    "height": 417
+                    "width": 338,
+                    "height": 427
                   }
                 ],
                 "anchors": {
@@ -13171,7 +13103,7 @@
                     "id": "live-branch-10--room-immersive-210-dark-live-toggle",
                     "type": "component",
                     "height": 34,
-                    "focusOrder": 33,
+                    "focusOrder": 34,
                     "width": 152,
                     "shrink": 0
                   },
@@ -13227,7 +13159,7 @@
                     "width": 52,
                     "height": 52,
                     "shrink": 0,
-                    "focusOrder": 34
+                    "focusOrder": 35
                   }
                 ],
                 "width": 160,
@@ -13487,27 +13419,53 @@
                                     "alignSelf": "stretch"
                                   },
                                   {
-                                    "id": "room-immersive-184-dark-console-effects-preset-select",
-                                    "type": "component",
-                                    "component": "effects.preset.select",
-                                    "style": "comboBox.consoleSelectorDark",
+                                    "id": "room-immersive-184-dark-console-effects-preset-select-slot",
+                                    "type": "stack",
                                     "height": 28,
-                                    "focusOrder": 10,
                                     "width": 132,
                                     "maxWidth": 172,
-                                    "grow": 0.45
+                                    "grow": 0.45,
+                                    "children": [
+                                      {
+                                        "id": "room-immersive-184-dark-console-effects-preset-select",
+                                        "type": "component",
+                                        "component": "effects.preset.select",
+                                        "style": "comboBox.consoleSelectorDark",
+                                        "focusOrder": 10,
+                                        "visibleWhen": "view.consoleMixing",
+                                        "anchors": {
+                                          "left": 0,
+                                          "right": 0,
+                                          "top": 0,
+                                          "bottom": 0
+                                        }
+                                      }
+                                    ]
                                   },
                                   {
-                                    "id": "room-immersive-184-dark-console-effects-preset-actions",
-                                    "type": "component",
-                                    "component": "effects.preset.actions",
-                                    "style": "textButton.studioActionPreset",
+                                    "id": "room-immersive-184-dark-console-effects-preset-actions-slot",
+                                    "type": "stack",
                                     "height": 28,
-                                    "focusOrder": 11,
                                     "width": 28,
                                     "grow": 0.15,
                                     "maxWidth": 34,
-                                    "shrink": 0
+                                    "shrink": 0,
+                                    "children": [
+                                      {
+                                        "id": "room-immersive-184-dark-console-effects-preset-actions",
+                                        "type": "component",
+                                        "component": "effects.preset.actions",
+                                        "style": "textButton.studioActionPreset",
+                                        "focusOrder": 11,
+                                        "visibleWhen": "view.consoleMixing",
+                                        "anchors": {
+                                          "left": 0,
+                                          "right": 0,
+                                          "top": 0,
+                                          "bottom": 0
+                                        }
+                                      }
+                                    ]
                                   }
                                 ]
                               },
@@ -13542,7 +13500,7 @@
                                           },
                                           {
                                             "id": "room-immersive-184-dark-console-channel-actions",
-                                            "visibleWhen": "not view.consoleSpatial",
+                                            "visibleWhen": "view.consoleMixing",
                                             "type": "row",
                                             "align": "center",
                                             "gap": 8,
@@ -13578,7 +13536,7 @@
                                           },
                                           {
                                             "id": "room-immersive-184-dark-console-view-row",
-                                            "visibleWhen": "not view.consoleSpatial",
+                                            "visibleWhen": "view.consoleMixing",
                                             "type": "row",
                                             "align": "center",
                                             "gap": 4,
@@ -13746,17 +13704,17 @@
                             "type": "component",
                             "component": "queue.title",
                             "style": "label.studioSection",
-                            "height": 30,
+                            "height": 32,
                             "shrink": 0,
-                            "width": 112
+                            "width": 88
                           },
                           {
                             "id": "room-immersive-225-dark",
                             "type": "component",
                             "component": "queue.count",
-                            "style": "label.studio",
-                            "height": 30,
-                            "shrink": 0,
+                            "style": "label.studioRoomCaption",
+                            "height": 32,
+                            "shrink": 1,
                             "grow": 1
                           },
                           {
@@ -13764,14 +13722,18 @@
                             "type": "component",
                             "component": "queue.actions",
                             "style": "textButton.studioActionMore",
-                            "focusOrder": 22,
+                            "focusOrder": 23,
                             "width": 32,
                             "height": 32,
                             "shrink": 0
                           }
                         ],
-                        "gap": 10,
-                        "height": 30
+                        "gap": 4,
+                        "height": 38,
+                        "padding": {
+                          "left": 10,
+                          "right": 0
+                        }
                       },
                       {
                         "id": "room-immersive-230-dark",
@@ -13790,51 +13752,38 @@
                               "top": 0,
                               "bottom": 0
                             },
-                            "focusOrder": 23
+                            "focusOrder": 24
                           },
                           {
                             "id": "room-immersive-229-dark",
                             "type": "component",
                             "component": "queue.empty",
-                            "style": "label.studioRoomCaption",
+                            "style": "label.studioMuted",
                             "anchors": {
-                              "left": 12,
-                              "right": 12,
-                              "top": 48
+                              "left": 8,
+                              "right": 8,
+                              "centerY": 0
                             },
-                            "height": 64
-                          },
-                          {
-                            "id": "room-immersive-229-dark-browse",
-                            "type": "component",
-                            "component": "queue.browseLibrary",
-                            "style": "textButton.studioNeutral",
-                            "width": 144,
-                            "height": 30,
-                            "anchors": {
-                              "centerX": 0,
-                              "top": 116
-                            },
-                            "focusOrder": 24
+                            "height": 54
                           }
                         ]
                       }
                     ],
-                    "gap": 10,
+                    "gap": 5,
                     "padding": {
-                      "left": 40,
-                      "right": 20,
-                      "top": 12,
+                      "left": 12,
+                      "right": 12,
+                      "top": 10,
                       "bottom": 12
                     },
-                    "style": "surface.studioRoomDrawer",
+                    "style": "surface.studioQueueOverlay",
                     "visibleWhen": "view.queueOpen",
                     "pointerEvents": "block",
                     "anchors": {
-                      "left": 0,
-                      "right": 0,
-                      "top": 0,
-                      "bottom": 0
+                      "left": 16,
+                      "right": 16,
+                      "top": 16,
+                      "bottom": 16
                     },
                     "zIndex": 30
                   },
@@ -13860,7 +13809,7 @@
                             "type": "component",
                             "component": "effects.browser.close",
                             "style": "textButton.studioActionClose",
-                            "focusOrder": 25,
+                            "focusOrder": 26,
                             "width": 28,
                             "height": 28,
                             "shrink": 0
@@ -13872,7 +13821,7 @@
                         "type": "component",
                         "component": "effects.filter",
                         "style": "textEditor.studio",
-                        "focusOrder": 26,
+                        "focusOrder": 27,
                         "height": 32,
                         "shrink": 0
                       },
@@ -13890,7 +13839,7 @@
                             "style": "comboBox.studio",
                             "height": 32,
                             "shrink": 0,
-                            "focusOrder": 27
+                            "focusOrder": 28
                           },
                           {
                             "id": "room-immersive-159-dark-filters-kind",
@@ -13905,7 +13854,7 @@
                                 "style": "comboBox.studio",
                                 "height": 32,
                                 "shrink": 0,
-                                "focusOrder": 28,
+                                "focusOrder": 29,
                                 "grow": 1
                               },
                               {
@@ -13915,7 +13864,7 @@
                                 "style": "comboBox.studio",
                                 "height": 32,
                                 "shrink": 0,
-                                "focusOrder": 29,
+                                "focusOrder": 30,
                                 "grow": 1
                               }
                             ]
@@ -13929,7 +13878,7 @@
                         "presentation": "popover",
                         "style": "pluginList.studioChooser",
                         "grow": 1,
-                        "focusOrder": 30,
+                        "focusOrder": 31,
                         "shrink": 1
                       },
                       {
@@ -13944,7 +13893,7 @@
                             "type": "component",
                             "component": "effects.scope",
                             "style": "comboBox.studio",
-                            "focusOrder": 31,
+                            "focusOrder": 32,
                             "height": 32,
                             "shrink": 0,
                             "grow": 1
@@ -13954,7 +13903,7 @@
                             "type": "component",
                             "component": "effects.add",
                             "style": "textButton.studioNeutral",
-                            "focusOrder": 32,
+                            "focusOrder": 33,
                             "width": 136,
                             "height": 32,
                             "shrink": 0
@@ -13966,15 +13915,15 @@
                     "visibleWhen": "view.effectsBrowserOpen",
                     "shrink": 0,
                     "style": "surface.studioEffectDrawer",
-                    "padding": 12,
+                    "padding": 17,
                     "anchors": {
                       "right": 0,
                       "top": 0
                     },
                     "zIndex": 20,
                     "pointerEvents": "block",
-                    "width": 328,
-                    "height": 417
+                    "width": 338,
+                    "height": 427
                   }
                 ],
                 "anchors": {
@@ -14047,7 +13996,7 @@
                         "type": "component",
                         "component": "transport.shuffle",
                         "style": "toggleButton.studioShuffle",
-                        "focusOrder": 33,
+                        "focusOrder": 34,
                         "width": 34,
                         "height": 32,
                         "shrink": 0
@@ -14057,7 +14006,7 @@
                         "type": "component",
                         "component": "transport.previous",
                         "style": "textButton.studioIconNeutral",
-                        "focusOrder": 34,
+                        "focusOrder": 35,
                         "width": 31,
                         "height": 31,
                         "shrink": 0
@@ -14067,7 +14016,7 @@
                         "type": "component",
                         "component": "transport.playPause",
                         "style": "textButton.studioRoomPlay",
-                        "focusOrder": 35,
+                        "focusOrder": 36,
                         "width": 40,
                         "height": 34,
                         "shrink": 0
@@ -14077,7 +14026,7 @@
                         "type": "component",
                         "component": "transport.next",
                         "style": "textButton.studioIconNeutral",
-                        "focusOrder": 36,
+                        "focusOrder": 37,
                         "width": 31,
                         "height": 31,
                         "shrink": 0
@@ -14087,7 +14036,7 @@
                         "type": "component",
                         "component": "transport.repeatCycle",
                         "style": "textButton.studioRepeat",
-                        "focusOrder": 37,
+                        "focusOrder": 38,
                         "width": 34,
                         "height": 32,
                         "shrink": 0
@@ -14131,7 +14080,7 @@
                             "component": "transport.seek",
                             "style": "linearSlider.studioSeek",
                             "presentation": "linearHorizontal",
-                            "focusOrder": 38,
+                            "focusOrder": 39,
                             "anchors": {
                               "left": 48,
                               "right": 48,
@@ -14162,7 +14111,7 @@
                     "width": 28,
                     "height": 28,
                     "shrink": 0,
-                    "focusOrder": 39
+                    "focusOrder": 40
                   },
                   {
                     "id": "room-immersive-209-dark-sourceStatus",
@@ -14172,7 +14121,7 @@
                     "width": 92,
                     "height": 28,
                     "shrink": 0,
-                    "focusOrder": 40
+                    "focusOrder": 41
                   },
                   {
                     "id": "room-immersive-208-dark",
@@ -14204,7 +14153,7 @@
                     "component": "transport.volume",
                     "style": "rotarySlider.darkListening",
                     "presentation": "rotary",
-                    "focusOrder": 41,
+                    "focusOrder": 42,
                     "width": 52,
                     "height": 52,
                     "shrink": 0
@@ -14217,7 +14166,7 @@
                     "width": 30,
                     "height": 32,
                     "shrink": 0,
-                    "focusOrder": 42
+                    "focusOrder": 43
                   }
                 ],
                 "gap": 5,
@@ -14739,18 +14688,18 @@
                         "type": "component",
                         "component": "queue.title",
                         "style": "label.studioSection",
-                        "height": 30,
+                        "height": 32,
                         "shrink": 0,
                         "visibleWhen": "not view.liveInput",
-                        "width": 112
+                        "width": 88
                       },
                       {
                         "id": "system-live-branch-12--room-immersive-61-dark",
                         "type": "component",
                         "component": "queue.count",
-                        "style": "label.studio",
-                        "height": 30,
-                        "shrink": 0,
+                        "style": "label.studioRoomCaption",
+                        "height": 32,
+                        "shrink": 1,
                         "visibleWhen": "not view.liveInput",
                         "grow": 1
                       },
@@ -14766,8 +14715,12 @@
                         "visibleWhen": "not view.liveInput"
                       }
                     ],
-                    "gap": 10,
-                    "height": 30
+                    "gap": 4,
+                    "height": 38,
+                    "padding": {
+                      "left": 10,
+                      "right": 0
+                    }
                   },
                   {
                     "id": "system-live-branch-12--room-immersive-66-dark",
@@ -14793,47 +14746,33 @@
                         "id": "system-live-branch-12--room-immersive-65-dark",
                         "type": "component",
                         "component": "queue.empty",
-                        "style": "label.studioRoomCaption",
+                        "style": "label.studioMuted",
                         "anchors": {
-                          "left": 12,
-                          "right": 12,
-                          "top": 48
+                          "left": 8,
+                          "right": 8,
+                          "centerY": 0
                         },
-                        "height": 64,
-                        "visibleWhen": "not view.liveInput"
-                      },
-                      {
-                        "id": "system-live-branch-12--room-immersive-65-dark-browse",
-                        "type": "component",
-                        "component": "queue.browseLibrary",
-                        "style": "textButton.studioNeutral",
-                        "width": 144,
-                        "height": 30,
-                        "anchors": {
-                          "centerX": 0,
-                          "top": 116
-                        },
-                        "focusOrder": 221,
+                        "height": 54,
                         "visibleWhen": "not view.liveInput"
                       }
                     ]
                   }
                 ],
-                "gap": 10,
-                "width": 360,
+                "gap": 5,
+                "width": 328,
                 "padding": {
-                  "left": 40,
-                  "right": 20,
-                  "top": 12,
+                  "left": 12,
+                  "right": 12,
+                  "top": 10,
                   "bottom": 12
                 },
-                "style": "surface.studioRoomDrawer",
+                "style": "surface.studioQueueOverlay",
                 "visibleWhen": "view.queueOpen",
                 "pointerEvents": "block",
                 "anchors": {
-                  "right": 0,
-                  "top": 64,
-                  "bottom": 0
+                  "right": 16,
+                  "top": 80,
+                  "bottom": 16
                 },
                 "zIndex": 30
               }
@@ -15592,18 +15531,18 @@
                         "type": "component",
                         "component": "queue.title",
                         "style": "label.studioSection",
-                        "height": 30,
+                        "height": 32,
                         "shrink": 0,
                         "visibleWhen": "not view.liveInput",
-                        "width": 112
+                        "width": 88
                       },
                       {
                         "id": "live-branch-12--room-immersive-61-dark",
                         "type": "component",
                         "component": "queue.count",
-                        "style": "label.studio",
-                        "height": 30,
-                        "shrink": 0,
+                        "style": "label.studioRoomCaption",
+                        "height": 32,
+                        "shrink": 1,
                         "visibleWhen": "not view.liveInput",
                         "grow": 1
                       },
@@ -15619,8 +15558,12 @@
                         "visibleWhen": "not view.liveInput"
                       }
                     ],
-                    "gap": 10,
-                    "height": 30
+                    "gap": 4,
+                    "height": 38,
+                    "padding": {
+                      "left": 10,
+                      "right": 0
+                    }
                   },
                   {
                     "id": "live-branch-12--room-immersive-66-dark",
@@ -15646,47 +15589,33 @@
                         "id": "live-branch-12--room-immersive-65-dark",
                         "type": "component",
                         "component": "queue.empty",
-                        "style": "label.studioRoomCaption",
+                        "style": "label.studioMuted",
                         "anchors": {
-                          "left": 12,
-                          "right": 12,
-                          "top": 48
+                          "left": 8,
+                          "right": 8,
+                          "centerY": 0
                         },
-                        "height": 64,
-                        "visibleWhen": "not view.liveInput"
-                      },
-                      {
-                        "id": "live-branch-12--room-immersive-65-dark-browse",
-                        "type": "component",
-                        "component": "queue.browseLibrary",
-                        "style": "textButton.studioNeutral",
-                        "width": 144,
-                        "height": 30,
-                        "anchors": {
-                          "centerX": 0,
-                          "top": 116
-                        },
-                        "focusOrder": 221,
+                        "height": 54,
                         "visibleWhen": "not view.liveInput"
                       }
                     ]
                   }
                 ],
-                "gap": 10,
-                "width": 360,
+                "gap": 5,
+                "width": 328,
                 "padding": {
-                  "left": 40,
-                  "right": 20,
-                  "top": 12,
+                  "left": 12,
+                  "right": 12,
+                  "top": 10,
                   "bottom": 12
                 },
-                "style": "surface.studioRoomDrawer",
+                "style": "surface.studioQueueOverlay",
                 "visibleWhen": "view.queueOpen",
                 "pointerEvents": "block",
                 "anchors": {
-                  "right": 0,
-                  "top": 64,
-                  "bottom": 0
+                  "right": 16,
+                  "top": 80,
+                  "bottom": 16
                 },
                 "zIndex": 30
               }
@@ -16313,17 +16242,17 @@
                         "type": "component",
                         "component": "queue.title",
                         "style": "label.studioSection",
-                        "height": 30,
+                        "height": 32,
                         "shrink": 0,
-                        "width": 112
+                        "width": 88
                       },
                       {
                         "id": "room-immersive-61-dark",
                         "type": "component",
                         "component": "queue.count",
-                        "style": "label.studio",
-                        "height": 30,
-                        "shrink": 0,
+                        "style": "label.studioRoomCaption",
+                        "height": 32,
+                        "shrink": 1,
                         "grow": 1
                       },
                       {
@@ -16337,8 +16266,12 @@
                         "shrink": 0
                       }
                     ],
-                    "gap": 10,
-                    "height": 30
+                    "gap": 4,
+                    "height": 38,
+                    "padding": {
+                      "left": 10,
+                      "right": 0
+                    }
                   },
                   {
                     "id": "room-immersive-66-dark",
@@ -16363,45 +16296,32 @@
                         "id": "room-immersive-65-dark",
                         "type": "component",
                         "component": "queue.empty",
-                        "style": "label.studioRoomCaption",
+                        "style": "label.studioMuted",
                         "anchors": {
-                          "left": 12,
-                          "right": 12,
-                          "top": 48
+                          "left": 8,
+                          "right": 8,
+                          "centerY": 0
                         },
-                        "height": 64
-                      },
-                      {
-                        "id": "room-immersive-65-dark-browse",
-                        "type": "component",
-                        "component": "queue.browseLibrary",
-                        "style": "textButton.studioNeutral",
-                        "width": 144,
-                        "height": 30,
-                        "anchors": {
-                          "centerX": 0,
-                          "top": 116
-                        },
-                        "focusOrder": 221
+                        "height": 54
                       }
                     ]
                   }
                 ],
-                "gap": 10,
-                "width": 360,
+                "gap": 5,
+                "width": 328,
                 "padding": {
-                  "left": 40,
-                  "right": 20,
-                  "top": 12,
+                  "left": 12,
+                  "right": 12,
+                  "top": 10,
                   "bottom": 12
                 },
-                "style": "surface.studioRoomDrawer",
+                "style": "surface.studioQueueOverlay",
                 "visibleWhen": "view.queueOpen",
                 "pointerEvents": "block",
                 "anchors": {
-                  "right": 0,
-                  "top": 64,
-                  "bottom": 0
+                  "right": 16,
+                  "top": 80,
+                  "bottom": 16
                 },
                 "zIndex": 30
               }
@@ -17160,18 +17080,18 @@
                         "type": "component",
                         "component": "queue.title",
                         "style": "label.listeningSection",
-                        "height": 30,
+                        "height": 32,
                         "shrink": 0,
                         "visibleWhen": "not view.liveInput",
-                        "width": 112
+                        "width": 88
                       },
                       {
                         "id": "system-live-branch-14--room-immersive-61",
                         "type": "component",
                         "component": "queue.count",
-                        "style": "label.listening",
-                        "height": 30,
-                        "shrink": 0,
+                        "style": "label.listeningRoomCaption",
+                        "height": 32,
+                        "shrink": 1,
                         "visibleWhen": "not view.liveInput",
                         "grow": 1
                       },
@@ -17187,8 +17107,12 @@
                         "visibleWhen": "not view.liveInput"
                       }
                     ],
-                    "gap": 10,
-                    "height": 30
+                    "gap": 4,
+                    "height": 38,
+                    "padding": {
+                      "left": 10,
+                      "right": 0
+                    }
                   },
                   {
                     "id": "system-live-branch-14--room-immersive-66",
@@ -17214,47 +17138,33 @@
                         "id": "system-live-branch-14--room-immersive-65",
                         "type": "component",
                         "component": "queue.empty",
-                        "style": "label.listeningRoomCaption",
+                        "style": "label.listeningMuted",
                         "anchors": {
-                          "left": 12,
-                          "right": 12,
-                          "top": 48
+                          "left": 8,
+                          "right": 8,
+                          "centerY": 0
                         },
-                        "height": 64,
-                        "visibleWhen": "not view.liveInput"
-                      },
-                      {
-                        "id": "system-live-branch-14--room-immersive-65-browse",
-                        "type": "component",
-                        "component": "queue.browseLibrary",
-                        "style": "textButton.listeningNeutral",
-                        "width": 144,
-                        "height": 30,
-                        "anchors": {
-                          "centerX": 0,
-                          "top": 116
-                        },
-                        "focusOrder": 221,
+                        "height": 54,
                         "visibleWhen": "not view.liveInput"
                       }
                     ]
                   }
                 ],
-                "gap": 10,
-                "width": 360,
+                "gap": 5,
+                "width": 328,
                 "padding": {
-                  "left": 40,
-                  "right": 20,
-                  "top": 12,
+                  "left": 12,
+                  "right": 12,
+                  "top": 10,
                   "bottom": 12
                 },
-                "style": "surface.listeningRoomDrawer",
+                "style": "surface.listeningQueueOverlay",
                 "visibleWhen": "view.queueOpen",
                 "pointerEvents": "block",
                 "anchors": {
-                  "right": 0,
-                  "top": 64,
-                  "bottom": 0
+                  "right": 16,
+                  "top": 80,
+                  "bottom": 16
                 },
                 "zIndex": 30
               }
@@ -18006,18 +17916,18 @@
                         "type": "component",
                         "component": "queue.title",
                         "style": "label.listeningSection",
-                        "height": 30,
+                        "height": 32,
                         "shrink": 0,
                         "visibleWhen": "not view.liveInput",
-                        "width": 112
+                        "width": 88
                       },
                       {
                         "id": "live-branch-14--room-immersive-61",
                         "type": "component",
                         "component": "queue.count",
-                        "style": "label.listening",
-                        "height": 30,
-                        "shrink": 0,
+                        "style": "label.listeningRoomCaption",
+                        "height": 32,
+                        "shrink": 1,
                         "visibleWhen": "not view.liveInput",
                         "grow": 1
                       },
@@ -18033,8 +17943,12 @@
                         "visibleWhen": "not view.liveInput"
                       }
                     ],
-                    "gap": 10,
-                    "height": 30
+                    "gap": 4,
+                    "height": 38,
+                    "padding": {
+                      "left": 10,
+                      "right": 0
+                    }
                   },
                   {
                     "id": "live-branch-14--room-immersive-66",
@@ -18060,47 +17974,33 @@
                         "id": "live-branch-14--room-immersive-65",
                         "type": "component",
                         "component": "queue.empty",
-                        "style": "label.listeningRoomCaption",
+                        "style": "label.listeningMuted",
                         "anchors": {
-                          "left": 12,
-                          "right": 12,
-                          "top": 48
+                          "left": 8,
+                          "right": 8,
+                          "centerY": 0
                         },
-                        "height": 64,
-                        "visibleWhen": "not view.liveInput"
-                      },
-                      {
-                        "id": "live-branch-14--room-immersive-65-browse",
-                        "type": "component",
-                        "component": "queue.browseLibrary",
-                        "style": "textButton.listeningNeutral",
-                        "width": 144,
-                        "height": 30,
-                        "anchors": {
-                          "centerX": 0,
-                          "top": 116
-                        },
-                        "focusOrder": 221,
+                        "height": 54,
                         "visibleWhen": "not view.liveInput"
                       }
                     ]
                   }
                 ],
-                "gap": 10,
-                "width": 360,
+                "gap": 5,
+                "width": 328,
                 "padding": {
-                  "left": 40,
-                  "right": 20,
-                  "top": 12,
+                  "left": 12,
+                  "right": 12,
+                  "top": 10,
                   "bottom": 12
                 },
-                "style": "surface.listeningRoomDrawer",
+                "style": "surface.listeningQueueOverlay",
                 "visibleWhen": "view.queueOpen",
                 "pointerEvents": "block",
                 "anchors": {
-                  "right": 0,
-                  "top": 64,
-                  "bottom": 0
+                  "right": 16,
+                  "top": 80,
+                  "bottom": 16
                 },
                 "zIndex": 30
               }
