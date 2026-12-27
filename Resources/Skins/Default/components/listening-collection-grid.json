@@ -4,11 +4,14 @@
   "layers": [
     {
       "id": "background",
-      "type": "rect",
+      "type": "roundedRect",
       "frame": {
         "anchor": "bounds"
       },
-      "fill": "#00000000"
+      "fill": "#00000000",
+      "radius": {
+        "$ref": "metrics.workspaceRadius"
+      }
     }
   ],
   "controlStyle": {

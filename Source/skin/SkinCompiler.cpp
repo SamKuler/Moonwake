@@ -512,6 +512,15 @@ void visitLayoutNode (const SkinLayoutNode& node, Callback&& callback)
     }
 }
 
+bool selectedRowShowsFocus (const CompiledSkin& skin, const SkinRenderStyleEntry& style,
+                            StyleValidationContext& validation)
+{
+    const auto target = style.renderer.target;
+    const auto* row = skin.resolveSlotStyle (style, "row.surface", SkinRenderTarget::surface);
+    return row && validation.hasVisibleFocus (*row,
+        skinRenderContextForCompositeSlot (target, "row.surface", SkinRenderTarget::surface), true);
+}
+
 bool validateLayoutStyles (const CompiledSkin& skin, SkinValidationReport& report,
                            StyleValidationContext& styleValidation)
 {
@@ -619,11 +628,9 @@ bool validateLayoutStyles (const CompiledSkin& skin, SkinValidationReport& repor
                             })
                          && ! styleValidation.hasVisibleFocus (*style))
                 {
-                    const auto* row = component->componentId == "effects.browser.list"
-                        ? skin.resolveSlotStyle (*style, "row.surface", SkinRenderTarget::surface) : nullptr;
-                    const auto rowHasFocus = row != nullptr && styleValidation.hasVisibleFocus (*row,
-                        skinRenderContextForCompositeSlot (SkinRenderTarget::pluginList, "row.surface", SkinRenderTarget::surface), true);
-                    if (! rowHasFocus)
+                    const auto usesRows = component->componentId == "effects.browser.list"
+                        || style->renderer.target == SkinRenderTarget::table;
+                    if (! usesRows || ! selectedRowShowsFocus (skin, *style, styleValidation))
                     {
                         report.addError ("RENDER004", "layout.json", node.common.id,
                                          "Interactive component style has no visible focus state.");
@@ -719,7 +726,8 @@ bool validateSlotStyles (const CompiledSkin& skin, SkinValidationReport& report,
                     ok = false;
                 }
                 else if ((slotOwnsKeyboardFocus (style.renderer.target, slotName, expected) || lyricAnnotation)
-                         && ! styleValidation.hasVisibleFocus (*resolved, allowed))
+                         && ! styleValidation.hasVisibleFocus (*resolved, allowed)
+                         && ! (expected == SkinRenderTarget::table && selectedRowShowsFocus (skin, *resolved, styleValidation)))
                 {
                     report.addError (
                         "RENDER004", "components/index.json",

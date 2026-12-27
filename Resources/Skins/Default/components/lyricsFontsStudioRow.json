@@ -3,6 +3,29 @@
   "target": "surface",
   "layers": [
     {
+      "id": "hover",
+      "type": "roundedRect",
+      "visible": {
+        "$expr": "state.hover and not state.selected"
+      },
+      "frame": {
+        "anchor": "bounds",
+        "inset": {
+          "top": 1,
+          "bottom": 1
+        }
+      },
+      "radius": {
+        "$ref": "metrics.workspaceRadius"
+      },
+      "fill": {
+        "$ref": "colors.studio.text"
+      },
+      "opacity": {
+        "$ref": "metrics.controlHoverOpacity"
+      }
+    },
+    {
       "id": "selection",
       "type": "roundedRect",
       "visible": {
@@ -13,7 +36,7 @@
         "inset": 1
       },
       "radius": {
-        "$ref": "metrics.controlRadius"
+        "$ref": "metrics.workspaceRadius"
       },
       "fill": {
         "$expr": "alpha(appearance.accentLight, 0.18)"

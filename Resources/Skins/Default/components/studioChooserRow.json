@@ -15,7 +15,9 @@
           "bottom": 2
         }
       },
-      "radius": 4,
+      "radius": {
+        "$ref": "metrics.workspaceRadius"
+      },
       "fill": {
         "$expr": "alpha(token.colors.studio.text,0.06)"
       }

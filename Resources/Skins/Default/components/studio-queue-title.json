@@ -31,7 +31,44 @@
       },
       "align": "left",
       "maxLines": 1,
-      "overflow": "ellipsis"
+      "overflow": "ellipsis",
+      "visible": {
+        "$expr": "row.artist != ''"
+      }
+    },
+    {
+      "id": "single-line-title",
+      "type": "text",
+      "frame": {
+        "x": {
+          "$expr": "bounds.x + 34"
+        },
+        "y": {
+          "$expr": "bounds.y + (bounds.height - 21) / 2"
+        },
+        "width": {
+          "$expr": "max(0, bounds.width - 58)"
+        },
+        "height": 21
+      },
+      "text": {
+        "$context": "row.title"
+      },
+      "font": {
+        "$ref": "fonts.workspaceMedium"
+      },
+      "fontSize": {
+        "$ref": "metrics.textBody"
+      },
+      "color": {
+        "$ref": "colors.studio.text"
+      },
+      "align": "left",
+      "maxLines": 1,
+      "overflow": "ellipsis",
+      "visible": {
+        "$expr": "row.artist == ''"
+      }
     },
     {
       "id": "artist",
