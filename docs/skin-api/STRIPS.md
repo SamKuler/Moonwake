@@ -27,6 +27,7 @@ Mixer 绑定 `master.levels`，宽度达到 370、高度达到 460 个逻辑像�
 | `strip.insertSlot` | `textButton` | `insert` 打开插件，`insertPower` 旁路，`insertMenu` 菜单，总览的 `addInsert` 添加插件。`overflow` 保留用于兼容早期皮肤 |
 | `strip.sendSlot` | `textButton` | `addSend` 添加发送，`send` 选择目标，`sendTap` 切换取样点。选中态为 Pre，常态为 Post。两个状态都保留文字 |
 | `strip.sendGain` | `linearSlider` | `sendGain`，紧凑布局中的水平发送推子。省略此槽时使用 `linearSlider.default` |
+| `view.power` | `textButton` | 0.14.0 起，Spatial 场景电源。旁路时 `state.selected` 为真，省略时沿用 `strip.route` |
 | `view.icon` | `textButton` | Source 和 Spatial 工具栏图标按钮。可在按钮主体中使用 `icon.name`、`icon.path`，也可绑定 `icon.<语义名>` 子槽 |
 
 工具栏按动作选择呈现方式。若 `view.icon` 的主体读取 `icon.name` 或 `icon.path`，它负责绘制整组动作的图标。只绑定部分图标子槽时，应用对其余动作保留文字和对应宽度。例如仅绑定 `icon.reload` 时，重置使用图标，播放模式和视频窗口按钮使用文字。

@@ -1499,6 +1499,7 @@
         "strip.insertSlot": "textButton.stripInsertLight",
         "strip.sendGain": "linearSlider.stripSendLight",
         "strip.sendSlot": "textButton.stripRouteLight",
+        "view.power": "textButton.listeningActionPower",
         "view.icon": "textButton.listeningIconNeutral"
       }
     },
@@ -1534,6 +1535,7 @@
         "strip.insertSlot": "textButton.stripInsertDark",
         "strip.sendGain": "linearSlider.stripSendDark",
         "strip.sendSlot": "textButton.stripRouteDark",
+        "view.power": "textButton.studioActionPower",
         "view.icon": "textButton.studioIconNeutral"
       }
     }

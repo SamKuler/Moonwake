@@ -725,7 +725,7 @@ Tooltip 的尺寸由字体与内边距决定，作为所属窗口内容的子组
 | 所属样式 | 可选槽位及目标 | 生效位置 |
 |---|---|---|
 | `channelMixer` | `view.stage` → textButton，`view.title`、`view.value` → label，`view.divider` → surface | 信号路径栏的阶段底板、标题、读数和分隔。栏本身由 `console.views` 的 surface 绘制 |
-| `channelMixer` | `view.icon`、`bank.channel`、`bank.mode` → textButton，`bank.label` → label，`bank.meter` → progressBar | 工具栏图标按钮、通道导航、显示方式、行标题与电平 |
+| `channelMixer` | `view.icon`、`view.power`、`bank.channel`、`bank.mode` → textButton，`bank.label` → label，`bank.meter` → progressBar | 工具栏图标按钮、通道导航、显示方式、行标题与电平 |
 | `channelMixer` | `source.section`、`source.title`、`source.value` → label，`source.vinyl`、`source.tape`、`source.placeholder` → surface | 播放源分组、曲名、读数、两类设备和无图占位 |
 | `channelMixer` | `input.heading` → label，`input.object` → surface，`input.meter` → progressBar | 输入页标题、对象底板和归一化电平 |
 | `effectChain` | `editor.background` → surface | 插件编辑器的嵌入区域。独立编辑器窗口底色取 `colors.effects.editorBackground` |

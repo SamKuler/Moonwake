@@ -13,7 +13,7 @@
         "$ref": "metrics.controlRadius"
       },
       "fill": {
-        "$expr": "mix(appearance.accentDark, token.colors.studio.text, token.metrics.primaryAccentLift)"
+        "$expr": "alpha(token.colors.console.dark.accentInk, 0.13)"
       }
     },
     {
@@ -44,7 +44,7 @@
       "fill": "#00000000",
       "stroke": {
         "color": {
-          "$context": "appearance.onAccentDark"
+          "$ref": "colors.console.dark.accentInk"
         },
         "width": 2
       },
@@ -57,7 +57,7 @@
       "fill": "#00000000",
       "stroke": {
         "color": {
-          "$context": "appearance.onAccentDark"
+          "$ref": "colors.console.dark.accentInk"
         },
         "width": 2,
         "cap": "round"
@@ -101,14 +101,14 @@
       }
     },
     "disabled": {
-      "body.opacity": 0.6,
-      "glyph.opacity": 0.48,
+      "body.opacity": 1,
+      "glyph.opacity": 0.35,
       "glyph.stroke.color": {
         "$ref": "colors.studio.text"
       },
       "focus.opacity": 0,
       "body.fill": {
-        "$ref": "colors.studio.control"
+        "$expr": "alpha(token.colors.studio.text, 0.04)"
       },
       "interaction.opacity": 0
     },

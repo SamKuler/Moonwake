@@ -508,7 +508,10 @@ void SpeakerRoomComponent::sync()
         actions.apply (panner, "mini", "strip.action", showControls ? "sidebarRight" : "sidebarOpen");
         for (auto* key : { &spatialTab, &monitorTab, &editor->setup })
             skin->applySlotStyle (*key, mixer, mixerTarget, "view.tab", "master.speakers");
-        skin->applySlotStyle (bypass, mixer, mixerTarget, "strip.route", "strip.action");
+        if (skin->hasSlotStyle (mixer, mixerTarget, "view.power"))
+            skin->applySlotStyle (bypass, mixer, mixerTarget, "view.power");
+        else
+            skin->applySlotStyle (bypass, mixer, mixerTarget, "strip.route", "strip.action");
 
         constexpr auto surface = SkinRenderTarget::surface;
         const bool explicitInspector = skin->hasSlotStyle (mixer, mixerTarget, "spatial.inspector");
@@ -561,7 +564,13 @@ void SpeakerRoomComponent::resized()
     const auto& style = editor->style;
     const auto& frame = style.frame;
     auto area = getLocalBounds();
-    auto header = area.removeFromTop (frame.captionHeight).reduced (0, 4);
+    const auto takeHeader = [&]
+    {
+        auto band = area.removeFromTop (frame.captionHeight);
+        const auto height = juce::jmax (ConsoleLayout::toolbarControlHeight, frame.captionHeight - 8);
+        return band.withSizeKeepingCentre (band.getWidth(), juce::jmin (band.getHeight(), height));
+    };
+    auto header = takeHeader();
     const int gap = ConsoleLayout::StripMetrics (mixer).panelGap (0);
     area.removeFromBottom (gap);
     const auto maxSidebar = area.getWidth() - sideBySideMeterWidth - 2 * meterInset - gap;
@@ -602,7 +611,7 @@ void SpeakerRoomComponent::resized()
         for (auto* button : { &speakers, &objects, &combined })
             button->setBounds (header.removeFromLeft (choiceWidth));
     }
-    if (split) header = area.removeFromTop (frame.captionHeight).reduced (2, 4);
+    if (split) header = takeHeader().reduced (2, 0);
     const float scale = header.getWidth() < actions ? static_cast<float> (header.getWidth()) / static_cast<float> (actions) : 1.f;
     for (auto* button : { &reset, &objectList })
         if (button->isVisible())

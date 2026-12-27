@@ -18,6 +18,7 @@ inline juce::String busFormatName (ConsoleBusFormat format, OutputLayout layout)
 
 constexpr int tabWidth = 288;
 constexpr int toolbarHeight = 32;
+constexpr int toolbarControlHeight = toolbarHeight - 4;
 constexpr int sideHeader = 38;
 
 struct StripMetrics

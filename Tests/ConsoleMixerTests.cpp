@@ -6,6 +6,7 @@
 #include "ui/SpatialControls.h"
 #include "ui/SignalPath.h"
 #include "ui/ConsoleStripComponent.h"
+#include "ui/ConsoleLayout.h"
 #include "ui/ConsoleActions.h"
 #include "app/ProductPaths.h"
 #include "skin/SkinBuiltInPackages.h"
@@ -640,9 +641,10 @@ static StripSkinTests stripSkinTests;
 class ConsoleMixerTests final : public juce::UnitTest
 {
   public:
-    enum class Case { mixer, objectSeek, presentation, mixPlacement, navigation, vu, eqWindow };
+    enum class Case { mixer, objectSeek, presentation, mixPlacement, navigation, vu, eqWindow, toolbar };
     explicit ConsoleMixerTests (Case testCase = Case::mixer)
-        : UnitTest (testCase == Case::eqWindow ? "Studio floating EQ"
+        : UnitTest (testCase == Case::toolbar ? "Studio toolbar and navigation"
+                    : testCase == Case::eqWindow ? "Studio floating EQ"
                     : testCase == Case::vu ? "Studio VU layout" : testCase == Case::navigation ? "Player page transitions" : testCase == Case::mixPlacement ? "Studio mix placement"
                     : testCase == Case::mixer ? "ConsoleMixer" : testCase == Case::presentation ? "Studio audio presentation"
                     : "Spatial object seek", "ui"), which (testCase)
@@ -651,7 +653,8 @@ class ConsoleMixerTests final : public juce::UnitTest
 
     void runTest () override
     {
-        beginTest (which == Case::eqWindow ? "The resizable EQ window follows channel selection and preserves strip layout"
+        beginTest (which == Case::toolbar ? "Spatial and Mixer share action sizes"
+                  : which == Case::eqWindow ? "The resizable EQ window follows channel selection and preserves strip layout"
                   : which == Case::vu ? "VU settings stay in the meter menu across strip widths"
                   : which == Case::navigation ? "Only a change of destination starts a page fade"
                   : which == Case::mixPlacement ? "Changing headphone placement applies once and restores the previous multichannel mix"
@@ -787,6 +790,49 @@ class ConsoleMixerTests final : public juce::UnitTest
                 if (child->getTitle() == title) return child;
             return nullptr;
         };
+        if (which == Case::toolbar)
+        {
+            main.appliedSkinSession->animations().setReduceMotionEnabled (true);
+            if (main.statusFeedback.dismissCurrent()) main.updateStatus();
+            const auto bounds = [&] (juce::Component& control)
+            {
+                expect (placed (control), control.getTitle());
+                return main.getLocalArea (&control, control.getLocalBounds());
+            };
+            for (auto appearance : { AppearanceMode::light, AppearanceMode::dark })
+            for (int width : { 1040, 1240 })
+            {
+                player.setAppearanceMode (appearance);
+                main.updateTransportState();
+                main.setSize (width, width == 1040 ? 700 : 800);
+                main.resized();
+                main.finishPresentationAnimations();
+                const auto theme = (appearance == AppearanceMode::light ? "light-" : "dark-") + juce::String (width) + ".png";
+                auto* spatial = signalStage (main.consoleViews, "spatial");
+                auto* mix = signalStage (main.consoleViews, "mixer");
+                if (!spatial || !mix) { expect (false, "Missing navigation controls"); return; }
+                const auto power = bounds (main.bypassAllEffectsButton);
+                const auto style = [] (const juce::Component& part)
+                { return part.getProperties()[JuceSkinAdapter::styleProperty].toString(); };
+                const auto switchStyle = style (main.bypassAllEffectsButton);
+                expect (power.getWidth() == 32 && power.getHeight() == ConsoleLayout::toolbarControlHeight);
+                for (auto* item : { &main.clearEffectTailsButton, &main.effectsButton, &main.resetMeterButton })
+                    expect (bounds (*item).withX (power.getX()) == power, item->getTitle());
+                saveImage ("mixer-" + theme);
+
+                spatial->onClick();
+                main.finishPresentationAnimations();
+                auto* scene = main.speakerRoom.findChildWithID ("spatial.bypass");
+                if (!scene) { expect (false); return; }
+                expect (bounds (*scene).withX (power.getX()) == power, "Scene power stays on the mixer toolbar baseline");
+                expect (style (*scene) == switchStyle, "Scene and insert power use the same button material");
+                saveImage ("spatial-" + theme);
+                mix->onClick();
+                main.finishPresentationAnimations();
+            }
+
+            return;
+        }
         if (which == Case::eqWindow)
         {
             main.appearanceModeBox.setSelectedId (static_cast<int> (AppearanceMode::dark) + 1, juce::sendNotificationSync);
@@ -4648,6 +4694,7 @@ class ConsoleMixerTests final : public juce::UnitTest
    #endif
 };
 static ConsoleMixerTests consoleMixerTests;
+static ConsoleMixerTests toolbarTests (ConsoleMixerTests::Case::toolbar);
 static ConsoleMixerTests eqWindowTests (ConsoleMixerTests::Case::eqWindow);
 static ConsoleMixerTests vuLayoutTests (ConsoleMixerTests::Case::vu);
 static ConsoleMixerTests navigationTests (ConsoleMixerTests::Case::navigation);

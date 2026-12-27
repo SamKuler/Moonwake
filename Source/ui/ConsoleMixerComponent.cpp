@@ -2039,7 +2039,7 @@ void ConsoleMixerComponent::resized ()
         const auto tabsWidth = viewBar && header.getWidth() >= 440 ? 224 : viewBar ? juce::jlimit (4 * 64, ConsoleLayout::tabWidth, header.getWidth() * 3 / 8)
                                        : ConsoleLayout::tabWidth;
         auto tabs = header.removeFromLeft (tabsWidth);
-        const auto tabHeight = juce::jmin (tabs.getHeight(), ConsoleLayout::toolbarHeight - 4);
+        const auto tabHeight = juce::jmin (tabs.getHeight(), ConsoleLayout::toolbarControlHeight);
         tabs = tabs.withSizeKeepingCentre (tabs.getWidth(), tabHeight);
         if (viewBar && showingMixer() && header.getWidth() >= 222)
             navigation = header.removeFromRight (120);

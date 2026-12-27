@@ -110,6 +110,7 @@
         "master.map": "textButton.speakerMap",
         "master.groups": "textButton.speakerGroups",
         "view.tab": "textButton.roomMode",
+        "view.power": "textButton.neutral",
         "master.speakers": "textButton.roomMode",
         "master.objects": "textButton.roomMode",
         "master.combined": "textButton.roomMode",

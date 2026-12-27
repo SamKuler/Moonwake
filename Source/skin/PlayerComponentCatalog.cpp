@@ -693,6 +693,7 @@ const std::vector<SkinComponentDescriptor>& catalog()
             Slot::optional014 ("bank.label", "label"),
             Slot::optional014 ("spatial.port", "textButton"),
             Slot::optional014 ("view.icon", "textButton"),
+            Slot::optional014 ("view.power", "textButton"),
             Slot::optional014 ("bank.channel", "textButton"),
             Slot::optional014 ("bank.mode", "textButton"),
             Slot::optional014 ("strip.namePlate", "surface"),
