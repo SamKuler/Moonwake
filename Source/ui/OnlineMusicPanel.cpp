@@ -1958,9 +1958,14 @@ void OnlineMusicPanel::layoutSearchSections (juce::Rectangle<int>& area, int gap
         tile.setTooltip (tile.getTitle());
         set (tile, bounds);
     };
+    const auto placeLink = [&] (juce::Button& button, juce::Rectangle<int>& column)
+    {
+        auto row = column.removeFromTop (32);
+        set (button, row.removeFromLeft (sourceTextActionWidth (adapter, button, row.getHeight(), 2 * gap)));
+    };
     const auto group = [&] (juce::Rectangle<int> column, juce::Button& heading, EntityPreview& first, EntityPreview& second)
     {
-        if (headings) set (heading, column.removeFromTop (32).withWidth (88));
+        if (headings) placeLink (heading, column);
         const bool pair = first.model.getNumRows() > 1;
         if (stacked)
         {
@@ -1984,7 +1989,7 @@ void OnlineMusicPanel::layoutSearchSections (juce::Rectangle<int>& area, int gap
     area.removeFromTop (gap);
     if (showSongs)
     {
-        set (songsLink, area.removeFromTop (32).withWidth (84));
+        placeLink (songsLink, area);
         area.removeFromTop (gap);
     }
 }

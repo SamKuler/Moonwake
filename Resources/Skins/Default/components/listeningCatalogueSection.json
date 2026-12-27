@@ -44,7 +44,7 @@
         "anchor": "contentBounds",
         "inset": {
           "left": 6,
-          "right": 4
+          "right": 6
         }
       },
       "text": {
@@ -59,7 +59,7 @@
       "color": {
         "$ref": "colors.listening.text"
       },
-      "align": "left",
+      "align": "center",
       "maxLines": 1,
       "overflow": "ellipsis"
     }
