@@ -27,6 +27,8 @@ Moonwake 是一款音乐播放器，可以播放本地文件和 WebDAV 上的音
 
 ### 曲库与来源
 
+- **Home** 汇集继续聆听、Daily Mix、最近播放和常用歌单。侧栏 **Search** 打开搜索页，按 **⌘K**（Windows 为 **Ctrl+K**）在当前页面[快捷搜索曲库和已启用的在线目录](docs/music-sources.md#全局搜索与录音版本)，展开同一录音可选择来源和查看音质。
+
 - 按歌单、专辑、艺人和文件夹浏览，支持跨来源收藏、[Daily Mix 每日歌单](docs/music-sources.md#跨来源收藏与每日歌单)、播放历史和搜索历史。
 - 拖入文件或文件夹即可导入，也可设置自动扫描目录和排除规则。
 - 支持智能歌单，支持导入 M3U、M3U8、CSV、TXT、Apple Music 和 Spotify 歌单导出文件，可人工核对重名、缺失曲目，导出 CSV、TXT 或本地 M3U8 歌单。
@@ -37,6 +39,8 @@ Moonwake 是一款音乐播放器，可以播放本地文件和 WebDAV 上的音
 本地曲库记录音乐文件的位置。移出歌单或停止扫描文件夹后，原文件仍保留在磁盘上。
 
 ### 播放与歌词
+
+- 在 **Play Queue → …** 中开启 **Autoplay similar songs when the queue ends**，播完最后一首后从曲库接着播放相似歌曲。在 **Now Playing** 的预设菜单中切换输出、监听或效果预设，也可以[按歌单、专辑或流派自动应用听音方案](docs/daily-listening.md#听音方案)。
 
 - 支持无缝播放、交叉淡化和智能过渡。智能过渡根据节拍、调性等特征选择衔接方式，详见[歌曲过渡](docs/daily-listening.md#歌曲过渡)。
 - 读取 LRC、Enhanced LRC 和内嵌歌词，也可从 LRCLIB 或扩展获取歌词。支持逐字高亮、译文、读音显示和歌词时间调整。macOS 两个版本均可切换[系统音频的歌词来源](docs/daily-listening.md#系统音频的歌词来源)。

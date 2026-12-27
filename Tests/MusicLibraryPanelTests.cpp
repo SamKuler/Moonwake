@@ -1092,6 +1092,11 @@ public:
                 expect (! titles.contains ("Play selected") && ! titles.contains ("Move up"));
                 expect (titles.contains ("Clear queue"));
             }
+            const auto previousRadio = fixture.controller.isRadioEnabled();
+            expect (fixture.chooseAction (fixture.activeMenu, 57));
+            expect (fixture.controller.isRadioEnabled() != previousRadio);
+            fixture.panel.showQueueActions (fixture.table());
+            fixture.activeMenu = juce::Component::getCurrentlyModalComponent();
             expect (fixture.chooseAction (fixture.activeMenu, 10));
             expect (fixture.controller.getPlaylist().isEmpty());
             fixture.panel.showQueueActions (fixture.table());

@@ -15,13 +15,14 @@ juce::StringArray exactIds()
     return {
         "app.brand.eyebrow", "app.brand.title", "app.deviceStatus", "app.status", "app.statusActions",
         "workspace.studio", "workspace.listening", "settings.open",
-        "library.add", "library.open", "player.open", "library.back", "library.forward",
+        "library.add", "library.open", "library.home", "library.globalSearch", "listeningProfile.open",
+        "library.home.panel", "library.globalSearch.panel", "library.quickSearch.panel", "player.open", "library.back", "library.forward",
         "library.browsePlaylists", "library.browseAlbums", "library.browseArtists", "library.browseFolders",
         "library.browseSongs", "library.browseFavourites", "library.browseQueue",
         "library.online", "library.online.toolbar", "library.online.panel", "library.gridSearch", "library.overview.history", "library.grid", "library.detailCover", "library.description",
         "library.play", "library.shufflePlay", "library.search", "library.search.history", "library.collections", "library.actions", "library.newPlaylist",
         "library.title", "library.count", "library.empty", "library.emptyAction", "library.tracks",
-        "queue.toggle", "queue.open", "queue.actions", "library.changeArtwork", "queue.title", "queue.count", "queue.table", "queue.empty", "queue.browseLibrary",
+        "queue.toggle", "queue.open", "queue.actions", "queue.radio", "library.changeArtwork", "queue.title", "queue.count", "queue.table", "queue.empty", "queue.browseLibrary",
         "queue.remove", "queue.clear", "queue.moveUp", "queue.moveDown",
         "artwork.cover", "artwork.ambience", "artwork.actions", "artwork.metadata", "nowPlaying.eyebrow", "nowPlaying.title",
         "nowPlaying.metadata", "nowPlaying.artist", "transport.title", "transport.artist", "transport.artwork",
@@ -482,6 +483,7 @@ public:
                 { "settings.appearance.lyrics.reset", "reload" },
                 { "settings.desktop.reset", "reload" },
                 { "settings.open", "settings" }, { "library.add", "add" }, { "library.online", "globe" },
+                { "library.home", "home" }, { "library.globalSearch", "search" }, { "listeningProfile.open", "headphones" },
                 { "library.newPlaylist", "playlistAdd" },
                 { "lyrics.toggle", "lyrics" }, { "lyrics.actions", "more" }, { "artwork.actions", "more" },
                 { "player.fullscreen", "fullscreen" }, { "player.mini", "mini" },
@@ -507,7 +509,7 @@ public:
                 { "settings.skins.preview", "preview" },
                 { "settings.skins.actions", "more" }, { "settings.skins.reload", "reload" }
             };
-            const juce::StringArray leadingIcons { "library.online", "settings.skins.reload", "console.addChannel" };
+            const juce::StringArray leadingIcons { "library.home", "library.globalSearch", "listeningProfile.open", "library.online", "settings.skins.reload", "console.addChannel" };
             for (const auto& descriptor : PlayerComponentCatalog::descriptors())
             {
                 const auto expected = expectedIcons.find (descriptor.id);

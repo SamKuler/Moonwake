@@ -164,6 +164,7 @@ private:
         }
         else if (index == 1)
         {
+            addCommand (menu, index, 26, "Quick Search", "magnifyingglass", mainWindow != nullptr);
             if (MusicSourceRuntime::available)
             {
                 addCommand (menu, index, 2, "Online Catalogue", "globe");
@@ -203,6 +204,7 @@ private:
             mainWindow->showVisualizerWindow (static_cast<VisualiserPlot> (item - 4));
         if (item == 1) mainWindow->showVisualizer();
         if (item == 2) mainWindow->showOnlineCatalogue();
+        if (item == 26) mainWindow->showQuickSearch();
         if (item == 20) mainWindow->toggleDesktopLyrics();
         if (item == 21) mainWindow->unlockDesktopLyrics();
         if (item == 23) mainWindow->checkForUpdates();

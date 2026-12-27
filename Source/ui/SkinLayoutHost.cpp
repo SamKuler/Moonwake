@@ -434,7 +434,8 @@ private:
         result.chrome = id.startsWith ("transport.") || id.startsWith ("workspace.")
             || id.startsWith ("settings.section.") || id.startsWith ("app.brand.") || id == "app.deviceStatus"
             || id == "player.fullscreen" || id == "player.mini" || id == "player.restore" || id == "player.appearance"
-            || id == "player.open" || id == "settings.open" || id == "library.open" || id.startsWith ("library.browse");
+            || id == "player.open" || id == "settings.open" || id == "library.open" || id.startsWith ("library.browse")
+            || id == "library.home" || id == "library.globalSearch" || id == "listeningProfile.open" || id == "library.online";
         for (const auto& child : node.children)
         {
             const auto nested = contentTraits (child);

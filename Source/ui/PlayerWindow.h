@@ -13,6 +13,7 @@ public:
     void moved() override;
     void mouseDown (const juce::MouseEvent&) override;
     void showMusicSources() { if (content) content->showMusicSources(); }
+    void showQuickSearch() { if (content) content->showQuickSearch(); }
     void showOnlineCatalogue() { if (content) content->showOnlineCatalogue(); }
     void showVisualizerWindow (VisualiserPlot plot) { if (content) content->showVisualizerWindow (plot); }
     void showVisualizer() { if (content) content->showVisualizer(); }

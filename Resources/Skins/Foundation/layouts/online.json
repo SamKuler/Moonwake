@@ -59,7 +59,16 @@
             "type": "component",
             "component": "library.online.panel",
             "grow": 1,
-            "focusOrder": 4
+            "focusOrder": 4,
+            "visibleWhen": "not view.librarySearch"
+          },
+          {
+            "id": "library-online-panel-page0-search",
+            "type": "component",
+            "component": "library.globalSearch.panel",
+            "grow": 1,
+            "focusOrder": 5,
+            "visibleWhen": "view.librarySearch"
           },
           {
             "id": "listening-listening-transport",
@@ -364,7 +373,16 @@
                 "type": "component",
                 "component": "library.online.panel",
                 "grow": 1,
-                "focusOrder": 4
+                "focusOrder": 4,
+                "visibleWhen": "not view.librarySearch"
+              },
+              {
+                "id": "online-live-library-online-panel-page0-search",
+                "type": "component",
+                "component": "library.globalSearch.panel",
+                "grow": 1,
+                "focusOrder": 5,
+                "visibleWhen": "view.librarySearch"
               },
               {
                 "id": "live-branch-00--listening-listening-transport-live",

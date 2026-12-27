@@ -963,6 +963,12 @@ std::shared_ptr<const CompiledSkin> SkinCompiler::compile (
                     requireFeatureVersion ("Spatial view condition", "0.14.0");
                 if (condition && condition->referencesContext ("view.consoleInspectorExpanded"))
                     requireFeatureVersion ("Console inspector condition", "0.14.0");
+                if (condition && condition->referencesContext ("view.librarySearch"))
+                    requireFeatureVersion ("Search page condition", "0.14.0");
+                if (condition && condition->referencesContext ("view.consoleMixing"))
+                    requireFeatureVersion ("Mixer view condition", "0.14.0");
+                if (condition && condition->referencesContext ("view.libraryHome"))
+                    requireFeatureVersion ("Listening Home condition", "0.14.0");
                 if (condition && condition->referencesContext ("view.compactCollection"))
                     requireFeatureVersion ("Collection layout condition", "0.14.0");
             };

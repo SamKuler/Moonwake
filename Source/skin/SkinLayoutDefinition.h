@@ -74,6 +74,8 @@ struct SkinLayoutState
     bool consoleSpatial = false;
     bool onlineCatalogue = true;
     bool compactCollection = false;
+    bool libraryHome = false;
+    bool librarySearch = false;
     bool operator== (const SkinLayoutState&) const = default;
 
     [[nodiscard]] std::optional<SkinExpressionValue> lookup (std::string_view) const;

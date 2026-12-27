@@ -59,6 +59,24 @@
                     ]
                   },
                   {
+                    "id": "room-library-47-home",
+                    "type": "component",
+                    "component": "library.home",
+                    "style": "textButton.listeningNavOnline",
+                    "focusOrder": 8,
+                    "height": 36,
+                    "shrink": 0
+                  },
+                  {
+                    "id": "room-library-47-globalSearch",
+                    "type": "component",
+                    "component": "library.globalSearch",
+                    "style": "textButton.listeningNavOnline",
+                    "focusOrder": 9,
+                    "height": 36,
+                    "shrink": 0
+                  },
+                  {
                     "id": "room-library-47",
                     "type": "component",
                     "component": "player.open",
@@ -120,7 +138,7 @@
                     "type": "component",
                     "component": "settings.open",
                     "style": "textButton.listeningNavSettings",
-                    "focusOrder": 50,
+                    "focusOrder": 51,
                     "height": 36,
                     "shrink": 0
                   }
@@ -175,7 +193,17 @@
                         "style": "onlineCatalog.listening",
                         "grow": 1,
                         "height": 36,
-                        "focusOrder": 70
+                        "focusOrder": 70,
+                        "visibleWhen": "not view.librarySearch"
+                      },
+                      {
+                        "id": "room-library-17-tools-search",
+                        "type": "component",
+                        "component": "library.breadcrumb",
+                        "style": "label.listeningRoomPageTitle",
+                        "grow": 1,
+                        "height": 30,
+                        "visibleWhen": "view.librarySearch"
                       },
                       {
                         "id": "room-library-21",
@@ -245,7 +273,17 @@
                         "component": "library.online.panel",
                         "grow": 1,
                         "style": "onlineCatalog.listening",
-                        "focusOrder": 180
+                        "focusOrder": 180,
+                        "visibleWhen": "not view.librarySearch"
+                      },
+                      {
+                        "id": "library-online-panel-page0-search",
+                        "type": "component",
+                        "component": "library.globalSearch.panel",
+                        "grow": 1,
+                        "style": "onlineCatalog.listening",
+                        "focusOrder": 181,
+                        "visibleWhen": "view.librarySearch"
                       }
                     ],
                     "minWidth": 0,
@@ -312,17 +350,17 @@
                     "type": "component",
                     "component": "queue.title",
                     "style": "label.listeningSection",
-                    "height": 30,
+                    "height": 32,
                     "shrink": 0,
-                    "width": 112
+                    "width": 88
                   },
                   {
                     "id": "room-library-57",
                     "type": "component",
                     "component": "queue.count",
-                    "style": "label.listening",
-                    "height": 30,
-                    "shrink": 0,
+                    "style": "label.listeningRoomCaption",
+                    "height": 32,
+                    "shrink": 1,
                     "grow": 1
                   },
                   {
@@ -336,8 +374,12 @@
                     "shrink": 0
                   }
                 ],
-                "gap": 10,
-                "height": 30
+                "gap": 4,
+                "height": 38,
+                "padding": {
+                  "left": 10,
+                  "right": 0
+                }
               },
               {
                 "id": "room-library-62",
@@ -362,45 +404,32 @@
                     "id": "room-library-61",
                     "type": "component",
                     "component": "queue.empty",
-                    "style": "label.listeningRoomCaption",
+                    "style": "label.listeningMuted",
                     "anchors": {
-                      "left": 12,
-                      "right": 12,
-                      "top": 48
+                      "left": 8,
+                      "right": 8,
+                      "centerY": 0
                     },
-                    "height": 64
-                  },
-                  {
-                    "id": "room-library-61-browse",
-                    "type": "component",
-                    "component": "queue.browseLibrary",
-                    "style": "textButton.listeningNeutral",
-                    "width": 144,
-                    "height": 30,
-                    "anchors": {
-                      "centerX": 0,
-                      "top": 116
-                    },
-                    "focusOrder": 281
+                    "height": 54
                   }
                 ]
               }
             ],
-            "gap": 10,
-            "width": 360,
+            "gap": 5,
+            "width": 328,
             "padding": {
-              "left": 40,
-              "right": 20,
-              "top": 20,
-              "bottom": 20
+              "left": 12,
+              "right": 12,
+              "top": 10,
+              "bottom": 12
             },
-            "style": "surface.listeningRoomDrawer",
+            "style": "surface.listeningQueueOverlay",
             "visibleWhen": "view.queueOpen",
             "pointerEvents": "block",
             "anchors": {
-              "right": 0,
-              "top": 64,
-              "bottom": 0
+              "right": 16,
+              "top": 80,
+              "bottom": 16
             },
             "zIndex": 30
           }
@@ -728,6 +757,24 @@
                         ]
                       },
                       {
+                        "id": "system-live-branch-00--room-library-112-home",
+                        "type": "component",
+                        "component": "library.home",
+                        "style": "textButton.listeningNavOnline",
+                        "focusOrder": 8,
+                        "height": 36,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "system-live-branch-00--room-library-112-globalSearch",
+                        "type": "component",
+                        "component": "library.globalSearch",
+                        "style": "textButton.listeningNavOnline",
+                        "focusOrder": 9,
+                        "height": 36,
+                        "shrink": 0
+                      },
+                      {
                         "id": "system-live-branch-00--room-library-112",
                         "type": "component",
                         "component": "player.open",
@@ -789,7 +836,7 @@
                         "type": "component",
                         "component": "settings.open",
                         "style": "textButton.listeningNavSettings",
-                        "focusOrder": 50,
+                        "focusOrder": 51,
                         "height": 36,
                         "shrink": 0
                       }
@@ -844,7 +891,17 @@
                             "style": "onlineCatalog.listening",
                             "grow": 1,
                             "height": 36,
-                            "focusOrder": 70
+                            "focusOrder": 70,
+                            "visibleWhen": "not view.librarySearch"
+                          },
+                          {
+                            "id": "system-live-branch-00--room-library-82-tools-search",
+                            "type": "component",
+                            "component": "library.breadcrumb",
+                            "style": "label.listeningRoomPageTitle",
+                            "grow": 1,
+                            "height": 30,
+                            "visibleWhen": "view.librarySearch"
                           },
                           {
                             "id": "system-live-branch-00--room-library-86",
@@ -914,7 +971,17 @@
                             "component": "library.online.panel",
                             "grow": 1,
                             "style": "onlineCatalog.listening",
-                            "focusOrder": 180
+                            "focusOrder": 180,
+                            "visibleWhen": "not view.librarySearch"
+                          },
+                          {
+                            "id": "library-online-panel-page1-search",
+                            "type": "component",
+                            "component": "library.globalSearch.panel",
+                            "grow": 1,
+                            "style": "onlineCatalog.listening",
+                            "focusOrder": 181,
+                            "visibleWhen": "view.librarySearch"
                           }
                         ],
                         "minWidth": 0,
@@ -981,18 +1048,18 @@
                         "type": "component",
                         "component": "queue.title",
                         "style": "label.listeningSection",
-                        "height": 30,
+                        "height": 32,
                         "shrink": 0,
                         "visibleWhen": "not view.liveInput",
-                        "width": 112
+                        "width": 88
                       },
                       {
                         "id": "system-live-branch-00--room-library-122",
                         "type": "component",
                         "component": "queue.count",
-                        "style": "label.listening",
-                        "height": 30,
-                        "shrink": 0,
+                        "style": "label.listeningRoomCaption",
+                        "height": 32,
+                        "shrink": 1,
                         "visibleWhen": "not view.liveInput",
                         "grow": 1
                       },
@@ -1008,8 +1075,12 @@
                         "visibleWhen": "not view.liveInput"
                       }
                     ],
-                    "gap": 10,
-                    "height": 30
+                    "gap": 4,
+                    "height": 38,
+                    "padding": {
+                      "left": 10,
+                      "right": 0
+                    }
                   },
                   {
                     "id": "system-live-branch-00--room-library-127",
@@ -1035,47 +1106,33 @@
                         "id": "system-live-branch-00--room-library-126",
                         "type": "component",
                         "component": "queue.empty",
-                        "style": "label.listeningRoomCaption",
+                        "style": "label.listeningMuted",
                         "anchors": {
-                          "left": 12,
-                          "right": 12,
-                          "top": 48
+                          "left": 8,
+                          "right": 8,
+                          "centerY": 0
                         },
-                        "height": 64,
-                        "visibleWhen": "not view.liveInput"
-                      },
-                      {
-                        "id": "system-live-branch-00--room-library-126-browse",
-                        "type": "component",
-                        "component": "queue.browseLibrary",
-                        "style": "textButton.listeningNeutral",
-                        "width": 144,
-                        "height": 30,
-                        "anchors": {
-                          "centerX": 0,
-                          "top": 116
-                        },
-                        "focusOrder": 281,
+                        "height": 54,
                         "visibleWhen": "not view.liveInput"
                       }
                     ]
                   }
                 ],
-                "gap": 10,
-                "width": 360,
+                "gap": 5,
+                "width": 328,
                 "padding": {
-                  "left": 40,
-                  "right": 20,
-                  "top": 20,
-                  "bottom": 20
+                  "left": 12,
+                  "right": 12,
+                  "top": 10,
+                  "bottom": 12
                 },
-                "style": "surface.listeningRoomDrawer",
+                "style": "surface.listeningQueueOverlay",
                 "visibleWhen": "view.queueOpen",
                 "pointerEvents": "block",
                 "anchors": {
-                  "right": 0,
-                  "top": 64,
-                  "bottom": 0
+                  "right": 16,
+                  "top": 80,
+                  "bottom": 16
                 },
                 "zIndex": 30
               }
@@ -1410,6 +1467,24 @@
                         ]
                       },
                       {
+                        "id": "live-branch-00--room-library-112-home",
+                        "type": "component",
+                        "component": "library.home",
+                        "style": "textButton.listeningNavOnline",
+                        "focusOrder": 8,
+                        "height": 36,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "live-branch-00--room-library-112-globalSearch",
+                        "type": "component",
+                        "component": "library.globalSearch",
+                        "style": "textButton.listeningNavOnline",
+                        "focusOrder": 9,
+                        "height": 36,
+                        "shrink": 0
+                      },
+                      {
                         "id": "live-branch-00--room-library-112",
                         "type": "component",
                         "component": "player.open",
@@ -1471,7 +1546,7 @@
                         "type": "component",
                         "component": "settings.open",
                         "style": "textButton.listeningNavSettings",
-                        "focusOrder": 50,
+                        "focusOrder": 51,
                         "height": 36,
                         "shrink": 0
                       }
@@ -1526,7 +1601,17 @@
                             "style": "onlineCatalog.listening",
                             "grow": 1,
                             "height": 36,
-                            "focusOrder": 70
+                            "focusOrder": 70,
+                            "visibleWhen": "not view.librarySearch"
+                          },
+                          {
+                            "id": "live-branch-00--room-library-82-tools-search",
+                            "type": "component",
+                            "component": "library.breadcrumb",
+                            "style": "label.listeningRoomPageTitle",
+                            "grow": 1,
+                            "height": 30,
+                            "visibleWhen": "view.librarySearch"
                           },
                           {
                             "id": "live-branch-00--room-library-86",
@@ -1596,7 +1681,17 @@
                             "component": "library.online.panel",
                             "grow": 1,
                             "style": "onlineCatalog.listening",
-                            "focusOrder": 180
+                            "focusOrder": 180,
+                            "visibleWhen": "not view.librarySearch"
+                          },
+                          {
+                            "id": "library-online-panel-page2-search",
+                            "type": "component",
+                            "component": "library.globalSearch.panel",
+                            "grow": 1,
+                            "style": "onlineCatalog.listening",
+                            "focusOrder": 181,
+                            "visibleWhen": "view.librarySearch"
                           }
                         ],
                         "minWidth": 0,
@@ -1663,18 +1758,18 @@
                         "type": "component",
                         "component": "queue.title",
                         "style": "label.listeningSection",
-                        "height": 30,
+                        "height": 32,
                         "shrink": 0,
                         "visibleWhen": "not view.liveInput",
-                        "width": 112
+                        "width": 88
                       },
                       {
                         "id": "live-branch-00--room-library-122",
                         "type": "component",
                         "component": "queue.count",
-                        "style": "label.listening",
-                        "height": 30,
-                        "shrink": 0,
+                        "style": "label.listeningRoomCaption",
+                        "height": 32,
+                        "shrink": 1,
                         "visibleWhen": "not view.liveInput",
                         "grow": 1
                       },
@@ -1690,8 +1785,12 @@
                         "visibleWhen": "not view.liveInput"
                       }
                     ],
-                    "gap": 10,
-                    "height": 30
+                    "gap": 4,
+                    "height": 38,
+                    "padding": {
+                      "left": 10,
+                      "right": 0
+                    }
                   },
                   {
                     "id": "live-branch-00--room-library-127",
@@ -1717,47 +1816,33 @@
                         "id": "live-branch-00--room-library-126",
                         "type": "component",
                         "component": "queue.empty",
-                        "style": "label.listeningRoomCaption",
+                        "style": "label.listeningMuted",
                         "anchors": {
-                          "left": 12,
-                          "right": 12,
-                          "top": 48
+                          "left": 8,
+                          "right": 8,
+                          "centerY": 0
                         },
-                        "height": 64,
-                        "visibleWhen": "not view.liveInput"
-                      },
-                      {
-                        "id": "live-branch-00--room-library-126-browse",
-                        "type": "component",
-                        "component": "queue.browseLibrary",
-                        "style": "textButton.listeningNeutral",
-                        "width": 144,
-                        "height": 30,
-                        "anchors": {
-                          "centerX": 0,
-                          "top": 116
-                        },
-                        "focusOrder": 281,
+                        "height": 54,
                         "visibleWhen": "not view.liveInput"
                       }
                     ]
                   }
                 ],
-                "gap": 10,
-                "width": 360,
+                "gap": 5,
+                "width": 328,
                 "padding": {
-                  "left": 40,
-                  "right": 20,
-                  "top": 20,
-                  "bottom": 20
+                  "left": 12,
+                  "right": 12,
+                  "top": 10,
+                  "bottom": 12
                 },
-                "style": "surface.listeningRoomDrawer",
+                "style": "surface.listeningQueueOverlay",
                 "visibleWhen": "view.queueOpen",
                 "pointerEvents": "block",
                 "anchors": {
-                  "right": 0,
-                  "top": 64,
-                  "bottom": 0
+                  "right": 16,
+                  "top": 80,
+                  "bottom": 16
                 },
                 "zIndex": 30
               }
@@ -1947,6 +2032,24 @@
                         ]
                       },
                       {
+                        "id": "room-library-112-home",
+                        "type": "component",
+                        "component": "library.home",
+                        "style": "textButton.listeningNavOnline",
+                        "focusOrder": 8,
+                        "height": 36,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "room-library-112-globalSearch",
+                        "type": "component",
+                        "component": "library.globalSearch",
+                        "style": "textButton.listeningNavOnline",
+                        "focusOrder": 9,
+                        "height": 36,
+                        "shrink": 0
+                      },
+                      {
                         "id": "room-library-112",
                         "type": "component",
                         "component": "player.open",
@@ -2008,7 +2111,7 @@
                         "type": "component",
                         "component": "settings.open",
                         "style": "textButton.listeningNavSettings",
-                        "focusOrder": 50,
+                        "focusOrder": 51,
                         "height": 36,
                         "shrink": 0
                       }
@@ -2063,7 +2166,17 @@
                             "style": "onlineCatalog.listening",
                             "grow": 1,
                             "height": 36,
-                            "focusOrder": 70
+                            "focusOrder": 70,
+                            "visibleWhen": "not view.librarySearch"
+                          },
+                          {
+                            "id": "room-library-82-tools-search",
+                            "type": "component",
+                            "component": "library.breadcrumb",
+                            "style": "label.listeningRoomPageTitle",
+                            "grow": 1,
+                            "height": 30,
+                            "visibleWhen": "view.librarySearch"
                           },
                           {
                             "id": "room-library-86",
@@ -2133,7 +2246,17 @@
                             "component": "library.online.panel",
                             "grow": 1,
                             "style": "onlineCatalog.listening",
-                            "focusOrder": 180
+                            "focusOrder": 180,
+                            "visibleWhen": "not view.librarySearch"
+                          },
+                          {
+                            "id": "library-online-panel-page3-search",
+                            "type": "component",
+                            "component": "library.globalSearch.panel",
+                            "grow": 1,
+                            "style": "onlineCatalog.listening",
+                            "focusOrder": 181,
+                            "visibleWhen": "view.librarySearch"
                           }
                         ],
                         "minWidth": 0,
@@ -2200,17 +2323,17 @@
                         "type": "component",
                         "component": "queue.title",
                         "style": "label.listeningSection",
-                        "height": 30,
+                        "height": 32,
                         "shrink": 0,
-                        "width": 112
+                        "width": 88
                       },
                       {
                         "id": "room-library-122",
                         "type": "component",
                         "component": "queue.count",
-                        "style": "label.listening",
-                        "height": 30,
-                        "shrink": 0,
+                        "style": "label.listeningRoomCaption",
+                        "height": 32,
+                        "shrink": 1,
                         "grow": 1
                       },
                       {
@@ -2224,8 +2347,12 @@
                         "shrink": 0
                       }
                     ],
-                    "gap": 10,
-                    "height": 30
+                    "gap": 4,
+                    "height": 38,
+                    "padding": {
+                      "left": 10,
+                      "right": 0
+                    }
                   },
                   {
                     "id": "room-library-127",
@@ -2250,45 +2377,32 @@
                         "id": "room-library-126",
                         "type": "component",
                         "component": "queue.empty",
-                        "style": "label.listeningRoomCaption",
+                        "style": "label.listeningMuted",
                         "anchors": {
-                          "left": 12,
-                          "right": 12,
-                          "top": 48
+                          "left": 8,
+                          "right": 8,
+                          "centerY": 0
                         },
-                        "height": 64
-                      },
-                      {
-                        "id": "room-library-126-browse",
-                        "type": "component",
-                        "component": "queue.browseLibrary",
-                        "style": "textButton.listeningNeutral",
-                        "width": 144,
-                        "height": 30,
-                        "anchors": {
-                          "centerX": 0,
-                          "top": 116
-                        },
-                        "focusOrder": 281
+                        "height": 54
                       }
                     ]
                   }
                 ],
-                "gap": 10,
-                "width": 360,
+                "gap": 5,
+                "width": 328,
                 "padding": {
-                  "left": 40,
-                  "right": 20,
-                  "top": 20,
-                  "bottom": 20
+                  "left": 12,
+                  "right": 12,
+                  "top": 10,
+                  "bottom": 12
                 },
-                "style": "surface.listeningRoomDrawer",
+                "style": "surface.listeningQueueOverlay",
                 "visibleWhen": "view.queueOpen",
                 "pointerEvents": "block",
                 "anchors": {
-                  "right": 0,
-                  "top": 64,
-                  "bottom": 0
+                  "right": 16,
+                  "top": 80,
+                  "bottom": 16
                 },
                 "zIndex": 30
               }
@@ -2623,6 +2737,24 @@
                         ]
                       },
                       {
+                        "id": "system-live-branch-02--room-library-112-dark-home",
+                        "type": "component",
+                        "component": "library.home",
+                        "style": "textButton.studioNavOnline",
+                        "focusOrder": 8,
+                        "height": 36,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "system-live-branch-02--room-library-112-dark-globalSearch",
+                        "type": "component",
+                        "component": "library.globalSearch",
+                        "style": "textButton.studioNavOnline",
+                        "focusOrder": 9,
+                        "height": 36,
+                        "shrink": 0
+                      },
+                      {
                         "id": "system-live-branch-02--room-library-112-dark",
                         "type": "component",
                         "component": "player.open",
@@ -2684,7 +2816,7 @@
                         "type": "component",
                         "component": "settings.open",
                         "style": "textButton.studioNavSettings",
-                        "focusOrder": 50,
+                        "focusOrder": 51,
                         "height": 36,
                         "shrink": 0
                       }
@@ -2739,7 +2871,17 @@
                             "style": "onlineCatalog.studio",
                             "grow": 1,
                             "height": 36,
-                            "focusOrder": 70
+                            "focusOrder": 70,
+                            "visibleWhen": "not view.librarySearch"
+                          },
+                          {
+                            "id": "system-live-branch-02--room-library-82-dark-tools-search",
+                            "type": "component",
+                            "component": "library.breadcrumb",
+                            "style": "label.studioRoomPageTitle",
+                            "grow": 1,
+                            "height": 30,
+                            "visibleWhen": "view.librarySearch"
                           },
                           {
                             "id": "system-live-branch-02--room-library-86-dark",
@@ -2809,7 +2951,17 @@
                             "component": "library.online.panel",
                             "grow": 1,
                             "style": "onlineCatalog.studio",
-                            "focusOrder": 180
+                            "focusOrder": 180,
+                            "visibleWhen": "not view.librarySearch"
+                          },
+                          {
+                            "id": "library-online-panel-page4-search",
+                            "type": "component",
+                            "component": "library.globalSearch.panel",
+                            "grow": 1,
+                            "style": "onlineCatalog.studio",
+                            "focusOrder": 181,
+                            "visibleWhen": "view.librarySearch"
                           }
                         ],
                         "minWidth": 0,
@@ -2876,18 +3028,18 @@
                         "type": "component",
                         "component": "queue.title",
                         "style": "label.studioSection",
-                        "height": 30,
+                        "height": 32,
                         "shrink": 0,
                         "visibleWhen": "not view.liveInput",
-                        "width": 112
+                        "width": 88
                       },
                       {
                         "id": "system-live-branch-02--room-library-122-dark",
                         "type": "component",
                         "component": "queue.count",
-                        "style": "label.studio",
-                        "height": 30,
-                        "shrink": 0,
+                        "style": "label.studioRoomCaption",
+                        "height": 32,
+                        "shrink": 1,
                         "visibleWhen": "not view.liveInput",
                         "grow": 1
                       },
@@ -2903,8 +3055,12 @@
                         "visibleWhen": "not view.liveInput"
                       }
                     ],
-                    "gap": 10,
-                    "height": 30
+                    "gap": 4,
+                    "height": 38,
+                    "padding": {
+                      "left": 10,
+                      "right": 0
+                    }
                   },
                   {
                     "id": "system-live-branch-02--room-library-127-dark",
@@ -2930,47 +3086,33 @@
                         "id": "system-live-branch-02--room-library-126-dark",
                         "type": "component",
                         "component": "queue.empty",
-                        "style": "label.studioRoomCaption",
+                        "style": "label.studioMuted",
                         "anchors": {
-                          "left": 12,
-                          "right": 12,
-                          "top": 48
+                          "left": 8,
+                          "right": 8,
+                          "centerY": 0
                         },
-                        "height": 64,
-                        "visibleWhen": "not view.liveInput"
-                      },
-                      {
-                        "id": "system-live-branch-02--room-library-126-dark-browse",
-                        "type": "component",
-                        "component": "queue.browseLibrary",
-                        "style": "textButton.studioNeutral",
-                        "width": 144,
-                        "height": 30,
-                        "anchors": {
-                          "centerX": 0,
-                          "top": 116
-                        },
-                        "focusOrder": 281,
+                        "height": 54,
                         "visibleWhen": "not view.liveInput"
                       }
                     ]
                   }
                 ],
-                "gap": 10,
-                "width": 360,
+                "gap": 5,
+                "width": 328,
                 "padding": {
-                  "left": 40,
-                  "right": 20,
-                  "top": 20,
-                  "bottom": 20
+                  "left": 12,
+                  "right": 12,
+                  "top": 10,
+                  "bottom": 12
                 },
-                "style": "surface.studioRoomDrawer",
+                "style": "surface.studioQueueOverlay",
                 "visibleWhen": "view.queueOpen",
                 "pointerEvents": "block",
                 "anchors": {
-                  "right": 0,
-                  "top": 64,
-                  "bottom": 0
+                  "right": 16,
+                  "top": 80,
+                  "bottom": 16
                 },
                 "zIndex": 30
               }
@@ -3305,6 +3447,24 @@
                         ]
                       },
                       {
+                        "id": "live-branch-02--room-library-112-dark-home",
+                        "type": "component",
+                        "component": "library.home",
+                        "style": "textButton.studioNavOnline",
+                        "focusOrder": 8,
+                        "height": 36,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "live-branch-02--room-library-112-dark-globalSearch",
+                        "type": "component",
+                        "component": "library.globalSearch",
+                        "style": "textButton.studioNavOnline",
+                        "focusOrder": 9,
+                        "height": 36,
+                        "shrink": 0
+                      },
+                      {
                         "id": "live-branch-02--room-library-112-dark",
                         "type": "component",
                         "component": "player.open",
@@ -3366,7 +3526,7 @@
                         "type": "component",
                         "component": "settings.open",
                         "style": "textButton.studioNavSettings",
-                        "focusOrder": 50,
+                        "focusOrder": 51,
                         "height": 36,
                         "shrink": 0
                       }
@@ -3421,7 +3581,17 @@
                             "style": "onlineCatalog.studio",
                             "grow": 1,
                             "height": 36,
-                            "focusOrder": 70
+                            "focusOrder": 70,
+                            "visibleWhen": "not view.librarySearch"
+                          },
+                          {
+                            "id": "live-branch-02--room-library-82-dark-tools-search",
+                            "type": "component",
+                            "component": "library.breadcrumb",
+                            "style": "label.studioRoomPageTitle",
+                            "grow": 1,
+                            "height": 30,
+                            "visibleWhen": "view.librarySearch"
                           },
                           {
                             "id": "live-branch-02--room-library-86-dark",
@@ -3491,7 +3661,17 @@
                             "component": "library.online.panel",
                             "grow": 1,
                             "style": "onlineCatalog.studio",
-                            "focusOrder": 180
+                            "focusOrder": 180,
+                            "visibleWhen": "not view.librarySearch"
+                          },
+                          {
+                            "id": "library-online-panel-page5-search",
+                            "type": "component",
+                            "component": "library.globalSearch.panel",
+                            "grow": 1,
+                            "style": "onlineCatalog.studio",
+                            "focusOrder": 181,
+                            "visibleWhen": "view.librarySearch"
                           }
                         ],
                         "minWidth": 0,
@@ -3558,18 +3738,18 @@
                         "type": "component",
                         "component": "queue.title",
                         "style": "label.studioSection",
-                        "height": 30,
+                        "height": 32,
                         "shrink": 0,
                         "visibleWhen": "not view.liveInput",
-                        "width": 112
+                        "width": 88
                       },
                       {
                         "id": "live-branch-02--room-library-122-dark",
                         "type": "component",
                         "component": "queue.count",
-                        "style": "label.studio",
-                        "height": 30,
-                        "shrink": 0,
+                        "style": "label.studioRoomCaption",
+                        "height": 32,
+                        "shrink": 1,
                         "visibleWhen": "not view.liveInput",
                         "grow": 1
                       },
@@ -3585,8 +3765,12 @@
                         "visibleWhen": "not view.liveInput"
                       }
                     ],
-                    "gap": 10,
-                    "height": 30
+                    "gap": 4,
+                    "height": 38,
+                    "padding": {
+                      "left": 10,
+                      "right": 0
+                    }
                   },
                   {
                     "id": "live-branch-02--room-library-127-dark",
@@ -3612,47 +3796,33 @@
                         "id": "live-branch-02--room-library-126-dark",
                         "type": "component",
                         "component": "queue.empty",
-                        "style": "label.studioRoomCaption",
+                        "style": "label.studioMuted",
                         "anchors": {
-                          "left": 12,
-                          "right": 12,
-                          "top": 48
+                          "left": 8,
+                          "right": 8,
+                          "centerY": 0
                         },
-                        "height": 64,
-                        "visibleWhen": "not view.liveInput"
-                      },
-                      {
-                        "id": "live-branch-02--room-library-126-dark-browse",
-                        "type": "component",
-                        "component": "queue.browseLibrary",
-                        "style": "textButton.studioNeutral",
-                        "width": 144,
-                        "height": 30,
-                        "anchors": {
-                          "centerX": 0,
-                          "top": 116
-                        },
-                        "focusOrder": 281,
+                        "height": 54,
                         "visibleWhen": "not view.liveInput"
                       }
                     ]
                   }
                 ],
-                "gap": 10,
-                "width": 360,
+                "gap": 5,
+                "width": 328,
                 "padding": {
-                  "left": 40,
-                  "right": 20,
-                  "top": 20,
-                  "bottom": 20
+                  "left": 12,
+                  "right": 12,
+                  "top": 10,
+                  "bottom": 12
                 },
-                "style": "surface.studioRoomDrawer",
+                "style": "surface.studioQueueOverlay",
                 "visibleWhen": "view.queueOpen",
                 "pointerEvents": "block",
                 "anchors": {
-                  "right": 0,
-                  "top": 64,
-                  "bottom": 0
+                  "right": 16,
+                  "top": 80,
+                  "bottom": 16
                 },
                 "zIndex": 30
               }
@@ -3842,6 +4012,24 @@
                         ]
                       },
                       {
+                        "id": "room-library-112-dark-home",
+                        "type": "component",
+                        "component": "library.home",
+                        "style": "textButton.studioNavOnline",
+                        "focusOrder": 8,
+                        "height": 36,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "room-library-112-dark-globalSearch",
+                        "type": "component",
+                        "component": "library.globalSearch",
+                        "style": "textButton.studioNavOnline",
+                        "focusOrder": 9,
+                        "height": 36,
+                        "shrink": 0
+                      },
+                      {
                         "id": "room-library-112-dark",
                         "type": "component",
                         "component": "player.open",
@@ -3903,7 +4091,7 @@
                         "type": "component",
                         "component": "settings.open",
                         "style": "textButton.studioNavSettings",
-                        "focusOrder": 50,
+                        "focusOrder": 51,
                         "height": 36,
                         "shrink": 0
                       }
@@ -3958,7 +4146,17 @@
                             "style": "onlineCatalog.studio",
                             "grow": 1,
                             "height": 36,
-                            "focusOrder": 70
+                            "focusOrder": 70,
+                            "visibleWhen": "not view.librarySearch"
+                          },
+                          {
+                            "id": "room-library-82-dark-tools-search",
+                            "type": "component",
+                            "component": "library.breadcrumb",
+                            "style": "label.studioRoomPageTitle",
+                            "grow": 1,
+                            "height": 30,
+                            "visibleWhen": "view.librarySearch"
                           },
                           {
                             "id": "room-library-86-dark",
@@ -4028,7 +4226,17 @@
                             "component": "library.online.panel",
                             "grow": 1,
                             "style": "onlineCatalog.studio",
-                            "focusOrder": 180
+                            "focusOrder": 180,
+                            "visibleWhen": "not view.librarySearch"
+                          },
+                          {
+                            "id": "library-online-panel-page6-search",
+                            "type": "component",
+                            "component": "library.globalSearch.panel",
+                            "grow": 1,
+                            "style": "onlineCatalog.studio",
+                            "focusOrder": 181,
+                            "visibleWhen": "view.librarySearch"
                           }
                         ],
                         "minWidth": 0,
@@ -4095,17 +4303,17 @@
                         "type": "component",
                         "component": "queue.title",
                         "style": "label.studioSection",
-                        "height": 30,
+                        "height": 32,
                         "shrink": 0,
-                        "width": 112
+                        "width": 88
                       },
                       {
                         "id": "room-library-122-dark",
                         "type": "component",
                         "component": "queue.count",
-                        "style": "label.studio",
-                        "height": 30,
-                        "shrink": 0,
+                        "style": "label.studioRoomCaption",
+                        "height": 32,
+                        "shrink": 1,
                         "grow": 1
                       },
                       {
@@ -4119,8 +4327,12 @@
                         "shrink": 0
                       }
                     ],
-                    "gap": 10,
-                    "height": 30
+                    "gap": 4,
+                    "height": 38,
+                    "padding": {
+                      "left": 10,
+                      "right": 0
+                    }
                   },
                   {
                     "id": "room-library-127-dark",
@@ -4145,45 +4357,32 @@
                         "id": "room-library-126-dark",
                         "type": "component",
                         "component": "queue.empty",
-                        "style": "label.studioRoomCaption",
+                        "style": "label.studioMuted",
                         "anchors": {
-                          "left": 12,
-                          "right": 12,
-                          "top": 48
+                          "left": 8,
+                          "right": 8,
+                          "centerY": 0
                         },
-                        "height": 64
-                      },
-                      {
-                        "id": "room-library-126-dark-browse",
-                        "type": "component",
-                        "component": "queue.browseLibrary",
-                        "style": "textButton.studioNeutral",
-                        "width": 144,
-                        "height": 30,
-                        "anchors": {
-                          "centerX": 0,
-                          "top": 116
-                        },
-                        "focusOrder": 281
+                        "height": 54
                       }
                     ]
                   }
                 ],
-                "gap": 10,
-                "width": 360,
+                "gap": 5,
+                "width": 328,
                 "padding": {
-                  "left": 40,
-                  "right": 20,
-                  "top": 20,
-                  "bottom": 20
+                  "left": 12,
+                  "right": 12,
+                  "top": 10,
+                  "bottom": 12
                 },
-                "style": "surface.studioRoomDrawer",
+                "style": "surface.studioQueueOverlay",
                 "visibleWhen": "view.queueOpen",
                 "pointerEvents": "block",
                 "anchors": {
-                  "right": 0,
-                  "top": 64,
-                  "bottom": 0
+                  "right": 16,
+                  "top": 80,
+                  "bottom": 16
                 },
                 "zIndex": 30
               }
@@ -4517,6 +4716,24 @@
                         ]
                       },
                       {
+                        "id": "system-live-branch-04--room-library-47-dark-home",
+                        "type": "component",
+                        "component": "library.home",
+                        "style": "textButton.studioNavOnline",
+                        "focusOrder": 8,
+                        "height": 36,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "system-live-branch-04--room-library-47-dark-globalSearch",
+                        "type": "component",
+                        "component": "library.globalSearch",
+                        "style": "textButton.studioNavOnline",
+                        "focusOrder": 9,
+                        "height": 36,
+                        "shrink": 0
+                      },
+                      {
                         "id": "system-live-branch-04--room-library-47-dark",
                         "type": "component",
                         "component": "player.open",
@@ -4578,7 +4795,7 @@
                         "type": "component",
                         "component": "settings.open",
                         "style": "textButton.studioNavSettings",
-                        "focusOrder": 50,
+                        "focusOrder": 51,
                         "height": 36,
                         "shrink": 0
                       }
@@ -4633,7 +4850,17 @@
                             "style": "onlineCatalog.studio",
                             "grow": 1,
                             "height": 36,
-                            "focusOrder": 70
+                            "focusOrder": 70,
+                            "visibleWhen": "not view.librarySearch"
+                          },
+                          {
+                            "id": "system-live-branch-04--room-library-17-dark-tools-search",
+                            "type": "component",
+                            "component": "library.breadcrumb",
+                            "style": "label.studioRoomPageTitle",
+                            "grow": 1,
+                            "height": 30,
+                            "visibleWhen": "view.librarySearch"
                           },
                           {
                             "id": "system-live-branch-04--room-library-21-dark",
@@ -4703,7 +4930,17 @@
                             "component": "library.online.panel",
                             "grow": 1,
                             "style": "onlineCatalog.studio",
-                            "focusOrder": 180
+                            "focusOrder": 180,
+                            "visibleWhen": "not view.librarySearch"
+                          },
+                          {
+                            "id": "library-online-panel-page7-search",
+                            "type": "component",
+                            "component": "library.globalSearch.panel",
+                            "grow": 1,
+                            "style": "onlineCatalog.studio",
+                            "focusOrder": 181,
+                            "visibleWhen": "view.librarySearch"
                           }
                         ],
                         "minWidth": 0,
@@ -4770,18 +5007,18 @@
                         "type": "component",
                         "component": "queue.title",
                         "style": "label.studioSection",
-                        "height": 30,
+                        "height": 32,
                         "shrink": 0,
                         "visibleWhen": "not view.liveInput",
-                        "width": 112
+                        "width": 88
                       },
                       {
                         "id": "system-live-branch-04--room-library-57-dark",
                         "type": "component",
                         "component": "queue.count",
-                        "style": "label.studio",
-                        "height": 30,
-                        "shrink": 0,
+                        "style": "label.studioRoomCaption",
+                        "height": 32,
+                        "shrink": 1,
                         "visibleWhen": "not view.liveInput",
                         "grow": 1
                       },
@@ -4797,8 +5034,12 @@
                         "visibleWhen": "not view.liveInput"
                       }
                     ],
-                    "gap": 10,
-                    "height": 30
+                    "gap": 4,
+                    "height": 38,
+                    "padding": {
+                      "left": 10,
+                      "right": 0
+                    }
                   },
                   {
                     "id": "system-live-branch-04--room-library-62-dark",
@@ -4824,47 +5065,33 @@
                         "id": "system-live-branch-04--room-library-61-dark",
                         "type": "component",
                         "component": "queue.empty",
-                        "style": "label.studioRoomCaption",
+                        "style": "label.studioMuted",
                         "anchors": {
-                          "left": 12,
-                          "right": 12,
-                          "top": 48
+                          "left": 8,
+                          "right": 8,
+                          "centerY": 0
                         },
-                        "height": 64,
-                        "visibleWhen": "not view.liveInput"
-                      },
-                      {
-                        "id": "system-live-branch-04--room-library-61-dark-browse",
-                        "type": "component",
-                        "component": "queue.browseLibrary",
-                        "style": "textButton.studioNeutral",
-                        "width": 144,
-                        "height": 30,
-                        "anchors": {
-                          "centerX": 0,
-                          "top": 116
-                        },
-                        "focusOrder": 281,
+                        "height": 54,
                         "visibleWhen": "not view.liveInput"
                       }
                     ]
                   }
                 ],
-                "gap": 10,
-                "width": 360,
+                "gap": 5,
+                "width": 328,
                 "padding": {
-                  "left": 40,
-                  "right": 20,
-                  "top": 20,
-                  "bottom": 20
+                  "left": 12,
+                  "right": 12,
+                  "top": 10,
+                  "bottom": 12
                 },
-                "style": "surface.studioRoomDrawer",
+                "style": "surface.studioQueueOverlay",
                 "visibleWhen": "view.queueOpen",
                 "pointerEvents": "block",
                 "anchors": {
-                  "right": 0,
-                  "top": 64,
-                  "bottom": 0
+                  "right": 16,
+                  "top": 80,
+                  "bottom": 16
                 },
                 "zIndex": 30
               }
@@ -5198,6 +5425,24 @@
                         ]
                       },
                       {
+                        "id": "live-branch-04--room-library-47-dark-home",
+                        "type": "component",
+                        "component": "library.home",
+                        "style": "textButton.studioNavOnline",
+                        "focusOrder": 8,
+                        "height": 36,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "live-branch-04--room-library-47-dark-globalSearch",
+                        "type": "component",
+                        "component": "library.globalSearch",
+                        "style": "textButton.studioNavOnline",
+                        "focusOrder": 9,
+                        "height": 36,
+                        "shrink": 0
+                      },
+                      {
                         "id": "live-branch-04--room-library-47-dark",
                         "type": "component",
                         "component": "player.open",
@@ -5259,7 +5504,7 @@
                         "type": "component",
                         "component": "settings.open",
                         "style": "textButton.studioNavSettings",
-                        "focusOrder": 50,
+                        "focusOrder": 51,
                         "height": 36,
                         "shrink": 0
                       }
@@ -5314,7 +5559,17 @@
                             "style": "onlineCatalog.studio",
                             "grow": 1,
                             "height": 36,
-                            "focusOrder": 70
+                            "focusOrder": 70,
+                            "visibleWhen": "not view.librarySearch"
+                          },
+                          {
+                            "id": "live-branch-04--room-library-17-dark-tools-search",
+                            "type": "component",
+                            "component": "library.breadcrumb",
+                            "style": "label.studioRoomPageTitle",
+                            "grow": 1,
+                            "height": 30,
+                            "visibleWhen": "view.librarySearch"
                           },
                           {
                             "id": "live-branch-04--room-library-21-dark",
@@ -5384,7 +5639,17 @@
                             "component": "library.online.panel",
                             "grow": 1,
                             "style": "onlineCatalog.studio",
-                            "focusOrder": 180
+                            "focusOrder": 180,
+                            "visibleWhen": "not view.librarySearch"
+                          },
+                          {
+                            "id": "library-online-panel-page8-search",
+                            "type": "component",
+                            "component": "library.globalSearch.panel",
+                            "grow": 1,
+                            "style": "onlineCatalog.studio",
+                            "focusOrder": 181,
+                            "visibleWhen": "view.librarySearch"
                           }
                         ],
                         "minWidth": 0,
@@ -5451,18 +5716,18 @@
                         "type": "component",
                         "component": "queue.title",
                         "style": "label.studioSection",
-                        "height": 30,
+                        "height": 32,
                         "shrink": 0,
                         "visibleWhen": "not view.liveInput",
-                        "width": 112
+                        "width": 88
                       },
                       {
                         "id": "live-branch-04--room-library-57-dark",
                         "type": "component",
                         "component": "queue.count",
-                        "style": "label.studio",
-                        "height": 30,
-                        "shrink": 0,
+                        "style": "label.studioRoomCaption",
+                        "height": 32,
+                        "shrink": 1,
                         "visibleWhen": "not view.liveInput",
                         "grow": 1
                       },
@@ -5478,8 +5743,12 @@
                         "visibleWhen": "not view.liveInput"
                       }
                     ],
-                    "gap": 10,
-                    "height": 30
+                    "gap": 4,
+                    "height": 38,
+                    "padding": {
+                      "left": 10,
+                      "right": 0
+                    }
                   },
                   {
                     "id": "live-branch-04--room-library-62-dark",
@@ -5505,47 +5774,33 @@
                         "id": "live-branch-04--room-library-61-dark",
                         "type": "component",
                         "component": "queue.empty",
-                        "style": "label.studioRoomCaption",
+                        "style": "label.studioMuted",
                         "anchors": {
-                          "left": 12,
-                          "right": 12,
-                          "top": 48
+                          "left": 8,
+                          "right": 8,
+                          "centerY": 0
                         },
-                        "height": 64,
-                        "visibleWhen": "not view.liveInput"
-                      },
-                      {
-                        "id": "live-branch-04--room-library-61-dark-browse",
-                        "type": "component",
-                        "component": "queue.browseLibrary",
-                        "style": "textButton.studioNeutral",
-                        "width": 144,
-                        "height": 30,
-                        "anchors": {
-                          "centerX": 0,
-                          "top": 116
-                        },
-                        "focusOrder": 281,
+                        "height": 54,
                         "visibleWhen": "not view.liveInput"
                       }
                     ]
                   }
                 ],
-                "gap": 10,
-                "width": 360,
+                "gap": 5,
+                "width": 328,
                 "padding": {
-                  "left": 40,
-                  "right": 20,
-                  "top": 20,
-                  "bottom": 20
+                  "left": 12,
+                  "right": 12,
+                  "top": 10,
+                  "bottom": 12
                 },
-                "style": "surface.studioRoomDrawer",
+                "style": "surface.studioQueueOverlay",
                 "visibleWhen": "view.queueOpen",
                 "pointerEvents": "block",
                 "anchors": {
-                  "right": 0,
-                  "top": 64,
-                  "bottom": 0
+                  "right": 16,
+                  "top": 80,
+                  "bottom": 16
                 },
                 "zIndex": 30
               }
@@ -5734,6 +5989,24 @@
                         ]
                       },
                       {
+                        "id": "room-library-47-dark-home",
+                        "type": "component",
+                        "component": "library.home",
+                        "style": "textButton.studioNavOnline",
+                        "focusOrder": 8,
+                        "height": 36,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "room-library-47-dark-globalSearch",
+                        "type": "component",
+                        "component": "library.globalSearch",
+                        "style": "textButton.studioNavOnline",
+                        "focusOrder": 9,
+                        "height": 36,
+                        "shrink": 0
+                      },
+                      {
                         "id": "room-library-47-dark",
                         "type": "component",
                         "component": "player.open",
@@ -5795,7 +6068,7 @@
                         "type": "component",
                         "component": "settings.open",
                         "style": "textButton.studioNavSettings",
-                        "focusOrder": 50,
+                        "focusOrder": 51,
                         "height": 36,
                         "shrink": 0
                       }
@@ -5850,7 +6123,17 @@
                             "style": "onlineCatalog.studio",
                             "grow": 1,
                             "height": 36,
-                            "focusOrder": 70
+                            "focusOrder": 70,
+                            "visibleWhen": "not view.librarySearch"
+                          },
+                          {
+                            "id": "room-library-17-dark-tools-search",
+                            "type": "component",
+                            "component": "library.breadcrumb",
+                            "style": "label.studioRoomPageTitle",
+                            "grow": 1,
+                            "height": 30,
+                            "visibleWhen": "view.librarySearch"
                           },
                           {
                             "id": "room-library-21-dark",
@@ -5920,7 +6203,17 @@
                             "component": "library.online.panel",
                             "grow": 1,
                             "style": "onlineCatalog.studio",
-                            "focusOrder": 180
+                            "focusOrder": 180,
+                            "visibleWhen": "not view.librarySearch"
+                          },
+                          {
+                            "id": "library-online-panel-page9-search",
+                            "type": "component",
+                            "component": "library.globalSearch.panel",
+                            "grow": 1,
+                            "style": "onlineCatalog.studio",
+                            "focusOrder": 181,
+                            "visibleWhen": "view.librarySearch"
                           }
                         ],
                         "minWidth": 0,
@@ -5987,17 +6280,17 @@
                         "type": "component",
                         "component": "queue.title",
                         "style": "label.studioSection",
-                        "height": 30,
+                        "height": 32,
                         "shrink": 0,
-                        "width": 112
+                        "width": 88
                       },
                       {
                         "id": "room-library-57-dark",
                         "type": "component",
                         "component": "queue.count",
-                        "style": "label.studio",
-                        "height": 30,
-                        "shrink": 0,
+                        "style": "label.studioRoomCaption",
+                        "height": 32,
+                        "shrink": 1,
                         "grow": 1
                       },
                       {
@@ -6011,8 +6304,12 @@
                         "shrink": 0
                       }
                     ],
-                    "gap": 10,
-                    "height": 30
+                    "gap": 4,
+                    "height": 38,
+                    "padding": {
+                      "left": 10,
+                      "right": 0
+                    }
                   },
                   {
                     "id": "room-library-62-dark",
@@ -6037,45 +6334,32 @@
                         "id": "room-library-61-dark",
                         "type": "component",
                         "component": "queue.empty",
-                        "style": "label.studioRoomCaption",
+                        "style": "label.studioMuted",
                         "anchors": {
-                          "left": 12,
-                          "right": 12,
-                          "top": 48
+                          "left": 8,
+                          "right": 8,
+                          "centerY": 0
                         },
-                        "height": 64
-                      },
-                      {
-                        "id": "room-library-61-dark-browse",
-                        "type": "component",
-                        "component": "queue.browseLibrary",
-                        "style": "textButton.studioNeutral",
-                        "width": 144,
-                        "height": 30,
-                        "anchors": {
-                          "centerX": 0,
-                          "top": 116
-                        },
-                        "focusOrder": 281
+                        "height": 54
                       }
                     ]
                   }
                 ],
-                "gap": 10,
-                "width": 360,
+                "gap": 5,
+                "width": 328,
                 "padding": {
-                  "left": 40,
-                  "right": 20,
-                  "top": 20,
-                  "bottom": 20
+                  "left": 12,
+                  "right": 12,
+                  "top": 10,
+                  "bottom": 12
                 },
-                "style": "surface.studioRoomDrawer",
+                "style": "surface.studioQueueOverlay",
                 "visibleWhen": "view.queueOpen",
                 "pointerEvents": "block",
                 "anchors": {
-                  "right": 0,
-                  "top": 64,
-                  "bottom": 0
+                  "right": 16,
+                  "top": 80,
+                  "bottom": 16
                 },
                 "zIndex": 30
               }
@@ -6409,6 +6693,24 @@
                         ]
                       },
                       {
+                        "id": "system-live-branch-06--room-library-47-home",
+                        "type": "component",
+                        "component": "library.home",
+                        "style": "textButton.listeningNavOnline",
+                        "focusOrder": 8,
+                        "height": 36,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "system-live-branch-06--room-library-47-globalSearch",
+                        "type": "component",
+                        "component": "library.globalSearch",
+                        "style": "textButton.listeningNavOnline",
+                        "focusOrder": 9,
+                        "height": 36,
+                        "shrink": 0
+                      },
+                      {
                         "id": "system-live-branch-06--room-library-47",
                         "type": "component",
                         "component": "player.open",
@@ -6470,7 +6772,7 @@
                         "type": "component",
                         "component": "settings.open",
                         "style": "textButton.listeningNavSettings",
-                        "focusOrder": 50,
+                        "focusOrder": 51,
                         "height": 36,
                         "shrink": 0
                       }
@@ -6525,7 +6827,17 @@
                             "style": "onlineCatalog.listening",
                             "grow": 1,
                             "height": 36,
-                            "focusOrder": 70
+                            "focusOrder": 70,
+                            "visibleWhen": "not view.librarySearch"
+                          },
+                          {
+                            "id": "system-live-branch-06--room-library-17-tools-search",
+                            "type": "component",
+                            "component": "library.breadcrumb",
+                            "style": "label.listeningRoomPageTitle",
+                            "grow": 1,
+                            "height": 30,
+                            "visibleWhen": "view.librarySearch"
                           },
                           {
                             "id": "system-live-branch-06--room-library-21",
@@ -6595,7 +6907,17 @@
                             "component": "library.online.panel",
                             "grow": 1,
                             "style": "onlineCatalog.listening",
-                            "focusOrder": 180
+                            "focusOrder": 180,
+                            "visibleWhen": "not view.librarySearch"
+                          },
+                          {
+                            "id": "library-online-panel-page10-search",
+                            "type": "component",
+                            "component": "library.globalSearch.panel",
+                            "grow": 1,
+                            "style": "onlineCatalog.listening",
+                            "focusOrder": 181,
+                            "visibleWhen": "view.librarySearch"
                           }
                         ],
                         "minWidth": 0,
@@ -6662,18 +6984,18 @@
                         "type": "component",
                         "component": "queue.title",
                         "style": "label.listeningSection",
-                        "height": 30,
+                        "height": 32,
                         "shrink": 0,
                         "visibleWhen": "not view.liveInput",
-                        "width": 112
+                        "width": 88
                       },
                       {
                         "id": "system-live-branch-06--room-library-57",
                         "type": "component",
                         "component": "queue.count",
-                        "style": "label.listening",
-                        "height": 30,
-                        "shrink": 0,
+                        "style": "label.listeningRoomCaption",
+                        "height": 32,
+                        "shrink": 1,
                         "visibleWhen": "not view.liveInput",
                         "grow": 1
                       },
@@ -6689,8 +7011,12 @@
                         "visibleWhen": "not view.liveInput"
                       }
                     ],
-                    "gap": 10,
-                    "height": 30
+                    "gap": 4,
+                    "height": 38,
+                    "padding": {
+                      "left": 10,
+                      "right": 0
+                    }
                   },
                   {
                     "id": "system-live-branch-06--room-library-62",
@@ -6716,47 +7042,33 @@
                         "id": "system-live-branch-06--room-library-61",
                         "type": "component",
                         "component": "queue.empty",
-                        "style": "label.listeningRoomCaption",
+                        "style": "label.listeningMuted",
                         "anchors": {
-                          "left": 12,
-                          "right": 12,
-                          "top": 48
+                          "left": 8,
+                          "right": 8,
+                          "centerY": 0
                         },
-                        "height": 64,
-                        "visibleWhen": "not view.liveInput"
-                      },
-                      {
-                        "id": "system-live-branch-06--room-library-61-browse",
-                        "type": "component",
-                        "component": "queue.browseLibrary",
-                        "style": "textButton.listeningNeutral",
-                        "width": 144,
-                        "height": 30,
-                        "anchors": {
-                          "centerX": 0,
-                          "top": 116
-                        },
-                        "focusOrder": 281,
+                        "height": 54,
                         "visibleWhen": "not view.liveInput"
                       }
                     ]
                   }
                 ],
-                "gap": 10,
-                "width": 360,
+                "gap": 5,
+                "width": 328,
                 "padding": {
-                  "left": 40,
-                  "right": 20,
-                  "top": 20,
-                  "bottom": 20
+                  "left": 12,
+                  "right": 12,
+                  "top": 10,
+                  "bottom": 12
                 },
-                "style": "surface.listeningRoomDrawer",
+                "style": "surface.listeningQueueOverlay",
                 "visibleWhen": "view.queueOpen",
                 "pointerEvents": "block",
                 "anchors": {
-                  "right": 0,
-                  "top": 64,
-                  "bottom": 0
+                  "right": 16,
+                  "top": 80,
+                  "bottom": 16
                 },
                 "zIndex": 30
               }
@@ -7083,6 +7395,24 @@
                         ]
                       },
                       {
+                        "id": "live-branch-06--room-library-47-home",
+                        "type": "component",
+                        "component": "library.home",
+                        "style": "textButton.listeningNavOnline",
+                        "focusOrder": 8,
+                        "height": 36,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "live-branch-06--room-library-47-globalSearch",
+                        "type": "component",
+                        "component": "library.globalSearch",
+                        "style": "textButton.listeningNavOnline",
+                        "focusOrder": 9,
+                        "height": 36,
+                        "shrink": 0
+                      },
+                      {
                         "id": "live-branch-06--room-library-47",
                         "type": "component",
                         "component": "player.open",
@@ -7144,7 +7474,7 @@
                         "type": "component",
                         "component": "settings.open",
                         "style": "textButton.listeningNavSettings",
-                        "focusOrder": 50,
+                        "focusOrder": 51,
                         "height": 36,
                         "shrink": 0
                       }
@@ -7199,7 +7529,17 @@
                             "style": "onlineCatalog.listening",
                             "grow": 1,
                             "height": 36,
-                            "focusOrder": 70
+                            "focusOrder": 70,
+                            "visibleWhen": "not view.librarySearch"
+                          },
+                          {
+                            "id": "live-branch-06--room-library-17-tools-search",
+                            "type": "component",
+                            "component": "library.breadcrumb",
+                            "style": "label.listeningRoomPageTitle",
+                            "grow": 1,
+                            "height": 30,
+                            "visibleWhen": "view.librarySearch"
                           },
                           {
                             "id": "live-branch-06--room-library-21",
@@ -7269,7 +7609,17 @@
                             "component": "library.online.panel",
                             "grow": 1,
                             "style": "onlineCatalog.listening",
-                            "focusOrder": 180
+                            "focusOrder": 180,
+                            "visibleWhen": "not view.librarySearch"
+                          },
+                          {
+                            "id": "library-online-panel-page11-search",
+                            "type": "component",
+                            "component": "library.globalSearch.panel",
+                            "grow": 1,
+                            "style": "onlineCatalog.listening",
+                            "focusOrder": 181,
+                            "visibleWhen": "view.librarySearch"
                           }
                         ],
                         "minWidth": 0,
@@ -7336,18 +7686,18 @@
                         "type": "component",
                         "component": "queue.title",
                         "style": "label.listeningSection",
-                        "height": 30,
+                        "height": 32,
                         "shrink": 0,
                         "visibleWhen": "not view.liveInput",
-                        "width": 112
+                        "width": 88
                       },
                       {
                         "id": "live-branch-06--room-library-57",
                         "type": "component",
                         "component": "queue.count",
-                        "style": "label.listening",
-                        "height": 30,
-                        "shrink": 0,
+                        "style": "label.listeningRoomCaption",
+                        "height": 32,
+                        "shrink": 1,
                         "visibleWhen": "not view.liveInput",
                         "grow": 1
                       },
@@ -7363,8 +7713,12 @@
                         "visibleWhen": "not view.liveInput"
                       }
                     ],
-                    "gap": 10,
-                    "height": 30
+                    "gap": 4,
+                    "height": 38,
+                    "padding": {
+                      "left": 10,
+                      "right": 0
+                    }
                   },
                   {
                     "id": "live-branch-06--room-library-62",
@@ -7390,47 +7744,33 @@
                         "id": "live-branch-06--room-library-61",
                         "type": "component",
                         "component": "queue.empty",
-                        "style": "label.listeningRoomCaption",
+                        "style": "label.listeningMuted",
                         "anchors": {
-                          "left": 12,
-                          "right": 12,
-                          "top": 48
+                          "left": 8,
+                          "right": 8,
+                          "centerY": 0
                         },
-                        "height": 64,
-                        "visibleWhen": "not view.liveInput"
-                      },
-                      {
-                        "id": "live-branch-06--room-library-61-browse",
-                        "type": "component",
-                        "component": "queue.browseLibrary",
-                        "style": "textButton.listeningNeutral",
-                        "width": 144,
-                        "height": 30,
-                        "anchors": {
-                          "centerX": 0,
-                          "top": 116
-                        },
-                        "focusOrder": 281,
+                        "height": 54,
                         "visibleWhen": "not view.liveInput"
                       }
                     ]
                   }
                 ],
-                "gap": 10,
-                "width": 360,
+                "gap": 5,
+                "width": 328,
                 "padding": {
-                  "left": 40,
-                  "right": 20,
-                  "top": 20,
-                  "bottom": 20
+                  "left": 12,
+                  "right": 12,
+                  "top": 10,
+                  "bottom": 12
                 },
-                "style": "surface.listeningRoomDrawer",
+                "style": "surface.listeningQueueOverlay",
                 "visibleWhen": "view.queueOpen",
                 "pointerEvents": "block",
                 "anchors": {
-                  "right": 0,
-                  "top": 64,
-                  "bottom": 0
+                  "right": 16,
+                  "top": 80,
+                  "bottom": 16
                 },
                 "zIndex": 30
               }

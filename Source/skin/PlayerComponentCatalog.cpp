@@ -260,6 +260,8 @@ SkinComponentDescriptor makeTrackTable (juce::String id, std::set<SkinLayoutEntr
 const std::map<juce::String, juce::String>& iconPathData()
 {
     static const std::map<juce::String, juce::String> paths {
+        { "home", "M3 11 L12 3 L21 11 M5 9 V20 H10 V14 H14 V20 H19 V9" },
+        { "headphones", "M3 14 V12 A9 9 0 0 1 21 12 V14 M3 13 H7 V20 H5 Q3 20 3 18 Z M21 13 H17 V20 H19 Q21 20 21 18 Z" },
         { "search", "M17 10.5 C17 14 14 17 10.5 17 C7 17 4 14 4 10.5 C4 7 7 4 10.5 4 C14 4 17 7 17 10.5 Z M15.5 15.5 L21 21" },
         { "previousPage", "M15 5 L8 12 L15 19" }, { "nextPage", "M9 5 L16 12 L9 19" },
         { "back", "M10 5 L3 12 L10 19 M3 12 H21" }, { "forward", "M14 5 L21 12 L14 19 M21 12 H3" },
@@ -362,6 +364,27 @@ std::vector<SkinComponentDescriptor::Slot> visualiserToolbarSlots()
              { "toolbar.selector", "comboBox" }, { "toolbar.status", "label" } };
 }
 
+std::vector<SkinComponentDescriptor::Slot> cataloguePanelSlots (
+    std::initializer_list<SkinComponentDescriptor::Slot> extra = {})
+{
+    using Slot = SkinComponentDescriptor::Slot;
+    std::vector<Slot> slots {
+        { "action", "textButton" }, { "results", "table" }, { "status", "label" },
+        { "heading", "label", false }, { "action.primary", "textButton", false },
+        { "action.secondary", "textButton", false }, { "action.icon", "textButton", false },
+        Slot::withDefault014 ("entity.heading", "label"), Slot::withDefault014 ("section.link", "textButton"),
+        Slot::optional014 ("thumbnail.placeholder", "surface")
+    };
+    slots.insert (slots.end(), extra);
+    return slots;
+}
+
+std::vector<SkinComponentDescriptor::Slot> searchPanelSlots()
+{
+    return cataloguePanelSlots ({ { "query", "textEditor" },
+                                 SkinComponentDescriptor::Slot::withDefault014 ("query.integrated", "textEditor") });
+}
+
 const std::vector<SkinComponentDescriptor>& catalog()
 {
     using Kind = SkinComponentKind;
@@ -381,6 +404,15 @@ const std::vector<SkinComponentDescriptor>& catalog()
 
         makeImportDescriptor(),
         makeDescriptor ("library.open", Kind::textButton, libraryPages()),
+        version014Descriptor (makeIconDescriptor ("library.home", "home", {}, "leading"), { 68, 28, 110, 36 }),
+        version014Descriptor (makeIconDescriptor ("library.globalSearch", "search", {}, "leading"), { 68, 28, 110, 36 }),
+        version014Descriptor (makeIconDescriptor ("listeningProfile.open", "headphones", {}, "leading"), { 68, 28, 110, 36 }),
+        version014Descriptor (makeDescriptor ("library.home.panel", Kind::onlineCatalog, {}, {}, {},
+                                              cataloguePanelSlots()), { 720, 390, 1050, 590 }),
+        version014Descriptor (makeDescriptor ("library.globalSearch.panel", Kind::onlineCatalog, {}, {}, {},
+                                              searchPanelSlots()), { 440, 248, 760, 520 }),
+        version014Descriptor (makeRuntimeDescriptor ("library.quickSearch.panel", Kind::onlineCatalog,
+                                                     "library.globalSearch.panel", searchPanelSlots()), { 540, 78, 760, 520 }),
         makeDescriptor ("player.open", Kind::textButton, { Entry::library, Entry::collection, Entry::online }),
         makeDescriptor ("library.back", Kind::textButton, { Entry::collection, Entry::online }),
         version014Descriptor (makeDescriptor ("library.forward", Kind::textButton), { 32, 32, 32, 32 }),
@@ -399,15 +431,11 @@ const std::vector<SkinComponentDescriptor>& catalog()
             { "provider", "comboBox" }, { "query", "textEditor" }, { "action", "textButton" }, { "action.icon", "textButton", false },
             Slot::withDefault014 ("query.integrated", "textEditor"), Slot::withDefault014 ("toolbar.title", "label")
         }), { 460, 32, 740, 36 }),
-        version013Descriptor (makeDescriptor ("library.online.panel", Kind::onlineCatalog, { Entry::online }, {}, {}, {
-            { "provider", "comboBox" }, { "query", "textEditor" }, { "action", "textButton" }, { "action.icon", "textButton", false },
+        version013Descriptor (makeDescriptor ("library.online.panel", Kind::onlineCatalog, { Entry::online }, {}, {}, cataloguePanelSlots ({
+            { "provider", "comboBox" }, { "query", "textEditor" },
             Slot::withDefault014 ("query.integrated", "textEditor"), Slot::withDefault014 ("play.primary", "textButton"),
-            Slot::withDefault014 ("toolbar.title", "label"), Slot::withDefault014 ("entity.heading", "label"),
-            Slot::withDefault014 ("view.tab", "textButton"), Slot::withDefault014 ("section.link", "textButton"),
+            Slot::withDefault014 ("toolbar.title", "label"), Slot::withDefault014 ("view.tab", "textButton"),
             Slot::optional014 ("album.grid", "playlistGrid"),
-            { "heading", "label", false },
-            { "action.primary", "textButton", false }, { "action.secondary", "textButton", false },
-            { "results", "table" }, { "status", "label" },
             Slot::optional014 ("toolbar.surface", "surface"),
             Slot::optional014 ("navigation.surface", "surface"),
             Slot::optional014 ("navigation.divider", "surface"),
@@ -416,9 +444,8 @@ const std::vector<SkinComponentDescriptor>& catalog()
             Slot::optional014 ("pagination.surface", "surface"),
             Slot::optional014 ("account.surface", "surface"),
             Slot::optional014 ("account.qrFrame", "surface"),
-            Slot::optional014 ("thumbnail.placeholder", "surface"),
             Slot::optional014 ("account.prompt", "label")
-        })),
+        }))),
         makeDescriptor ("library.gridSearch", Kind::textEditor),
         [] { auto value = version013Descriptor (makeIconDescriptor ("library.overview.history", "history"));
              value.dimensions = SkinComponentDimensions { 32, 32, 32, 32 }; return value; }(),
@@ -448,6 +475,7 @@ const std::vector<SkinComponentDescriptor>& catalog()
         makeIconDescriptor ("queue.toggle", "queue"),
         makeViewDescriptor ("queue.open", Kind::textButton, "queue"),
         makeDescriptor ("queue.actions", Kind::textButton),
+        version014Descriptor (makeDescriptor ("queue.radio", Kind::toggleButton), { 72, 26, 76, 30 }),
         makeDescriptor ("library.changeArtwork", Kind::textButton),
         makeLabelDescriptor ("queue.title"),
         makeLabelDescriptor ("queue.count", "right"),

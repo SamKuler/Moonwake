@@ -64,6 +64,7 @@ public:
     void showVisualizerWindow (VisualiserPlot) {}
     void showVisualizer() {}
     void showOnlineCatalogue() {}
+    void showQuickSearch() {}
     void showMusicSources() {}
     void toggleDesktopLyrics() {}
     void unlockDesktopLyrics() {}

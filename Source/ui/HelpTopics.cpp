@@ -21,9 +21,25 @@ std::span<const Topic> guides()
 
         { Id::playing, "Playing music", "Getting Started",
           juce::String::fromUTF8 (
+              "Home and search\n"
+              "Open Home to resume playback or revisit recent songs and playlists. Choose Search to find songs in your library and enabled catalogues. "
+              "Expand a result to choose a recording and source. Press Return to play or Shift+Return to play next. "
+              "Esc clears the query. Press Esc again to go back. Select a recent search to repeat it, use the × to remove one entry, "
+              "or choose Clear all to clear this page’s history.\n"
+             #if JUCE_MAC
+              "Press Command+K"
+             #else
+              "Press Ctrl+K"
+             #endif
+              " for Quick Search over the current page. Play a result or press Esc to close it.\n\n"
               "Library and queue\n"
-              "Double-click a song in Library to play it. Open the queue to see which tracks play next. "
-              "Select a track and press Return to jump to it.\n\n"
+              "Play all keeps the current shuffle setting. Double-click a song to start there. Open Play Queue to see what plays next. "
+              "Select a track and press Return to jump to it. In the … menu, select Autoplay similar songs when the queue ends to keep listening to music from your library. "
+              "Repeat takes priority. Playback ends when there are no more matches.\n\n"
+              "Output and listening presets\n"
+              "In Listening A or Studio B’s Mixer, open the menu next to the preset selector to choose an output or monitoring mode. "
+              "Auto-select for this song links a listening preset to a saved playlist, album or genre, "
+              "in that order of priority. Choose No assignment to remove a link. Automatic selection keeps the current device and layout.\n\n"
               "Source quality\n"
               "Now Playing shows the source bitrate in kbps when available. The ≈ symbol marks an average estimated "
               "from size and duration. Compare bitrates within the same codec. Click the format for Signal Path.\n\n"
@@ -32,7 +48,7 @@ std::span<const Topic> guides()
               "Open a song’s menu and choose Play from to hear another saved version.\n\n"
               "Daily Mix\n"
               "Find Daily Mix in Library → Playlists. Moonwake picks up to 20 songs on this device using your favourites and play history."),
-          "favorites daily mix playlist playback queue quality bitrate kbps" },
+          "favorites daily mix playlist playback queue quality bitrate kbps home global search versions radio autoplay profiles presets" },
 
        #if JUCE_MAC
         { Id::musicSources, "Music sources", "Getting Started",
@@ -252,6 +268,7 @@ std::span<const Topic> guides()
               "1 / 2\tListening A / Studio B\n"
              #if JUCE_MAC
               "Command+O\tAdd files or folders\n"
+              "Command+K\tQuick Search\n"
               "Command+F\tFocus the visible search field\n"
               "Command+,\tOpen Settings\n"
               "Command+Shift+I\tShow Signal Path\n"
@@ -259,6 +276,7 @@ std::span<const Topic> guides()
               "Control+Command+F\tToggle full screen\n"
              #else
               "Ctrl+O\tAdd files or folders\n"
+              "Ctrl+K\tQuick Search\n"
               "Ctrl+F\tFocus the visible search field\n"
               "Ctrl+,\tOpen Settings\n"
               "Ctrl+Shift+I\tShow Signal Path\n"
@@ -348,6 +366,7 @@ const Topic& privacyPolicy()
               "WebDAV requests send file paths and any login credentials to the server you choose. Moonwake stores saved passwords in Keychain. "
              #if ! MOONWAKE_DISTRIBUTION_APPSTORE
               "Extensions and their services can receive searches, track details and requests for artwork, lyrics and audio. "
+              "Global search sends your query to enabled catalogues after you pause typing. Use Command+F in Library for a local search. "
               "Each website account uses separate WebKit storage. Moonwake saves playlist names, IDs and visible track IDs locally. "
               "For account APIs, Moonwake stores access tokens in Keychain and sends them to the selected account service. "
               "Choose Sign out or Disconnect account in Online to remove local access. To revoke access at the service, use its account settings. "

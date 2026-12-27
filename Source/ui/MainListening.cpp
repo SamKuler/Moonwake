@@ -482,7 +482,7 @@ void MainComponent::requestPresentation (PlayerPresentation mode)
 
 bool MainComponent::canChangePresentation() const
 {
-    return ! (smartPlaylistEditor && smartPlaylistEditor->isVisible())
+    return ! quickSearch.isVisible() && ! (smartPlaylistEditor && smartPlaylistEditor->isVisible())
         && juce::Component::getCurrentlyModalComponent() == nullptr;
 }
 
@@ -545,6 +545,8 @@ SkinLayoutState MainComponent::layoutState() const
     result.consoleSpatial = speakerRoom.isVisible();
     result.onlineCatalogue = MusicSourceRuntime::available;
     result.compactCollection = controller.isCompactCollection();
+    result.librarySearch = musicLibraryPanel.page() == MusicLibraryPanel::Page::search;
+    result.libraryHome = musicLibraryPanel.page() == MusicLibraryPanel::Page::home;
     result.navigationCanGoBack = musicLibraryPanel.canGoBack();
     result.artworkStyle = controller.getArtworkStyle();
     result.skinError = skinLibraryPanel.hasError();
@@ -731,6 +733,7 @@ void MainComponent::revealPlayerControls (bool updateLayout)
 
 void MainComponent::mouseMove (const juce::MouseEvent& event)
 {
+    if (quickSearch.isVisible() || event.originalComponent == &quickSearch || quickSearch.isParentOf (event.originalComponent)) return;
     revealPlayerControls();
     if (! queueOpen) return;
     const auto p = event.getEventRelativeTo (&playlistTable).getPosition();
@@ -743,6 +746,7 @@ void MainComponent::mouseMove (const juce::MouseEvent& event)
 
 void MainComponent::mouseDown (const juce::MouseEvent& event)
 {
+    if (quickSearch.isVisible() || event.originalComponent == &quickSearch || quickSearch.isParentOf (event.originalComponent)) return;
     // Embedded controls can open the queue synchronously during the same mouse-up.
     dismissQueueOnRelease = queueOpen && ! isQueueTarget (event.originalComponent);
     if (effectsBrowserOpen && event.originalComponent != browserAnchor.getComponent())

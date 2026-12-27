@@ -532,7 +532,9 @@ set(MOONWAKE_SOURCES
     Source/ui/SkinEffectChainViewport.cpp
     Source/ui/SkinLayoutHost.cpp
     Source/ui/MusicLibraryPanel.cpp
+    Source/ui/MainDiscovery.cpp
     Source/ui/ListeningHomePanel.cpp
+    Source/ui/ListeningProfileMenu.cpp
     Source/ui/GlobalSearchPanel.cpp
     Source/ui/RecordingVersionDisplay.cpp
     Source/ui/OnlineMusicPanel.cpp
@@ -1074,7 +1076,9 @@ add_executable(MoonwakeTests
         Source/ui/SkinEffectChainViewport.cpp
         Source/ui/SkinLayoutHost.cpp
         Source/ui/MusicLibraryPanel.cpp
+        Source/ui/MainDiscovery.cpp
         Source/ui/ListeningHomePanel.cpp
+        Source/ui/ListeningProfileMenu.cpp
         Source/ui/GlobalSearchPanel.cpp
         Source/ui/RecordingVersionDisplay.cpp
         Source/ui/OnlineMusicPanel.cpp
@@ -1188,6 +1192,7 @@ add_executable(MoonwakeTests
         Tests/OutputLayoutTests.cpp
         Tests/PlayerLibraryTests.cpp
         Tests/MusicLibraryPanelTests.cpp
+        Tests/ListeningDiscoveryTests.cpp
         Tests/ListeningHomeTests.cpp
         Tests/ListeningProfileTests.cpp
         Tests/RadioPlaybackTests.cpp

@@ -251,10 +251,12 @@ void PresetControls::showActions (bool secondaryClick)
         SkinMenu::add (menu, "import", 6, "Import...");
         SkinMenu::add (menu, "export", 7, "Export...", saved);
     }
+    const auto outputOptions = ! pendingAction && appendOutputOptions ? appendOutputOptions (menu) : MenuAction{};
     const auto safe = lifetime;
-    SkinMenu::show (std::move (menu), juce::PopupMenu::Options().withTargetComponent (&actions), [this, safe] (int result)
+    SkinMenu::show (std::move (menu), juce::PopupMenu::Options().withTargetComponent (&actions), [this, safe, outputOptions] (int result)
     {
         if (safe == nullptr) return;
+        if (outputOptions && result >= firstOutputOption) return outputOptions (result);
         if (result >= 1 && result <= 7) beginAction (static_cast<Action> (result - 1));
         if (result == 8) revertToSaved();
         if (! pendingAction) return;

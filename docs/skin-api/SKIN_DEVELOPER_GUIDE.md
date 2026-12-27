@@ -1361,6 +1361,8 @@ component 省略 style 时从第 3 步开始。container 或 visual 的 style �
 | view.systemPlaybackActive | boolean，当前音乐使用系统播放路径 | false |
 | view.systemAudio | boolean，当前选择 System audio；为 true 时 view.liveInput 同时为 true | false |
 | view.systemMediaAvailable | boolean，System audio 已识别到有效媒体会话；暂停时保持 true | false |
+| view.librarySearch | boolean，0.14.0 起。online 入口显示全局搜索页 | false |
+| view.libraryHome | boolean，0.14.0 起。在 Library 布局内选择首页和集合总览 | false |
 | view.compactCollection | boolean，0.14.0 起。Library 详情使用紧凑标题栏 | false |
 | view.darkAppearance | boolean，独立于工作区的深色外观偏好 | false |
 
@@ -1466,6 +1468,12 @@ workspace.studio 与 workspace.listening 由应用保持互斥 selected 状态�
 | ID | 类型 | 必需位置 | 行为或数据 |
 |---|---|---|---|
 | library.add | textButton | Studio、Listening 必需 | 打开本地音频文件或文件夹选择器；导入期间变为取消操作，图标上下文从 add 切换为 close；导入目标在开始时确定 |
+| library.home | textButton | 可选，0.14.0 起 | 打开首页，最小 68 × 28，前置 home 图标 |
+| library.globalSearch.panel | onlineCatalog | 搜索页分支必需，0.14.0 起 | 全局搜索内容，最小 440 × 248 |
+| library.quickSearch.panel | onlineCatalog | 运行时组件，0.14.0 起 | 快捷搜索浮窗，复用全局搜索页面板样式，最小 540 × 78，由应用管理布局与焦点 |
+| library.globalSearch | textButton | 可选，0.14.0 起 | 打开全局搜索，最小 68 × 28，前置 search 图标 |
+| listeningProfile.open | textButton | 可选，0.14.0 起 | 打开听音方案菜单，最小 68 × 28，前置 headphones 图标 |
+| library.home.panel | onlineCatalog | 首页分支必需，0.14.0 起 | 首页内容，最小 720 × 390 |
 | library.open | textButton | Library、Collection 必需；0.7.0 起 | 打开曲库总览 |
 | player.open | textButton | Library、Collection 必需；0.7.0 起 | 返回播放器或工作区会话 |
 | library.back | textButton | Collection／Online 的 view.navigationCanGoBack 为 true 时必需；0.7.0 起 | 返回上次访问页面；无历史时可隐藏 |
@@ -1475,7 +1483,7 @@ workspace.studio 与 workspace.listening 由应用保持互斥 selected 状态�
 | library.browseSongs / library.browseFavourites / library.browseQueue | textButton | 可选；0.7.0 起 | 打开全部歌曲、收藏歌单；browseQueue 是展开当前布局共享队列的兼容入口，不改变浏览页面，须遵守下述队列目标与开关约束 |
 | library.gridSearch | textEditor | 可选；0.7.0 起 | 筛选当前总览中的集合卡片 |
 | library.overview.history / library.search.history | textButton | 可选；0.13.0 起 | Recent searches，history 图标，32×32；分别紧邻总览与集合搜索框，焦点紧随相应输入框，恢复查询及集合上下文 |
-| library.grid | playlistGrid | Library 必需；0.7.0 起 | 具有封面、名称和摘要的集合卡片网格 |
+| library.grid | playlistGrid | Library 总览必需；0.7.0 起 | 具有封面、名称和摘要的集合卡片网格 |
 | library.detailCover | artwork | 可选；0.7.0 起 | 当前集合封面，支持与 artwork.cover 相同的 presentation 和 frame slots |
 | library.description | label | 可选；0.7.0 起 | 当前集合描述 |
 | library.play / library.shufflePlay | textButton | 可选；0.7.0 起 | 从当前集合启动顺序或随机播放 |
@@ -1492,6 +1500,7 @@ workspace.studio 与 workspace.listening 由应用保持互斥 selected 状态�
 | queue.count | label | 可选 | 播放队列曲目数量 |
 | library.changeArtwork | textButton | 可选；0.7.0 起 | 选择命名歌单封面；其他集合禁用；支持 PNG/JPEG，应用缓存并保存 |
 | queue.toggle | textButton | 可选；0.7.0 起 | 展开／收起共享队列；`state.selected` 表示展开；具有 `icon.queue` surface slot |
+| queue.radio | toggleButton | 可选，0.14.0 起 | 智能续播开关，默认皮肤通过 `queue.actions` 菜单提供，最小 72 × 26，`state.selected` 表示已开启 |
 | queue.actions | textButton | 可选；0.7.0 起 | 当前队列的另存歌单、导出和清空菜单；右键条目还提供可用的上下移动 |
 | queue.table | table | Studio、Listening 与 library.tracks 至少提供一个 | 当前播放条目及已发布的后续播放顺序，包含随机播放计划 |
 | queue.empty | label | 可选 | 空队列提示；不能替代 library.add |
@@ -1516,6 +1525,10 @@ workspace.studio 与 workspace.listening 由应用保持互斥 selected 状态�
 新组件沿用所属 kind 的目录最小尺寸：comboBox 为 60 × 28，textButton 为 28 × 28，label 为 0 × 16，table 为 180 × 100。建议焦点顺序为集合选择 100、导入 110、搜索 115、新建歌单 116、集合操作 117、曲目表格 120；同一入口内的其他交互组件须使用不同的正数。
 
 集合详情提供 `library.newPlaylist` 或 `library.actions` 的歌单重命名操作时，应同时放置 `library.collections`。可将 `library.title` 与 `library.collections` 放在同一个高 48 像素的 stack 中，两者锚定四边，并在该详情页放置 `library.detailCover`。应用在普通状态显示只读标题，重命名期间显示可编辑的集合控件；renderer 无需模拟输入框或改变业务可访问性名称。完整示例的 `layouts/collection.json` 演示这组配对。
+
+在 `library` 入口使用 `visibleWhen: "view.libraryHome"` 显示 `library.home.panel`，在 `not view.libraryHome` 分支放置 `library.grid`、搜索和分类栏。两个分支都沿用页面导航和底部播放控件。首页使用 `onlineCatalog` 样式，基础槽位为 `action`、`status`、`results`，可覆盖 `entity.heading`、`heading`、`action.primary`、`action.secondary`、`section.link` 和 `thumbnail.placeholder`。布局通过唯一的正整数 `focusOrder` 安排导航、首页和队列按钮的键盘顺序。
+
+在 `online` 入口中，`view.librarySearch` 分支放置 `library.globalSearch.panel` 和页面标题 `library.breadcrumb`，`not view.librarySearch` 分支放置 `library.online.panel` 和目录工具栏。搜索和目录各自保留查询、选中项与导航状态。搜索页面板使用 `onlineCatalog` 样式，搜索框、结果、操作和状态分别使用 `query`、`results`、`action` 和 `status` 槽位。搜索页与目录页共用侧栏、前进后退和播放控制。快捷搜索通过 `library.quickSearch.panel` 在当前页面上方显示，查询与选择状态独立。首页和两种搜索面板的 `action.icon` 槽位支持紧凑操作，搜索结果栏依次使用 `play`、`playNext`、`queue`、`favourite` 和 `playlistAdd` 图标。缺少图标槽位的皮肤使用 `action` 文字按钮。缺少搜索分支时，应用使用 Foundation 的搜索页。
 
 `library.grid` 的目录最小尺寸为 120 × 160。它的 `playlistGrid` renderer 使用 `controlStyle.minItemWidth` 和 `controlStyle.itemGap` 决定列数与间距；两个值均为逻辑像素。`rowLayout` 在每张卡片的宽度下解析，`bounds.width` 和 `contentBounds.width` 表示单张卡片宽度。正方形封面可以直接使用这个值作为高度，`rowHeight` 可以声明为 `{"$expr":"bounds.width + 72"}`，为封面下方的文字留下 72 像素。卡片高度与五个 slot 的几何由同一份解析结果决定。
 
@@ -2098,6 +2111,7 @@ Studio 可将 `effects.chain` 和插件添加控件与 Mixer 放在同一个工�
 | add | library.add、effects.add | icon-only |
 | add | console.addChannel | 0.14.0 起，leading icon + text。加号由 `icon.add` 绘制，`text.primary` 提供 Channel 标签 |
 | playlistAdd | library.newPlaylist | icon-only |
+| home / search / headphones | library.home / library.globalSearch / listeningProfile.open | 0.14.0 起，前置图标，路径来自 icon.path |
 | globe | library.online | 0.13.0 起，leading icon + text。图形路径来自 icon.path，icon.globe slot 使用 surface renderer |
 | settings | settings.open、settings.audio.deviceConfiguration | icon-only |
 | more / save / retry | listeningPreset.actions、effects.preset.actions | 0.12.0 起，普通菜单、名称编辑、保存失败分别提供这三个语义名；可在按钮主体按 icon.name 选择静态图形 |
@@ -2184,7 +2198,7 @@ app.status
 
 每个 Studio 和 Listening 最终布局还必须包含 `queue.table` 或 `library.tracks`，也可以同时包含两者。至少一个表格须可见、具有非零尺寸且透明度大于 0；使用 `queue.toggle` 的布局允许队列表格在关闭状态按条件折叠，但按钮必须可见，展开状态必须显示表格；祖先容器的隐藏或透明同样参与检查。`queue.table` 的 descriptor 通过 `requiredAlternatives` 声明 `library.tracks`；替代关系只满足工作区内容要求，不改变两个组件的数据归属，也不能满足 `queue.toggle` 或 `library.browseQueue` 对队列目标的要求。仅提供原有 `queue.table` 的皮肤继续有效。
 
-可选的 Library 和 Collection 入口各自必须包含 `library.open`、`player.open`、`settings.open`、`app.status`，以及 `transport.previous`、`transport.playPause`、`transport.next`、`transport.seek`、`transport.time`、`transport.volume`。Library 还必须包含 `library.grid`；Collection 还必须包含 `library.tracks`，并在 `view.navigationCanGoBack` 为 true 时提供 `library.back`。各主页面可固定并排放置 `library.back` 和 `library.forward`，由应用根据历史启用各方向。单独使用返回按钮时可通过该状态控制显隐。这些组件在基础 root 和每个完整 breakpoint root 中都必须可用。`library.add`、`workspace.studio`、`workspace.listening` 在这两个入口中可选；既有皮肤可继续使用这些组件。
+可选的 Library 和 Collection 入口各自必须包含 `library.open`、`player.open`、`settings.open`、`app.status`，以及 `transport.previous`、`transport.playPause`、`transport.next`、`transport.seek`、`transport.time`、`transport.volume`。Library 的总览分支必须包含 `library.grid`，启用首页时另一个分支必须包含 `library.home.panel`。Collection 还必须包含 `library.tracks`，并在 `view.navigationCanGoBack` 为 true 时提供 `library.back`。各主页面可固定并排放置 `library.back` 和 `library.forward`，由应用根据历史启用各方向。单独使用返回按钮时可通过该状态控制显隐。这些组件在基础 root 和每个完整 breakpoint root 中都必须可用。`library.add`、`workspace.studio`、`workspace.listening` 在这两个入口中可选；既有皮肤可继续使用这些组件。
 
 Settings 最终布局必须包含前一节标记为“是”的全部组件。
 
@@ -2656,7 +2670,7 @@ Suggestion: add one visible component node with component "library.add".
 
 ## 20. Skin Tool
 
-布局与截图预览支持 `--listening-view deck|artwork|lyrics|visualizer`、`--artwork-style cover|vinyl|tapeMachine`、`--settings-section audio|calibration|loudness|music|plugins|appearance|sources|playback|lyrics|menuBar|shortcuts|about`、`--effects-browser-open`、`--inspector-collapsed`、`--inspector-side`（预览少量通道的停靠布局）、`--mini-expanded`、`--fullscreen`、`--controls-hidden` 、`--dark-appearance` 和 `--live-input`。既有 `--queue-open` 与 `--lyrics-open` 保持独立。immersive 预览自动设置全屏状态。
+布局与截图预览支持 `--library-home`（Library 首页）、`--library-search`（online 入口的全局搜索页）、`--listening-view deck|artwork|lyrics|visualizer`、`--artwork-style cover|vinyl|tapeMachine`、`--settings-section audio|calibration|loudness|music|plugins|appearance|sources|playback|lyrics|menuBar|shortcuts|about`、`--effects-browser-open`、`--inspector-collapsed`、`--inspector-side`（预览少量通道的停靠布局）、`--mini-expanded`、`--fullscreen`、`--controls-hidden` 、`--dark-appearance` 和 `--live-input`。既有 `--queue-open` 与 `--lyrics-open` 保持独立。immersive 预览自动设置全屏状态。
 
 `snapshot --explain` 在生成 PNG 的同时向标准输出写入 JSON。预览使用合成数据和声明式图层，标记为 `preview = declarative`、`data = synthetic` 和 `nativeControls = false`。`draws` 按绘制顺序列出节点、组件或槽、请求的样式、实际 renderer、来源皮肤、边界与状态。`resolution` 的 `explicit` 表示命中指定样式，`targetDefault` 表示省略样式，`unavailable` 表示请求不可用。`runtimeAlternatives` 标出需在运行时切换的互斥控件。原生子控件、焦点和输入行为需在应用内验收。
 
@@ -2873,7 +2887,7 @@ Audio 的输出设备选择适用于全部来源和播放路径。设备配置�
 
 Settings 的分区布局可以使用 `view.settingsTaskActive` 切换初始与运行阶段。Music、Plug-ins、Loudness 在初始阶段分别提供 Scan now、Scan 和 Analyze library，运行期间提供对应的取消操作。Appearance 在普通阶段提供 Preview，预览阶段同时提供 Apply 和 Cancel preview。分区采用阶段切换时，每个生效的布局根都须提供当前阶段可到达的动作。使用断点分别声明闲置与运行布局时，只需在相应根中放置该阶段的动作。0.12 布局继续按原有的必需动作规则验证。开发目录预览期间由应用禁用 Apply。`view.customAccent` 可用于在当前颜色为自定义值时显示编辑入口。这些条件均适用于 0.13.0 及以上的 Settings 布局。`settings.skins.error` 可使用 `visibleWhen: "view.skinError"`，错误出现时展开，重试成功或关闭错误后收起。`settings.about.notes` 可使用 `visibleWhen: "view.releaseNotesAvailable"`，发布说明有内容时展示。条件为 false 的节点连同对应布局间距一起收起；状态变化后应用重新计算布局。发布说明有内容时，About 分区须提供可见的 `settings.about.notes`。
 
-`musicSources` 和 `onlineCatalog` 可在 `action.icon` 指定 textButton renderer，`visualizer` 使用 `plot.icon`。按钮提供 `icon.name` 和 `icon.path`，皮肤应将图形居中并绘制单层焦点反馈。动作名称由应用提供。未指定图标样式时，面板使用原有 `action` 或 `plot.focus` 文字按钮和文字宽度。来源面板提供 parentFolder、folderAdd、folderOpen、folderRemove、edit、globe、externalLink、import、scan、stop、more 和 reload。连接表单的 Save、Test connection、Browse，安装确认的 Install、Cancel，以及 Clear unused audio、Enable／Enabled 保留文字。在线目录使用 search、history、back、previousPage、nextPage、song、album、play、queue、playlistAdd、more、import、reload、settings 和 loadMore。
+`musicSources` 和 `onlineCatalog` 可在 `action.icon` 指定 textButton renderer，`visualizer` 使用 `plot.icon`。按钮提供 `icon.name` 和 `icon.path`，皮肤应将图形居中并绘制单层焦点反馈。动作名称由应用提供。未指定图标样式时，面板使用原有 `action` 或 `plot.focus` 文字按钮和文字宽度。来源面板提供 parentFolder、folderAdd、folderOpen、folderRemove、edit、globe、externalLink、import、scan、stop、more 和 reload。连接表单的 Save、Test connection、Browse，安装确认的 Install、Cancel，以及 Clear unused audio、Enable／Enabled 保留文字。在线目录使用 search、history、back、previousPage、nextPage、song、album、play、queue、favourite、playlistAdd、more、import、reload、settings 和 loadMore。
 
 online 布局提供 `player.open`、`settings.open`、`app.status` 以及常规播放条；`view.navigationCanGoBack` 为 true 时提供 `library.back`，返回实际访问的上一页。Live 输入沿用其他播放页的传输控件规则。内置布局将来源入口排列在 Music Folders 后，四个新组件均使用唯一正数 `focusOrder`。每个复合面板内的焦点按表单、结果、分页与动作顺序移动。
 

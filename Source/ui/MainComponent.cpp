@@ -813,8 +813,7 @@ MainComponent::MainComponent (std::unique_ptr<IAudioDeviceBackend> device, std::
     queueTitleLabel.setText ("Play Queue", juce::dontSendNotification);
     queueTitleLabel.setJustificationType (juce::Justification::centredLeft);
     queueCountLabel.setJustificationType (juce::Justification::centredRight);
-    emptyQueueLabel.setText ("No matching tracks\nDrop music or folders here, or use + Music",
-                             juce::dontSendNotification);
+    emptyQueueLabel.setText ("No tracks yet", juce::dontSendNotification);
     emptyQueueLabel.setJustificationType (juce::Justification::centred);
 
     effectRackTitleLabel.setText (effectsDrawerOpen ? "Effects" : "Effect Chain", juce::dontSendNotification);
@@ -1329,6 +1328,9 @@ MainComponent::MainComponent (std::unique_ptr<IAudioDeviceBackend> device, std::
     {
         musicLibraryPanel.clearThumbnails();
         onlineMusicPanel.clearThumbnails();
+        listeningHome.clearThumbnails();
+        globalSearch.clearThumbnails();
+        quickSearch.panel.clearThumbnails();
         if (clearCache)
         {
             currentArtwork.preload ({});
@@ -1346,6 +1348,7 @@ MainComponent::MainComponent (std::unique_ptr<IAudioDeviceBackend> device, std::
         if (import) musicSourcesPanel.importExtension();
     };
     musicLibraryPanel.addTo (*this);
+    initialiseDiscovery();
     musicLibraryPanel.onChanged = [this] { refreshPlaylist(); updateTransportState(); };
     const auto repairArtwork = [safe = juce::Component::SafePointer<MainComponent> (this)] (const juce::File& file)
     {
@@ -1374,6 +1377,9 @@ MainComponent::MainComponent (std::unique_ptr<IAudioDeviceBackend> device, std::
         lyricsAmbience.setImage (id, title, images.cover, images.ambience, images.ambienceBrightness);
     };
     musicLibraryPanel.onArtworkReadFailure = repairArtwork;
+    listeningHome.onArtworkReadFailure = repairArtwork;
+    globalSearch.onArtworkReadFailure = repairArtwork;
+    quickSearch.panel.onArtworkReadFailure = repairArtwork;
     musicLibraryPanel.onPageWillChange = [this] { skinLayoutHost.animateNextContentChange(); };
     musicLibraryPanel.onPageChanged = [this]
     {
@@ -1782,6 +1788,7 @@ MainComponent::MainComponent (std::unique_ptr<IAudioDeviceBackend> device, std::
 
 MainComponent::~MainComponent()
 {
+    controller.beforeListeningProfileApply = {};
     if (controller.singleTrackDop().progress().carrierRate > 0)
         static_cast<void> (controller.singleTrackDop().stop());
     if (dailySettings) dailySettings->setActiveSection (std::nullopt);
@@ -1835,6 +1842,11 @@ void MainComponent::setRestoreControlsEnabled (bool enabled)
 {
     loudnessControls.refresh (enabled);
     musicLibraryPanel.setEnabled (enabled);
+    listeningHome.setEnabled (enabled);
+    globalSearch.setEnabled (enabled);
+    quickSearch.panel.setEnabled (enabled);
+    for (auto* button : std::initializer_list<juce::Button*> { &homeButton, &searchMusicButton, &profilesButton, &radioButton })
+        button->setEnabled (enabled);
     onlineMusicPanel.setEnabled (enabled);
     onlineMusicPanel.toolbarComponent().setEnabled (enabled);
     musicSourcesPanel.setEnabled (enabled);
@@ -1937,6 +1949,12 @@ void MainComponent::bindSkinComponents()
         { "workspace.listening", &listeningModeButton },
         { "settings.open", &settingsButton },
         { "library.add", &addFilesButton },
+        { "library.home", &homeButton },
+        { "library.home.panel", &listeningHome },
+        { "library.globalSearch", &searchMusicButton },
+        { "library.globalSearch.panel", &globalSearch },
+        { "listeningProfile.open", &profilesButton },
+        { "queue.radio", &radioButton },
         { "library.search", &librarySearchEditor },
         { "library.search.history", &librarySearchHistoryButton },
         { "queue.toggle", &queueToggleButton },
@@ -2154,10 +2172,12 @@ void MainComponent::resized()
     const auto libraryPages = hasLibraryPages();
     if (! settingsDrawerOpen && ! effectsDrawerOpen && libraryPages)
     {
-        if (musicLibraryPanel.page() == MusicLibraryPanel::Page::overview) requestedEntry = SkinLayoutEntry::library;
+        if (musicLibraryPanel.page() == MusicLibraryPanel::Page::overview
+            || musicLibraryPanel.page() == MusicLibraryPanel::Page::home) requestedEntry = SkinLayoutEntry::library;
         if (musicLibraryPanel.page() == MusicLibraryPanel::Page::collection) requestedEntry = SkinLayoutEntry::collection;
     }
-    if (! settingsDrawerOpen && ! effectsDrawerOpen && musicLibraryPanel.page() == MusicLibraryPanel::Page::online)
+    if (! settingsDrawerOpen && ! effectsDrawerOpen && (musicLibraryPanel.page() == MusicLibraryPanel::Page::online
+        || musicLibraryPanel.page() == MusicLibraryPanel::Page::search))
         requestedEntry = SkinLayoutEntry::online;
     if (requestedEntry == SkinLayoutEntry::collection)
         librarySearchEditor.setText (controller.getLibrarySearchQuery(), false);
@@ -2289,6 +2309,14 @@ void MainComponent::resized()
     musicLibraryPanel.updateVisibility();
     onlineMusicPanel.syncToolbar (skinBindings.find ("library.forward")->isVisible());
     musicLibraryPanel.updateNavigation (libraryPages, ! settingsDrawerOpen && ! effectsDrawerOpen);
+    if (listeningHome.isVisible())
+    {
+        const auto* drawer = skinLayoutHost.queueDrawer();
+        listeningHome.setQueueWidth (queueOpen && drawer ? drawer->getWidth() : 0);
+    }
+    homeButton.setToggleState (listeningHome.isVisible(), juce::dontSendNotification);
+    searchMusicButton.setToggleState (globalSearch.isVisible(), juce::dontSendNotification);
+    refreshDiscovery();
     layoutEffects();
     if (effectsBrowserOpen && browserAnchor != nullptr)
         skinLayoutHost.positionEffectPopover (getLocalArea (browserAnchor, browserAnchor->getLocalBounds()));
@@ -2301,6 +2329,7 @@ void MainComponent::resized()
         smartPlaylistEditor->setBounds (getLocalBounds());
         smartPlaylistEditor->toFront (false);
     }
+    layoutQuickSearch();
     for (auto* window : { helpWindow.get(), privacyWindow.get(), licencesWindow.get() })
         if (window && window->isVisible())
             window->applySkin (appliedSkinSession, controller.isDarkAppearance());
@@ -2309,6 +2338,7 @@ void MainComponent::resized()
 
 std::unique_ptr<juce::ComponentTraverser> MainComponent::createKeyboardFocusTraverser()
 {
+    if (quickSearch.isVisible()) return quickSearch.createKeyboardFocusTraverser();
     return skinLayoutHost.createKeyboardFocusTraverser();
 }
 
@@ -2455,6 +2485,18 @@ void MainComponent::showSignalPath (juce::Component& anchor)
 
 bool MainComponent::keyPressed (const juce::KeyPress& key)
 {
+    if (key.getModifiers().isCommandDown() && !key.getModifiers().isShiftDown() && !key.getModifiers().isAltDown()
+        && (key.getKeyCode() == 'K' || key.getKeyCode() == 'k'))
+    {
+        showQuickSearch();
+        return true;
+    }
+    if (quickSearch.isVisible())
+    {
+        if (key == juce::KeyPress::escapeKey) closeQuickSearch();
+        else if (key.getModifiers().isCommandDown() && key.getKeyCode() == 'F') quickSearch.panel.focusSearch();
+        return key.getKeyCode() != juce::KeyPress::tabKey;
+    }
     if (key == juce::KeyPress::F1Key) { showHelp(); return true; }
     if (consoleMixer.isVisible() && speakerRoom.isVisible() && key == juce::KeyPress::escapeKey)
         return speakerRoom.keyPressed (key);
@@ -2552,6 +2594,7 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
 
     if (key.getModifiers().isCommandDown() && (key.getKeyCode() == 'f' || key.getKeyCode() == 'F'))
     {
+        if (globalSearch.isShowing()) { globalSearch.focusSearch(); return true; }
         if (onlineMusicPanel.isShowing()) { onlineMusicPanel.focusSearch(); return true; }
         if (! settingsDrawerOpen && ! effectsDrawerOpen && musicLibraryPanel.focusOverviewSearch()) return true;
         if (settingsDrawerOpen && pluginSettingsPanel.filters.search.isShowing())
@@ -2625,6 +2668,8 @@ void MainComponent::applyWorkspaceVisuals()
     switch (musicLibraryPanel.page())
     {
         case MusicLibraryPanel::Page::player: effectsReturnPage = "Now Playing"; break;
+        case MusicLibraryPanel::Page::search: effectsReturnPage = "Search"; break;
+        case MusicLibraryPanel::Page::home: effectsReturnPage = "Home"; break;
         case MusicLibraryPanel::Page::overview: effectsReturnPage = "Library"; break;
         case MusicLibraryPanel::Page::online: effectsReturnPage = "Online"; break;
         case MusicLibraryPanel::Page::collection:
@@ -2744,6 +2789,7 @@ void MainComponent::StatusActionsButton::clicked (const juce::ModifierKeys& mods
 
 void MainComponent::mouseUp (const juce::MouseEvent& event)
 {
+    if (quickSearch.isVisible() || event.originalComponent == &quickSearch || quickSearch.isParentOf (event.originalComponent)) return;
     if (event.originalComponent == &statusActions) return;
     if (event.originalComponent == &statusLabel)
     {
@@ -3315,10 +3361,10 @@ void MainComponent::startLibraryImport (juce::Array<juce::File> files, LibraryIm
         pendingLibraryImports.push_back ({ std::move (files), {}, "queue", {}, purpose });
     else if (hasNewFiles)
     {
-        const auto target = musicLibraryPanel.isActive()
-            ? (musicLibraryPanel.page() == MusicLibraryPanel::Page::overview ? juce::String ("all")
-                                                                           : controller.getLibraryCollectionId())
-            : juce::String ("queue");
+        const auto target = listeningHome.isShowing() ? juce::String ("all")
+            : ! musicLibraryPanel.isActive() ? juce::String ("queue")
+            : musicLibraryPanel.page() == MusicLibraryPanel::Page::overview ? juce::String ("all")
+            : controller.getLibraryCollectionId();
         juce::Array<juce::File> audioFiles, playlists;
         for (const auto& file : files)
             if (PlaylistFile::supports (file) && ! file.isDirectory()) playlists.add (file);
@@ -3548,7 +3594,9 @@ void MainComponent::setQueueOpen (bool open, bool updateLayout)
     if (open && playlistTable.isShowing())
     {
         if (currentQueueRow >= 0) playlistTable.scrollToEnsureRowIsOnscreen (currentQueueRow);
-        playlistTable.grabKeyboardFocus();
+        if (queueBrowseLibraryButton.isShowing()) queueBrowseLibraryButton.grabKeyboardFocus();
+        else if (visibleQueue.empty() && queueActionsButton.isShowing()) queueActionsButton.grabKeyboardFocus();
+        else playlistTable.grabKeyboardFocus();
     }
     if (restoreQueueFocus)
     {
@@ -3760,6 +3808,7 @@ void MainComponent::refreshPlaylist()
         juce::dontSendNotification);
     updateEmptyQueueState();
     musicLibraryPanel.refresh();
+    listeningHome.refresh();
     if (smartPlaylistEditor && smartPlaylistEditor->isVisible()) smartPlaylistEditor->refreshPreview();
     repaint();
 }
@@ -3770,8 +3819,8 @@ void MainComponent::updateEmptyQueueState()
     const auto hasNoVisibleWorks = libraryFilter.visibleCount() == 0;
     emptyQueueLabel.setText (
         visibleQueue.empty()
-            ? "No tracks yet\nDrop music or folders here, or use + Music"
-            : "No matching tracks\nTry another search",
+            ? "No tracks yet"
+            : "No matching tracks",
         juce::dontSendNotification);
     emptyQueueLabel.setVisible (placedBySkin && playlistTable.isVisible()
                                 && hasNoVisibleWorks);
@@ -4707,6 +4756,7 @@ void MainComponent::updateTransportState()
     updateQueueSelectionActions();
     clearPlaylistButton.setEnabled (state.playlistSize > 0);
     musicLibraryPanel.updatePlayback();
+    refreshDiscovery();
     if (indicatorPlaybackActive != state.isPlaying)
     {
         indicatorPlaybackActive = state.isPlaying;

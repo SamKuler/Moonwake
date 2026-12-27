@@ -1690,12 +1690,29 @@ public:
                                 for (const auto* id : { "workspace.studio", "workspace.listening" })
                                     if (playerPage) require (id);
                                     else expect (layout->component (id) == nullptr, "Workspace switches belong to Now playing");
+                                if (entry == SkinLayoutEntry::online)
+                                {
+                                    require (state.librarySearch ? "library.globalSearch.panel" : "library.online.panel");
+                                    expect (layout->component (state.librarySearch ? "library.online.panel" : "library.globalSearch.panel") == nullptr);
+                                    if (state.librarySearch) require ("library.breadcrumb");
+                                }
                                 if (entry == SkinLayoutEntry::library)
                                 {
                                     const auto* title = layout->component ("library.breadcrumb");
                                     const auto* create = layout->component ("library.newPlaylist");
-                                    expect (title && create && std::abs (title->bounds.getCentreY() - create->bounds.getCentreY()) < 1.0f,
-                                            "Playlist creation belongs to the page header");
+                                    require ("library.breadcrumb");
+                                    if (state.libraryHome)
+                                    {
+                                        require ("library.home.panel");
+                                        expect (create == nullptr && layout->component ("library.grid") == nullptr);
+                                    }
+                                    else
+                                    {
+                                        require ("library.grid");
+                                        expect (layout->component ("library.home.panel") == nullptr);
+                                        expect (title && create && std::abs (title->bounds.getCentreY() - create->bounds.getCentreY()) < 1.0f,
+                                                "Playlist creation belongs to the page header");
+                                    }
                                 }
                                 if (entry == SkinLayoutEntry::effects)
                                 {
@@ -1844,7 +1861,8 @@ public:
                                 expect (closedInspector && inspector->bounds.getRight() < closedInspector->bounds.getRight());
                                 expect (mixer->bounds.getRight() <= inspector->bounds.getX());
                                 expect (queue->bounds.getWidth() >= 280 && queue->bounds.getHeight() >= 240);
-                                expectWithinAbsoluteError (drawer->bounds.getRight(), bounds.getRight(), 0.1f);
+                                expectWithinAbsoluteError (drawer->bounds.getRight(), bounds.getRight() - 16, 0.1f);
+                                expectWithinAbsoluteError (drawer->bounds.getWidth(), 328.0f, 0.1f);
                                 expect (mixer->bounds.getRight() <= drawer->bounds.getX());
                                 expect (inspector->bounds.getRight() <= drawer->bounds.getX());
                             }
@@ -1892,7 +1910,8 @@ public:
                         expect (bounds.contains (panel->bounds) && panel->bounds.contains (table->bounds));
                         expect (table->bounds.getWidth() >= 280.0f && table->bounds.getHeight() >= 240.0f,
                                 "Queue rows need a usable viewport at the minimum window size");
-                        expectWithinAbsoluteError (panel->bounds.getRight(), bounds.getRight(), 0.01f);
+                        expectWithinAbsoluteError (panel->bounds.getRight(), bounds.getRight() - 16, 0.01f);
+                        expectWithinAbsoluteError (panel->bounds.getWidth(), 328.0f, 0.01f);
 
                         for (const auto& [id, component] : after)
                             if (id.startsWith ("transport.")
@@ -1914,6 +1933,8 @@ public:
                             expect (! title->bounds.intersects (count->bounds)
                                     && ! title->bounds.intersects (actions->bounds)
                                     && ! count->bounds.intersects (actions->bounds));
+                            expect (juce::approximatelyEqual (count->bounds.getCentreY(), actions->bounds.getCentreY()));
+                            expect (actions->clipBounds.contains (actions->bounds));
                             expect (table->bounds.getY() >= title->bounds.getBottom());
                             expect (table->bounds.contains (empty->bounds));
                         }
