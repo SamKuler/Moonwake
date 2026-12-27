@@ -35,6 +35,36 @@ namespace
 {
 constexpr int vuViewId = 5;
 
+struct RepeatControl
+{
+    const char* label;
+    const char* tooltip;
+    RepeatMode next;
+};
+
+RepeatControl repeatControl (RepeatMode mode)
+{
+    switch (mode)
+    {
+        case RepeatMode::all: return { "Repeat all", "Repeating the queue. Click to repeat this track.", RepeatMode::one };
+        case RepeatMode::one: return { "Repeat one", "Repeating this track. Click to turn repeat off.", RepeatMode::off };
+        case RepeatMode::off: break;
+    }
+    return { "Repeat off", "Repeat is off. Click to repeat the queue.", RepeatMode::all };
+}
+
+void updateRepeatButton (juce::TextButton& button, RepeatMode mode, bool sourcePlayer)
+{
+    const auto control = repeatControl (mode);
+    const bool unavailable = sourcePlayer && ! button.isEnabled();
+    button.setToggleState (mode != RepeatMode::off, juce::dontSendNotification);
+    button.setButtonText (unavailable ? "Repeat unavailable" : control.label);
+    button.setTitle (button.getButtonText() + (sourcePlayer ? " in source player" : ""));
+    button.setTooltip (unavailable ? "Source player does not provide repeat control"
+        : sourcePlayer ? button.getTitle() + ". Click to change repeat mode." : juce::String (control.tooltip));
+    button.getProperties().set (SkinComponentBindings::iconNameProperty, mode == RepeatMode::one ? "repeatOne" : "repeat");
+}
+
 void updateConsoleMeters (ConsoleMixerComponent& mixer, int selection)
 {
     using Mode = OutputStageComponent::MeterMode;
@@ -1648,8 +1678,7 @@ MainComponent::MainComponent (std::unique_ptr<IAudioDeviceBackend> device, std::
     repeatButton.onClick = [this]
     {
         const auto mode = controller.getViewState().repeatMode;
-        controller.setRepeatMode (mode == RepeatMode::off ? RepeatMode::all
-                                  : mode == RepeatMode::all ? RepeatMode::one : RepeatMode::off);
+        controller.setRepeatMode (repeatControl (mode).next);
         refreshPlaylist();
         updateTransportState();
     };
@@ -4374,19 +4403,14 @@ void MainComponent::updateTransportState()
         systemRepeatButton.setEnabled (hasSystemMedia && systemMedia->canRepeat);
         const auto systemShuffleOn = systemMedia->shuffleMode == 2 || systemMedia->shuffleMode == 3;
         systemShuffleButton.setToggleState (systemShuffleOn, juce::dontSendNotification);
-        systemShuffleButton.setTooltip (systemMedia->canShuffle
-            ? (systemShuffleOn ? "Shuffle on in source player" : "Shuffle off in source player")
-            : "Source player does not provide shuffle control");
-        const auto systemRepeatName = systemMedia->repeatMode == 2 ? "Repeat one"
-            : systemMedia->repeatMode == 3 ? "Repeat all" : "Repeat off";
-        systemRepeatButton.setButtonText (systemRepeatName);
-        systemRepeatButton.setTitle (juce::String (systemRepeatName) + " in source player");
-        systemRepeatButton.setToggleState (systemMedia->repeatMode > 1, juce::dontSendNotification);
-        systemRepeatButton.setTooltip (systemMedia->canRepeat
-            ? juce::String (systemRepeatName) + "; cycle repeat mode in source player"
-            : "Source player does not provide repeat control");
-        systemRepeatButton.getProperties().set (SkinComponentBindings::iconNameProperty,
-            systemMedia->repeatMode == 2 ? "repeatOne" : "repeat");
+        systemShuffleButton.setTitle (! systemShuffleButton.isEnabled() ? "Shuffle unavailable in source player"
+            : systemShuffleOn ? "Shuffle on in source player" : "Shuffle off in source player");
+        systemShuffleButton.setTooltip (! systemShuffleButton.isEnabled() ? "Source player does not provide shuffle control"
+            : systemShuffleOn ? "Shuffle is on in the source player. Click to turn it off."
+                              : "Shuffle is off in the source player. Click to turn it on.");
+        const auto systemRepeat = systemMedia->repeatMode == 2 ? RepeatMode::one
+                                : systemMedia->repeatMode == 3 ? RepeatMode::all : RepeatMode::off;
+        updateRepeatButton (systemRepeatButton, systemRepeat, true);
         const auto displayedSystemPosition = systemPlaybackPosition (*systemMedia);
         if (! systemSeekGestureInProgress)
             systemSeekSlider.setValue (systemMedia->durationSeconds > 0.0
@@ -4459,13 +4483,10 @@ void MainComponent::updateTransportState()
             juce::dontSendNotification);
         nowPlayingPositionLabel.setTooltip (hasSystemMedia ? "Playback position reported by the source player" : juce::String {});
         shuffleButton.setToggleState (state.shuffleEnabled, juce::dontSendNotification);
-        shuffleButton.setTooltip (state.shuffleEnabled ? "Shuffle on" : "Shuffle off");
-        repeatButton.setToggleState (state.repeatMode != RepeatMode::off, juce::dontSendNotification);
-        repeatButton.setButtonText (state.repeatMode == RepeatMode::one ? "Repeat one"
-            : state.repeatMode == RepeatMode::all ? "Repeat all" : "Repeat off");
-        repeatButton.setTooltip (repeatButton.getButtonText() + "; click to cycle off, all, one");
-        repeatButton.getProperties().set (SkinComponentBindings::iconNameProperty,
-                                         state.repeatMode == RepeatMode::one ? "repeatOne" : "repeat");
+        shuffleButton.setTitle (state.shuffleEnabled ? "Shuffle on" : "Shuffle off");
+        shuffleButton.setTooltip (state.shuffleEnabled ? "Shuffle is on. Click to turn it off."
+                                                       : "Shuffle is off. Click to turn it on.");
+        updateRepeatButton (repeatButton, state.repeatMode, false);
 
         // Polling must not overwrite a choice before ComboBox delivers its asynchronous notification.
         if (lastSyncedRepeatMode != state.repeatMode)

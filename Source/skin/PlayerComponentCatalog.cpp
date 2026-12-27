@@ -259,6 +259,7 @@ SkinComponentDescriptor makeTrackTable (juce::String id, std::set<SkinLayoutEntr
 
 const std::map<juce::String, juce::String>& iconPathData()
 {
+    static const juce::String repeatArrows = "M3 11 V8 Q3 5 6 5 H20 M17 2 L20 5 L17 8 M21 13 V16 Q21 19 18 19 H4 M7 16 L4 19 L7 22";
     static const std::map<juce::String, juce::String> paths {
         { "home", "M3 11 L12 3 L21 11 M5 9 V20 H10 V14 H14 V20 H19 V9" },
         { "headphones", "M3 14 V12 A9 9 0 0 1 21 12 V14 M3 13 H7 V20 H5 Q3 20 3 18 Z M21 13 H17 V20 H19 Q21 20 21 18 Z" },
@@ -331,8 +332,8 @@ const std::map<juce::String, juce::String>& iconPathData()
         { "showRightInspector", "M3 4 H21 V20 H3 Z M15 4 V20" },
         { "hideRightInspector", "M3 4 H21 V20 H3 Z M16 7 H18 V17 H16 Z" },
         { "power", "M12 2 L12 12 M7 5 A9 9 0 1 0 17 5" },
-        { "repeat", "M4 9 L4 7 L19 7 M16 4 L19 7 L16 10 M20 15 L20 17 L5 17 M8 14 L5 17 L8 20" },
-        { "repeatOne", "M4 9 L4 7 L19 7 M16 4 L19 7 L16 10 M20 15 L20 17 L5 17 M8 14 L5 17 L8 20 M10 11 L12 9 L12 15" },
+        { "repeat", repeatArrows },
+        { "repeatOne", repeatArrows + " M10 10.5 L12.5 8.5 V15.5" },
         { "next", "M6 4 L15 12 L6 20 L6 4 M17 4 L17 20" },
         { "remove", "M7 7 L17 7 L16 20 L8 20 L7 7 M5 7 L19 7 M9 4 L15 4 M10 10 L10 17 M14 10 L14 17" },
         { "playNext", "M4 5 L14 12 L4 19 Z M15 6 H21 M18 3 V9 M18 13 V20" },
