@@ -29,6 +29,12 @@ public:
        #endif
        #if JUCE_MAC
         const auto restored = SessionBackup::installPending (ProductPaths::applicationDataRoot());
+       #endif
+        const auto profile = ProductPaths::applicationDataRoot();
+        auto preferences = DesktopPreferences::read (profile.getChildFile ("DesktopPreferences.xml"));
+        if (! preferences) preferences = DesktopPreferences::read (profile.getChildFile ("DesktopPreferences.xml.bak"));
+        I18n::setLanguage (preferences ? preferences->language : I18n::Language::system);
+       #if JUCE_MAC
         if (! restored.canOpenSession)
         {
             juce::NativeMessageBox::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon,
@@ -36,12 +42,6 @@ public:
                 juce::ModalCallbackFunction::create ([] (int) { juce::JUCEApplicationBase::quit(); }));
             return;
         }
-       #endif
-        const auto profile = ProductPaths::applicationDataRoot();
-        auto preferences = DesktopPreferences::read (profile.getChildFile ("DesktopPreferences.xml"));
-        if (! preferences) preferences = DesktopPreferences::read (profile.getChildFile ("DesktopPreferences.xml.bak"));
-        I18n::setLanguage (preferences ? preferences->language : I18n::Language::system);
-       #if JUCE_MAC
         commands.registerAllCommandsForTarget (this);
         commands.setFirstCommandTarget (this);
        #endif
@@ -172,9 +172,8 @@ private:
         {
             const auto selected = mainWindow ? mainWindow->interfaceLanguage() : I18n::Language::system;
             juce::PopupMenu languages;
-            languages.addItem (1001, I18n::tr ("player.followSystem"), true, selected == I18n::Language::system);
-            languages.addItem (1002, "English", true, selected == I18n::Language::english);
-            languages.addItem (1003, juce::String::fromUTF8 ("简体中文"), true, selected == I18n::Language::simplifiedChinese);
+            for (const auto& option : I18n::languageOptions)
+                languages.addItem (1000 + static_cast<int> (option.id), option.label(), true, selected == option.id);
             menu.addSubMenu (I18n::tr ("player.language"), languages);
             menu.addSeparator();
             if (MusicSourceRuntime::available)
@@ -232,11 +231,12 @@ private:
         if (item == 55) mainWindow->showHelp (HelpTopics::Id::privacy);
         if (item == 56) mainWindow->showHelp (HelpTopics::Id::licences);
         if (item == 60) mainWindow->chooseSystemPlayer ({});
-        if (item >= 1001 && item <= 1003)
-        {
-            mainWindow->setInterfaceLanguage (static_cast<I18n::Language> (item - 1000));
-            return;
-        }
+        for (const auto& option : I18n::languageOptions)
+            if (item == 1000 + static_cast<int> (option.id))
+            {
+                mainWindow->setInterfaceLanguage (option.id);
+                return;
+            }
         if (item > 60)
         {
             const auto targets = SystemPlayers::targets();

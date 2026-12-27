@@ -400,7 +400,9 @@ void SmartPlaylistEditor::componentMovedOrResized (juce::Component& component, b
 }
 void SmartPlaylistEditor::refreshPreview()
 {
-    if (isVisible()) triggerAsyncUpdate();
+    // During the fade-out the editor is still visible, but close() has
+    // cancelled pending work and the draft must no longer be evaluated.
+    if (isVisible() && ! closing) triggerAsyncUpdate();
 }
 void SmartPlaylistEditor::handleAsyncUpdate()
 {

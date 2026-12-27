@@ -43,7 +43,7 @@ void MainComponent::performHelpAction (HelpPanel::Action action)
                     const auto destination = chooser.getResult();
                     if (! safe || destination == juce::File{}) return;
                     if (! destination.hasFileExtension (file.getFileExtension()))
-                        return safe->showStatus (I18n::tr ("player.saveTheFileWithThe") + file.getFileExtension() + I18n::tr ("player.extension"), true);
+                        return safe->showStatus (I18n::format ("player.saveWithExtension", {{ "extension", file.getFileExtension() }}), true);
                     juce::TemporaryFile temporary (destination);
                     if (! file.copyFileTo (temporary.getFile()) || ! temporary.overwriteTargetFileWithTemporary())
                         safe->showStatus (I18n::tr ("player.couldNotSave") + file.getFileName() + ".", true);

@@ -88,9 +88,12 @@ public:
             juce::Component::SafePointer<juce::ComboBox> comparison (dynamic_cast<juce::ComboBox*> (findEditorControl (editor, "Rule comparison")));
             if (input) input->setHighlightedRegion ({ 1, 4 });
             const auto beforeSwitch = previewed;
-            for (const auto language : { I18n::Language::simplifiedChinese, I18n::Language::english })
+            const auto initial = I18n::currentLanguage();
+            juce::ScopeGuard restoreLanguage { [initial] { I18n::setLanguage (initial); } };
+            for (const auto& option : I18n::languageOptions)
             {
-                I18n::setLanguage (language);
+                if (option.id == I18n::Language::system) continue;
+                I18n::setLanguage (option.id);
                 expect (input && field && comparison);
                 if (! input || ! field || ! comparison) continue;
                 expectEquals (input->getText(), juce::String ("Example"));
@@ -106,7 +109,7 @@ public:
             }
         }
         dynamic_cast<juce::TextButton*> (findEditorControl (editor, "Cancel"))->onClick();
-        expect (! editor.isVisible());
+        expect (waitFor ([&] { return ! editor.isVisible(); }));
         expectEquals (saved, 0);
         expectEquals (original.rules[0].textValue, juce::String ("Example"));
         beginTest ("external preview refresh coalesces and preserves the active rule input");
@@ -138,7 +141,12 @@ public:
             expectEquals (value->getText(), juce::String ("Example"));
         }
         expectEquals (dynamic_cast<juce::Label*> (findEditorControl (editor, "Matching tracks and rule validation"))->getText(), juce::String ("9 matching tracks"));
+        // Exercise the real closing animation. Neither a refresh during the
+        // fade nor one after it completes may evaluate the discarded draft.
+        expect (waitFor ([&] { return juce::approximatelyEqual (editor.getAlpha(), 1.0f); }));
         editor.close();
+        editor.refreshPreview();
+        expect (waitFor ([&] { return ! editor.isVisible(); }));
         editor.refreshPreview();
         juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
         expectEquals (refreshed, beforeRefresh + 1);
@@ -168,7 +176,7 @@ public:
                 expect (focused != nullptr && editor.isParentOf (focused));
             }
             host.getPeer()->handleKeyPress (juce::KeyPress (juce::KeyPress::escapeKey));
-            expect (! editor.isVisible());
+            expect (waitFor ([&] { return ! editor.isVisible(); }));
             expect (opener.hasKeyboardFocus (true));
         }
         editor.close();
@@ -190,7 +198,7 @@ public:
         expectEquals (name->getText(), juce::String ("Edited artists"));
         expectEquals (dynamic_cast<juce::Label*> (findEditorControl (editor, "Matching tracks and rule validation"))->getText(), juce::String ("Storage unavailable"));
         save->onClick();
-        expect (! editor.isVisible());
+        expect (waitFor ([&] { return ! editor.isVisible(); }));
         expectEquals (saved, 2);
         beginTest ("invalid name and rules block saving through model validation");
         original.rules[0].textValue.clear();

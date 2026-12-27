@@ -6,6 +6,7 @@
 #include "fixtures/LibraryAudioBackend.h"
 #include "fixtures/TestProfile.h"
 #include "MoonwakeLanguages.h"
+#include <set>
 
 class TranslationTests final : public juce::UnitTest
 {
@@ -34,21 +35,32 @@ public:
 
     void runTest() override
     {
-        const auto initial = I18n::isChinese() ? Language::simplifiedChinese : Language::english;
+        const auto initial = I18n::currentLanguage();
         juce::ScopeGuard restore { [initial] { I18n::setLanguage (initial); } };
-        beginTest ("Every embedded entry resolves in both languages, including JUCE and built-in skin captions");
+        beginTest ("Every embedded entry resolves in all languages, including JUCE and built-in skin captions");
         {
             using namespace MoonwakeLanguages;
             juce::StringPairArray native;
-            juce::StringArray ids;
-            for (auto language : { Language::english, Language::simplifiedChinese })
+            std::set<juce::String> englishIds, modules;
+            std::set<int> optionIds;
+            std::set<juce::String> labels;
+            int resources = 0;
+            for (const auto& option : I18n::languageOptions)
             {
+                const auto language = option.id;
+                expect (optionIds.insert (static_cast<int> (language)).second && static_cast<int> (language) > 0);
+                expect (labels.insert (option.label()).second && option.label().isNotEmpty());
+                expect (I18n::fromTag (I18n::tag (language)) == language);
+                if (language == Language::system) continue;
                 I18n::setLanguage (language);
-                int count = 0;
+                expect (I18n::currentLanguage() == language);
+                std::set<juce::String> ids, files;
                 for (int i = 0; i < namedResourceListSize; ++i)
                 {
                     const juce::String name (originalFilenames[i]);
-                    if (! name.endsWith ("." + juce::String (I18n::tag (language)) + ".json")) continue;
+                    if (! name.endsWith ("." + juce::String (option.code) + ".json")) continue;
+                    ++resources;
+                    expect (files.insert (name.upToFirstOccurrenceOf (".", false, false)).second, name);
                     int bytes = 0;
                     const auto* data = getNamedResource (namedResourceList[i], bytes);
                     const auto json = juce::JSON::parse (juce::String::fromUTF8 (data, bytes));
@@ -60,18 +72,22 @@ public:
                         const auto key = entry.name.toString();
                         const auto text = entry.value.toString();
                         expectEquals (I18n::tr (key), text, key);
-                        if (language == Language::english) ids.add (key);
-                        else expect (ids.contains (key), key);
+                        expect (ids.insert (key).second, name + ": " + key);
                         if (key.startsWith ("native."))
                         {
                             if (language == Language::english) native.set (key, text);
                             expectEquals (juce::translate (native[key]), text, key);
                         }
-                        ++count;
                     }
                 }
-                expect (count > 0 && count == ids.size() && native.size() > 0);
+                if (language == Language::english)
+                {
+                    englishIds = ids;
+                    modules = files;
+                }
+                expect (! ids.empty() && ids == englishIds && files == modules && native.size() > 0, option.code);
             }
+            expectEquals (resources, namedResourceListSize, "Embedded catalogue has no matching language option");
         }
         beginTest ("Explicit language takes precedence and unknown system languages default to English");
         for (auto code : { "zh", "zh_CN", "zh-Hans", "zh-Hans-CN", "zh-SG", " ZH_Hans_SG " })
@@ -82,25 +98,58 @@ public:
             expectEquals (I18n::effectError ("Speaker is dormant."), juce::String::fromUTF8 ("扬声器未启用。"));
             expectEquals (I18n::effectError ("External plug-in error"), juce::String ("External plug-in error"));
         }
+        const auto checkLocale = [&] (Language expected, const char* settings, const char* music,
+                                     std::initializer_list<const char*> locales)
+        {
+            for (auto code : locales)
+            {
+                I18n::setLanguage (Language::system, code);
+                expect (I18n::currentLanguage() == expected, code);
+                expectEquals (I18n::tr ("player.settingsLabel"), juce::String::fromUTF8 (settings), code);
+                expectEquals (juce::translate ("YOUR MUSIC"), juce::String::fromUTF8 (music), code);
+                expectEquals (I18n::effectError ("Speaker is dormant."), I18n::tr ("status.speakerIsDormant"));
+                expectEquals (I18n::effectError ("External plug-in error"), juce::String ("External plug-in error"));
+            }
+        };
+        checkLocale (Language::japanese, "設定", "マイミュージック", { "ja", "ja-JP", " JA_jp.UTF-8 " });
+        checkLocale (Language::korean, "설정", "내 음악", { "ko", "ko-KR", "ko_KR" });
+        checkLocale (Language::spanish, "Ajustes", "TU MÚSICA", { "es", "es-ES", "es_MX", "es-419", "ES-ar" });
+        checkLocale (Language::french, "Réglages", "MA MUSIQUE", { "fr", "fr-FR", "fr_CA", "FR-be" });
         I18n::setLanguage (Language::english, "zh-Hans");
-        expect (! I18n::isChinese());
+        expect (I18n::currentLanguage() == Language::english);
         expectEquals (juce::translate ("YOUR MUSIC"), juce::String ("YOUR MUSIC"));
-        I18n::setLanguage (Language::system, "fr-FR");
+        I18n::setLanguage (Language::system, "de-DE");
         expectEquals (I18n::tr ("player.settingsLabel"), juce::String ("Settings"));
         expect (I18n::fromTag ("invalid") == Language::system);
         expect (I18n::fromTag ("zh-Hant-TW") == Language::system);
-        for (auto code : { "zh-TW", "zh-HK", "zh-Hant", "zh-Hant-HK", "en_GB", "de-DE", "" })
+        for (auto code : { "zh-TW", "zh-HK", "zh-Hant", "zh-Hant-HK", "en_GB", "de-DE", "japan", "korean", "esoteric", "" })
         {
             I18n::setLanguage (Language::system, code);
-            expect (! I18n::isChinese());
+            expect (I18n::currentLanguage() == Language::english);
         }
 
+        beginTest ("Only resolved language changes notify, including switches between non-English languages");
+        {
+            int refreshes = 0;
+            juce::Component owner;
+            I18n::bind (owner, [&] { ++refreshes; });
+            I18n::setLanguage (Language::system, "ja-JP");
+            I18n::setLanguage (Language::japanese, "ko-KR");
+            expectEquals (refreshes, 2);
+            I18n::setLanguage (Language::system, "ko-KR");
+            I18n::setLanguage (Language::spanish, "ja-JP");
+            I18n::setLanguage (Language::system, "es-419");
+            expectEquals (refreshes, 4);
+            I18n::setLanguage (Language::system, "unsupported");
+            expectEquals (refreshes, 5);
+            expectEquals (juce::translate ("YOUR MUSIC"), juce::String ("YOUR MUSIC"));
+        }
         beginTest ("Change notification is scoped to live components and substitution never parses song data");
         int changes = 0;
         {
             juce::Component owner;
             auto child = std::make_unique<juce::Component>();
-            I18n::bind (owner, [&] { if (I18n::isChinese()) child.reset(); });
+            I18n::bind (owner, [&] { if (I18n::currentLanguage() == Language::simplifiedChinese) child.reset(); });
             I18n::bind (*child, [&] { ++changes; });
             I18n::setLanguage (Language::simplifiedChinese, "en-US");
             expectEquals (changes, 1);
@@ -125,11 +174,12 @@ public:
             expectEquals (presets.selector.getSelectedId(), 2);
             expectEquals (presets.selector.getText(), juce::String ("Master"));
             presets.beginAction (PresetControls::Action::rename);
-            const auto draft = juce::String::fromUTF8 ("试听 {noun} Mix");
+            const auto draft = juce::String::fromUTF8 ("试听 日本語 노래 {noun} Canción");
             presets.selector.setText (draft, juce::dontSendNotification);
-            for (int pass = 0; pass < 9; ++pass)
+            for (const auto& option : I18n::languageOptions)
             {
-                I18n::setLanguage (pass % 2 == 0 ? Language::english : Language::simplifiedChinese);
+                if (option.id == Language::system) continue;
+                I18n::setLanguage (option.id);
                 expect (presets.isEditingName());
                 expectEquals (presets.selector.getText(), draft);
                 expectEquals (presets.selector.getTitle(), I18n::tr ("studio.effectPreset"));
@@ -153,8 +203,9 @@ public:
         expect (oldXml.writeTo (file));
         const auto unknown = DesktopPreferences::read (file);
         expect (unknown && unknown->language == Language::system && ! unknown->menuBar && ! unknown->weekly);
-        for (auto language : { Language::system, Language::simplifiedChinese, Language::english })
+        for (const auto& option : I18n::languageOptions)
         {
+            const auto language = option.id;
             prefs.language = language;
             expect (prefs.toXml().writeTo (file));
             auto read = DesktopPreferences::read (file);
@@ -162,6 +213,9 @@ public:
         }
 
         beginTest ("Appearance selector updates an existing player without changing the device, queue or playback");
+        prefs.language = Language::english;
+        expect (prefs.toXml().writeTo (file));
+        I18n::setLanguage (Language::english);
         auto backend = std::make_unique<LibraryAudioBackend>();
         auto* device = backend.get();
         MainComponent main (std::move (backend), std::make_unique<Bridge>());
@@ -193,7 +247,9 @@ public:
             const auto image = main.createComponentSnapshot (main.getLocalBounds());
             expect (image.isValid());
             if (snapshots.isEmpty()) return;
-            const auto target = juce::File (snapshots).getChildFile (page + "-" + juce::String (main.getWidth()) + ".png");
+            const auto filename = juce::String (I18n::tag (I18n::currentLanguage())) + "-" + page + "-"
+                                + juce::String (main.getWidth()) + ".png";
+            const auto target = juce::File (snapshots).getChildFile (filename);
             juce::FileOutputStream stream (target);
             expect (stream.openedOk() && stream.setPosition (0) && stream.truncate().wasOk());
             expect (juce::PNGImageFormat().writeImageToStream (image, stream));
@@ -213,19 +269,32 @@ public:
         guide.open (HelpTopics::Id::gettingStarted, true);
         auto* article = dynamic_cast<juce::Viewport*> (guide.findChildWithID ("help.article"));
         expect (article != nullptr);
-        for (const auto language : { Language::simplifiedChinese, Language::english })
+        expectEquals (selector->getNumItems(), static_cast<int> (std::size (I18n::languageOptions)));
+        std::vector<Language> cycle;
+        for (const auto& option : I18n::languageOptions)
+            if (option.id != Language::system && option.id != Language::english) cycle.push_back (option.id);
+        cycle.push_back (Language::english);
+        for (const auto language : cycle)
         {
-            const bool chinese = language == Language::simplifiedChinese;
             selector->setSelectedId (static_cast<int> (language), juce::sendNotificationSync);
             const auto stored = DesktopPreferences::read (file);
+            expect (I18n::currentLanguage() == language);
             expect (stored && stored->language == language && ! stored->weekly && ! stored->menuBar);
-            expectEquals (main.settingsTitleLabel.getText(), chinese ? juce::String::fromUTF8 ("设置") : juce::String ("Settings"));
-            expectEquals (selector->getTitle(), chinese ? juce::String::fromUTF8 ("语言") : juce::String ("Language"));
-            expectEquals (main.appearanceHeading.getText(), chinese ? juce::String::fromUTF8 ("外观") : juce::String ("Appearance"));
+            for (const auto& option : I18n::languageOptions)
+            {
+                const auto index = selector->indexOfItemId (static_cast<int> (option.id));
+                expect (index >= 0);
+                if (index >= 0) expectEquals (selector->getItemText (index), option.label());
+            }
+            expectEquals (main.settingsTitleLabel.getText(), I18n::tr ("player.settingsLabel"));
+            expectEquals (selector->getTitle(), I18n::tr ("player.language"));
+            expectEquals (main.appearanceHeading.getText(), I18n::tr ("player.appearance"));
             expectEquals (main.collectionLayoutBox.getSelectedId(), layout);
-            expectEquals (main.playlistTable.getHeader().getColumnName (1),
-                          chinese ? juce::String::fromUTF8 ("歌曲") : juce::String ("Track"));
-            expectEquals (main.settingsSectionButtons[0].getButtonText(), chinese ? juce::String::fromUTF8 ("音频") : juce::String ("Audio"));
+            expectEquals (main.playlistTable.getHeader().getColumnName (1), I18n::tr ("player.trackLabel"));
+            expectEquals (main.settingsSectionButtons[0].getButtonText(), I18n::tr ("player.audioSection"));
+            const auto stereo = main.outputLayoutBox.indexOfItemId (static_cast<int> (OutputLayout::stereo) + 1);
+            expect (stereo >= 0);
+            if (stereo >= 0) expectEquals (main.outputLayoutBox.getItemText (stereo), I18n::tr ("studio.stereo"));
             expectEquals (main.effectScopeBox.getItemText (0), I18n::tr ("studio.allChannels"));
             expectEquals (main.effectPresetControls.selector.getTextWhenNothingSelected(), I18n::tr ("player.unsavedPreset"));
             expectEquals (main.playlistTable.getHeader().getColumnName (2),
@@ -250,18 +319,18 @@ public:
                         "Language control dimensions " + selector->getBounds().toString());
                 const auto languageRect = main.getLocalArea (selector, selector->getLocalBounds());
                 expect (! languageRect.intersects (main.getLocalArea (&main.collectionLayoutBox, main.collectionLayoutBox.getLocalBounds())));
-                capture (I18n::tag (language));
+                capture ("appearance");
             }
             const auto next = player.getViewState();
             expect (next.isPlaying && next.selectedTrackId == state.selectedTrackId && next.playlistSize == state.playlistSize);
             expectEquals (next.selectedTrackTitle, state.selectedTrackTitle);
             expect (next.positionSeconds >= state.positionSeconds);
             expect (callbacks == device->callbackAttachments && setups == device->setupChanges);
-            if (! snapshots.isEmpty() && chinese)
+            for (const int width : { 1040, 1240 })
             {
-                for (const int width : { 1040, 1240 })
+                main.setSize (width, width == 1040 ? 700 : 800);
+                if (! snapshots.isEmpty())
                 {
-                    main.setSize (width, width == 1040 ? 700 : 800);
                     for (size_t i = 0; i < settingsSectionNames.size(); ++i)
                     {
                         const auto section = static_cast<SettingsSection> (i);
@@ -281,14 +350,21 @@ public:
                     main.applyWorkspaceVisuals();
                     main.resized();
                     capture ("effects");
-                    main.setWorkspaceMode (WorkspaceMode::studio);
-                    capture ("studio");
-                    main.setWorkspaceMode (WorkspaceMode::listening);
-                    main.settingsDrawerOpen = true;
-                    main.setSettingsSection (SettingsSection::appearance);
-                    main.applyWorkspaceVisuals();
-                    main.resized();
                 }
+                main.setWorkspaceMode (WorkspaceMode::studio);
+                const auto* path = main.consoleMixer.visibleSignalPath();
+                expect (path != nullptr, "Studio signal path missing on first frame");
+                if (path != nullptr)
+                {
+                    expectEquals (path->mix.name, I18n::tr ("studio.stereo") + I18n::tr ("studio.mixSuffix"));
+                    expectEquals (path->monitor.name, I18n::tr ("studio.direct"));
+                }
+                if (! snapshots.isEmpty()) capture ("studio");
+                main.setWorkspaceMode (WorkspaceMode::listening);
+                main.settingsDrawerOpen = true;
+                main.setSettingsSection (SettingsSection::appearance);
+                main.applyWorkspaceVisuals();
+                main.resized();
             }
         }
 
@@ -318,7 +394,8 @@ public:
             expect (box != nullptr, id);
             if (box != nullptr) choose (*box, 2);
         }
-        for (auto choice : { Language::simplifiedChinese, Language::english, Language::system })
+        cycle.push_back (Language::system);
+        for (auto choice : cycle)
         {
             main.setInterfaceLanguage (choice);
             expectEquals (selector->getSelectedId(), static_cast<int> (choice));

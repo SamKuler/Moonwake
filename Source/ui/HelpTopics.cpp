@@ -3,6 +3,7 @@
 #include "app/ProductIdentity.h"
 
 #include <algorithm>
+#include <map>
 
 namespace HelpTopics
 {
@@ -134,19 +135,6 @@ static std::vector<Topic> makeGuides()
     };
 }
 
-// Search results borrow their topics. Keep each language's catalogue alive
-// even when the reader changes languages while a help window is open.
-std::span<const Topic> guides()
-{
-    if (I18n::isChinese())
-    {
-        static const auto simplifiedChinese = makeGuides();
-        return simplifiedChinese;
-    }
-    static const auto english = makeGuides();
-    return english;
-}
-
 static Topic makePrivacyPolicy()
 {
     return { Id::privacy, I18n::tr ("help.guide.privacy.title"), "Moonwake",
@@ -182,16 +170,22 @@ static Topic makePrivacyPolicy()
           {} };
 }
 
-const Topic& privacyPolicy()
+// Search results borrow topics. Keep a stable catalogue for each language
+// visited by the reader, including when two help windows are open.
+struct Catalogue
 {
-    if (I18n::isChinese())
-    {
-        static const auto simplifiedChinese = makePrivacyPolicy();
-        return simplifiedChinese;
-    }
-    static const auto english = makePrivacyPolicy();
-    return english;
+    std::vector<Topic> guides = makeGuides();
+    Topic privacy = makePrivacyPolicy();
+};
+
+static const Catalogue& currentCatalogue()
+{
+    static std::map<I18n::Language, Catalogue> catalogues;
+    return catalogues.try_emplace (I18n::currentLanguage()).first->second;
 }
+
+std::span<const Topic> guides() { return currentCatalogue().guides; }
+const Topic& privacyPolicy() { return currentCatalogue().privacy; }
 
 std::vector<const Topic*> search (const juce::String& query, std::span<const Topic> catalogue)
 {

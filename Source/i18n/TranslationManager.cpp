@@ -1,7 +1,9 @@
 #include "TranslationManager.h"
 #include "MoonwakeLanguages.h"
 #include <juce_gui_basics/juce_gui_basics.h>
+#include <array>
 #include <map>
+#include <mutex>
 
 namespace I18n
 {
@@ -9,15 +11,24 @@ namespace
 {
 using Dictionary = std::map<juce::String, juce::String>;
 
-struct Catalogue
+// Load only the languages that are used. After publication, dictionaries stay
+// immutable so background status formatting can safely finish during a switch.
+const Dictionary& catalogue (Language language)
 {
-    Dictionary english, chinese;
-
-    Catalogue()
+    struct Pack
+    {
+        std::once_flag loaded;
+        Dictionary entries;
+    };
+    static std::array<Pack, std::size (languageOptions)> packs;
+    auto& pack = packs.at (static_cast<size_t> (language) - 1);
+    std::call_once (pack.loaded, [&]
     {
         using namespace MoonwakeLanguages;
+        const auto suffix = "." + juce::String (tag (language)) + ".json";
         for (int i = 0; i < namedResourceListSize; ++i)
         {
+            if (! juce::String (originalFilenames[i]).endsWith (suffix)) continue;
             int bytes = 0;
             const auto* data = getNamedResource (namedResourceList[i], bytes);
             const auto root = juce::JSON::parse (juce::String::fromUTF8 (data, bytes));
@@ -27,39 +38,33 @@ struct Catalogue
                 jassertfalse;
                 continue;
             }
-            auto& target = juce::String (originalFilenames[i]).endsWith (".en.json") ? english : chinese;
             for (const auto& entry : entries->getProperties())
             {
                 auto value = entry.value.toString();
-                if (value.isNotEmpty()) target.emplace (entry.name.toString(), std::move (value));
+                if (value.isNotEmpty()) pack.entries.emplace (entry.name.toString(), std::move (value));
             }
         }
-    }
-};
-
-const Catalogue& catalogue()
-{
-    static const Catalogue instance;
-    return instance;
+    });
+    return pack.entries;
 }
 
 // JUCE owns its standard controls and their English source strings. Keep their
 // mappings separate from application text so equal English labels can diverge.
-void installNativeMappings (bool chinese)
+void installNativeMappings (Language language)
 {
-    if (! chinese)
+    if (language == Language::english)
     {
         juce::LocalisedStrings::setCurrentMappings (nullptr);
         return;
     }
     juce::String lines;
-    for (const auto& [id, source] : catalogue().english)
+    for (const auto& [id, source] : catalogue (Language::english))
         if (id.startsWith ("native."))
             lines << juce::JSON::toString (source, true) << " = " << juce::JSON::toString (tr (id), true) << "\n";
     juce::LocalisedStrings::setCurrentMappings (new juce::LocalisedStrings (lines, false));
 }
 
-std::atomic<bool> chineseActive { false };
+std::atomic<Language> active { Language::english };
 
 // Components can disappear during a refresh (for example, when rebuilding a
 // help topic list). Only invoke callbacks whose original owner is still alive.
@@ -92,47 +97,64 @@ Bindings& bindings()
 }
 }
 
+juce::String LanguageOption::label() const
+{
+    return id == Language::system ? tr ("player.followSystem") : juce::String::fromUTF8 (nativeName);
+}
+
 Language fromTag (juce::String text)
 {
-    const auto code = text.trim().replaceCharacter ('_', '-').toLowerCase();
-    if (code == "en" || code.startsWith ("en-")) return Language::english;
-    if (code == "zh" || code == "zh-cn" || code == "zh-sg" || code == "zh-hans" || code.startsWith ("zh-hans-"))
+    const auto code = text.trim().replaceCharacter ('_', '-').upToFirstOccurrenceOf (".", false, false);
+    if (code.equalsIgnoreCase ("zh") || code.equalsIgnoreCase ("zh-CN") || code.equalsIgnoreCase ("zh-SG"))
         return Language::simplifiedChinese;
+
+    for (const auto& option : languageOptions)
+        if (option.id != Language::system
+            && (code.equalsIgnoreCase (option.code) || code.startsWithIgnoreCase (juce::String (option.code) + "-")))
+            return option.id;
     return Language::system;
 }
 
 const char* tag (Language language)
 {
-    if (language == Language::simplifiedChinese) return "zh-Hans";
-    if (language == Language::english) return "en";
+    for (const auto& option : languageOptions)
+        if (option.id == language) return option.code;
     return "system";
 }
 
-bool isChinese() noexcept { return chineseActive.load (std::memory_order_relaxed); }
+Language currentLanguage() noexcept { return active.load(); }
 
 void setLanguage (Language choice, const juce::String& systemTag)
 {
     const auto resolved = choice == Language::system ? fromTag (systemTag) : choice;
-    const auto next = resolved == Language::simplifiedChinese;
-    if (chineseActive.exchange (next) == next) return;
+    const auto supported = std::any_of (std::begin (languageOptions), std::end (languageOptions),
+                                        [resolved] (const auto& option) { return option.id == resolved; });
+    const auto next = supported && resolved != Language::system ? resolved : Language::english;
+    if (currentLanguage() == next) return;
+    static_cast<void> (catalogue (next));
+    active.store (next);
     installNativeMappings (next);
     bindings().update();
 }
 
 juce::String tr (const juce::String& id)
 {
-    const auto& entries = catalogue();
-    if (isChinese())
-        if (auto it = entries.chinese.find (id); it != entries.chinese.end()) return it->second;
-    if (auto it = entries.english.find (id); it != entries.english.end()) return it->second;
+    const auto language = currentLanguage();
+    if (language != Language::english)
+    {
+        const auto& local = catalogue (language);
+        if (auto it = local.find (id); it != local.end()) return it->second;
+    }
+    const auto& english = catalogue (Language::english);
+    if (auto it = english.find (id); it != english.end()) return it->second;
     jassertfalse; // The build-time catalogue check should catch unknown IDs.
     return id;
 }
 
 juce::String effectError (const juce::String& stored)
 {
-    if (! isChinese()) return stored;
-    const auto& english = catalogue().english;
+    if (currentLanguage() == Language::english) return stored;
+    const auto& english = catalogue (Language::english);
     for (const auto* id : { "status.restoringPlugIn", "status.speakerIsDormant",
                             "status.plugInIsNotInstalledOrTheCache", "status.couldNotRestoreThePlugInSBypass",
                             "status.thePlugInFailedWhileRestoringItsStateMessage", "status.plugInCouldNotBeRestored" })

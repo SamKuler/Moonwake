@@ -15,7 +15,7 @@ public:
     void runTest() override
     {
         using namespace HelpTopics;
-        const auto original = I18n::isChinese() ? I18n::Language::simplifiedChinese : I18n::Language::english;
+        const auto original = I18n::currentLanguage();
         const juce::ScopeGuard restoreLanguage { [original] { I18n::setLanguage (original); } };
         I18n::setLanguage (I18n::Language::english);
 
@@ -63,6 +63,32 @@ public:
         expect (! chinese.empty() && chinese.front()->title == juce::String::fromUTF8 ("概览"));
         I18n::setLanguage (I18n::Language::simplifiedChinese);
         expect (search ({}) == chinese);
+        I18n::setLanguage (I18n::Language::english);
+
+        beginTest ("All guide languages retain stable borrowed topics, localised search and policy text");
+        for (const auto& option : I18n::languageOptions)
+        {
+            if (option.id == I18n::Language::system) continue;
+            I18n::setLanguage (option.id);
+            const auto translated = search ({});
+            expect (translated.size() == all.size(), option.code);
+            const auto* policy = &privacyPolicy();
+            expectEquals (policy->title, I18n::tr ("help.guide.privacy.title"));
+            expect (policy->body.startsWith (I18n::tr ("help.guide.privacy.local")));
+            const auto heading = I18n::tr ("help.guide.audioSetup.title");
+            const auto found = search (heading);
+            expect (! found.empty() && found.front()->id == Id::audioSetup, heading);
+            for (size_t i = 0; i < std::min (all.size(), translated.size()); ++i)
+            {
+                expect (all[i]->id == translated[i]->id);
+                if (option.id != I18n::Language::english)
+                    expect (all[i]->body != translated[i]->body, translated[i]->title);
+            }
+            I18n::setLanguage (I18n::Language::english);
+            expect (search ({}) == all && &privacyPolicy() == englishPolicy);
+            I18n::setLanguage (option.id);
+            expect (search ({}) == translated && &privacyPolicy() == policy);
+        }
         I18n::setLanguage (I18n::Language::english);
 
         beginTest ("Reader selects the attribution material and deduplicates only identical notices within a component");

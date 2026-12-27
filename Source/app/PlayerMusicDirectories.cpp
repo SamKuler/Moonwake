@@ -140,10 +140,10 @@ bool PlayerController::applyMusicDirectoryScan (MusicDirectoryScanResult result)
     const bool incomplete = std::any_of (result.roots.begin(), result.roots.end(), [] (const auto& root)
         { return root.status != MusicDirectoryScanRootReport::Status::complete; });
     lastStatusMessage = incomplete ? I18n::tr ("status.scanIncomplete") : I18n::tr ("status.scanComplete");
-    lastStatusMessage += juce::String (addedCount) + I18n::tr ("status.added")
-        + juce::String (updatedCount) + I18n::tr ("status.updated") + juce::String (missingCount) + I18n::tr ("status.missing")
-        + juce::String (result.unchangedFiles) + I18n::tr ("status.unchanged") + juce::String (result.excludedEntries)
-        + I18n::tr ("status.excludedEntries") + juce::String (result.failedFiles) + I18n::tr ("status.failed");
+    lastStatusMessage += I18n::format ("status.scanSummary",
+        {{ "added", juce::String (addedCount) }, { "updated", juce::String (updatedCount) },
+         { "missing", juce::String (missingCount) }, { "unchanged", juce::String (result.unchangedFiles) },
+         { "excluded", juce::String (result.excludedEntries) }, { "failed", juce::String (result.failedFiles) }});
     if (! result.excludedExamples.isEmpty())
         lastStatusMessage += I18n::tr ("status.excluded") + result.excludedExamples.joinIntoString (", ") + ".";
     warnings.addArray (result.errors);

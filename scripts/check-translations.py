@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate the English and Simplified Chinese catalogues without opening Moonwake."""
+"""Validate every shipped interface catalogue without opening Moonwake."""
 
 from collections import Counter
 import json
@@ -9,6 +9,8 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 LANGUAGES = ROOT / "Resources" / "Languages"
+# The release contract is checked independently of the embedded C++ registry.
+SUPPORTED = ("en", "zh-Hans", "ja", "ko", "es", "fr")
 PLACEHOLDER = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)\}")
 DIRECT_ID = re.compile(r'\bI18n::(tr|format)\s*\(\s*"([^"]+)"')
 FORMAT_LIST = re.compile(r"\bI18n::format\s*\(\s*([^,;\n]+?)\s*,\s*(?=\{)")
@@ -23,6 +25,8 @@ def unique_object(pairs):
             raise ValueError(f"duplicate key {key}")
         if not isinstance(text, str) or not text.strip():
             raise ValueError(f"missing text for {key}")
+        if re.search(r"[\x00-\x08\x0b-\x1f\ufffd]", text):
+            raise ValueError(f"invalid character in {key}")
         result[key] = text
     return result
 
@@ -42,6 +46,13 @@ def load(language):
                     raise ValueError(f"duplicate key {key}")
                 if re.search(r"[{}]", PLACEHOLDER.sub("", entries[key])):
                     raise ValueError(f"malformed placeholder in {key}")
+                # JUCE retries wcsftime on a zero result. Avoid invalid directives
+                # and characters that can't be encoded in the macOS C locale.
+                if key == "library.dateFormat":
+                    tokens = sorted(re.findall(r"%([Ybmd])", entries[key]))
+                    if (not re.fullmatch(r"(?:%[Ybmd]|[., /-])+", entries[key])
+                            or tokens not in (["Y", "b", "d"], ["Y", "d", "m"])):
+                        raise ValueError(f"unsafe date format in {key}")
                 if language == "en" and key.startswith("native."):
                     if entries[key] in native_sources:
                         raise ValueError(f"ambiguous JUCE source text for {key}")
@@ -88,13 +99,30 @@ def check_calls(source, english):
 
 
 def check():
-    english, chinese = load("en"), load("zh-Hans")
+    english = load("en")
     errors = []
-    for key in sorted(english.keys() ^ chinese.keys()):
-        errors.append(f"missing translation for {key}")
-    for key in sorted(english.keys() & chinese.keys()):
-        if Counter(PLACEHOLDER.findall(english[key])) != Counter(PLACEHOLDER.findall(chinese[key])):
-            errors.append(f"placeholders differ for {key}")
+    modules = {key.partition(".")[0] for key in english}
+    expected = {f"{module}.{language}.json" for module in modules for language in SUPPORTED}
+    actual = {path.name for path in LANGUAGES.glob("*.json")}
+    for name in sorted(expected - actual):
+        errors.append(f"missing catalogue {name}")
+    for name in sorted(actual - expected):
+        errors.append(f"unexpected catalogue {name}")
+    for language in SUPPORTED:
+        if language == "en":
+            continue
+        local = load(language)
+        for key in sorted(english.keys() - local.keys()):
+            errors.append(f"{language}: missing translation for {key}")
+        for key in sorted(local.keys() - english.keys()):
+            errors.append(f"{language}: unexpected translation for {key}")
+        for key in sorted(english.keys() & local.keys()):
+            if Counter(PLACEHOLDER.findall(english[key])) != Counter(PLACEHOLDER.findall(local[key])):
+                errors.append(f"{language}: placeholders differ for {key}")
+            # Tabs delimit shortcut columns. Line breaks separate help headings,
+            # body paragraphs, and status details used by the UI.
+            if re.findall(r"[\n\t]", english[key]) != re.findall(r"[\n\t]", local[key]):
+                errors.append(f"{language}: layout separators differ for {key}")
     for path in sorted((ROOT / "Source").rglob("*")):
         if path.suffix not in (".cpp", ".mm", ".h"):
             continue
@@ -102,7 +130,8 @@ def check():
             errors.append(f"{path.relative_to(ROOT)} {problem}")
     if errors:
         raise ValueError("\n".join(errors))
-    print(f"Verified {len(english)} English and Simplified Chinese string pairs.")
+    print(f"Verified {len(english)} keys in {len(SUPPORTED)} languages "
+          f"({len(expected)} catalogues, {len(english) * len(SUPPORTED)} entries).")
 
 
 if __name__ == "__main__":

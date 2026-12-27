@@ -1426,7 +1426,7 @@ public:
     void runTest() override
     {
         beginTest ("Existing controls change language in place and retain their selections and input");
-        const auto initial = I18n::isChinese() ? I18n::Language::simplifiedChinese : I18n::Language::english;
+        const auto initial = I18n::currentLanguage();
         juce::ScopeGuard restoreLanguage { [initial] { I18n::setLanguage (initial); } };
         I18n::setLanguage (I18n::Language::english);
         const auto root = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile (juce::Uuid().toString());
@@ -1513,9 +1513,17 @@ public:
         const auto sourceRevision = player.musicSources().view().revision;
         SmartPlaylistRules rules;
         rules.rules.emplace_back();
-        for (const auto language : { I18n::Language::simplifiedChinese, I18n::Language::english })
+        for (const auto& option : I18n::languageOptions)
         {
-            I18n::setLanguage (language);
+            if (option.id == I18n::Language::system) continue;
+            I18n::setLanguage (option.id);
+            expectEquals (areas->getText(), I18n::tr ("library.extensions"));
+            expectEquals (inspect->getButtonText(), I18n::tr ("library.importExtension"));
+            expectEquals (playback->getTitle(), I18n::tr ("library.playbackSource"));
+            expectEquals (playback->getTextWhenNothingSelected(), I18n::tr ("library.noPlaybackExtension"));
+            expectEquals (draft->getText(), juce::String ("Music Sources"));
+            expectEquals (libraryCollectionSummary (player.getLibrary(), player.getPlaylist(), "daily").name,
+                          I18n::tr ("library.dailyMix"));
             expectEquals (online.collectionKind.getNumItems(), 3);
             expectEquals (online.collectionKind.getSelectedId(), 3);
             expectEquals (online.collectionKind.getText(), suppliedCategory);

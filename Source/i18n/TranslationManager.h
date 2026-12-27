@@ -9,10 +9,32 @@ namespace juce { class Component; }
 
 namespace I18n
 {
-enum class Language { system = 1, english, simplifiedChinese };
+enum class Language { system = 1, english, simplifiedChinese, japanese, korean, spanish, french };
+
+struct LanguageOption
+{
+    Language id;
+    const char* code;
+    const char* nativeName;
+    [[nodiscard]] juce::String label() const;
+};
+
+// Both the settings selector and the macOS menu use these IDs and endonyms.
+// Only the system choice follows the current UI language.
+inline constexpr LanguageOption languageOptions[] {
+    { Language::system,            "system",  "" },
+    { Language::english,           "en",      "English" },
+    { Language::simplifiedChinese, "zh-Hans", "简体中文" },
+    { Language::japanese,          "ja",      "日本語" },
+    { Language::korean,            "ko",      "한국어" },
+    { Language::spanish,           "es",      "Español" },
+    { Language::french,            "fr",      "Français" }
+};
+
 [[nodiscard]] Language fromTag (juce::String);
 [[nodiscard]] const char* tag (Language);
-[[nodiscard]] bool isChinese() noexcept;
+// The resolved language, never Language::system.
+[[nodiscard]] Language currentLanguage() noexcept;
 
 // Change the language on the message thread, before creating windows or when the
 // user selects a language. A system preference is resolved once per selection.

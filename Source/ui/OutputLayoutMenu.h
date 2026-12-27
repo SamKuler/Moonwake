@@ -1,18 +1,8 @@
 #pragma once
 
-#include "i18n/TranslationManager.h"
+#include "i18n/AudioLabels.h"
 #include "audio/AppleSpatialMixer.h"
-#include "audio/MonitorMode.h"
 #include <juce_gui_basics/juce_gui_basics.h>
-
-inline juce::String localisedOutputLayoutName (OutputLayout layout)
-{
-    if (layout == OutputLayout::mono)     return I18n::tr ("studio.singleSpeaker");
-    if (layout == OutputLayout::dualMono) return I18n::tr ("studio.dualMono");
-    if (layout == OutputLayout::stereo)   return I18n::tr ("studio.stereo");
-    if (layout == OutputLayout::quad)     return I18n::tr ("studio.quad");
-    return outputLayoutDisplayName (layout);
-}
 
 inline juce::String localisedSpeakerName (juce::AudioChannelSet::ChannelType type)
 {
@@ -45,18 +35,6 @@ inline juce::String localisedSpeakerName (juce::AudioChannelSet::ChannelType typ
     for (const auto& [channel, key] : names)
         if (type == channel) return I18n::tr (key);
     return Set::getChannelTypeName (type);
-}
-
-inline juce::String monitoringChoiceName (MonitorMode mode)
-{
-    switch (mode)
-    {
-        case MonitorMode::speakers: return I18n::tr ("studio.directOutput");
-        case MonitorMode::before: return I18n::tr ("studio.hrtfMix");
-        case MonitorMode::binaural: return I18n::tr ("studio.mixHrtf");
-        case MonitorMode::apple: return I18n::tr ("studio.mixApple");
-    }
-    return {};
 }
 
 inline juce::String monitoringDescription (MonitorMode mode)
@@ -104,7 +82,7 @@ inline bool updateOutputLayoutMenu (juce::ComboBox& menu, int availableChannels,
 {
     int itemIndex = 0;
     static const juce::Identifier languageProperty ("moonwakeLayoutLanguage");
-    const auto language = I18n::isChinese() ? "zh-Hans" : "en";
+    const auto language = I18n::tag (I18n::currentLanguage());
     bool changed = menu.getProperties()[languageProperty].toString() != language;
     if (changed) menu.getProperties().set (languageProperty, language);
     for (const auto& layout : outputLayouts())

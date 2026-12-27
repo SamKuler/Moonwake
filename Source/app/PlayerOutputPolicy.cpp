@@ -64,13 +64,13 @@ bool PlayerController::matchSourceRate()
     const auto failed = [this, id = track->id, rate] (const juce::String& reason)
     {
         if (lastRateTrack != id || ! juce::approximatelyEqual (attemptedRate, rate)) return;
-        rateFallback = I18n::tr ("status.couldNotMatch") + juce::String (rate, 0) + I18n::tr ("status.hzMessage") + reason;
+        rateFallback = I18n::format ("status.rateMismatch", {{ "rate", juce::String (rate, 0) }, { "reason", reason }});
         lastStatusMessage = pendingDefaultOutputError = rateFallback;
         ++stateRevision;
     };
     if (! device.sampleRates.contains (rate))
     {
-        failed (I18n::tr ("status.theOutputDoesNotOfferThisRateUsing") + juce::String (device.currentSampleRate, 0) + I18n::tr ("status.hz"));
+        failed (I18n::format ("status.unsupportedRate", {{ "rate", juce::String (device.currentSampleRate, 0) }}));
         return true;
     }
     prepareOutputChange (audioEngine.getOutputLayout(), [this, rate, id = track->id, failed] (auto reader)

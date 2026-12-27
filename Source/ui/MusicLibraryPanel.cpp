@@ -673,8 +673,11 @@ juce::String MusicLibraryPanel::getCellTooltip (int row, int)
                 if (entry.id == track->id)
                 {
                     const juce::Time played (entry.playedAtMs);
-                    return text + I18n::tr ("library.nplayedPrefix")
-                        + (I18n::isChinese() ? played.formatted ("%Y-%m-%d %H:%M:%S") : played.toString (true, true));
+                    const auto language = I18n::currentLanguage();
+                    const auto timestamp = language == I18n::Language::english ? played.toString (true, true)
+                        : played.formatted (language == I18n::Language::spanish || language == I18n::Language::french
+                            ? "%d/%m/%Y %H:%M:%S" : "%Y-%m-%d %H:%M:%S");
+                    return text + I18n::tr ("library.nplayedPrefix") + timestamp;
                 }
         return text;
     }

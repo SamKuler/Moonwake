@@ -155,7 +155,7 @@ void MainComponent::setInterfaceLanguage (I18n::Language language)
         if (auto* box = dynamic_cast<juce::ComboBox*> (skinBindings.find (id))) remember (*box);
 
     auto prefs = desktopIntegration->preferences();
-    const bool wasChinese = I18n::isChinese();
+    const auto previousLanguage = I18n::currentLanguage();
     languageBox.setSelectedId (static_cast<int> (language), juce::dontSendNotification);
     I18n::setLanguage (language);
     if (prefs.language != language || desktopIntegration->error().isNotEmpty())
@@ -164,7 +164,7 @@ void MainComponent::setInterfaceLanguage (I18n::Language language)
         desktopIntegration->change (prefs);
     }
     setStatusError (StatusFeedback::ErrorSource::desktopPreferences, desktopIntegration->error());
-    if (wasChinese == I18n::isChinese()) return;
+    if (previousLanguage == I18n::currentLanguage()) return;
     lastMonitorCapacity = -1;
     applyWorkspaceVisuals();
     refreshEffectScopes();
@@ -191,9 +191,8 @@ void MainComponent::initialiseListeningControls()
         updateTransportState();
         resized();
     };
-    languageBox.addItem (I18n::tr ("player.followSystem"), static_cast<int> (I18n::Language::system));
-    languageBox.addItem ("English", static_cast<int> (I18n::Language::english));
-    languageBox.addItem (juce::String::fromUTF8 ("简体中文"), static_cast<int> (I18n::Language::simplifiedChinese));
+    for (const auto& option : I18n::languageOptions)
+        languageBox.addItem (option.label(), static_cast<int> (option.id));
     I18n::bind (*this, [this]
     {
         const auto selected = languageBox.getSelectedId();
@@ -1332,7 +1331,7 @@ void MainComponent::updateSourceEffects()
     if (power.isVisible())
     {
         const auto action = fx.enabled ? I18n::tr ("player.switchToOriginal1")
-                                       : I18n::tr ("player.use") + name + I18n::tr ("player.at") + playbackSpeedText (fx.ratio (deck));
+            : I18n::format ("player.useDeckAtSpeed", {{ "deck", name }, { "speed", playbackSpeedText (fx.ratio (deck)) }});
         if (power.getTitle() != action)
         {
             EqControls::setPower (power, fx.enabled);
@@ -1451,8 +1450,9 @@ void MainComponent::showArtworkActions()
         const auto available = controller.supportsSourceEffects();
         const bool active = available && fx.active (deck);
         menu.addSeparator();
-        const auto action = fx.enabled && ! active ? I18n::tr ("player.use") + deckName (deck) + I18n::tr ("player.insteadOf") + deckName (fx.selected)
-                                                   : I18n::tr ("player.applySpeedToPlayback");
+        const auto action = fx.enabled && ! active
+            ? I18n::format ("player.switchDeck", {{ "next", deckName (deck) }, { "current", deckName (fx.selected) }})
+            : I18n::tr ("player.applySpeedToPlayback");
         menu.addItem (linkSpeed, available ? action : I18n::tr ("player.speedIsVisualOnlyForThisSource"), available, active);
         juce::PopupMenu speed;
         addSpeedOptions (speed, fx, deck);

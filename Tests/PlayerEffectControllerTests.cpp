@@ -393,8 +393,8 @@ public:
     void runTest() override
     {
         using Language = I18n::Language;
-        beginTest ("An unavailable insert keeps its identity and saved error in both languages");
-        const auto initial = I18n::isChinese() ? Language::simplifiedChinese : Language::english;
+        beginTest ("An unavailable insert keeps its identity and saved error in every language");
+        const auto initial = I18n::currentLanguage();
         juce::ScopeGuard restoreLanguage { [initial] { I18n::setLanguage (initial); } };
         auto isolated = ProductPaths::isolatedProfile();
         PlayerController controller (std::make_unique<LibraryAudioBackend>());
@@ -405,13 +405,14 @@ public:
         const juce::String canonical = "Plug-in is not installed or the cache needs to be rescanned.";
         restore.state->effectChain.addSlot (name, identifier, "VST3");
 
-        for (const auto language : { Language::simplifiedChinese, Language::english })
+        for (const auto& option : I18n::languageOptions)
         {
-            I18n::setLanguage (language);
+            if (option.id == Language::system) continue;
+            I18n::setLanguage (option.id);
             expect (controller.applyPreparedState (std::move (restore)));
             expect (dispatchEffectsUntil ([&] { return ! controller.isPresetApplyRunning(); }));
-            const auto diagnostic = name + (language == Language::simplifiedChinese
-                ? juce::String::fromUTF8 ("：插件未安装或需要重新扫描缓存。") : ": " + canonical);
+            const auto diagnostic = I18n::format ("status.plugInRestoreFailure",
+                {{ "name", name }, { "error", I18n::tr ("status.plugInIsNotInstalledOrTheCache") }});
             expect (controller.getRestoreDiagnostics().contains (diagnostic));
             expect (controller.getLastStatusMessage().contains (diagnostic));
 

@@ -1,4 +1,4 @@
-#include "i18n/TranslationManager.h"
+#include "i18n/AudioLabels.h"
 #include "PlayerController.h"
 #include <set>
 #include "audio/ObjectAudioReader.h"
@@ -136,7 +136,8 @@ juce::String PlayerController::addFiles (const juce::Array<juce::File>& files)
                     album.artworkData = {};
                     metadata.artworkData = {};
                     metadata.track.artworkCacheKey = album.track.artworkCacheKey;
-                    if (warning.isNotEmpty()) skippedFiles.add (file.getFileName() + I18n::tr ("status.artwork") + warning + ")");
+                    if (warning.isNotEmpty())
+                        skippedFiles.add (I18n::format ("status.artworkWarning", {{ "file", file.getFileName() }, { "warning", warning }}));
                 }
             }
         }
@@ -462,6 +463,10 @@ bool PlayerController::navigatePlayback (PlaylistNavigation kind, bool shouldPla
     if (pendingRemote && kind == PlaylistNavigation::manualNext && playlist.getRepeatMode() != RepeatMode::one)
         std::erase (candidates, pendingRemote->id);
     int skipped = 0;
+    const auto skippedMessage = [&]
+    {
+        return I18n::format (skipped == 1 ? "status.skippedOne" : "status.skippedMany", {{ "count", juce::String (skipped) }});
+    };
     for (auto it = candidates.begin(); it != candidates.end(); ++it)
     {
         if (loadTrackById (*it, shouldPlay, kind))
@@ -472,13 +477,13 @@ bool PlayerController::navigatePlayback (PlaylistNavigation kind, bool shouldPla
                 pendingRemote->remaining.assign (std::next (it), candidates.end());
             }
             if (skipped > 0)
-                lastStatusMessage += I18n::tr ("status.skippedAfterTrack") + juce::String (skipped) + I18n::tr ("status.unavailableTracks");
+                lastStatusMessage += " " + skippedMessage();
             return true;
         }
         ++skipped;
     }
     lastStatusMessage = skipped > 0
-        ? I18n::tr ("status.skippedPrefix") + juce::String (skipped) + I18n::tr ("status.unavailableTracksNoPlayableTrackRemains")
+        ? I18n::format ("status.noPlayableTracksLeft", {{ "skipped", skippedMessage() }})
         : (kind == PlaylistNavigation::previous ? I18n::tr ("status.noPreviousTrack") : I18n::tr ("status.noNextTrack"));
     return false;
 }
@@ -1032,7 +1037,7 @@ juce::Result PlayerController::editChannel (const ConsoleChannelId& id,
     auto candidate = console;
     auto* channel = candidate.findChannel (id);
     if (channel == nullptr || (virtualOnly && channel->kind != ConsoleChannelKind::virtualBus))
-        return consoleFailure (I18n::tr ("status.select") + juce::String (virtualOnly ? I18n::tr ("status.aVirtualChannel") : I18n::tr ("status.aConsoleChannel")));
+        return consoleFailure (I18n::tr (virtualOnly ? "status.selectVirtualChannel" : "status.selectConsoleChannel"));
     edit (*channel);
     return commitConsole (std::move (candidate), mixChanged);
 }
@@ -1510,7 +1515,7 @@ juce::String PlayerController::prepareOutputChange (OutputLayout layout, Prepare
                 if (! *alive || request != layoutRequest || ! update.finished) return;
                 finishPreparedOutput (request, restoreGeneration, progress, layout, apply, std::move (update.error));
             }, target, observedPresentation (*current, progress));
-        lastStatusMessage = I18n::tr ("status.preparing") + toString (layout) + I18n::tr ("status.playback");
+        lastStatusMessage = I18n::format ("status.preparingPlayback", {{ "layout", localisedOutputLayoutName (layout) }});
         return {};
     }
     AudioEngine::ScopedPlaybackEdit edit (audioEngine);
@@ -1609,8 +1614,8 @@ juce::String PlayerController::applyOutputLayout (OutputLayout layout, MonitorMo
     lastStatusMessage = error.isNotEmpty()
                             ? error
                             : routingWarning.isNotEmpty() ? routingWarning
-                            : mode != previousMode ? I18n::tr ("status.monitoringThrough") + monitorModeDisplayName (mode) + "."
-                            : I18n::tr ("status.outputLayoutSetTo") + toString (audioEngine.getOutputLayout()) + ".";
+                            : mode != previousMode ? I18n::format ("status.monitoringThrough", {{ "mode", monitoringChoiceName (mode) }})
+                            : I18n::format ("status.outputLayoutSetTo", {{ "layout", localisedOutputLayoutName (audioEngine.getOutputLayout()) }});
     if (error.isEmpty())
     {
         if (isLiveInputSelected()) audioEngine.pollLiveInput();
@@ -1817,8 +1822,8 @@ juce::String PlayerController::restoreAudioDeviceSettings (const PlayerAppState&
     {
         const auto error = audioEngine.selectOutputDevice (preferences.outputDeviceName);
         if (error.isNotEmpty())
-            return I18n::tr ("status.couldNotRestoreOutputDevice") + preferences.outputDeviceName
-                + I18n::tr ("status.using") + audioEngine.getCurrentAudioDeviceName() + ". " + error;
+            return I18n::format ("status.outputRestoreFailed",
+                {{ "requested", preferences.outputDeviceName }, { "current", audioEngine.getCurrentAudioDeviceName() }, { "error", error }});
     }
     if (preferences.policy.mode == SampleRateMode::fixed && preferences.sampleRate > 0.0)
     {

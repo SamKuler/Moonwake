@@ -53,8 +53,6 @@ LyricsAppearancePanel::LyricsAppearancePanel (JuceSkinAdapter& skin, Location pl
     };
     setAnnotationsVisible (true, true);
     preview.addMouseListener (this, false);
-    preview.setDocument (makeLyricsFontPreview (preferredFontPreviewLanguages()));
-    preview.setPlaybackPosition (0.999);
     preview.setSeekEnabled (false);
     for (const auto& [id, component] : controls()) component->setComponentID (componentID (id));
     I18n::bind (heading, [this]
@@ -75,6 +73,10 @@ LyricsAppearancePanel::LyricsAppearancePanel (JuceSkinAdapter& skin, Location pl
         lineSpacing.setTooltip (textSize.getTooltip());
         translation.setTitle (I18n::tr ("help.lyrics.translation"));
         romanization.setTitle (I18n::tr ("help.lyrics.pronunciation"));
+        auto languages = preferredFontPreviewLanguages();
+        languages.insert (0, I18n::tag (I18n::currentLanguage()));
+        preview.setDocument (makeLyricsFontPreview (languages));
+        preview.setPlaybackPosition (0.999);
         preview.setTitle (I18n::tr ("help.lyrics.preview"));
         preview.setDescription (I18n::tr ("help.lyrics.previewHint"));
         translation.setButtonText (translation.getTitle());

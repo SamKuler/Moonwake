@@ -271,8 +271,7 @@ juce_add_binary_data(MoonwakeSkinResources
         ${MOONWAKE_SKIN_RESOURCE_FILES}
 )
 file(GLOB MOONWAKE_LANGUAGE_FILES CONFIGURE_DEPENDS
-    "${CMAKE_CURRENT_SOURCE_DIR}/Resources/Languages/*.en.json"
-    "${CMAKE_CURRENT_SOURCE_DIR}/Resources/Languages/*.zh-Hans.json")
+    "${CMAKE_CURRENT_SOURCE_DIR}/Resources/Languages/*.*.json")
 juce_add_binary_data(MoonwakeLanguages
     HEADER_NAME MoonwakeLanguages.h
     NAMESPACE MoonwakeLanguages
@@ -1500,7 +1499,9 @@ if (APPLE)
 endif()
 
 add_test(NAME MoonwakeTests COMMAND MoonwakeTests)
-add_test(NAME MoonwakeBilingual COMMAND MoonwakeTests --background-filter Bilingual --background-filter HelpTopics)
+# Preserve the existing CTest entry point for consumers of the original bilingual build.
+add_test(NAME MoonwakeBilingual COMMAND MoonwakeTests
+    --background-filter Bilingual --background-filter HelpTopics --background-filter SmartPlaylistEditor)
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if (Python3_Interpreter_FOUND)
     add_test(NAME MoonwakeLanguageCatalogues

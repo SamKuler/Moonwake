@@ -2342,8 +2342,10 @@ void MainComponent::setWorkspaceMode (WorkspaceMode mode)
     workspaceMode = mode;
     controller.setWorkspaceMode (mode);
     applyWorkspaceVisuals();
-    updateTransportState();
+    // The new layout attaches the Studio signal path. Populate it before the
+    // first paint, even if the language changed while the mixer was hidden.
     resized();
+    updateTransportState();
 }
 
 void MainComponent::refreshInterfaceText()
@@ -3323,7 +3325,7 @@ void MainComponent::choosePlaylistExport (std::vector<TrackItem> exportTracks, i
             const auto output = requested.hasFileExtension (extension) ? requested : requested.withFileExtension (extension);
             if (requested != output && output.exists())
             {
-                safeThis->showStatus (I18n::tr ("player.chooseTheExisting") + extension + I18n::tr ("player.fileToConfirmReplacement"), true);
+                safeThis->showStatus (I18n::format ("player.confirmFileReplacement", {{ "extension", extension }}), true);
                 return;
             }
             const auto started = juce::Thread::launch ([safeThis, output, format, rows = std::move (tracks)]
@@ -4635,7 +4637,7 @@ void MainComponent::chooseSessionBackup (bool importing, SessionBackup::Scope sc
             if (! importing && ! file.hasFileExtension (extension))
             {
                 safe->backupBusy = false;
-                safe->showStatus (I18n::tr ("player.saveTheFileWithThe") + extension + I18n::tr ("player.extension"), true);
+                safe->showStatus (I18n::format ("player.saveWithExtension", {{ "extension", extension }}), true);
                 return;
             }
             safe->promptForBackupPassword (importing, file, scope);
