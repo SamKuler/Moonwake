@@ -345,7 +345,7 @@ OnlineMusicPanel::OnlineMusicPanel (PlayerController& owner, JuceSkinAdapter& sk
     shuffleAll.setComponentID ("online.shuffleAll");
     playAll.setTitle ("Play all");
     shuffleAll.setTitle ("Shuffle");
-    playAll.onClick = [this] { playCollection (false); };
+    playAll.onClick = [this] { playCollection (controller.getPlaylist().isShuffleEnabled()); };
     shuffleAll.onClick = [this] { playCollection (true); };
     enqueue.onClick = [this] { playSelection (CatalogTrackAction::enqueue); };
     addToPlaylist.onClick = [this] { showAddToPlaylistMenu (addToPlaylist); };
@@ -1250,7 +1250,7 @@ void OnlineMusicPanel::updateActions (LayoutScope layoutScope)
     const bool canPlayAll = isCollection() && pageIsCurrent() && ! p->items.empty() && usablePlayback;
     playAll.setEnabled (canPlayAll);
     shuffleAll.setEnabled (canPlayAll);
-    playAll.setTooltip (usablePlayback ? "Play all tracks in order, starting at the beginning" : "Choose a playback source in Music sources");
+    playAll.setTooltip (usablePlayback ? "Play all tracks using the current playback mode" : "Choose a playback source in Music sources");
     shuffleAll.setTooltip (usablePlayback ? "Play all tracks in random order" : playAll.getTooltip());
     enqueue.setEnabled (hasSelection);
     addToPlaylist.setEnabled (hasSelection);

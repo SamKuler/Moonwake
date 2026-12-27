@@ -150,7 +150,7 @@ MusicLibraryPanel::MusicLibraryPanel (PlayerController& owner, JuceSkinAdapter& 
     shufflePlay.setTitle ("Shuffle this collection");
     play.setTooltip (play.getTitle());
     shufflePlay.setTooltip (shufflePlay.getTitle());
-    play.onClick = [this] { playCollection (false); };
+    play.onClick = [this] { playCollection (controller.getPlaylist().isShuffleEnabled()); };
     shufflePlay.onClick = [this] { playCollection (true); };
     gridSearch.setTitle ("Search playlists, albums and artists");
     gridSearch.setTextToShowWhenEmpty ("Search playlists", adapter.findColour (juce::TextEditor::textColourId));
