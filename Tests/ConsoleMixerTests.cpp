@@ -643,7 +643,7 @@ class ConsoleMixerTests final : public juce::UnitTest
   public:
     enum class Case { mixer, objectSeek, presentation, mixPlacement, navigation, vu, eqWindow, toolbar };
     explicit ConsoleMixerTests (Case testCase = Case::mixer)
-        : UnitTest (testCase == Case::toolbar ? "Studio toolbar and navigation"
+        : UnitTest (testCase == Case::toolbar ? "Studio toolbar and channel commands"
                     : testCase == Case::eqWindow ? "Studio floating EQ"
                     : testCase == Case::vu ? "Studio VU layout" : testCase == Case::navigation ? "Player page transitions" : testCase == Case::mixPlacement ? "Studio mix placement"
                     : testCase == Case::mixer ? "ConsoleMixer" : testCase == Case::presentation ? "Studio audio presentation"
@@ -853,6 +853,39 @@ class ConsoleMixerTests final : public juce::UnitTest
                 main.finishPresentationAnimations();
             }
 
+            beginTest ("Channel commands address the clicked strip and restrict bus operations to virtual channels");
+            const auto bus = player.createVirtualChannel (ConsoleBusRole::group, ConsoleBusFormat::stereo, "Mix Bus");
+            main.refreshConsole();
+            ConsoleChannelId inserted;
+            mixer.onChooseInsert = [&] (const auto& key, int, juce::Component&) { inserted = key; };
+            std::function<void()> duplicate;
+            for (const auto& key : { ConsoleChannelId ("speaker.L"), ConsoleChannelId ("master"), bus })
+            {
+                auto* strip = findStrip (findStrip, mixer, key);
+                if (!strip) { expect (false, key); return; }
+                const auto menu = strip->channelMenu();
+                bool reset = false, canSend = false, canDelete = false;
+                inserted.clear();
+                for (juce::PopupMenu::MenuItemIterator it (menu); it.next();)
+                {
+                    const auto& item = it.getItem();
+                    if (item.text == "Add insert" && item.isEnabled && item.action) item.action();
+                    if (item.text == "Duplicate" && item.isEnabled) duplicate = item.action;
+                    if (item.text == "Add send") canSend = item.isEnabled && item.action != nullptr;
+                    if (item.text == "Reset channel") reset = item.subMenu && item.subMenu->getNumItems() > 0;
+                    if (item.text == "Delete channel") canDelete = item.isEnabled && item.action != nullptr;
+                    if (item.text == "Move left" || item.text == "Move right") expect (! item.isEnabled);
+                }
+                expectEquals (inserted, key);
+                expect (reset && canSend == (key != "master") && canDelete == (key == bus), key);
+            }
+            const auto before = player.getConsoleState().channels.size();
+            if (! duplicate) { expect (false); return; }
+            duplicate();
+            const auto& updated = player.getConsoleState();
+            expect (updated.channels.size() == before + 1 && updated.selectedChannelId != bus);
+            const auto* copy = updated.findChannel (updated.selectedChannelId);
+            expect (copy && copy->kind == ConsoleChannelKind::virtualBus && copy->role == ConsoleBusRole::group);
             return;
         }
         if (which == Case::eqWindow)
@@ -1220,7 +1253,7 @@ class ConsoleMixerTests final : public juce::UnitTest
         main.setSize (1240, 800);
         main.finishPresentationAnimations();
         auto* input = childOf (*left, "Input trim and polarity");
-        auto* menu = childOf (*left, "Channel rack actions");
+        auto* menu = childOf (*left, "Channel options");
         const auto sendRack = [] (juce::Component& strip) -> juce::Viewport*
         {
             for (auto* child : strip.getChildren())
@@ -2375,7 +2408,7 @@ class ConsoleMixerTests final : public juce::UnitTest
         main.finishPresentationAnimations();
         if (auto* strip = findStrip (findStrip, main.consoleMixer, group))
         {
-            auto* options = dynamic_cast<juce::Button*> (childOf (*strip, "Channel rack actions"));
+            auto* options = dynamic_cast<juce::Button*> (childOf (*strip, "Channel options"));
             if (! options) { expect (false); return; }
             const auto header = options->getBounds();
             const auto pixel = [&]

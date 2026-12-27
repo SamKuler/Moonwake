@@ -203,7 +203,7 @@ class ConsoleStripComponent::Name final : public StripLabel
     void mouseDown(const juce::MouseEvent& e) override
     {
         if (e.mods.isPopupMenu())
-            strip.channelMenu();
+            strip.mouseDown(e);
         else
         {
             strip.select();
@@ -979,9 +979,9 @@ ConsoleStripComponent::ConsoleStripComponent(ConsoleMixerComponent& m, ConsoleCh
     addSend.setButtonText(addSend.getTitle());
     addSend.setTooltip("Add a send");
     addSend.onClick = [this] { routeMenu({}, true); };
-    rackActions.setTitle("Channel rack actions");
+    rackActions.setTitle("Channel options");
     rackActions.setTooltip("Channel options");
-    rackActions.onClick = [this] { showRackActions(); };
+    rackActions.onClick = [this] { SkinMenu::show(channelMenu(), popupAt(rackActions)); };
     fader->onValueChange = [this]
     {
         if (auto* c = state())
@@ -1055,45 +1055,6 @@ void ConsoleStripComponent::revealInsert(int slotId)
     for (auto& row : inserts)
         if (row->slotId == slotId && row->isVisible())
             return SkinScrollViewport::revealInViewports(*row);
-}
-void ConsoleStripComponent::showRackActions()
-{
-    const auto& config = owner.controller.getConsoleState();
-    juce::PopupMenu menu;
-    auto* adapter = dynamic_cast<JuceSkinAdapter*>(&getLookAndFeel());
-    if (id == "master" && getChannelCount(owner.layout) > 2 && !owner.rowLabels.isEmpty()
-        && adapter && adapter->hasSlotStyle(owner, target, "master.surround"))
-    {
-        menu.addItem(8, "Channel levels", true, !owner.showSpeakerMeters);
-        menu.addItem(6, "Speaker map", true, owner.showSpeakerMeters && !owner.grouped);
-        menu.addItem(7, "Grouped speaker levels", true, owner.showSpeakerMeters && owner.grouped);
-    }
-    if (config.showInsertsRack && !inserts.empty()) SkinMenu::add (menu, "effects", 9, "Show inserts");
-    if (config.showSendsRack && id != "master")
-        SkinMenu::add (menu, "add", 2, "Add send", sends.size() < maximumConsoleSends);
-    if (config.showPreRack && !pre.isVisible())
-        SkinMenu::add (menu, "edit", 3, pre.getTooltip());
-    if (config.showEqMiniRack && !miniEq->isVisible())
-        SkinMenu::add (menu, "effects", 4, "Edit parametric EQ");
-    if (id != "master" && config.showRoutingRack && !route.isVisible())
-        SkinMenu::add (menu, "routing", 5, route.getTitle());
-    menu.addSeparator();
-    SkinMenu::subMenu (menu, "reset", "Reset channel", owner.channelResetMenu(id));
-    SkinMenu::show (std::move (menu), popupAt(rackActions), [safe = juce::Component::SafePointer<ConsoleStripComponent>(this)](int item)
-    {
-        if (!safe || item <= 0)
-            return;
-        if (item == 9) return safe->select(Section::inserts);
-        if (item == 6 || item == 7 || item == 8)
-        {
-            using View = OutputStageComponent::SpeakerView;
-            safe->owner.setMasterSpeakerView(item == 6 ? View::spatial : item == 7 ? View::grouped : View::standard);
-        }
-        else if (item == 2 || item == 5)
-            safe->routeMenu({}, item == 2);
-        else
-            safe->select(item == 3 ? Section::preamp : Section::equalizer);
-    });
 }
 int ConsoleStripComponent::indexOf(int slotId) const
 {
@@ -1173,8 +1134,8 @@ void ConsoleStripComponent::refresh()
     const auto role = juce::String(c->role == ConsoleBusRole::aux ? " (Aux) " : " (Group) ") + ConsoleLayout::busFormatName(c->busFormat, owner.layout);
     name->setTooltip(c->kind == ConsoleChannelKind::virtualBus
                          ? c->name + role + ". Double-click to rename, right-click for channel options."
-                         : c->name + ". Right-click for reset options.");
-    rackActions.setTooltip(c->name + juce::String::fromUTF8(" · Channel controls and reset"));
+                         : c->name + ". Right-click for channel options.");
+    rackActions.setTooltip(c->name + juce::String::fromUTF8(" · Channel options"));
     addEffect.setTooltip("Add insert to " + c->name + " after input trim and before EQ");
     fader->setTitle(c->name + " fader");
     fader->setValue(juce::jlimit(-60.0, 6.0, static_cast<double>(c->faderDb)), juce::dontSendNotification);
@@ -1430,7 +1391,7 @@ void ConsoleStripComponent::layoutOverview()
                                         owner.stripWidth, owner.masterWidth, owner.layout, metrics);
     namePlate = rows.header;
     auto header = namePlate.withTrimmedTop(4).withHeight(19);
-    const int margin = master ? 25 : getWidth() < 90 ? 13 : 18;
+    const int margin = juce::jlimit(16, 24, header.getWidth() / 4);
     reference.setVisible(false);
     if (master && owner.speakerMap.isVisible())
     {
@@ -2027,7 +1988,7 @@ void ConsoleStripComponent::paintOverChildren(juce::Graphics& g)
 void ConsoleStripComponent::mouseDown(const juce::MouseEvent& e)
 {
     if (e.mods.isPopupMenu())
-        channelMenu();
+        SkinMenu::show(channelMenu(), popupAt(*this).withMousePosition());
     else if (meterBounds.contains(e.getPosition()))
         owner.controller.clearConsoleMeter(id);
     else
@@ -2101,84 +2062,116 @@ void ConsoleStripComponent::itemDropped(const SourceDetails& drag)
     if (const auto drop = resolveDrop(drag))
         InsertRow::transfer(*this, drop->source, drop->from, drop->to, drop->transfer);
 }
-void ConsoleStripComponent::channelMenu()
+juce::PopupMenu ConsoleStripComponent::channelMenu()
 {
-    const auto* c = state();
-    if (!c)
-        return;
-    if (c->kind != ConsoleChannelKind::virtualBus)
+    juce::PopupMenu menu;
+    const auto* channel = state();
+    if (!channel) return menu;
+
+    const auto& config = owner.controller.getConsoleState();
+    const bool master = channel->kind == ConsoleChannelKind::master;
+    const bool bus = channel->kind == ConsoleChannelKind::virtualBus;
+    const auto action = [safe = juce::Component::SafePointer<ConsoleStripComponent>(this)](auto run)
     {
-        SkinMenu::show (owner.channelResetMenu(id), popupAt(*name));
-        return;
-    }
-    juce::PopupMenu menu, formats, colours;
-    SkinMenu::add (menu, "edit", 1, "Rename");
-    SkinMenu::add (menu, "copy", 2, "Duplicate");
-    SkinMenu::add (menu, "back", 3, "Move left");
-    SkinMenu::add (menu, "forward", 4, "Move right");
-    for (int n = 0; n < 3; ++n)
-        formats.addItem(10 + n,
-                        ConsoleLayout::busFormatName(ConsoleLayout::busFormats[static_cast<size_t>(n)], owner.layout), true,
-                        static_cast<int>(c->busFormat) == n);
-    menu.addSubMenu("Bus width", formats);
-    const std::array<const char*, 5> names{"Copper", "Amber", "Emerald", "Blue", "Violet"};
-    const std::array<const char*, 5> keys{"colors.console.eqLowShelf", "colors.console.eqPeak1",
-                                          "colors.console.eqPeak2", "colors.console.eqPeak3",
-                                          "colors.console.eqHighShelf"};
-    for (int i = 0; i < 5; ++i)
-        colours.addItem(20 + i, names[static_cast<size_t>(i)]);
-    menu.addSubMenu("Channel colour", colours);
-    menu.addSeparator();
-    SkinMenu::subMenu (menu, "reset", "Reset channel", owner.channelResetMenu(id));
-    SkinMenu::add (menu, "remove", 5, "Delete channel");
-    SkinMenu::show (std::move (menu),
-        popupAt(*name),
-        [safe = juce::Component::SafePointer<ConsoleStripComponent>(this), keys](int item)
+        return [safe, run]
         {
-            if (!safe || item <= 0 || !safe->state())
-                return;
-            auto& m = safe->owner;
-            const auto key = safe->id;
-            if (item == 1)
+            if (safe && safe->state()) run(*safe);
+        };
+    };
+
+    if (bus)
+    {
+        SkinMenu::add(menu, "edit", "Rename", action([](auto& strip) { strip.name->showEditor(); }));
+        SkinMenu::add(menu, "copy", "Duplicate", action([](auto& strip)
+        {
+            auto& mixer = strip.owner;
+            const auto copy = mixer.controller.duplicateVirtualChannel(strip.id);
+            if (copy.isEmpty()) mixer.changed(juce::Result::fail(mixer.controller.getLastStatusMessage()));
+            else if (mixer.onSelect) mixer.onSelect(copy, Section::none);
+        }));
+        int position = 0, count = 0;
+        for (const auto& other : config.channels)
+            if (other.kind == ConsoleChannelKind::virtualBus)
             {
-                safe->name->showEditor();
-                return;
+                if (other.id == id) position = count;
+                ++count;
             }
-            if (item == 2)
-            {
-                const auto s = m.controller.duplicateVirtualChannel(key);
-                if (s.isNotEmpty() && m.onSelect)
-                    m.onSelect(s, Section::none);
-                else if (s.isEmpty())
-                    m.changed(juce::Result::fail(m.controller.getLastStatusMessage()));
-                return;
-            }
-            if (item == 5)
-            {
-                m.changed(m.controller.removeVirtualChannel(key));
-                return;
-            }
-            if (item >= 10 && item < 13)
-            {
-                m.changed(m.controller.setVirtualChannelBusFormat(key, static_cast<ConsoleBusFormat>(item - 10)));
-                return;
-            }
-            if (item >= 20 && item < 25)
-            {
-                m.changed(m.controller.setVirtualChannelColour(
-                    key, m.ink(keys[static_cast<size_t>(item - 20)], safe->state()->colour)));
-                return;
-            }
-            int index = 0;
-            for (const auto& ch : m.controller.getConsoleState().channels)
-                if (ch.kind == ConsoleChannelKind::virtualBus)
+        const auto move = [&](const char* icon, const char* label, int destination)
+        {
+            SkinMenu::add(menu, icon, label, juce::isPositiveAndBelow(destination, count), false,
+                action([destination](auto& strip)
                 {
-                    if (ch.id == key)
-                        break;
-                    ++index;
-                }
-            m.changed(m.controller.reorderVirtualChannel(key, index + (item == 3 ? -1 : 1)));
-        });
+                    strip.owner.changed(strip.owner.controller.reorderVirtualChannel(strip.id, destination));
+                }));
+        };
+        move("back", "Move left", position - 1);
+        move("forward", "Move right", position + 1);
+
+        juce::PopupMenu formats, colours;
+        for (const auto format : ConsoleLayout::busFormats)
+            formats.addItem(ConsoleLayout::busFormatName(format, owner.layout), true, channel->busFormat == format,
+                action([format](auto& strip)
+                {
+                    strip.owner.changed(strip.owner.controller.setVirtualChannelBusFormat(strip.id, format));
+                }));
+        menu.addSubMenu("Bus width", std::move(formats));
+        const auto colour = [&](const char* label, const char* token)
+        {
+            const auto ink = owner.ink(token, channel->colour);
+            colours.addItem(label, true, ink == channel->colour, action([ink](auto& strip)
+            {
+                strip.owner.changed(strip.owner.controller.setVirtualChannelColour(strip.id, ink));
+            }));
+        };
+        colour("Copper", "colors.console.eqLowShelf");
+        colour("Amber", "colors.console.eqPeak1");
+        colour("Emerald", "colors.console.eqPeak2");
+        colour("Blue", "colors.console.eqPeak3");
+        colour("Violet", "colors.console.eqHighShelf");
+        menu.addSubMenu("Channel colour", std::move(colours));
+        menu.addSeparator();
+    }
+
+    auto* skin = dynamic_cast<JuceSkinAdapter*>(&getLookAndFeel());
+    if (master && getChannelCount(owner.layout) > 2 && !owner.rowLabels.isEmpty()
+        && skin && skin->hasSlotStyle(owner, target, "master.surround"))
+    {
+        using View = OutputStageComponent::SpeakerView;
+        const auto current = !owner.showSpeakerMeters ? View::standard : owner.grouped ? View::grouped : View::spatial;
+        const auto view = [&](const char* label, View mode)
+        {
+            menu.addItem(label, true, current == mode, action([mode](auto& strip) { strip.owner.setMasterSpeakerView(mode); }));
+        };
+        view("Channel levels", View::standard);
+        view("Speaker map", View::spatial);
+        view("Grouped speaker levels", View::grouped);
+        menu.addSeparator();
+    }
+
+    if (config.showPreRack && !pre.isVisible())
+        SkinMenu::add(menu, "edit", pre.getTooltip(), action([](auto& strip) { strip.select(Section::preamp); }));
+    if (owner.onChooseInsert)
+        SkinMenu::add(menu, "add", "Add insert", action([](auto& strip) { strip.addInsert(strip.rackActions); }));
+    if (config.showInsertsRack && !inserts.empty())
+        SkinMenu::add(menu, "effects", "Show inserts", action([](auto& strip) { strip.select(Section::inserts); }));
+    if (config.showEqMiniRack && !miniEq->isVisible())
+        SkinMenu::add(menu, "effects", "Edit parametric EQ", action([](auto& strip) { strip.select(Section::equalizer); }));
+    if (config.showSendsRack && !master)
+        SkinMenu::add(menu, "add", "Add send", sends.size() < maximumConsoleSends, false,
+                      action([](auto& strip) { strip.routeMenu({}, true); }));
+    if (!master && config.showRoutingRack && !route.isVisible())
+        SkinMenu::add(menu, "routing", route.getTitle(), action([](auto& strip) { strip.routeMenu({}, false); }));
+
+    menu.addSeparator();
+    SkinMenu::subMenu(menu, "reset", "Reset channel", owner.channelResetMenu(id));
+    if (bus)
+        SkinMenu::add(menu, "remove", "Delete channel", action([](auto& strip)
+        {
+            auto& mixer = strip.owner;
+            const auto key = strip.id;
+            mixer.changed(mixer.controller.removeVirtualChannel(key));
+        }));
+    return menu;
 }
 void ConsoleStripComponent::routeMenu(const juce::String& sendId, bool newSend)
 {

@@ -140,7 +140,7 @@ WebDAV 连接需填写 **Name** 和 **Server URL**。用 **Test connection** 测
 
 **Signal Path → Reset stage** 列出当前改过的环节。带箭头的项目会先展开子菜单，选中具体操作后才会生效。按 Esc 可退出。重置播放速度会回到原速，保留另一台设备的微调。重置空间处理会恢复渲染、听者和运动参数，清除当前轨迹，保留已命名的轨迹。扬声器摆位、声道映射和 HRTF 配置会保留。只想恢复声源摆位并保留轨迹时，选择 **Spatial → Reset source**。重置采样率策略后沿用系统当前采样率，音源与设备采样率仍可能不同。
 
-在 **Studio B → Mixer** 中打开目标通道标题旁的 **… → Reset channel**，也可以右键点击通道名。**View** 管理各通道显示的控件。选中通道后，右侧检查器依次显示 **Pre**、**Inserts** 和 **EQ**。点击模块标题可单独折叠或展开，点击通道名称左侧的面板图标可收起整个检查器。在 Signal Path 的 **Reset stage** 中也能通过 **Channel strips** 和 **Master** 进入。
+在 **Studio B → Mixer** 中，右键点击通道名或点击标题旁的 **…**，均可打开通道菜单。选择 **Add insert** 添加插件，或展开 **Reset channel** 选择需要重置的部分。Group 和 Aux 还提供重命名、复制、移动和删除等操作。**View** 管理各通道显示的控件。选中通道后，右侧检查器依次显示 **Pre**、**Inserts** 和 **EQ**。点击模块标题可单独折叠或展开，点击通道名称左侧的面板图标可收起整个检查器。在 Signal Path 的 **Reset stage** 中也能通过 **Channel strips** 和 **Master** 进入。
 
 - **Reset strip & EQ** 恢复前级增益、极性、均衡、推子、静音和独奏设置，保留插件、发送和输出路由。辅助总线恢复 Solo Safe。
 - **Reset EQ only** 只恢复该通道的均衡设置。
