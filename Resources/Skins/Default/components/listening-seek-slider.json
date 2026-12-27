@@ -19,7 +19,7 @@
       },
       "radius": 2,
       "fill": {
-        "$expr": "mix(token.colors.listening.track, token.colors.listening.muted, 0.1)"
+        "$expr": "alpha(token.colors.listening.text, 0.18)"
       }
     },
     {

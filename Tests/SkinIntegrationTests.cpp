@@ -3398,6 +3398,22 @@ public:
                 return image;
             };
             const auto idle = draw();
+            if (style == skin->resolveStyle (SkinRenderTarget::linearSlider, "linearSlider.listeningSeek")
+                || style == skin->resolveStyle (SkinRenderTarget::linearSlider, "linearSlider.studioSeek"))
+            {
+                JuceSkinAdapter adapter ([&] (const juce::Component&, SkinRenderTarget, const juce::String&)
+                    { return JuceSkinAdapter::RuntimeBinding { style, nullptr, nullptr, false }; }, renderer);
+                juce::Slider slider (juce::Slider::LinearHorizontal, juce::Slider::NoTextBox);
+                slider.setBounds (idle.getBounds());
+                juce::RectangleList<int> ink;
+                idle.createSolidAreaMask (ink, 0.02f);
+                expect (ink.getBounds() == adapter.getSliderLayout (slider).sliderBounds,
+                        "The painted rail and the seek gesture span the same interval");
+                const auto played = idle.getPixelAt (50, 16);
+                const auto remaining = idle.getPixelAt (150, 16);
+                expect (played.isOpaque() && ! remaining.isTransparent() && ! remaining.isOpaque(),
+                        "Only the unplayed rail lets the cover backdrop show through");
+            }
             const auto difference = [&] (const juce::Image& image)
             {
                 int sum = 0;
