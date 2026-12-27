@@ -196,7 +196,9 @@ DoP 需要独立空闲的 DAC，普通输出、系统默认播放和提示音应
 
 **Source** 显示当前音源。多音轨文件可在 **Audio track** 选轨。选中带 JOC 的音轨时会显示 **Decoding**。**Auto** 按音轨内容选择，**Objects** 使用 JOC 场景，**Channels** 播放兼容混音。**Input** 的同名 **Channels** 仅切换显示，**Bed** 和 **Objects** 分别显示声床和动态对象的输入电平。通道表按前方、环绕、高度和低频效果分组。对象表中的 X、Y、Z 和峰值均来自编辑前的场景。详见[解码模式与电平表](object-audio-support.md#解码模式与电平表)。
 
-点击 **Playback mode → Adjust** 调整 Vinyl 或 Tape 的转速，**Done** 收起控件。电源键单独切换效果与旁路。视频的 **Sync** 可展开或收起画面时间调整，已有偏移会显示在按钮上。
+**Source** 和 **Input** 使用完整工作区。切到 **Mixer** 可查看 Master 通道条。
+
+**Source** 的 **Playback mode** 默认展开，可直接调整 Vinyl 转速或 Tape 带速。点击右侧箭头收起或展开，切换页面会保留本次的展开状态。电源键单独切换效果与旁路。视频的 **Sync** 可展开或收起画面时间调整，已有偏移会显示在按钮上。
 
 在双声道设备上试听多声道混音时，先点 **Speakers** 下的 **Direct output**，选择 **Mix → HRTF** 或 **Mix → Apple**，再用 **Layout** 选择多声道布局。7.1.6 和 9.1.4 的 Master 都有 14 路，前者有六只高度扬声器，后者有四只高度扬声器和一对前宽。9.1.6 的 Master 有 16 路。图下方的 **Monitor out** 显示双耳电平。插入 Master 的全总线插件需要支持对应的通道布局。切换两种耳机渲染器会保留播放进度和插件实例。
 

@@ -35,47 +35,57 @@ int meterY(juce::Rectangle<int> travel, int db)
 void drawVuDial(juce::Graphics& g, juce::Rectangle<float> bounds, float deflection,
                 const juce::String& label, const juce::Font& caption, const ConsolePalette& palette)
 {
-    const auto w = bounds.getWidth(), h = bounds.getHeight();
-    const float radius = juce::jmin(h - 21.f, (w - 15.f) * 0.58f);
+    constexpr float halfSweep = juce::degreesToRadians(51.f);
+    const auto h = bounds.getHeight();
+    const auto font = caption.withHeight(juce::jmin(caption.getHeight(), juce::jlimit(10.f, 12.f, h * 0.21f)));
+    const auto legend = bounds.removeFromBottom(font.getHeight());
+    // Pin the hub to the legend so narrow and wide dials share the same axis.
+    const auto pivot = juce::Point<float>(bounds.getCentreX(), legend.getY() - 4.f);
+    const bool numbers = h >= 40.f;
+    const float radius = juce::jmin(pivot.y - bounds.getY() - 2.f - (numbers ? font.getHeight() : 0.f),
+                                    (bounds.getWidth() * 0.5f - 3.f) / std::sin(halfSweep));
     if (radius <= 0) return;
-    const auto pivot = juce::Point<float>(bounds.getCentreX(), bounds.getCentreY() + radius * 0.5f + 4.f);
-    const auto angle = [](float position) { return (position * 2 - 1) * 1.02f; };
+    const auto angle = [](float position) { return (position * 2 - 1) * halfSweep; };
     const auto position = [](float db) { return juce::Decibels::decibelsToGain(db - 3.0f); };
     const auto point = [&](float a, float offset)
     {
-        return pivot.translated((radius + offset) * std::sin(a), -(radius + offset) * std::cos(a));
+        return pivot.getPointOnCircumference(radius + offset, a);
     };
     const auto arc = [&](float start, float finish, juce::Colour colour, float thickness)
     {
         juce::Path path;
-        path.addCentredArc(pivot.x, pivot.y, radius, radius, 0, angle(start), angle(finish), true);
+        const auto r = radius - thickness * 0.5f;
+        path.addCentredArc(pivot.x, pivot.y, r, r, 0, angle(start), angle(finish), true);
         g.setColour(colour);
         g.strokePath(path, juce::PathStrokeType(thickness));
     };
     const float zero = position(0);
     arc(0, zero, palette.ink2, 1.0f);
     arc(zero, 1, palette.clip, 2.0f);
-    const bool spacious = radius >= 48.f;
-    g.setFont(caption.withHeight(spacious ? juce::jmax(12.f, caption.getHeight()) : radius < 32 ? 10.f : 11.f));
+    g.setFont(font);
+    const auto offset = font.getHeight() * 0.7f;
+    const bool outerLabels = point(halfSweep, offset).x + 10.f <= bounds.getRight();
     for (const int db : {-20, -10, -7, -5, -3, -2, -1, 0, 1, 2, 3})
     {
-        const bool tick = db == 0 || db == -10 || db == 3 || db == -5 || (spacious && db == -3);
+        const bool inner = db == -5 || db == 0;
+        const bool outer = db == -20 || db == 3;
+        const bool tick = inner || outer || db == -10;
         const auto a = angle(position(static_cast<float>(db)));
-        g.setColour(db > 0 ? palette.clip : tick ? palette.ink : palette.ink2);
-        g.drawLine({point(a, 0), point(a, (tick ? -4.0f : -2.0f) * (spacious ? 1.4f : 1.f))}, db == 0 ? 1.6f : 1.0f);
-        if (db != 0 && db != -10 && !(db == 3 && radius >= 26) && !(db == -5 && radius >= 36)
-            && !(db == -3 && radius >= 66)) continue;
-        const auto centre = point(a, spacious ? 9.f : 8.f).roundToInt();
-        if (db == 3 && centre.x + 7 > juce::roundToInt(w)) continue;
+        g.setColour(db >= 0 ? palette.clip : tick ? palette.ink : palette.ink2);
+        g.drawLine({point(a, 0), point(a, tick ? -4.5f : -2.5f)}, db == 0 ? 1.6f : 1.0f);
+        if (!numbers || !tick || (!inner && !outerLabels)) continue;
+        auto centre = point(a, offset);
+        if (db == -10 && centre.x - point(angle(position(-20)), offset).x
+                             < juce::GlyphArrangement::getStringWidth(font, "-20") + 1.f) continue;
+        if (!outerLabels) centre.y = pivot.y - radius - font.getHeight() * 0.55f;
         const auto value = db > 0 ? "+3" : juce::String(db);
-        g.drawText(value, centre.x - 9, centre.y - 6, 18, 12, juce::Justification::centred);
+        g.drawText(value, juce::Rectangle<float>(20.f, font.getHeight()).withCentre(centre), juce::Justification::centred);
     }
     g.setColour(palette.ink2);
-    const bool captionBelow = (label == "L" || label == "R") && h - radius >= 40.f;
-    g.drawText(label, bounds.reduced(4, 2), captionBelow ? juce::Justification::centredBottom : juce::Justification::bottomLeft);
-    const auto tip = point(angle(deflection), 1);
+    g.drawText(label, legend, juce::Justification::centred);
+    const auto tip = point(angle(deflection), 0);
     g.setColour(palette.accentInk);
-    g.drawLine({pivot, tip}, spacious ? 1.9f : 1.6f);
+    g.drawLine({pivot, tip}, 1.6f);
     g.fillEllipse(pivot.x - 3, pivot.y - 3, 6, 6);
     g.setColour(palette.well);
     g.fillEllipse(pivot.x - 1.25f, pivot.y - 1.25f, 2.5f, 2.5f);
@@ -1821,7 +1831,7 @@ void ConsoleStripComponent::paint(juce::Graphics& g)
     else
     {
         const juce::Rectangle<int> mark(getWidth() / 2 - 12, 1, 24, 2);
-        if (!drawPart(g, *skin, "strip.divider", SkinRenderTarget::surface, "selectionMark", mark) && selected)
+        if (owner.showingMixer() && !drawPart(g, *skin, "strip.divider", SkinRenderTarget::surface, "selectionMark", mark) && selected)
         {
             g.setColour(owner.ink(dark ? "colors.studio.active" : "colors.listening.active", ink));
             g.fillRoundedRectangle(mark.toFloat(), 1.0f);

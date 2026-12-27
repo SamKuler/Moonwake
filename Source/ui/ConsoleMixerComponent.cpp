@@ -171,7 +171,7 @@ public:
                 else if (next.discreteChannels == 0)
                     description += juce::String::fromUTF8 (" · ") + juce::String (counts[0]) + " ch";
             }
-            else description = "Waiting for input";
+            else description = owner.controller.isLiveInputSelected() ? "Waiting for input" : "Play a track to see its input levels";
             // Keep the channels in buffer order. Only their screen positions follow speaker roles.
             std::ranges::stable_sort (speakers, {}, &Channel::role);
             if (! channels.empty())
@@ -230,6 +230,13 @@ public:
     {
         auto* skin = dynamic_cast<JuceSkinAdapter*> (&getLookAndFeel());
         if (! skin) return;
+        if (channels.empty())
+        {
+            SkinRenderContext context;
+            context.bounds = context.contentBounds = getLocalBounds().toFloat();
+            skin->drawCustomSlot (g, owner, mixerTarget, "strip.surface", SkinRenderTarget::surface, context, "input");
+            return;
+        }
         const auto captionFont = skin->fontForTokens (owner, mixerTarget, "fonts.workspaceControl", "metrics.textCaption", style.peak);
         for (const auto& ch : channels)
         {
@@ -324,9 +331,10 @@ private:
         const int count = speakers.size();
         const int split = speakerSplit (body.getWidth(), body.getHeight());
         const int rows = split < count ? 2 : 1;
-        const int width = juce::jmin (maxRail, body.getWidth() / juce::jmax (split, count - split));
+        const int width = body.getWidth() / juce::jmax (split, count - split);
         const bool showRoles = speakers.getFirst()->role != speakers.getLast()->role;
-        const int rowHeight = juce::jmin (body.getHeight() / rows, maxRowHeight);
+        const int gap = ConsoleLayout::StripMetrics (owner).pixels ("stripGap", 3, 0, 12);
+        const int rowHeight = body.getHeight() / rows;
         body = body.withSizeKeepingCentre (body.getWidth(), rows * rowHeight);
         for (int row = 0; row < rows; ++row)
         {
@@ -339,12 +347,14 @@ private:
                 const auto role = speakers[first]->role;
                 while (i < end && speakers[i]->role == role) ++i;
                 const int groupWidth = (i - first) * width;
-                auto group = area.removeFromLeft (groupWidth).reduced (ConsoleLayout::rackPadding, 0);
+                auto group = area.removeFromLeft (groupWidth);
                 for (int j = first; j < i; ++j)
                 {
                     auto& ch = *speakers[j];
                     ch.heading = j == first ? heading.removeFromLeft (groupWidth) : Rect {};
-                    ch.rail = group.removeFromLeft (group.getWidth() / (i - j)).withTrimmedRight (1);
+                    ch.rail = group.removeFromLeft (group.getWidth() / (i - j));
+                    if (j + 1 < end) ch.rail.removeFromRight (gap);
+                    if (row + 1 < rows) ch.rail.removeFromBottom (gap);
                     auto rail = ch.rail;
                     ch.name.setBounds (rail.removeFromTop (ConsoleLayout::compactHeader));
                     ch.peak.setBounds (rail.removeFromBottom (captionHeight));
@@ -470,7 +480,7 @@ private:
     static constexpr std::array axisNames { "X", "Y", "Z" };
     static constexpr std::array axisHints { "Left (0) to right (1)", "Front (0) to back (1)", "Height relative to ear level (0)" };
     static constexpr int headerHeight = 34, captionHeight = 24, captionWidth = 224;
-    static constexpr int minRail = 60, maxRail = 112, minRowHeight = 152, maxRowHeight = 448;
+    static constexpr int minRail = 60, minRowHeight = 152;
     static constexpr int minObjectHeight = 22, minListWidth = 360, maxListWidth = 720;
     ConsoleMixerComponent& owner;
     SpatialRoom::Style style;
@@ -634,7 +644,7 @@ public:
         add (disclosure, "source.effectsDisclosure", "Adjust playback mode");
         disclosure.onClick = [this]
         {
-            setExpanded (! expanded);
+            setExpanded (! disclosure.getToggleState());
             resized();
             repaint();
         };
@@ -649,8 +659,9 @@ public:
             item->setJustificationType (juce::Justification::centred);
             addAndMakeVisible (item);
         }
+        trackName.setJustificationType (juce::Justification::centredLeft);
         reset.setTooltip ("Reset this deck to normal playback speed");
-        disclosure.setTooltip ("Show or hide the controls while keeping playback settings unchanged");
+        setExpanded (true);
         lock.setTooltip ("Use the exact base RPM. Turn off to restore the saved pitch trim.");
         power.onClick = [this] { change ([] (auto& fx) { fx.toggle (fx.selected); }); };
         vinyl.onClick = [this] { change ([] (auto& fx) { fx.selected = SourceDeck::vinyl; }); };
@@ -679,9 +690,9 @@ public:
         for (auto* b : { &track, &automatic, &objects, &channels, &earlier, &later,
                          &vinyl, &tape, &normal, &fast, &lock })
             skin.applySlotStyle (*b, owner, mixerTarget, "strip.action");
-        for (auto* label : { &trackName, &videoName, &offset, &state })
+        for (auto* label : { &videoName, &offset, &state })
             skin.applySlotStyle (*label, owner, mixerTarget, "strip.gain");
-        for (auto* label : { &decodeStatus, &speed, &caption })
+        for (auto* label : { &trackName, &decodeStatus, &speed, &caption })
             skin.applySlotStyle (*label, owner, mixerTarget, "strip.peak");
         trim.applySkin (owner, mixerTarget, {}, {}, {});
         const bool dark = owner.controller.isDarkAppearance();
@@ -745,7 +756,6 @@ public:
         if (getLocalBounds().isEmpty()) return;
         const int inset = juce::jlimit (8, 24, getWidth() / 30);
         auto area = getLocalBounds().reduced (inset, 0);
-        area = area.withSizeKeepingCentre (juce::jmin (area.getWidth(), 688), area.getHeight());
         const bool hasVideo = video.key.isNotEmpty();
         const bool narrow = area.getWidth() < 510;
         const bool timing = hasVideo && timingButton.getToggleState();
@@ -755,8 +765,9 @@ public:
         const int freeHeight = getHeight() - editorHeight;
         const int intro = track.isVisible() ? 0 : juce::jlimit (48, 116, freeHeight / (rows + 1));
         const int sectionHeight = juce::jlimit (24, 72, (freeHeight - intro) / rows);
-        const int spare = freeHeight - intro - rows * sectionHeight;
-        area.removeFromTop (juce::jmax (0, spare / 3));
+        const int gap = ConsoleLayout::StripMetrics (owner).panelGap();
+        const int separation = juce::jlimit (0, gap, freeHeight - intro - rows * sectionHeight);
+        identitySurface = getLocalBounds().withHeight (intro);
         const bool stacked = narrow && sectionHeight >= 48;
         const int controlHeight = juce::jlimit (22, 32, sectionHeight - (stacked ? 26 : 6));
         const auto section = [&] (juce::Rectangle<int>& title)
@@ -777,9 +788,14 @@ public:
             identity.removeFromLeft (16);
             identity = identity.withSizeKeepingCentre (identity.getWidth(), juce::jmin (intro, 54));
             trackTitle = identity.removeFromTop (identity.getHeight() - 22);
-            const auto font = trackName.getFont();
-            trackName.setBounds (identity.removeFromLeft (juce::GlyphArrangement::getStringWidthInt (font, trackName.getText()) + 8));
+            auto font = trackName.getFont();
+            if (const auto* skin = dynamic_cast<JuceSkinAdapter*> (&owner.getLookAndFeel()))
+                if (auto style = skin->slotTextStyleFor (owner, mixerTarget, "strip.peak", {}))
+                    font = style->font;
+            trackName.setBounds (identity.removeFromLeft (juce::GlyphArrangement::getStringWidthInt (font, trackName.getText()) + 2));
         }
+        if (! track.isVisible()) area.removeFromTop (separation);
+        const auto panelTop = track.isVisible() ? 0 : area.getY();
         if (automatic.isVisible())
         {
             auto row = section (decodingTitle);
@@ -821,7 +837,10 @@ public:
             later.setBounds (controls.removeFromLeft (stepWidth));
         }
 
+        const bool expanded = disclosure.getToggleState();
         auto effects = section (effectsTitle);
+        playbackSurface = getLocalBounds().withTop (panelTop);
+        if (! expanded) playbackSurface.setBottom (area.getY());
         power.setBounds (effects.removeFromLeft (controlHeight));
         disclosure.setBounds (effects.removeFromRight (juce::jmin (ConsoleActions::width (disclosure, 104), effects.getWidth() / 2)));
         const bool resetInHeader = ! narrow || isIconOnlyAction (reset);
@@ -841,7 +860,7 @@ public:
         if (! expanded) return;
 
         if (area.getHeight() >= 170) area.removeFromBottom (12);
-        area = area.withSizeKeepingCentre (juce::jmin (640, area.getWidth()), juce::jmin (240, area.getHeight()));
+        area = area.withSizeKeepingCentre (juce::jmin (760, area.getWidth()), juce::jmin (320, area.getHeight()));
         auto row = area.removeFromTop (controlHeight);
         if (! resetInHeader) reset.setBounds (row.removeFromRight (94));
         auto decks = narrow ? row : row.removeFromLeft (row.getWidth() / 2);
@@ -867,7 +886,7 @@ public:
             caption.setBounds (amountBounds.removeFromBottom (20));
         }
         auto illustration = area.removeFromLeft (area.getWidth() / 2);
-        const int diameter = juce::jmin (116, area.getWidth(), area.getHeight());
+        const int diameter = juce::jmin (156, area.getWidth(), area.getHeight());
         trim.setBounds (area.withSizeKeepingCentre (diameter, diameter));
         drawing = illustration.withSizeKeepingCentre (illustration.getWidth(), diameter * 4 / 5).toFloat();
     }
@@ -877,8 +896,13 @@ public:
         auto* skin = dynamic_cast<JuceSkinAdapter*> (&owner.getLookAndFeel());
         if (! skin || ! last) return;
         SkinRenderContext ctx;
-        ctx.bounds = ctx.contentBounds = getLocalBounds().toFloat();
-        skin->drawCustomSlot (g, owner, mixerTarget, "strip.surface", SkinRenderTarget::surface, ctx);
+        const auto surface = [&] (juce::Rectangle<int> bounds, const char* key)
+        {
+            ctx.bounds = ctx.contentBounds = bounds.toFloat();
+            skin->drawCustomSlot (g, owner, mixerTarget, "strip.surface", SkinRenderTarget::surface, ctx, key);
+        };
+        if (! track.isVisible()) surface (identitySurface, "source.track");
+        surface (playbackSurface, "source.playback");
         const auto text = skin->slotTextStyleFor (owner, mixerTarget, "strip.name", ctx);
         const auto ink = text ? text->colour : findColour (juce::Label::textColourId);
         const auto type = text ? text->font : state.getFont();
@@ -886,7 +910,7 @@ public:
         const auto section = [&] (juce::Rectangle<int> title, const char* name)
         {
             if (drawMixerPart (g, owner, "source.section", SkinRenderTarget::label, title.toFloat(), name, {}, 0, name)) return;
-            if (title != trackTitle)
+            if (title.getY() > playbackSurface.getY())
             {
                 g.setColour (ink.withMultipliedAlpha (.1f));
                 g.drawHorizontalLine (title.getY(), static_cast<float> (title.getX()),
@@ -901,7 +925,14 @@ public:
         {
             const auto square = artworkBounds.toFloat();
             if (cover.isValid())
+            {
+                juce::Graphics::ScopedSaveState saved (g);
+                juce::Path crop;
+                crop.addRoundedRectangle (square, ConsoleLayout::StripMetrics (owner).panelRadius());
+                g.reduceClipRegion (crop);
+                g.setOpacity (1.f);
                 g.drawImage (cover, square, juce::RectanglePlacement::centred | juce::RectanglePlacement::fillDestination);
+            }
             else if (const auto icon = PlayerComponentCatalog::fallbackIconPath ("song");
                      icon && ! drawMixerPart (g, owner, "source.placeholder", SkinRenderTarget::surface, square))
             {
@@ -926,7 +957,7 @@ public:
             if (timingButton.getToggleState()) section (syncTitle, "Video timing");
         }
         section (effectsTitle, "Playback mode");
-        if (! expanded) return;
+        if (! disclosure.getToggleState()) return;
         const bool isVinyl = last->selected == SourceDeck::vinyl;
         SkinControlState deck;
         deck.enabled = power.isEnabled();
@@ -947,10 +978,10 @@ public:
 private:
     void setExpanded (bool show)
     {
-        expanded = show;
         disclosure.setButtonText (show ? "Done" : "Adjust");
         disclosure.setTitle (show ? "Close playback mode controls" : "Adjust playback mode");
         disclosure.setToggleState (show, juce::dontSendNotification);
+        setActionGlyph (disclosure, show ? "sectionExpanded" : "sectionCollapsed");
         disclosure.setTooltip (disclosure.getTitle());
     }
 
@@ -1059,13 +1090,13 @@ private:
     SourceVideo video;
     juce::TextButton videoWindow, fullScreen, timingButton, earlier { "Earlier" }, later { "Later" }, resetSync { "Reset" };
     std::optional<ObjectAudio::Presentation> presentation;
-    bool loading = false, renderingObjects = false, expanded = false;
+    bool loading = false, renderingObjects = false;
     juce::TextButton power, vinyl { "Vinyl" }, tape { "Tape" }, normal { juce::String::fromUTF8 ("33⅓ RPM") },
                      fast { "45 RPM" }, lock { "Bypass trim" }, reset { "Reset speed" }, disclosure { "Adjust" };
     juce::Label state, speed, caption;
     juce::String multiplier, amount, sourceName;
     juce::Image cover;
-    juce::Rectangle<int> artworkBounds;
+    juce::Rectangle<int> artworkBounds, identitySurface, playbackSurface;
     ConsoleKnob trim { "Speed trim", -8, 8, 0, ConsoleKnob::Scale::bipolar, "%", 2, false };
     juce::Rectangle<int> trackTitle, decodingTitle, videoTitle, syncTitle, effectsTitle, amountBounds, ratio;
     juce::Rectangle<float> drawing;
@@ -1824,7 +1855,7 @@ void ConsoleMixerComponent::updateView()
     sourcePanel->setVisible (showingSource());
     if (showingSource()) refreshSourceEffects();
     viewport.setVisible (! spatial && ! showingSource());
-    master->setVisible (! spatial);
+    master->setVisible (showingMixer());
     if (onViewChanged) onViewChanged();
     resized();
     refreshMeters();
@@ -1982,7 +2013,7 @@ void ConsoleMixerComponent::resized ()
         && adapter && adapter->hasSlotStyle (*this, mixerTarget, "master.levels");
     const ConsoleLayout::StripMetrics metrics (*this);
     const int gap = metrics.pixels ("stripGap", overview ? 3 : 1, 0, 12);
-    const int masterGap = metrics.pixels ("masterGap", overview ? 10 : 8, 0, 20);
+    const int masterGap = metrics.pixels ("masterGap", metrics.panelGap(), 0, 20);
     const int minStrip = overview && narrowStrips ? metrics.pixels ("narrowStripWidth", 56, 56, 112)
         : metrics.pixels ("stripWidth", overview ? 70 : 65, overview ? 56 : 65, 160);
     const auto oldMaster = masterWidth;
@@ -1995,13 +2026,13 @@ void ConsoleMixerComponent::resized ()
     const bool stacked = viewBar && header.getHeight() >= ConsoleLayout::sideHeader;
     for (auto* tab : { &sourceView, &inputView, &spatialView, &outputView })
         tab->setVisible (! stacked && (tab != &spatialView || room != nullptr));
-    outputCaption.setVisible (! viewBar && ! spatial && header.getWidth() >= ConsoleLayout::tabWidth + 140);
+    outputCaption.setVisible (! viewBar && showingMixer() && header.getWidth() >= ConsoleLayout::tabWidth + 140);
     juce::Rectangle<int> navigation;
     if (stacked)
     {
         if (route->getBounds() == header) route->resized();
         else route->setBounds (header);
-        if (! spatial) navigation = area.removeFromTop (ConsoleLayout::toolbarHeight).getIntersection (pageArea);
+        if (showingMixer()) navigation = area.removeFromTop (ConsoleLayout::toolbarHeight).getIntersection (pageArea);
     }
     else
     {
@@ -2031,14 +2062,25 @@ void ConsoleMixerComponent::resized ()
         room->setBounds (area);
         return;
     }
-    const int minimum = showingSource() ? 300 : InputBank::tabsWidth;
-    const bool showMaster = showingMixer() || area.getWidth() - masterWidth - masterGap >= minimum;
-    master->setVisible (showMaster);
-    if (! showMaster) outputCaption.setVisible (false);
-    auto masterArea = area.removeFromRight (showMaster ? masterWidth : 0);
-    if (showMaster) area.removeFromRight (masterGap);
-    // Reserve the same scrollbar gutter at the foot of every strip.
+    // Source and Input own the whole stage. Only the output bank reserves a pinned strip.
     const int height = juce::jmax (0, area.getHeight() - viewport.getScrollBarThickness());
+    if (showingSource())
+    {
+        sourcePanel->setBounds (area.withHeight (height));
+        return;
+    }
+    if (inputs->isVisible())
+    {
+        const int width = juce::jmax (area.getWidth(), inputs->requiredWidth (area.getWidth(), height));
+        viewport.setBounds (area);
+        bank.setSize (width, height);
+        viewport.setWantsKeyboardFocus (width > area.getWidth());
+        inputs->setBounds (bank.getLocalBounds());
+        return;
+    }
+
+    auto masterArea = area.removeFromRight (masterWidth);
+    area.removeFromRight (masterGap);
     const int available = area.getWidth();
     // Distribute rounding pixels across a page so first and last columns
     // are never clipped. Separate user buses when the bank fits in one page.
@@ -2051,18 +2093,14 @@ void ConsoleMixerComponent::resized ()
     const bool relayout = modeChanged || stripWidth != oldWidth || masterWidth != oldMaster;
     const auto place = [relayout] (ConsoleStripComponent& strip, juce::Rectangle<int> bounds)
     {
-        if (relayout && strip.getBounds() == bounds) strip.resized();
-        else strip.setBounds (bounds);
+        // JUCE calls resized() only for size changes. Moving a pinned strip can still change its shared rows.
+        const bool refreshRows = relayout && strip.getLocalBounds() == bounds.withZeroOrigin();
+        strip.setBounds (bounds);
+        if (refreshRows) strip.resized();
     };
-    if (showMaster) place (*master, masterArea.withHeight (height));
-    if (showingSource())
-    {
-        sourcePanel->setBounds (area.withHeight (height));
-        return;
-    }
+    place (*master, masterArea.withHeight (height));
     const auto edge = [span, cluster, columns] (int index) { return index * (span - cluster) / columns; };
-    const int width = juce::jmax (available, inputs->isVisible() ? inputs->requiredWidth (available, area.getHeight())
-                                                               : edge (count) + cluster - gap);
+    const int width = juce::jmax (available, edge (count) + cluster - gap);
     const bool resizedBank = viewport.getWidth() != available || width != bank.getWidth() || columns != pageSize;
     // Anchor a resized bank to the first visible channel, not its former
     // pixel offset. Reopening the inspector must keep full strips in view.
@@ -2073,12 +2111,7 @@ void ConsoleMixerComponent::resized ()
     pageSize = columns;
     viewport.setBounds (area);
     bank.setSize (width, height);
-    viewport.setWantsKeyboardFocus (inputs->isVisible() && width > available);
-    if (inputs->isVisible())
-    {
-        inputs->setBounds (bank.getLocalBounds());
-        return;
-    }
+    viewport.setWantsKeyboardFocus (false);
     for (int index = 0; index < count; ++index)
     {
         const auto start = edge (index);

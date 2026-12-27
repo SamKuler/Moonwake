@@ -1413,11 +1413,12 @@ void ConsoleInspectorComponent::Controls::Body::paint (juce::Graphics& g)
     {
         if (area.isEmpty() || controls.paintSurface (g, slot, area, open)) return;
         g.setColour (p.panel);
-        g.fillRoundedRectangle (area.toFloat(), 7.f);
+        const auto radius = ConsoleLayout::StripMetrics (controls.owner).panelRadius();
+        g.fillRoundedRectangle (area.toFloat(), radius);
         if (!p.dark)
         {
             g.setColour (p.hair);
-            g.drawRoundedRectangle (area.toFloat().reduced (.5f), 7.f, 1.f);
+            g.drawRoundedRectangle (area.toFloat().reduced (.5f), radius, 1.f);
         }
     };
     panel ("inspector.preamp", controls.preArea, controls.preHeading.open);

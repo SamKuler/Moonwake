@@ -56,7 +56,7 @@ Moonwake 是一款音乐播放器，可以播放本地文件和 WebDAV 上的音
 - Studio B 的信号链按实际处理顺序显示音源、空间处理、混音、监听和输出设备。点击各环节可查看输入声道、插入效果和监听设置。信号链工具栏的 **Layout** 决定混音台和 Master 插件的声道布局，最高支持 9.1.6。旁边的 **Speakers** 或 **Headphones** 显示当前监听方式。电脑内置扬声器和外接音箱使用 Direct，耳机可以选择 Before Mix 或 After Mix。Before Mix 先用 Moonwake HRTF 渲染至双耳，再送入立体声混音台。After Mix 通过 Moonwake HRTF 或 Apple Spatial Mixer 监听 Master。在双声道设备上也可以用耳机监听 16 声道混音。
 - **Source** 可在支持的电影音轨中切换，并选择 JOC 对象解码或兼容声道。**Input** 分别显示基础声道、声床和动态对象的电平。立体声、5.1 和 7.1 可在 **Spatial** 按 `4` 打开渲染控制，选择 **Upmix**，为额外的扬声器生成环境声。
 - **Mixer** 为每个混音声道提供独立推子、电平表、静音与独听。Master 固定在推子区右端。选中通道后，右侧检查器同时显示前级、插入效果和八段参数均衡，点击各模块标题可单独折叠。
-- 在 **Inserts** 行点击 **+** 添加插件。单击插件名在右侧调整参数，双击打开浮窗。**Rack** 可同时展开多个插件。点击通道标题旁的 **…** 设置发送，在 **Out** 行更改路由。**View → Show all controls** 可展开全部控件。支持 Group、Aux、推子前后发送和插件延迟补偿。Master 在推子旁显示各路电平。多声道布局下，点击 Master 旁的 **…** 可切换到扬声器空间图或分组电平表。扬声器延时与房间均衡在 Settings → Room Calibration 中调整。
+- 在 **Inserts** 行点击 **+** 添加插件。单击插件名在右侧调整参数，双击打开浮窗。**Rack** 可同时展开多个插件。点击通道标题旁的 **…** 设置发送，在 **Out** 行更改路由。在右侧 **Channel** 或 **Rack** 编辑参数。支持 Group、Aux、推子前后发送和插件延迟补偿。Master 在推子旁显示各路电平。多声道布局下，点击 Master 旁的 **…** 可切换到扬声器空间图或分组电平表。扬声器延时与房间均衡在 Settings → Room Calibration 中调整。
 - 支持响度归一化，提供 LUFS / True Peak 仪表。每个 Visualizer 面板和独立窗口都能在 **Signal source** 中选择源输入、Master 混音或监听输出，方便并排对比。macOS 14.2 及以上可直接监听系统音频。
 - 在 Studio B 顶部选择 [Spatial](docs/daily-listening.md#空间音频与声道映射)，选择原始立体声、虚拟音箱或可移动声源。点击空间图里的音箱或按 `6` 调整位置和声道映射。选择 **Objects** 可查看动态声源，支持独立信号的片段可逐对象静音、独听、调节增益和位置。
 - macOS 可通过 Core Motion 或与当前蓝牙音频输出匹配的 HID 头部追踪器控制听者朝向。在 Studio B 的监听菜单中选择一种 **Headphones** 渲染方式，再打开 **Spatial → Monitor**。戴好耳机并面向前方，点击 **Track head**。按钮显示 **Tracking** 时，转动头部可改变听者朝向。点击 **Recenter** 可重新设定正前方。

@@ -99,6 +99,9 @@ std::span<const Topic> guides()
 
         { Id::mixerFlow, "Mixer & Signal Flow", "Audio & Effects",
           juce::String::fromUTF8 (
+              "Studio B views\nChoose Source to select an audio track and adjust Vinyl or Tape speed. Playback mode opens expanded. "
+              "Use the arrow to fold or reopen its controls and the power button to enable the effect. "
+              "Input shows the original channel levels. Choose Mixer for the Master fader and output meters.\n\n"
               "Follow a channel\nIn Studio B, choose Mixer. The signal flows through Pre (trim and polarity) → Inserts → EQ → Fader → Output. "
               "Inserts run from top to bottom. Output routes the result to another bus or Master.\n\n"
               "Edit a channel\nSelect its name. Use Channel on the right for Pre, Inserts and EQ, or Rack for the plug-in chain. "

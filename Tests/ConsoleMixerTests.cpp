@@ -539,7 +539,6 @@ private:
         auto* reload = dynamic_cast<juce::Button*> (panel->findChildWithID ("source.reset"));
         expect (settings && preview && reload);
         if (! settings || ! preview || ! reload) return;
-        settings->onClick();
         const auto paint = [] (juce::Button& button)
         {
             juce::Image image (juce::Image::ARGB, button.getWidth(), button.getHeight(), true, juce::SoftwareImageType());
@@ -949,6 +948,26 @@ class ConsoleMixerTests final : public juce::UnitTest
             const auto& masterLevels = main.consoleMixer.masterMeter().meterReadings().vu;
             expect (left->reading().vu > 0, "The left strip follows its post-fader signal");
             expect (masterLevels[0] > masterLevels[1] && masterLevels[1] > 0, "Master keeps independent post-fader needles");
+            beginTest ("The VU needle hubs share a baseline across single and stereo faces");
+            const auto hubBottom = [&] (ConsoleStripComponent& strip)
+            {
+                const auto needle = ConsolePalette (strip).accentInk;
+                juce::Image image (juce::Image::ARGB, strip.getWidth(), strip.getHeight(), true, juce::SoftwareImageType());
+                juce::Graphics g (image);
+                strip.paint (g);
+                // The hub is the lowest part of the needle, independent of deflection.
+                for (int y = strip.overviewMeter().getY() - 1; y >= 0; --y)
+                {
+                    int first = image.getWidth(), last = -1;
+                    for (int x = 0; x < image.getWidth(); ++x)
+                        if (image.getPixelAt (x, y) == needle) { first = juce::jmin (first, x); last = x; }
+                    if (last < 0) continue;
+                    expectWithinAbsoluteError (first, image.getWidth() - 1 - last, 1, strip.id + " VU hub margins");
+                    return y;
+                }
+                expect (false, strip.id + " missing VU needle");
+                return -1;
+            };
             for (auto theme : { AppearanceMode::dark, AppearanceMode::light })
             {
                 player.setAppearanceMode (theme);
@@ -961,6 +980,7 @@ class ConsoleMixerTests final : public juce::UnitTest
                     main.finishPresentationAnimations();
                     expect (placed (main.meterModeBox) && placed (*master) && placed (*left));
                     expect (master->overviewMeter().getY() == left->overviewMeter().getY());
+                    expectWithinAbsoluteError (hubBottom (*left), hubBottom (*master), 1);
                     auto* mute = childOf (*left, "Mute L");
                     auto* solo = childOf (*left, "Solo L");
                     expect (mute && solo && mute->getWidth() <= 68 && solo->getWidth() <= 68);
@@ -971,6 +991,31 @@ class ConsoleMixerTests final : public juce::UnitTest
                     saveImage (juce::String (theme == AppearanceMode::dark ? "dark-" : "light-") + juce::String (width) + "-vu.png");
                 }
             }
+            beginTest ("Narrow speaker strips and the multichannel MAX dial share a baseline");
+            auto& mixer = main.consoleMixer;
+            mixer.narrowStrips = true;
+            expect (player.setOutputLayout (OutputLayout::fiveOne).isEmpty(), player.getLastStatusMessage());
+            main.updateTransportState();
+            main.setSize (1040, 700);
+            for (auto theme : { AppearanceMode::dark, AppearanceMode::light })
+            {
+                main.appearanceModeBox.setSelectedId (static_cast<int> (theme) + 1, juce::sendNotificationSync);
+                main.finishPresentationAnimations();
+                expect (main.activeLayoutState.darkAppearance == (theme == AppearanceMode::dark));
+                // Moving the pinned Master without resizing it must update its rows in both directions.
+                const auto wide = mixer.getWidth();
+                const auto wideAxis = hubBottom (*master);
+                mixer.setSize (543, mixer.getHeight()); // Six 56 px speaker strips plus gaps, gutter and Master.
+                expectEquals (left->getWidth(), 56);
+                expectWithinAbsoluteError (hubBottom (*left), hubBottom (*master), 1);
+                expectEquals (left->overviewMeter().getY(), master->overviewMeter().getY());
+                saveImage (theme == AppearanceMode::dark ? "dark-narrow.png" : "light-narrow.png", &mixer);
+                mixer.setSize (wide, mixer.getHeight());
+                expectEquals (hubBottom (*master), wideAxis);
+                expectWithinAbsoluteError (hubBottom (*left), hubBottom (*master), 1);
+            }
+            expect (player.setOutputLayout (OutputLayout::stereo).isEmpty(), player.getLastStatusMessage());
+            main.updateTransportState();
             main.setWorkspaceMode (WorkspaceMode::listening);
             main.musicLibraryPanel.showPlayer();
             main.setListeningView (ListeningView::deck);
@@ -1380,6 +1425,11 @@ class ConsoleMixerTests final : public juce::UnitTest
             }
             expect (placed (main.addConsoleChannel) == (selected == outputButton));
             expect (placed (main.consoleRacks) == (selected == outputButton));
+            for (auto* action : std::initializer_list<juce::Component*> {
+                    &main.bypassAllEffectsButton, &main.clearEffectTailsButton, &main.effectsButton,
+                    &main.meterModeBox, &main.resetMeterButton, &main.effectPresetControls.selector,
+                    &main.effectPresetControls.actions })
+                expect (placed (*action) == (selected == outputButton), action->getTitle());
             expect (placed (main.outputLayoutBox) && placed (main.monitoringBox));
             expect (hitCentre (main.outputLayoutBox) && hitCentre (main.monitoringBox));
             if (selected == outputButton)
@@ -1390,12 +1440,12 @@ class ConsoleMixerTests final : public juce::UnitTest
             }
             const auto spatial = selected == spatialButton;
             const auto source = selected == sourceButton;
-            expect (placed (room) == spatial && placed (*master) == ! spatial);
+            expect (placed (room) == spatial && placed (*master) == (selected == outputButton));
             expect (placed (main.consoleInspector) == (selected == outputButton));
             expect (placed (*sourceControls) == source);
             if (source)
             {
-                expect (! boundsInMain (*sourceControls).intersects (boundsInMain (*master)));
+                expectEquals (sourceControls->getWidth(), main.consoleMixer.getWidth());
                 checkSourceLayout (*sourceControls);
             }
             expect (placed (*inputs) == (selected == inputButton) && placed (*left) == (selected == outputButton));
@@ -1408,7 +1458,12 @@ class ConsoleMixerTests final : public juce::UnitTest
                 expect (! boundsInMain (room).intersects (boundsInMain (main.playPauseButton)));
                 expect (placed (main.playPauseButton) && hitCentre (main.playPauseButton));
             }
-            else
+            else if (selected == inputButton)
+            {
+                const auto* bank = inputs->findParentComponentOfClass<juce::Viewport>();
+                expect (bank && boundsInMain (*bank) == boundsInMain (main.consoleMixer));
+            }
+            else if (selected == outputButton)
             {
                 auto* hit = main.getComponentAt (boundsInMain (meter).getCentre());
                 expect (hit && ! dynamic_cast<juce::Button*> (hit), "The Master meter is a readout");
@@ -2317,7 +2372,7 @@ class ConsoleMixerTests final : public juce::UnitTest
                     expect (main.getPeer () == nullptr);
                     const auto envelope = boundsInMain (main.consoleMixer);
                     expect (main.getLocalBounds ().contains (envelope));
-                    if (view != spatialButton) expectEquals (boundsInMain (*master).getRight(), envelope.getRight());
+                    if (view == outputButton) expectEquals (boundsInMain (*master).getRight(), envelope.getRight());
                     if (view == spatialButton && placed (*objects))
                     {
                         expect (objects->getY() == editSpeakers->getY() && combined->getRight() <= editSpeakers->getX());
@@ -2827,8 +2882,8 @@ class ConsoleMixerTests final : public juce::UnitTest
         const auto beforeInputs = player.getStateRevision();
         auto beforeAttachments = audio->callbackAttachments;
         selectView (inputButton);
-        expect (boundsInMain (*master).getRight() == boundsInMain (main.consoleMixer).getRight() && placed (meter));
-        expect (boundsInMain (*master).getHeight() >= masterBounds.getHeight());
+        expect (! placed (*master) && ! placed (meter));
+        expectEquals (boundsInMain (*inputs).getWidth(), main.consoleMixer.getWidth());
         expect (meter.outputLayout() == OutputLayout::stereo);
         expectWithinAbsoluteError (frame.getMagnitude (1, 0, frame.getNumSamples()), 0.0f, 0.001f);
         // The output meter releases peaks from the mute ramp in audio time.
@@ -2903,7 +2958,7 @@ class ConsoleMixerTests final : public juce::UnitTest
                 adjustMenu (main.sourceEffectsMenu (anchor), percent);
             };
             expect (! placed (main.sourceStatus) && ! placed (main.sourceBypass));
-            expect (! placed (*trim) && ! player.hasUsedSourceEffects());
+            expect (placed (*trim) && ! player.hasUsedSourceEffects());
             capture ("source-music");
            #if JUCE_MAC
             {
@@ -2915,7 +2970,7 @@ class ConsoleMixerTests final : public juce::UnitTest
                 expect (! placed (*show));
                 expect (main.videoAssociations->set (key, linked, .5).wasOk());
                 main.consoleMixer.refreshSourceEffects();
-                expect (placed (*show) && ! placed (*trim));
+                expect (placed (*show) && placed (*trim));
                 expect (! placed (*sourceControls->findChildWithID ("source.videoLater")));
                 capture ("source-linked");
                 auto* timing = dynamic_cast<juce::Button*> (sourceControls->findChildWithID ("source.videoTiming"));
@@ -2962,9 +3017,14 @@ class ConsoleMixerTests final : public juce::UnitTest
                 main.consoleMixer.sourceVideo = read;
                 main.consoleMixer.onVideoAction = perform;
                 main.performVideoAction (key, Action::remove);
-                expect (! placed (*show) && ! placed (*trim) && ! main.associatedVideo && ! player.hasUsedSourceEffects());
+                expect (! placed (*show) && placed (*trim) && ! main.associatedVideo && ! player.hasUsedSourceEffects());
             }
            #endif
+            press ("source.effectsDisclosure");
+            expect (! placed (*trim) && ! player.hasUsedSourceEffects());
+            selectView (inputButton);
+            selectView (sourceButton);
+            expect (! placed (*trim));
             press ("source.effectsDisclosure");
             expect (placed (*trim) && ! player.hasUsedSourceEffects());
             press ("source.tape");
@@ -4052,7 +4112,7 @@ class ConsoleMixerTests final : public juce::UnitTest
         const auto key = main.currentVideoKey();
         const auto embedded = main.currentVideoAssociation (key);
         expect (embedded && embedded->embedded && embedded->file == movie);
-        expect (! button ("source.vinyl")->isVisible() && button ("source.power")->isVisible());
+        expect (button ("source.vinyl")->isVisible() && button ("source.power")->isVisible());
         expect (button ("source.videoWindow")->isVisible() && button ("source.videoFullScreen")->isVisible());
         expect (! button ("source.videoEarlier")->isVisible());
         capture ("source-movie");
@@ -4061,18 +4121,21 @@ class ConsoleMixerTests final : public juce::UnitTest
         click ("source.videoEarlier");
         const auto changed = main.videoAssociations->find (key);
         expect (changed && changed->file == movie && juce::exactlyEqual (changed->offsetSeconds, .25));
-        capture ("source-folded");
+        capture ("source-timing");
         click ("source.videoReset");
         expect (! main.videoAssociations->find (key) && ! main.associatedVideo);
         click ("source.videoTiming");
         expect (! button ("source.videoLater")->isVisible());
        #else
-        expect (! button ("source.vinyl")->isVisible() && button ("source.power")->isVisible());
-        capture ("source-folded");
+        expect (button ("source.vinyl")->isVisible() && button ("source.power")->isVisible());
        #endif
+        expect (player.getSourceEffects() == background);
+        capture ("source");
+        click ("source.effectsDisclosure");
+        expect (! button ("source.vinyl")->isVisible() && player.getSourceEffects() == background);
+        capture ("source-folded");
         click ("source.effectsDisclosure");
         expect (button ("source.vinyl")->isVisible() && player.getSourceEffects() == background);
-        capture ("source");
         expectWithinAbsoluteError (player.getCurrentPositionSeconds(), positionBeforeNavigation, .001);
         expect (player.isPlaying() && player.getAudioPresentation() == original);
         expect (player.getSourceMonitor().layout == OutputLayout::fiveZero);

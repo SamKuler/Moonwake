@@ -36,6 +36,9 @@ struct StripMetrics
         return fallback;
     }
 
+    int panelGap (int fallback = 8) const { return pixels ("panelGap", fallback, 0, 20); }
+    float panelRadius (int fallback = 7) const { return static_cast<float> (pixels ("panelRadius", fallback, 0, 24)); }
+
     float opacity (const char* key, float fallback) const
     {
         if (tokens)
@@ -106,9 +109,10 @@ struct StripRows
         if (sendHeight > 0) sends = area.removeFromTop (sendHeight);
         if (showVu)
         {
-            // Size all dials from the bank width, leaving the faders a shared travel range.
-            const int baseline = compact ? 46 : small ? 56 : 62;
-            const int preferred = juce::jlimit (baseline, compact ? 72 : 96, stripWidth / 2 + 16);
+            // A stereo Master splits its strip between two dials on the same row.
+            const int masterDialWidth = getChannelCount (layout) == 2 ? masterWidth / 2 : masterWidth;
+            const int baseline = compact ? 48 : 56;
+            const int preferred = juce::jlimit (baseline, compact ? 72 : 96, juce::jmin (stripWidth, masterDialWidth) / 2 + 16);
             const int available = juce::jmax (baseline, area.getHeight() - (compact ? 134 : 170));
             vu = area.removeFromTop (juce::jmin (preferred, available));
         }

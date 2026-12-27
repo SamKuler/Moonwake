@@ -1344,6 +1344,7 @@ component 省略 style 时从第 3 步开始。container 或 visual 的 style �
 | view.lyricsOpen | boolean，既有歌词面板开关 | false |
 | view.listeningView | string：deck、artwork、lyrics、visualizer | deck |
 | view.consoleInspectorExpanded | boolean，0.14.0 起。Studio 通道检查器当前展开状态 | true |
+| view.consoleMixing | boolean，0.14.0 起。Studio 当前显示 Mixer，控制通道预设、机架和电平工具栏的可见性 | true |
 | view.consoleSpatial | boolean，0.14.0 起。Studio 当前打开 Spatial 页面 | false |
 | view.artworkStyle | string，0.13.0：cover、vinyl、tapeMachine；用户选择的 Artwork 呈现方式 | cover |
 | view.navigationCanGoBack | boolean，0.13.0。存在可返回的浏览页面；历史覆盖 Now Playing、Library、Online 与集合页面 | false |
@@ -1802,9 +1803,9 @@ Studio 的全局工具栏在四个视图中保持可见。按顺序放置 `conso
 
 既有布局可继续在 `column` 中使用 `autoDock`。通道数较少且空间充足时检查器停靠在左侧，其余情况位于底部。省略 `presentation` 可保留皮肤定义的排列。
 
-Source 页在播放控制区上方显示可用音轨和解码方式。存在多条可播放音轨时，音轨按钮使用 `strip.action`，菜单列出轨名、语言、编码和声道数。单条音轨显示封面、标题和只读的 `strip.gain` 格式摘要。带对象的音轨可选择解码方式。Auto 优先解码对象，Objects 要求当前音轨提供对象场景，Channels 使用声道混音。三个按钮使用 `strip.action`，`state.selected` 标记选定的模式，`strip.peak` 显示实际解码状态。键盘焦点依次经过音轨、解码方式和播放控制。
+Source 页在播放控制区上方显示可用音轨和解码方式。存在多条可播放音轨时，音轨按钮使用 `strip.action`，菜单列出轨名、语言、编码和声道数。单条音轨显示封面、标题和只读的 `strip.peak` 格式摘要。带对象的音轨可选择解码方式。Auto 优先解码对象，Objects 要求当前音轨提供对象场景，Channels 使用声道混音。三个按钮使用 `strip.action`，`state.selected` 标记选定的模式，`strip.peak` 显示实际解码状态。键盘焦点依次经过音轨、解码方式和播放控制。
 
-Playback mode 的 Adjust 和视频 Sync 按钮沿用 `strip.route`，折叠时保留状态和旁路操作。播放控制区复用 `strip.surface`、`strip.name`、`strip.gain`、`strip.peak`、`strip.route` 和 `strip.action`。Vinyl 提供转速、锁速和音高微调，Tape 提供带速微调。两组参数独立保存，每次只启用一组。锁速时使用选定的转速，解锁后恢复先前的微调值。旁路时实际播放倍率回到 1×。设备图示和倍率为只读信息。
+Playback mode 默认展开，展开按钮使用 `view.icon`，文字回退使用 `strip.route`。视频 Sync 独立控制画面同步设置。收起控件时保留状态和旁路操作。播放控制区复用 `strip.surface`、`strip.name`、`strip.gain`、`strip.peak`、`strip.route` 和 `strip.action`。Vinyl 提供转速、锁速和音高微调，Tape 提供带速微调。两组参数独立保存，每次只启用一组。锁速时使用选定的转速，解锁后恢复先前的微调值。旁路时实际播放倍率回到 1×。设备图示和倍率为只读信息。
 
 Input 页在对象解码时按 Channels、Bed、Objects 的顺序显示三个带数量的 `strip.action` 按钮。普通声道播放只显示声道表。切换视图只改变电平表的显示内容。Channels 显示混音前的源声道，Bed 显示固定扬声器信号，Objects 显示带源坐标和峰值的动态对象列表。应用根据当前帧提供的独立信号启用 Bed 和 Objects。每路电平表复用 `strip.surface`、`strip.name`、`strip.meter` 和 `strip.gain`，峰值单位为 dBFS。表头和读数均跳过键盘焦点。
 
@@ -1840,7 +1841,9 @@ Input 页在对象解码时按 Channels、Bed、Objects 的顺序显示三个带
 
 多声道 Master（0.14.0 起）可绑定 `master.surround`。在 Master 菜单选择 **Speaker map** 或 **Grouped speaker levels** 可在 Master 内查看扬声器分布或分组电平，选择 **Channel levels** 恢复。表头提供 `master.map` 和 `master.groups` 两个互斥按钮，`state.selected` 表示当前视图。两者使用 `strip.action` 作为样式回退。切换输出布局和工作区时保留当前窗口的选择。
 
-Studio B 的四个标签按 **Source / Input / Spatial / Mixer** 排列。标签按可用宽度分配空间。`text.primary` 为应用提供的名称，`state.selected` 标记当前视图。Source 选择音轨、解码方式和播放速度，Input 展示混音前的源电平，Spatial 展开声场和参数，Mixer 提供轨道与 Master。混音专用工具行可设置 `"visibleWhen": "not view.consoleSpatial"`，使 Spatial 使用信号链下方的单行场景工具。`console.inspector` 随 Mixer 一起显示。
+默认皮肤通过 `metrics.console.panelRadius`（7）和 `metrics.console.panelGap`（8）统一面板圆角和间距。`view.consoleMixing` 控制混音专用操作。切换信号链阶段时，布局和监听选择器保留位置。
+
+Studio B 的四个标签按 **Source / Input / Spatial / Mixer** 排列。标签按可用宽度分配空间。`text.primary` 为应用提供的名称，`state.selected` 标记当前视图。Source 选择音轨、解码方式和播放速度，Input 展示混音前的源电平，Spatial 展开声场和参数，Mixer 提供轨道与 Master。Source 和 Input 使用完整面板宽度，只有 Mixer 为 Master 通道条预留空间。混音专用工具行可设置 `"visibleWhen": "view.consoleMixing"`。`console.inspector` 随 Mixer 一起显示。
 
 Spatial 的可选样式见[声场与检查器](SPATIAL.md)。省略时沿用调音台配色。侧栏标题使用 `strip.name`，分组标题和旋钮说明使用 `inspector.label`。场景标签沿用 `master.speakers` 的字体，角度和峰值读数分别使用 `strip.gain` 和 `strip.peak`。侧栏的模式选择使用 `master.speakers`，操作按钮使用 `strip.action`。
 

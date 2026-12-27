@@ -1769,9 +1769,13 @@ public:
                                     require ("console.monitoring");
                                     require ("console.views");
                                     require ("console.mixer");
-                                    require ("console.inspector");
-                                    require ("console.racksMenu");
-                                    require ("console.addChannel");
+                                    for (const auto* id : { "console.inspector", "console.racksMenu", "console.addChannel",
+                                                            "effects.bypassAll", "effects.clearTails", "effects.open", "output.mode", "output.reset",
+                                                            "effects.preset.select", "effects.preset.actions" })
+                                    {
+                                        if (! state.consoleMixing) expect (layout->component (id) == nullptr, id);
+                                        else require (id);
+                                    }
                                 }
                                 expect (layout->component ("effects.browser.open") == nullptr);
                                 if (state.effectsBrowserOpen) { require ("effects.filter"); require ("effects.browser.list"); require ("effects.add"); require ("effects.browser.close"); }
@@ -4041,13 +4045,14 @@ public:
                             expect (otherView.has_value(), layoutReport.toText());
                             if (! otherView) continue;
                             for (const auto* id : { "console.mixLabel", "effects.outputLayout",
-                                                    "console.monitorLabel", "console.monitoring", "effects.preset.select" })
+                                                    "console.monitorLabel", "console.monitoring" })
                             {
                                 const auto* before = layout->component (id);
                                 const auto* after = otherView->component (id);
                                 expect (before && after && before->bounds == after->bounds, id);
                             }
-                            for (const auto* id : { "console.addChannel", "console.racksMenu" })
+                            for (const auto* id : { "console.addChannel", "console.racksMenu", "effects.preset.select", "effects.preset.actions",
+                                                    "effects.bypassAll", "effects.clearTails", "effects.open", "output.mode", "output.reset" })
                                 expect (otherView->component (id) == nullptr, id);
                             const auto* tabs = layout->component ("console.views");
                             const auto* otherTabs = otherView->component ("console.views");
