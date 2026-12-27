@@ -2,6 +2,8 @@
 #include "ui/SkinMenu.h"
 #include "ui/SourcePanelActions.h"
 
+#include <cmath>
+
 namespace
 {
 constexpr std::array<int, 6> cacheBudgetsMiB { 256, 512, 1024, 2048, 4096, 8192 };
@@ -62,29 +64,25 @@ juce::String capabilityName (const juce::String& action)
 
 juce::String summarise (const ImportedMusicSource& source)
 {
-    juce::StringArray summary, actions;
+    juce::StringArray summary;
     if (source.version.isNotEmpty()) summary.add ("v" + source.version.trimCharactersAtStart ("vV"));
     summary.add (juce::String (static_cast<int> (source.providers.size()))
                  + (source.providers.size() == 1 ? " provider" : " providers"));
-    for (const auto& [id, provider] : source.providers)
-        for (const auto& action : provider.actions)
-            actions.addIfNotAlreadyThere (capabilityName (action));
-    summary.addArray (actions);
     return summary.joinIntoString (juce::String::fromUTF8 (" · "));
 }
 
-juce::StringArray describe (const ImportedMusicSource& source, bool reviewing)
+void describe (const ImportedMusicSource& source, bool reviewing, const auto& add)
 {
     const auto separator = juce::String::fromUTF8 (" · ");
-    juce::StringArray lines, identity;
-    if (reviewing) lines.add (source.name);
-    if (reviewing && source.version.isNotEmpty()) identity.add ("Version " + source.version);
+    juce::StringArray identity;
+    if (reviewing) identity.add (source.name);
+    if (reviewing && source.version.isNotEmpty()) identity.add ("v" + source.version.trimCharactersAtStart ("vV"));
     if (source.author.isNotEmpty()) identity.add (source.author);
-    if (! identity.isEmpty()) lines.add (identity.joinIntoString (separator));
+    if (! identity.isEmpty()) add (identity.joinIntoString (separator));
     for (const auto& [id, provider] : source.providers)
     {
-        const auto name = provider.name + " (" + id + ")";
-        lines.add (name);
+        const auto name = provider.name.equalsIgnoreCase (id) ? provider.name : provider.name + " (" + id + ")";
+        add (name, true);
         juce::StringArray browse, details, media;
         for (const auto& action : provider.actions)
         {
@@ -92,19 +90,15 @@ juce::StringArray describe (const ImportedMusicSource& source, bool reviewing)
                         : action == "artist" || action == "album" || action == "details" ? details : media;
             group.addIfNotAlreadyThere (capabilityName (action));
         }
-        if (! browse.isEmpty()) lines.add ("Browse" + separator + browse.joinIntoString (", "));
-        if (! details.isEmpty()) lines.add ("Details" + separator + details.joinIntoString (", "));
-        if (! media.isEmpty())
-        {
-            if (browse.isEmpty() && details.isEmpty()) lines.set (lines.size() - 1, name + separator + media.joinIntoString (", "));
-            else lines.add ("Media" + separator + media.joinIntoString (", "));
-        }
-        if (! provider.qualities.isEmpty()) lines.add ("Quality" + separator + provider.qualities.joinIntoString (", "));
+        if (! browse.isEmpty()) add ("Browse" + separator + browse.joinIntoString (", "));
+        if (! details.isEmpty()) add ("Details" + separator + details.joinIntoString (", "));
+        if (! media.isEmpty()) add ("Media" + separator + media.joinIntoString (", "));
+        if (! provider.qualities.isEmpty()) add ("Quality" + separator + provider.qualities.joinIntoString (", "));
        #if JUCE_MAC && ! MOONWAKE_DISTRIBUTION_APPSTORE
         if (provider.hasValidAccount (source.protocol))
         {
             const auto& account = provider.account;
-            lines.add ((account.usesWebsite() ? "Website (WebKit)" : "Account API") + separator + account.serviceUrl);
+            add ((account.usesWebsite() ? "Website (WebKit)" : "Account API") + separator + account.serviceUrl);
             const auto& features = account.capabilities;
             const bool legacy = features.isEmpty();
             juce::StringArray access { account.usesWebsite() ? "Sign in" : "QR sign-in" }, library { "Playlists" };
@@ -113,13 +107,12 @@ juce::StringArray describe (const ImportedMusicSource& source, bool reviewing)
             if (features.contains ("liked") || (legacy && account.website.likedPage.isNotEmpty())) library.add ("Liked songs");
             if (features.contains ("daily") || (legacy && account.website.dailyPage.isNotEmpty())) library.add ("Daily picks");
             if (features.contains ("recommendations")) library.add ("Recommendations");
-            lines.add ("Account" + separator + access.joinIntoString (", "));
-            lines.add ("Library" + separator + library.joinIntoString (", "));
-            if (account.scope.isNotEmpty()) lines.add ("Requested access" + separator + account.scope);
+            add ("Account" + separator + access.joinIntoString (", "));
+            add ("Library" + separator + library.joinIntoString (", "));
+            if (account.scope.isNotEmpty()) add ("Requested access" + separator + account.scope);
         }
        #endif
     }
-    return lines;
 }
 }
 
@@ -347,6 +340,8 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
     };
     scriptUrl.onEscapeKey = closeImport.onClick;
     updateStatus.setTitle ("Extension update status");
+    updateStatus.setJustificationType (juce::Justification::centredRight);
+    checkUpdate.getProperties().set (SkinComponentBindings::iconNameProperty, "reload");
     checkUpdate.setTitle ("Check for extension updates");
     checkUpdate.onClick = [this]
     {
@@ -981,22 +976,20 @@ void MusicSourcesPanel::refreshContent()
         const auto failed = error != v.updateErrors.end();
         const auto changed = source->updateAvailable;
         const auto mode = source->automaticUpdates ? "Daily checks" : "Manual checks";
-        auto message = ! linked ? juce::String ("Update from a link or file")
-            : pending ? juce::String::fromUTF8 ("Checking for updates…")
-            : failed ? juce::String ("Update check failed")
-            : changed ? juce::String ("Update available")
-            : source->lastUpdateCheckMs > 0 ? juce::String::fromUTF8 ("Up to date · ") + mode : juce::String (mode);
+        const auto message = ! linked || pending ? "" : failed ? "Check failed"
+                           : changed ? "" : source->lastUpdateCheckMs > 0 ? "Up to date" : mode;
         label (updateStatus, message);
         updateStatus.setTooltip (failed ? error->second : linked
             ? juce::URL::createWithoutParsing (source->scriptUrl).getDomain()
                 + (source->lastUpdateCheckMs > 0 ? "\nLast checked " + juce::Time (source->lastUpdateCheckMs).toString (true, true) : juce::String {})
-            : "Choose an HTTPS script link to enable automatic checks.");
+            : juce::String {});
         checkUpdate.setButtonText (! linked ? juce::String::fromUTF8 ("Update…")
-            : changed ? "Review update" : "Check for updates");
+            : pending ? juce::String::fromUTF8 ("Checking…") : changed ? "Review update" : "Check for updates");
         checkUpdate.setTooltip (! linked ? "Replace from a file or link an HTTPS script for updates."
+            : pending ? "Checking the extension link for changes."
             : changed ? "Download and inspect this update before replacing the installed extension."
                       : "Check the extension link for changes now.");
-        checkUpdate.setEnabled (! v.busy && (changed || ! linked || v.checkingUpdateId.isEmpty()));
+        checkUpdate.setEnabled (! v.busy && ! pending && (changed || ! linked || v.checkingUpdateId.isEmpty()));
     }
     if (importingScript && v.inspected)
     {
@@ -1014,10 +1007,16 @@ void MusicSourcesPanel::refreshContent()
     const bool expanded = extensionDetails.getToggleState();
     label (extensionSummary, source ? summarise (*source) : juce::String {});
     extensionDetails.setTooltip (expanded ? "Hide extension details" : "Show providers, capabilities and audio quality");
-    JuceSkinAdapter::setButtonMark (extensionDetails, expanded ? JuceSkinAdapter::ButtonMark::hideSection
-                                                              : JuceSkinAdapter::ButtonMark::showSection);
+    JuceSkinAdapter::setButtonMark (extensionDetails, expanded ? JuceSkinAdapter::ButtonMark::sectionExpanded
+                                                              : JuceSkinAdapter::ButtonMark::sectionCollapsed);
     auto* detail = v.inspected ? &*v.inspected : expanded ? source : nullptr;
-    auto lines = detail ? describe (*detail, v.inspected.has_value()) : juce::StringArray {};
+    int row = 0;
+    const auto addDetail = [&] (const juce::String& text, bool heading = false)
+    {
+        if (row == metadata.size()) form.addAndMakeVisible (metadata.add (std::make_unique<DetailLabel>()));
+        metadata[row]->heading = heading;
+        label (*metadata[row++], text);
+    };
    #if JUCE_MAC && ! MOONWAKE_DISTRIBUTION_APPSTORE
     if (v.inspected && source && source->id == replacementId && source->digest != v.inspected->digest
         && std::any_of (source->providers.begin(), source->providers.end(), [] (const auto& entry)
@@ -1025,28 +1024,26 @@ void MusicSourcesPanel::refreshContent()
             const auto& website = entry.second.account.website;
             return website.profileID.isNotEmpty() || ! website.saved.empty();
         }))
-        lines.insert (0, "Update signs you out of My playlists.");
+        addDetail ("Update signs you out of My playlists.");
    #endif
     if (MusicSourceRuntime::available && ! source && ! v.inspected && displayedArea == extensions)
-        lines = { "Import a trusted extension from a link or a local .js file.",
-                  "Save an offline example from Developer guide to get started." };
+    {
+        addDetail ("Import a trusted extension from a link or a local .js file.");
+        addDetail ("Save an offline example from Developer guide to get started.");
+    }
     if (detail && detail->scriptUrl.isNotEmpty())
     {
         const auto host = juce::URL::createWithoutParsing (detail->scriptUrl).getDomain();
         const auto automatic = v.inspected ? ! source || source->id != replacementId || source->scriptUrl.isEmpty()
                                             || source->automaticUpdates : detail->automaticUpdates;
-        lines.insert (0, (automatic ? "Daily checks on " : "Manual checks on ") + host);
+        addDetail ((automatic ? "Daily checks on " : "Manual checks on ") + host);
     }
+    if (detail) describe (*detail, v.inspected.has_value(), addDetail);
+    while (metadata.size() > row) metadata.removeLast();
     const auto log = detail ? detail->updateLog : juce::String {};
     if (updateNotice.getText() != log) updateNotice.setText (log, false);
     homepage.setTooltip (detail ? detail->homepage : juce::String {});
     updateLink.setTooltip (detail ? detail->updateUrl : juce::String {});
-    while (metadata.size() > lines.size()) metadata.removeLast();
-    for (int i = 0; i < lines.size(); ++i)
-    {
-        if (i == metadata.size()) form.addAndMakeVisible (metadata.add (std::make_unique<juce::Label>()));
-        label (*metadata[i], lines[i]);
-    }
     candidate.setText (replacementId.isEmpty() ? "Review extension" : "Review replacement", juce::dontSendNotification);
     const bool linking = v.inspected && source && replacementId == source->id && v.inspected->digest == source->digest
         && v.inspected->scriptUrl.isNotEmpty() && source->scriptUrl != v.inspected->scriptUrl;
@@ -1196,6 +1193,8 @@ void MusicSourcesPanel::applyStyles()
 {
     const auto target = SkinRenderTarget::musicSources;
     const bool isCache = displayedArea == cache;
+    const auto* selected = extension();
+    const bool reviewUpdate = selected && selected->updateAvailable && sources.view().checkingUpdateId != selected->id;
     for (auto* c : form.getChildren())
     {
         if (c == &folderContent) continue;
@@ -1216,9 +1215,15 @@ void MusicSourcesPanel::applyStyles()
                  || c == &storageHeading || c == &offlineHeading || c == &playbackHeading || (c == &connectionLabel && connectionIds.size() == 1))
             adapter.applySlotStyle (*c, *this, target, "section", slot);
         else if (c == &updateNotice) adapter.applySlotStyle (*c, *this, target, "notice", slot);
-        else if (c == &inspect || c == &inspectLink || c == &save || c == &accept || c == (isCache ? &open : &add))
+        else if (c == &inspect || c == &inspectLink || c == &save || c == &accept || (c == &checkUpdate && reviewUpdate)
+                 || c == (isCache ? &open : &add))
             adapter.applySlotStyle (*c, *this, target, "action.primary", slot);
-        else if (c == &guide || c == &chooseFile || c == &checkUpdate || c == &extensionDetails || c == &test || c == &list || c == &dismiss || c == &clear
+        else if (auto* detail = dynamic_cast<DetailLabel*> (c))
+            adapter.applySlotStyle (*c, *this, target, detail->heading ? "section" : "status", slot);
+        else if (c == &extensionDetails || c == &checkUpdate)
+            adapter.applySlotStyle (*c, *this, target, c == &extensionDetails ? "action.disclosure" : "action.update",
+                                    adapter.hasSlotStyle (*this, target, "action.secondary") ? "action.secondary" : "action");
+        else if (c == &guide || c == &chooseFile || c == &test || c == &list || c == &dismiss || c == &clear
                  || c == &cleanCovers || c == &clearCoverCache || (isCache && c == &add))
             adapter.applySlotStyle (*c, *this, target, "action.secondary", slot);
         else if (std::any_of (navigation.begin(), navigation.end(), [c] (const auto& tab) { return c == &tab; }))
@@ -1446,30 +1451,65 @@ void MusicSourcesPanel::resized()
                 place (enabled, selector.removeFromRight (stateWidth));
                 selector.removeFromRight (gap);
                 place (installed, selector);
-                auto summary = line (controlHeight);
-                place (extensionDetails, summary.removeFromRight (sourceActionWidth (adapter, extensionDetails, controlHeight) + 20));
-                summary.removeFromRight (gap);
-                place (extensionSummary, summary);
-                auto updates = line (controlHeight);
-                if (updates.getWidth() < 156 + gap + sourceActionWidth (adapter, checkUpdate, controlHeight))
+                const auto detailsWidth = sourceActionWidth (adapter, extensionDetails, controlHeight);
+                const bool compact = width < pairWidth + 2 * groupGap;
+                auto info = compact ? line (labelHeight + gap) : juce::Rectangle<int>();
+                auto commands = line (controlHeight);
+                place (extensionDetails, commands.removeFromLeft (detailsWidth));
+                commands.removeFromLeft (groupGap);
+                actions (commands, { &checkUpdate }, true);
+                if (! compact) info = commands.withTrimmedRight (gap);
+                if (updateStatus.getText().isNotEmpty())
                 {
-                    place (updateStatus, updates);
-                    auto check = line (controlHeight);
-                    actions (check, { &checkUpdate });
+                    place (updateStatus, info.removeFromRight (info.getWidth() / 2));
+                    info.removeFromRight (gap);
                 }
-                else
-                {
-                    actions (updates, { &checkUpdate }, true);
-                    place (updateStatus, updates.withTrimmedRight (gap));
-                }
+                place (extensionSummary, info);
             }
         }
-        for (auto* detail : metadata) place (*detail, line (22));
+        const auto indent = ! reviewing && extension() ? groupGap : 0;
+        const bool paired = width >= pairWidth && std::count_if (metadata.begin(), metadata.end(),
+            [] (const auto* detail) { return detail->heading; }) > 1;
+        int column = 0, rowTop = y, rowBottom = y;
+        for (auto* detail : metadata)
+        {
+            if (detail->heading)
+            {
+                column = paired && column == 1 ? 2 : 1;
+                if (column == 1) rowTop = rowBottom + gap;
+                y = rowTop;
+            }
+            auto bounds = juce::Rectangle<int> (left, y, width, controlHeight);
+            if (paired && column != 0)
+            {
+                const int columnWidth = (width - groupGap) / 2;
+                bounds = column == 1 ? bounds.removeFromLeft (columnWidth) : bounds.removeFromRight (columnWidth);
+            }
+            bounds.removeFromLeft (detail->heading ? indent : 2 * indent);
+            SkinRenderContext context;
+            context.bounds = bounds.withPosition (0, 0).toFloat();
+            context.primaryText = detail->getText();
+            const auto text = adapter.textStyleFor (*detail, SkinRenderTarget::label, context);
+            int height = detail->heading ? labelHeight + gap : labelHeight;
+            if (text)
+            {
+                const auto wraps = text->maxLines > 1
+                    && juce::GlyphArrangement::getStringWidth (text->font, context.primaryText) > text->bounds.getWidth();
+                const auto textHeight = text->font.getHeight() * (wraps ? 2.f : 1.f) + text->verticalInset;
+                height = juce::jmax (height, static_cast<int> (std::ceil (textHeight)));
+            }
+            place (*detail, bounds.withHeight (height));
+            y += height + gap;
+            rowBottom = juce::jmax (rowBottom, y);
+        }
+        y = rowBottom;
         if (updateNotice.getText().isNotEmpty())
         {
-            updateNotice.setSize (width, controlHeight);
+            y += gap;
+            updateNotice.setSize (width - indent, controlHeight);
+            adapter.configureTextEditor (updateNotice);
             place (updateNotice, line (juce::jmax (28, updateNotice.getTextHeight()
-                + updateNotice.getBorder().getTopAndBottom() + 2 * updateNotice.getTopIndent())));
+                + updateNotice.getBorder().getTopAndBottom() + 2 * updateNotice.getTopIndent())).withTrimmedLeft (indent));
         }
         const bool hasHome = homepage.getTooltip().isNotEmpty()
             && SourceHttp::isHttpUrl (juce::URL::createWithoutParsing (homepage.getTooltip()));
@@ -1477,7 +1517,7 @@ void MusicSourcesPanel::resized()
             && SourceHttp::isHttpUrl (juce::URL::createWithoutParsing (updateLink.getTooltip()));
         if (hasHome || hasUpdate)
         {
-            auto links = line (controlHeight);
+            auto links = line (controlHeight).withTrimmedLeft (indent);
             if (hasHome && hasUpdate) actions (links, { &homepage, &updateLink });
             else actions (links, { hasHome ? &homepage : &updateLink });
         }
@@ -1577,6 +1617,8 @@ void MusicSourcesPanel::resized()
     form.setSize (available + 2 * pad, juce::jmax (viewHeight, contentBottom));
     contentBounds = getLocalBounds().withTrimmedTop (juce::jlimit (0, getHeight(),
         getLocalPoint (&form, juce::Point<int> (0, bodyTop)).y));
+    cancel.setVisible (busy || offlineDownload);
+    progress.setVisible ((busy && ! isCache) || offlineDownload);
     feedback.setVisible (hasFeedback);
     if (hasFeedback)
     {
@@ -1584,16 +1626,17 @@ void MusicSourcesPanel::resized()
         feedback.setBounds (pad, juce::jmin (viewHeight, contentBottom) + gap - trailingPadding,
                             available, feedbackHeight);
         auto bounds = feedback.getLocalBounds();
-        const int cancelWidth = juce::jmin (sourceActionWidth (adapter, cancel, controlHeight), bounds.getWidth() / 3);
-        cancel.setBounds (bounds.removeFromRight (cancelWidth).withSizeKeepingCentre (cancelWidth, controlHeight));
-        bounds.removeFromRight (gap);
-        if (! isCache || offlineDownload)
+        if (cancel.isVisible())
+        {
+            const int cancelWidth = juce::jmin (sourceActionWidth (adapter, cancel, controlHeight), bounds.getWidth() / 3);
+            cancel.setBounds (bounds.removeFromRight (cancelWidth).withSizeKeepingCentre (cancelWidth, controlHeight));
+            bounds.removeFromRight (gap);
+        }
+        if (progress.isVisible())
         {
             progress.setBounds (bounds.removeFromLeft (progressSize).withSizeKeepingCentre (progressSize, progressSize));
             bounds.removeFromLeft (gap);
         }
         status.setBounds (bounds);
     }
-    cancel.setVisible (busy || offlineDownload);
-    progress.setVisible ((busy && ! isCache) || offlineDownload);
 }

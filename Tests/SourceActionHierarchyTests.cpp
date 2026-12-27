@@ -451,6 +451,13 @@ public:
     static auto connectionRemoval (MusicSourcesPanel& panel)
     { return panel.makeRemovalPrompt (MusicSourcesPanel::RemovalTarget::webDavConnection); }
     static int detailRows (MusicSourcesPanel& panel) { return panel.metadata.size(); }
+    static auto providerHeadings (const MusicSourcesPanel& panel)
+    {
+        std::vector<juce::Rectangle<int>> headings;
+        for (auto* row : panel.metadata)
+            if (row->heading) headings.push_back (row->getBounds());
+        return headings;
+    }
 };
 
 namespace {
@@ -537,6 +544,110 @@ public:
     }
 };
 SourceRemovalTests sourceRemovalTests;
+
+class ExtensionActionLayoutTests final : public juce::UnitTest
+{
+public:
+    ExtensionActionLayoutTests() : UnitTest ("Extension action layout", "ui") {}
+    void runTest() override
+    {
+        beginTest ("Detail and update actions share a row across source and update states");
+        const auto root = juce::File::getSpecialLocation (juce::File::tempDirectory)
+            .getChildFile ("moonwake-extension-layout-" + juce::Uuid().toString());
+        expect (root.createDirectory().wasOk());
+        juce::ScopeGuard cleanup ([&] { root.deleteRecursively(); });
+        MusicSourceStore store (root.getChildFile ("sources.xml"));
+        MusicSourceConfiguration config;
+        for (const auto* id : { "local", "linked", "available" })
+        {
+            auto& source = config.importedSources.emplace_back();
+            source.id = source.digest = id;
+            source.name = "Music Archive";
+            source.enabled = true;
+            source.version = "2.1.0";
+            source.scriptFile = root.getChildFile (source.id + ".js");
+            source.providers.emplace ("songs", MusicSourceProvider {
+                "Catalogue", { "search", "playlist", "resolve", "lyrics" }, { "128k", "320k", "flac" } });
+            source.providers.emplace ("radio", MusicSourceProvider { "Radio", { "search", "resolve" }, { "128k", "320k" } });
+            source.updateLog = "Added lossless playback and improved playlist search.";
+            if (source.id != "local")
+            {
+                source.scriptUrl = "https://example.invalid/" + source.id + ".js";
+                source.automaticUpdates = false;
+                source.lastUpdateCheckMs = juce::Time::currentTimeMillis();
+                source.updateAvailable = source.id == "available";
+            }
+        }
+        expect (store.save (config).wasOk());
+        PlayerController player (std::make_unique<LibraryAudioBackend>(), {}, root.getChildFile ("art"), root.getChildFile ("audio"),
+            store, MusicSourceRuntime { juce::File (MOONWAKE_RUNNER_PATH) });
+        SkinManager manager;
+        SkinValidationReport report;
+        expect (manager.initialise (root.getChildFile ("skins"), report), report.toText());
+        auto session = manager.activeSession();
+        if (! session) return;
+        session->animations().setReduceMotionEnabled (true);
+        SkinRenderer renderer;
+        JuceSkinAdapter adapter ([&] (const juce::Component&, SkinRenderTarget target, const juce::String& style)
+        {
+            return JuceSkinAdapter::RuntimeBinding {session->compiledSkin()->resolveStyle (target, style), &session->animations(), session.get(), false, session.get()};
+        }, renderer);
+        juce::Component host;
+        host.setLookAndFeel (&adapter);
+        MusicDirectoriesPanel folders (adapter);
+        MusicSourcesPanel panel (player.musicSources(), adapter, folders);
+        host.addAndMakeVisible (panel);
+        auto* area = extensionFlowControl<juce::ComboBox> (panel, "Music Sources");
+        auto* installed = extensionFlowControl<juce::ComboBox> (panel, "Installed extensions");
+        auto* details = extensionFlowControl<juce::TextButton> (panel, "Extension details");
+        auto* update = extensionFlowControl<juce::TextButton> (panel, "Check for extension updates");
+        auto* notice = extensionFlowControl<juce::TextEditor> (panel, "Source update");
+        auto* provider = extensionFlowControl<juce::ComboBox> (panel, "Provider");
+        if (! area || ! installed || ! details || ! update || ! notice || ! provider) { expect (false); return; }
+        area->setSelectedId (2, juce::sendNotificationSync);
+        expectEquals (installed->getNumItems(), 3);
+        for (const auto& theme : { juce::String ("listening"), juce::String ("studio") })
+        {
+            panel.getProperties().set (JuceSkinAdapter::styleProperty, "musicSources." + theme);
+            for (int width : { 300, 380, 640 })
+            {
+                panel.setSize (width, 660);
+                int restingY = 0;
+                for (int i = 0; i < installed->getNumItems(); ++i)
+                {
+                    installed->setSelectedItemIndex (i, juce::sendNotificationSync);
+                    expect (details->isVisible() && update->isVisible() && update->isEnabled() && provider->isVisible());
+                    expect (details->getRight() < update->getX() && details->getY() == update->getY());
+                    expect (update->getRight() <= update->getParentWidth() && installed->getBottom() < details->getY());
+                    if (i == 0) restingY = provider->getY();
+                    else expectEquals (provider->getY(), restingY);
+                    const auto commands = update->getBounds();
+                    details->setToggleState (true, juce::sendNotificationSync);
+                    expect (notice->isVisible() && notice->getY() > update->getBottom()
+                            && provider->getY() > notice->getBottom());
+                    expect (update->getBounds() == commands);
+                    expect (notice->getBorder().getLeft() > 0 && notice->getBorder().getTop() > 0);
+                    const auto headings = MusicSourcesPanelTestAccess::providerHeadings (panel);
+                    expect (headings.size() == 2);
+                    if (headings.size() == 2)
+                    {
+                        expect (! headings[0].intersects (headings[1]));
+                        expect ((headings[0].getY() == headings[1].getY()) == (width == 640),
+                                "Provider groups stack in a narrow panel and share a row in a wide panel");
+                    }
+                    details->setToggleState (false, juce::sendNotificationSync);
+                    expect (! notice->isVisible() && provider->getY() == restingY);
+                }
+            }
+        }
+        beginTest ("An in-flight check prevents reviewing a stale revision without moving the provider selector");
+        const int before = provider->getY();
+        player.musicSources().checkSourceUpdate ("available", [] (const auto&, const auto&) { return SourceHttpResponse {}; });
+        panel.refresh();
+        expect (! update->isEnabled() && provider->getY() == before);
+    }
+};
+ExtensionActionLayoutTests extensionActionLayoutTests;
 
 class ExtensionManagementFlowTests final : public juce::UnitTest
 {

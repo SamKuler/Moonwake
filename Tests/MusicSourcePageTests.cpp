@@ -984,7 +984,7 @@ lx.send(lx.EVENT_NAMES.inited, {sources:{performances:{type:'music',name:'Record
             if (! pending)
                 sequence = { &button (sources, "Import extension"), installed,
                              &button (sources, "Enable extension"), &button (sources, "Extension actions"),
-                             &button (sources, "Extension details") };
+                             &button (sources, "Extension details"), &button (sources, "Check for extension updates") };
             sequence.insert (sequence.end(), { updateLabel, &button (sources, "Homepage"), &button (sources, "Update link") });
             if (pending)
                 sequence.insert (sequence.end(), { &button (sources, "Install"), &button (sources, "Cancel extension review") });

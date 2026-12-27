@@ -84,7 +84,8 @@ private:
     juce::TextButton inspectLink { "Inspect link" }, chooseFile, closeImport { "Cancel" };
     juce::TextButton extensionDetails { "Details" };
     juce::TextEditor updateNotice;
-    juce::OwnedArray<juce::Label> metadata;
+    struct DetailLabel final : juce::Label { bool heading = false; };
+    juce::OwnedArray<DetailLabel> metadata;
     std::array<juce::Label, 5> fieldLabels;
     std::array<juce::TextEditor, 5> fields;
     juce::TextButton test { "Test" }, save { "Save" }, list { "Browse" }, removeConnection { "Remove" },

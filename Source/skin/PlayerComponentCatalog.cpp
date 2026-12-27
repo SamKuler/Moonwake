@@ -979,6 +979,8 @@ const std::vector<SkinComponentDescriptor>& catalog()
             { "section", "label", false }, { "notice", "textEditor", false }, { "enabled", "toggleButton" }, { "items", "table" },
             { "progress", "progressBar" }, { "status", "label" }, { "folders", "directoryList", false },
             { "cache.mode", "comboBox", false }, { "cache.preload", "comboBox", false }, { "cache.status", "label", false },
+            Slot::optional014 ("action.disclosure", "textButton"),
+            Slot::optional014 ("action.update", "textButton"),
             Slot::optional014 ("navigation.surface", "surface"),
             Slot::optional014 ("form.surface", "surface"),
             Slot::optional014 ("cache.surface", "surface"),

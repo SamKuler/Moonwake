@@ -2864,7 +2864,9 @@ Audio 的输出设备选择适用于全部来源和播放路径。设备配置�
 
 `musicSources` 的 Cache 页提供可选 renderer slot：`cache.mode`、`cache.preload`（comboBox，回退到 `selector`）和 `cache.status`（label，回退到 `status`）。内部组件 ID 分别为 `musicSources.cacheMode`、`musicSources.preloadCount`、`musicSources.preloadStatus`，由面板布局管理。下拉框最小交互高度 32，宽度沿用字段网格；焦点顺序为缓存策略、预加载数量、缓存容量、刷新、清理。可绑定状态与 comboBox/label 公共状态一致，业务选项和状态文本由应用提供。
 
-0.13 的 Sources 复合组件支持可选的 `heading`、`section`（label）、`navigation`、`action.primary`、`action.secondary`（textButton）及 `notice`（textEditor）。正常尺寸以 navigation 绘制 WebDAV、Extensions 与 Cache 三个互斥按钮，应用提供选中状态。紧凑尺寸或未提供 navigation 的皮肤使用 selector。heading、section 回退到 field.label，操作回退到 action，允许选取和复制更新说明的只读 notice 回退到 field.editor。
+0.13 的 Sources 复合组件支持可选的 `heading`、`section`（label）、`navigation`、`action.primary`、`action.secondary`（textButton）及 `notice`（textEditor）。正常尺寸以 navigation 绘制 Folders、WebDAV、Extensions 与 Cache 互斥按钮，应用提供选中状态。紧凑尺寸或未提供 navigation 的皮肤使用 selector。heading、section 回退到 field.label，操作回退到 action，允许选取和复制更新说明的只读 notice 回退到 field.editor。
+
+从 0.14.0 起，`musicSources` 提供两个可选的 textButton 槽位。`action.disclosure` 控制扩展详情的展开按钮，应用在文字左侧绘制展开或收起箭头，`state.selected` 表示已展开。`action.update` 用于本地更新和检查更新，提供 `icon.reload` 和操作文字。发现新版本时，审阅更新的入口采用 `action.primary`。两个槽位均优先回退到 `action.secondary`，再回退到 `action`。
 
 应用 `0.13.0` 支持 `onlineCatalog` 的 `provider`、`query`、`action`、`action.icon`、`action.primary`、`action.secondary`、`heading`、`results` 和 `status`。在组件索引中声明 `query.integrated`、`toolbar.title`、`play.primary`、`entity.heading`、`view.tab`、`section.link` 或 `album.grid` 时，`minAppVersion` 至少为 `0.14.0`。这项要求同样适用于只提供 `library.online.panel` 的布局。
 

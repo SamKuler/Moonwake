@@ -348,6 +348,8 @@
         "section": "label.settingsGroup",
         "action.primary": "textButton.primary",
         "action.secondary": "textButton.default",
+        "action.disclosure": "textButton.default",
+        "action.update": "textButton.default",
         "notice": "textEditor.sourceNotice",
         "navigation": "textButton.default",
         "folders": "directoryList.default",
