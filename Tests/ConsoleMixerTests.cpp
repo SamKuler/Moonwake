@@ -653,7 +653,7 @@ class ConsoleMixerTests final : public juce::UnitTest
 
     void runTest () override
     {
-        beginTest (which == Case::toolbar ? "Spatial and Mixer share action sizes"
+        beginTest (which == Case::toolbar ? "Spatial and Mixer share action sizes and Effects returns through the player header"
                   : which == Case::eqWindow ? "The resizable EQ window follows channel selection and preserves strip layout"
                   : which == Case::vu ? "VU settings stay in the meter menu across strip widths"
                   : which == Case::navigation ? "Only a change of destination starts a page fade"
@@ -792,6 +792,7 @@ class ConsoleMixerTests final : public juce::UnitTest
         };
         if (which == Case::toolbar)
         {
+            auto& mixer = main.consoleMixer;
             main.appliedSkinSession->animations().setReduceMotionEnabled (true);
             if (main.statusFeedback.dismissCurrent()) main.updateStatus();
             const auto bounds = [&] (juce::Component& control)
@@ -808,13 +809,16 @@ class ConsoleMixerTests final : public juce::UnitTest
                 main.resized();
                 main.finishPresentationAnimations();
                 const auto theme = (appearance == AppearanceMode::light ? "light-" : "dark-") + juce::String (width) + ".png";
+                auto* back = main.skinBindings.find ("library.back");
                 auto* spatial = signalStage (main.consoleViews, "spatial");
                 auto* mix = signalStage (main.consoleViews, "mixer");
-                if (!spatial || !mix) { expect (false, "Missing navigation controls"); return; }
+                if (!back || !spatial || !mix) { expect (false, "Missing navigation controls"); return; }
+                const auto backBounds = bounds (*back);
                 const auto power = bounds (main.bypassAllEffectsButton);
                 const auto style = [] (const juce::Component& part)
                 { return part.getProperties()[JuceSkinAdapter::styleProperty].toString(); };
                 const auto switchStyle = style (main.bypassAllEffectsButton);
+                const auto backStyle = style (*back);
                 expect (power.getWidth() == 32 && power.getHeight() == ConsoleLayout::toolbarControlHeight);
                 for (auto* item : { &main.clearEffectTailsButton, &main.effectsButton, &main.resetMeterButton })
                     expect (bounds (*item).withX (power.getX()) == power, item->getTitle());
@@ -828,6 +832,24 @@ class ConsoleMixerTests final : public juce::UnitTest
                 expect (style (*scene) == switchStyle, "Scene and insert power use the same button material");
                 saveImage ("spatial-" + theme);
                 mix->onClick();
+                main.finishPresentationAnimations();
+
+                main.effectsButton.setToggleState (true, juce::sendNotificationSync);
+                main.finishPresentationAnimations();
+                expect (bounds (main.effectsCloseButton) == backBounds, "Effects returns from the same position as the player");
+                expect (backStyle.isNotEmpty() && style (main.effectsCloseButton) == backStyle, "Effects reuses the navigation arrow style");
+                expect (bounds (main.clearEffectTailsButton).getHeight() == bounds (main.bypassAllEffectsButton).getHeight(),
+                        "Effects actions have the same height");
+                saveImage ("effects-" + theme);
+                main.effectsCloseButton.onClick();
+                main.finishPresentationAnimations();
+                expect (mixer.showingMixer() && placed (main.effectsButton));
+                main.settingsButton.setToggleState (true, juce::sendNotificationSync);
+                main.finishPresentationAnimations();
+                expect (bounds (main.settingsCloseButton) == backBounds && style (main.settingsCloseButton) == backStyle,
+                        "Settings returns through the shared header");
+                saveImage ("settings-" + theme);
+                main.settingsCloseButton.onClick();
                 main.finishPresentationAnimations();
             }
 

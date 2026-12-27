@@ -152,7 +152,7 @@
                         "id": "room-settings-95-back",
                         "type": "component",
                         "component": "settings.close",
-                        "style": "textButton.listeningActionBack",
+                        "style": "textButton.listeningTaskIcon",
                         "width": 32,
                         "height": 32,
                         "shrink": 0,
@@ -165,7 +165,7 @@
                         "component": "settings.title",
                         "style": "label.listeningRoomPageTitle",
                         "grow": 1,
-                        "height": 30,
+                        "height": 28,
                         "shrink": 0
                       },
                       {
@@ -3036,7 +3036,7 @@
                             "id": "system-live-branch-00--room-settings-202-back",
                             "type": "component",
                             "component": "settings.close",
-                            "style": "textButton.listeningActionBack",
+                            "style": "textButton.listeningTaskIcon",
                             "width": 32,
                             "height": 32,
                             "shrink": 0,
@@ -3049,7 +3049,7 @@
                             "component": "settings.title",
                             "style": "label.listeningRoomPageTitle",
                             "grow": 1,
-                            "height": 30,
+                            "height": 28,
                             "shrink": 0
                           },
                           {
@@ -5928,7 +5928,7 @@
                             "id": "live-branch-00--room-settings-202-back",
                             "type": "component",
                             "component": "settings.close",
-                            "style": "textButton.listeningActionBack",
+                            "style": "textButton.listeningTaskIcon",
                             "width": 32,
                             "height": 32,
                             "shrink": 0,
@@ -5941,7 +5941,7 @@
                             "component": "settings.title",
                             "style": "label.listeningRoomPageTitle",
                             "grow": 1,
-                            "height": 30,
+                            "height": 28,
                             "shrink": 0
                           },
                           {
@@ -8675,7 +8675,7 @@
                             "id": "room-settings-202-back",
                             "type": "component",
                             "component": "settings.close",
-                            "style": "textButton.listeningActionBack",
+                            "style": "textButton.listeningTaskIcon",
                             "width": 32,
                             "height": 32,
                             "shrink": 0,
@@ -8688,7 +8688,7 @@
                             "component": "settings.title",
                             "style": "label.listeningRoomPageTitle",
                             "grow": 1,
-                            "height": 30,
+                            "height": 28,
                             "shrink": 0
                           },
                           {
@@ -11553,7 +11553,7 @@
                             "id": "system-live-branch-02--room-settings-202-dark-back",
                             "type": "component",
                             "component": "settings.close",
-                            "style": "textButton.studioActionBack",
+                            "style": "textButton.studioTaskIcon",
                             "width": 32,
                             "height": 32,
                             "shrink": 0,
@@ -11566,7 +11566,7 @@
                             "component": "settings.title",
                             "style": "label.studioRoomPageTitle",
                             "grow": 1,
-                            "height": 30,
+                            "height": 28,
                             "shrink": 0
                           },
                           {
@@ -14445,7 +14445,7 @@
                             "id": "live-branch-02--room-settings-202-dark-back",
                             "type": "component",
                             "component": "settings.close",
-                            "style": "textButton.studioActionBack",
+                            "style": "textButton.studioTaskIcon",
                             "width": 32,
                             "height": 32,
                             "shrink": 0,
@@ -14458,7 +14458,7 @@
                             "component": "settings.title",
                             "style": "label.studioRoomPageTitle",
                             "grow": 1,
-                            "height": 30,
+                            "height": 28,
                             "shrink": 0
                           },
                           {
@@ -17192,7 +17192,7 @@
                             "id": "room-settings-202-dark-back",
                             "type": "component",
                             "component": "settings.close",
-                            "style": "textButton.studioActionBack",
+                            "style": "textButton.studioTaskIcon",
                             "width": 32,
                             "height": 32,
                             "shrink": 0,
@@ -17205,7 +17205,7 @@
                             "component": "settings.title",
                             "style": "label.studioRoomPageTitle",
                             "grow": 1,
-                            "height": 30,
+                            "height": 28,
                             "shrink": 0
                           },
                           {
@@ -20069,7 +20069,7 @@
                             "id": "system-live-branch-04--room-settings-95-dark-back",
                             "type": "component",
                             "component": "settings.close",
-                            "style": "textButton.studioActionBack",
+                            "style": "textButton.studioTaskIcon",
                             "width": 32,
                             "height": 32,
                             "shrink": 0,
@@ -20082,7 +20082,7 @@
                             "component": "settings.title",
                             "style": "label.studioRoomPageTitle",
                             "grow": 1,
-                            "height": 30,
+                            "height": 28,
                             "shrink": 0
                           },
                           {
@@ -22960,7 +22960,7 @@
                             "id": "live-branch-04--room-settings-95-dark-back",
                             "type": "component",
                             "component": "settings.close",
-                            "style": "textButton.studioActionBack",
+                            "style": "textButton.studioTaskIcon",
                             "width": 32,
                             "height": 32,
                             "shrink": 0,
@@ -22973,7 +22973,7 @@
                             "component": "settings.title",
                             "style": "label.studioRoomPageTitle",
                             "grow": 1,
-                            "height": 30,
+                            "height": 28,
                             "shrink": 0
                           },
                           {
@@ -25706,7 +25706,7 @@
                             "id": "room-settings-95-dark-back",
                             "type": "component",
                             "component": "settings.close",
-                            "style": "textButton.studioActionBack",
+                            "style": "textButton.studioTaskIcon",
                             "width": 32,
                             "height": 32,
                             "shrink": 0,
@@ -25719,7 +25719,7 @@
                             "component": "settings.title",
                             "style": "label.studioRoomPageTitle",
                             "grow": 1,
-                            "height": 30,
+                            "height": 28,
                             "shrink": 0
                           },
                           {
@@ -28583,7 +28583,7 @@
                             "id": "system-live-branch-06--room-settings-95-back",
                             "type": "component",
                             "component": "settings.close",
-                            "style": "textButton.listeningActionBack",
+                            "style": "textButton.listeningTaskIcon",
                             "width": 32,
                             "height": 32,
                             "shrink": 0,
@@ -28596,7 +28596,7 @@
                             "component": "settings.title",
                             "style": "label.listeningRoomPageTitle",
                             "grow": 1,
-                            "height": 30,
+                            "height": 28,
                             "shrink": 0
                           },
                           {
@@ -31467,7 +31467,7 @@
                             "id": "live-branch-06--room-settings-95-back",
                             "type": "component",
                             "component": "settings.close",
-                            "style": "textButton.listeningActionBack",
+                            "style": "textButton.listeningTaskIcon",
                             "width": 32,
                             "height": 32,
                             "shrink": 0,
@@ -31480,7 +31480,7 @@
                             "component": "settings.title",
                             "style": "label.listeningRoomPageTitle",
                             "grow": 1,
-                            "height": 30,
+                            "height": 28,
                             "shrink": 0
                           },
                           {

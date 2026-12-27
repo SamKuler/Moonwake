@@ -1118,6 +1118,8 @@ MainComponent::MainComponent (std::unique_ptr<IAudioDeviceBackend> device, std::
     settingsCloseButton.setButtonText ("Close");
     addFilesButton.setTooltip ("Add music files or folders");
     effectsButton.setTooltip ("Open the effects rack");
+    for (auto* back : { &effectsCloseButton, &settingsCloseButton })
+        back->getProperties().set (SkinComponentBindings::iconGlyphProperty, "back");
     effectsCloseButton.setTooltip ("Close the effects rack");
     settingsCloseButton.setTooltip ("Close settings");
     addEffectButton.setTooltip ("Add the selected effect");
