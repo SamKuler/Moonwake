@@ -54,6 +54,7 @@ private:
     StatusCallback statusCallback;
     ActionCallback scanFolderCallback;
     juce::Label formatsLabel, scanStatus, scanHeading, inventoryHeading;
+    juce::ToggleButton isolation { "Isolate plug-ins" };
     juce::Label reconfigurationTransitionLabel;
     juce::ComboBox reconfigurationTransition;
     std::unique_ptr<PluginCatalogList> knownList;

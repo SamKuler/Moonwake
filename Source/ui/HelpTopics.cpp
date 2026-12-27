@@ -166,7 +166,10 @@ std::span<const Topic> guides()
              #endif
               " and click Scan plug-ins. For a custom VST3 location, choose Add folder before scanning."
              #if JUCE_MAC
-              " Moonwake finds Audio Units through macOS."
+              " Moonwake finds Audio Units through macOS.\n\n"
+              "Plug-in isolation\nIn Settings → Plug-ins, enable Isolate plug-ins to run new and restored inserts in separate processes. "
+              "Reload existing inserts to move them. Each isolated insert adds two audio buffers of delay. If its process exits, "
+              "Moonwake bypasses the insert. Choose Retry to reload its last saved state."
              #endif
               "\n\nIf an effect is missing, check the scan scope, clear the search and reset the list filters. "
               "The scan scope controls what Moonwake scans. Filters control what you see.\n\n"
@@ -180,7 +183,7 @@ std::span<const Topic> guides()
               "Choose Retry in the insert menu to load it with its saved settings.\n\n"
               "For a surround Master, choose a plug-in that supports the mix layout. "
               "For music, turn off Use system playback in Settings → Audio."),
-          "troubleshooting plugins plugin plug ins effects scanner install missing incompatible format safe mode recovery retry crash" },
+          "troubleshooting plugins plugin plug ins effects scanner install missing incompatible format safe mode recovery retry crash isolate isolation" },
 
         { Id::noSound, "No sound", "Troubleshooting",
           juce::String::fromUTF8 (

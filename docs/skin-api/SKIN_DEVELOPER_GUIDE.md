@@ -1972,6 +1972,7 @@ outputStage 提供：
 | settings.audio.channelLayout | comboBox | 处理播放与实时输入 | 选择受支持的扬声器布局，受实际设备输出能力约束；系统播放时可隐藏 |
 | settings.audio.channelMap | channelMap | 否 | 只读查看逻辑声道到当前设备实际启用端口的映射；优先使用设备端口名，缺失时显示物理编号 Output N；端口不可在皮肤内重排 |
 | settings.audio.routing | channelMap | 否 | 为每个监听声道选择物理输出或 Disconnected，耳机监听时只显示 L 和 R，通过各行的原生 ComboBox 选择；0.6.1 起 |
+| settings.plugins.isolation | toggleButton | 否 | macOS 插件独立宿主，0.14.0 起，最小 148 × 28。默认关闭，切换后新加载和恢复的实例使用所选模式 |
 | settings.plugins.formats | label | 否 | 插件分区标题 |
 | settings.plugins.reconfigurationTransitionLabel | label | 否 | 插件重配置期间的音频过渡设置标签，0.13.0 起 |
 | settings.plugins.reconfigurationTransition | comboBox | 否 | 宿主协调 VST3 重配置期间淡出至静音或暂时播放全效果链前的原声，0.13.0 起 |

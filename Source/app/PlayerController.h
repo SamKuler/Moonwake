@@ -356,7 +356,8 @@ public:
     bool clearEffectTails();
     bool setEffectScopeAtIndex (int effectIndex, const EffectScope&);
     [[nodiscard]] bool captureStateSnapshot (PlayerAppState&,
-                                             juce::String& errorMessage);
+                                             juce::String& errorMessage,
+                                             bool forcePluginState = false);
     juce::StringArray retainArtworkForStateSave (const PlayerAppState&);
     void acknowledgeSavedArtwork (juce::StringArray references);
     bool saveState (const juce::File& stateFile, const juce::File& pluginListFile);
@@ -373,6 +374,8 @@ public:
     [[nodiscard]] juce::StringArray getRegisteredPluginFormats() const;
     [[nodiscard]] PluginFormatPreferences getPluginFormatPreferences() const;
     bool setPluginFormatPreferences (PluginFormatPreferences);
+    [[nodiscard]] bool isPluginIsolationEnabled() const noexcept;
+    void setPluginIsolationEnabled (bool);
     [[nodiscard]] PluginReconfigurationMode getPluginReconfigurationMode() const noexcept;
     void setPluginReconfigurationMode (PluginReconfigurationMode);
     [[nodiscard]] juce::AudioPluginInstance* getEffectPluginForEditor (int effectIndex) const;
@@ -557,6 +560,7 @@ private:
     bool heldFileSystemPlayback = false;
     TransportIntent heldFileIntent = TransportIntent::stopped;
     juce::String reportedLiveInputError, pendingLiveInputError;
+    juce::String pendingPluginHostError;
     bool liveInputCaptureAttempted = false;
     void returnToMusicLibrary (bool restoreIntent);
     PluginManager pluginManager;

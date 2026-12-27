@@ -1,4 +1,5 @@
 #include "PluginEditorHost.h"
+#include "plugins/IsolatedPluginInstance.h"
 #include "ui/SkinMenu.h"
 #include "MainComponent.h"
 
@@ -425,6 +426,15 @@ public:
     void showEditorWindow()
     {
         const PluginControlScope control;
+       #if JUCE_MAC
+        if (const auto node = owner.controller.retainChannelPluginForEditor (channelId, slotId))
+            if (auto* isolated = dynamic_cast<IsolatedPluginInstance*> (node->getProcessor()))
+            {
+                if (const auto result = isolated->showEditor(); result.failed())
+                    owner.showStatus (result.getErrorMessage(), true);
+                return;
+            }
+       #endif
         if (ensureEditor (control)) editorHost->showWindow();
     }
 
@@ -4895,7 +4905,7 @@ void MainComponent::runSessionBackup (bool importing, const juce::File& file, co
         lyricsAppearancePanel.commitPendingChanges();
         updateSkinPersistenceStateFromManager();
         juce::String error;
-        if (! controller.captureStateSnapshot (snapshot->state, error))
+        if (! controller.captureStateSnapshot (snapshot->state, error, true))
         {
             backupBusy = false;
             showStatus (error, true);

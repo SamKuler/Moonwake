@@ -609,11 +609,32 @@
                       "gap": 12,
                       "children": [
                         {
-                          "id": "settings-formats",
-                          "type": "component",
-                          "component": "settings.plugins.formats",
-                          "style": "label.title",
-                          "height": 32
+                          "id": "settings-formats-header",
+                          "type": "row",
+                          "height": 32,
+                          "shrink": 0,
+                          "gap": 12,
+                          "align": "center",
+                          "children": [
+                            {
+                              "id": "settings-formats",
+                              "type": "component",
+                              "component": "settings.plugins.formats",
+                              "style": "label.title",
+                              "height": 32,
+                              "grow": 1
+                            },
+                            {
+                              "id": "settings-formats-isolation",
+                              "type": "component",
+                              "component": "settings.plugins.isolation",
+                              "style": "toggleButton.sourceEnabled",
+                              "focusOrder": 136,
+                              "width": 176,
+                              "shrink": 0,
+                              "height": 32
+                            }
+                          ]
                         },
                         {
                           "id": "settings-content-plugins-heading-reconfiguration",

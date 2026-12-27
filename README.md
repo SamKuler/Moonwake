@@ -48,7 +48,7 @@ Moonwake 是一款音乐播放器，可以播放本地文件和 WebDAV 上的音
 - 通过 [Signal Path](docs/daily-listening.md#播放链路与设备配置) 查看音频格式、重采样、空间渲染、插件、输出端口和设备。可保存设备专属配置，选择系统采样率、固定采样率或匹配音源，并开启高质量重采样。
 - 支持 DSF 和未压缩 DFF 的 DSD 转 PCM 播放。macOS 支持独占输出，并为符合条件的独立 USB DAC 提供[单曲 DoP 直通](docs/daily-listening.md#dsd-与-dop)。
 - 耳机渲染支持导入个人 SOFA 文件，可随时切回内置 MIT KEMAR。
-- 加载 VST3 / AU 效果器，打开插件自带的编辑器并使用预设。插件扫描在独立进程中运行。
+- 加载 VST3 / AU 效果器，打开插件自带的编辑器并使用预设。插件扫描在独立进程中运行。macOS 可在 **Settings → Plug-ins** 开启插件进程隔离，分别托管新加载和恢复的插入效果。
 - Studio B 的信号链按实际处理顺序显示音源、空间处理、混音、监听和输出设备。点击各环节可查看输入声道、插入效果和监听设置。信号链工具栏的 **Layout** 决定混音台和 Master 插件的声道布局，最高支持 9.1.6。旁边的 **Speakers** 或 **Headphones** 显示当前监听方式。电脑内置扬声器和外接音箱使用 Direct，耳机可以选择 Before Mix 或 After Mix。Before Mix 先用 Moonwake HRTF 渲染至双耳，再送入立体声混音台。After Mix 通过 Moonwake HRTF 或 Apple Spatial Mixer 监听 Master。在双声道设备上也可以用耳机监听 16 声道混音。
 - **Source** 可在支持的电影音轨中切换，并选择 JOC 对象解码或兼容声道。**Input** 分别显示基础声道、声床和动态对象的电平。立体声、5.1 和 7.1 可在 **Spatial** 按 `4` 打开渲染控制，选择 **Upmix**，为额外的扬声器生成环境声。
 - **Mixer** 为每个混音声道提供独立推子、电平表、静音与独听。Master 固定在推子区右端。选中通道后，右侧检查器同时显示前级、插入效果和八段参数均衡，点击各模块标题可单独折叠。
@@ -108,9 +108,9 @@ ctest --test-dir build -R '^MoonwakeBundleSignature' --output-on-failure
 
 Moonwake 和随版本分发的内嵌辅助程序使用同一签名身份，签名时关闭在线时间戳。指定身份无法签名时构建会失败。首次使用或切换证书类型后，macOS 可能再次请求授权，详见 [Apple 对代码身份的说明](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements/)。
 
-macOS 直装版的播放器和插件扫描器均启用 Hardened Runtime。为兼容需要动态执行内存的音频插件，这两个进程使用 [Allow Unsigned Executable Memory](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.cs.allow-unsigned-executable-memory) 例外。该权限对宿主进程内的所有插件生效，请只加载可信来源的插件。重新签名时分别沿用各目标的权限文件，打包前用 `scripts/verify-macos-audio-permissions.py` 核验。插件加载中断时可使用[安全启动](docs/daily-listening.md#插件恢复与安全启动)。
+macOS 直装版的播放器、插件扫描器和独立插件宿主均启用 Hardened Runtime。为兼容需要动态执行内存的音频插件，这三个进程使用 [Allow Unsigned Executable Memory](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.cs.allow-unsigned-executable-memory) 例外。该权限对宿主进程内的所有插件生效，请只加载可信来源的插件。重新签名时分别沿用各目标的权限文件，打包前用 `scripts/verify-macos-audio-permissions.py` 核验。插件加载中断时可使用[安全启动](docs/daily-listening.md#插件恢复与安全启动)。
 
-macOS 的 `APPSTORE` 构建启用 App Sandbox，插件扫描器继承主程序的沙箱。用户选择的音乐文件和文件夹通过[本机书签](docs/music-sources.md#本地文件夹)恢复访问。两个渠道都支持[系统播放器选择](docs/system-audio-macos.md#系统播放信息)。
+macOS 的 `APPSTORE` 构建启用 App Sandbox，插件扫描器和独立插件宿主继承主程序的沙箱。用户选择的音乐文件和文件夹通过[本机书签](docs/music-sources.md#本地文件夹)恢复访问。两个渠道都支持[系统播放器选择](docs/system-audio-macos.md#系统播放信息)。
 
 CMake 会在该构建目录保存选择。用 `-DMOONWAKE_SIGNING_IDENTITY=` 清空身份后，`MOONWAKE_ADHOC_SIGN_LOCAL_BUILDS` 控制是否执行 ad hoc 签名，默认开启。
 
@@ -121,7 +121,7 @@ CMake 会在该构建目录保存选择。用 `-DMOONWAKE_SIGNING_IDENTITY=` 清
 | `music` | 保持 Music 播放，检查手动选择和自动识别的曲目与进度。只读已有授权，仅输出状态和计数。 |
 | `music-authorise` | 与 `music` 相同，首次使用可弹出 Music 自动化许可请求。 |
 | `session` | 直装版独立检查系统媒体会话，记录播放器路径、曲目、播放状态与进度的可用性。关闭 Apple Events 回退，缺少可用曲目时返回失败。 |
-| `sandbox` | 商店版跨进程恢复书签，检查原子写入、本机 WebDAV 和独立扫描器。扫描对象为随验收构建附带的 VST3 与系统 AU。 |
+| `sandbox` | 商店版跨进程恢复书签，检查原子写入、本机 WebDAV 和独立扫描器。扫描并在独立宿主中加载验收构建附带的 VST3 与系统 AU。 |
 | `library` | 商店版弹出系统选择框，选择脚本生成的测试曲库，重启后通过书签再次解码测试文件。 |
 
 验收模式使用独立的临时数据。交付前关闭 `MOONWAKE_SIGNED_CHECKS` 并重新构建，移除验收入口和测试插件。

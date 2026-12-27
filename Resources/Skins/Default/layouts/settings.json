@@ -868,11 +868,16 @@
                               "gap": 12,
                               "children": [
                                 {
-                                  "id": "room-settings-55",
-                                  "type": "component",
-                                  "component": "settings.plugins.formats",
-                                  "style": "label.listeningSettingsTitle",
-                                  "height": 32
+                                  "id": "room-settings-55-header",
+                                  "type": "row",
+                                  "height": 32,
+                                  "shrink": 0,
+                                  "gap": 12,
+                                  "align": "center",
+                                  "children": [
+                                    { "id": "room-settings-55", "type": "component", "component": "settings.plugins.formats", "style": "label.listeningSettingsTitle", "height": 32, "grow": 1 },
+                                    { "id": "room-settings-55-isolation", "type": "component", "component": "settings.plugins.isolation", "style": "toggleButton.listeningFormatToggle", "focusOrder": 143, "width": 176, "shrink": 0, "height": 32 }
+                                  ]
                                 },
                                 {
                                   "id": "room-settings-54-reconfiguration",
@@ -3903,11 +3908,16 @@
                                   "gap": 12,
                                   "children": [
                                     {
-                                      "id": "system-live-branch-00--room-settings-162",
-                                      "type": "component",
-                                      "component": "settings.plugins.formats",
-                                      "style": "label.listeningSettingsTitle",
-                                      "height": 32
+                                      "id": "system-live-branch-00--room-settings-162-header",
+                                      "type": "row",
+                                      "height": 32,
+                                      "shrink": 0,
+                                      "gap": 12,
+                                      "align": "center",
+                                      "children": [
+                                        { "id": "system-live-branch-00--room-settings-162", "type": "component", "component": "settings.plugins.formats", "style": "label.listeningSettingsTitle", "height": 32, "grow": 1 },
+                                        { "id": "system-live-branch-00--room-settings-162-isolation", "type": "component", "component": "settings.plugins.isolation", "style": "toggleButton.listeningFormatToggle", "focusOrder": 143, "width": 176, "shrink": 0, "height": 32 }
+                                      ]
                                     },
                                     {
                                       "id": "system-live-branch-00--room-settings-161-reconfiguration",
@@ -6937,11 +6947,16 @@
                                   "gap": 12,
                                   "children": [
                                     {
-                                      "id": "live-branch-00--room-settings-162",
-                                      "type": "component",
-                                      "component": "settings.plugins.formats",
-                                      "style": "label.listeningSettingsTitle",
-                                      "height": 32
+                                      "id": "live-branch-00--room-settings-162-header",
+                                      "type": "row",
+                                      "height": 32,
+                                      "shrink": 0,
+                                      "gap": 12,
+                                      "align": "center",
+                                      "children": [
+                                        { "id": "live-branch-00--room-settings-162", "type": "component", "component": "settings.plugins.formats", "style": "label.listeningSettingsTitle", "height": 32, "grow": 1 },
+                                        { "id": "live-branch-00--room-settings-162-isolation", "type": "component", "component": "settings.plugins.isolation", "style": "toggleButton.listeningFormatToggle", "focusOrder": 143, "width": 176, "shrink": 0, "height": 32 }
+                                      ]
                                     },
                                     {
                                       "id": "live-branch-00--room-settings-161-reconfiguration",
@@ -9826,11 +9841,16 @@
                                   "gap": 12,
                                   "children": [
                                     {
-                                      "id": "room-settings-162",
-                                      "type": "component",
-                                      "component": "settings.plugins.formats",
-                                      "style": "label.listeningSettingsTitle",
-                                      "height": 32
+                                      "id": "room-settings-162-header",
+                                      "type": "row",
+                                      "height": 32,
+                                      "shrink": 0,
+                                      "gap": 12,
+                                      "align": "center",
+                                      "children": [
+                                        { "id": "room-settings-162", "type": "component", "component": "settings.plugins.formats", "style": "label.listeningSettingsTitle", "height": 32, "grow": 1 },
+                                        { "id": "room-settings-162-isolation", "type": "component", "component": "settings.plugins.isolation", "style": "toggleButton.listeningFormatToggle", "focusOrder": 143, "width": 176, "shrink": 0, "height": 32 }
+                                      ]
                                     },
                                     {
                                       "id": "room-settings-161-reconfiguration",
@@ -12855,11 +12875,16 @@
                                   "gap": 12,
                                   "children": [
                                     {
-                                      "id": "system-live-branch-02--room-settings-162-dark",
-                                      "type": "component",
-                                      "component": "settings.plugins.formats",
-                                      "style": "label.studioSettingsTitle",
-                                      "height": 32
+                                      "id": "system-live-branch-02--room-settings-162-dark-header",
+                                      "type": "row",
+                                      "height": 32,
+                                      "shrink": 0,
+                                      "gap": 12,
+                                      "align": "center",
+                                      "children": [
+                                        { "id": "system-live-branch-02--room-settings-162-dark", "type": "component", "component": "settings.plugins.formats", "style": "label.studioSettingsTitle", "height": 32, "grow": 1 },
+                                        { "id": "system-live-branch-02--room-settings-162-dark-isolation", "type": "component", "component": "settings.plugins.isolation", "style": "toggleButton.studioFormatToggle", "focusOrder": 143, "width": 176, "shrink": 0, "height": 32 }
+                                      ]
                                     },
                                     {
                                       "id": "system-live-branch-02--room-settings-161-dark-reconfiguration",
@@ -15889,11 +15914,16 @@
                                   "gap": 12,
                                   "children": [
                                     {
-                                      "id": "live-branch-02--room-settings-162-dark",
-                                      "type": "component",
-                                      "component": "settings.plugins.formats",
-                                      "style": "label.studioSettingsTitle",
-                                      "height": 32
+                                      "id": "live-branch-02--room-settings-162-dark-header",
+                                      "type": "row",
+                                      "height": 32,
+                                      "shrink": 0,
+                                      "gap": 12,
+                                      "align": "center",
+                                      "children": [
+                                        { "id": "live-branch-02--room-settings-162-dark", "type": "component", "component": "settings.plugins.formats", "style": "label.studioSettingsTitle", "height": 32, "grow": 1 },
+                                        { "id": "live-branch-02--room-settings-162-dark-isolation", "type": "component", "component": "settings.plugins.isolation", "style": "toggleButton.studioFormatToggle", "focusOrder": 143, "width": 176, "shrink": 0, "height": 32 }
+                                      ]
                                     },
                                     {
                                       "id": "live-branch-02--room-settings-161-dark-reconfiguration",
@@ -18778,11 +18808,16 @@
                                   "gap": 12,
                                   "children": [
                                     {
-                                      "id": "room-settings-162-dark",
-                                      "type": "component",
-                                      "component": "settings.plugins.formats",
-                                      "style": "label.studioSettingsTitle",
-                                      "height": 32
+                                      "id": "room-settings-162-dark-header",
+                                      "type": "row",
+                                      "height": 32,
+                                      "shrink": 0,
+                                      "gap": 12,
+                                      "align": "center",
+                                      "children": [
+                                        { "id": "room-settings-162-dark", "type": "component", "component": "settings.plugins.formats", "style": "label.studioSettingsTitle", "height": 32, "grow": 1 },
+                                        { "id": "room-settings-162-dark-isolation", "type": "component", "component": "settings.plugins.isolation", "style": "toggleButton.studioFormatToggle", "focusOrder": 143, "width": 176, "shrink": 0, "height": 32 }
+                                      ]
                                     },
                                     {
                                       "id": "room-settings-161-dark-reconfiguration",
@@ -21806,11 +21841,16 @@
                                   "gap": 12,
                                   "children": [
                                     {
-                                      "id": "system-live-branch-04--room-settings-55-dark",
-                                      "type": "component",
-                                      "component": "settings.plugins.formats",
-                                      "style": "label.studioSettingsTitle",
-                                      "height": 32
+                                      "id": "system-live-branch-04--room-settings-55-dark-header",
+                                      "type": "row",
+                                      "height": 32,
+                                      "shrink": 0,
+                                      "gap": 12,
+                                      "align": "center",
+                                      "children": [
+                                        { "id": "system-live-branch-04--room-settings-55-dark", "type": "component", "component": "settings.plugins.formats", "style": "label.studioSettingsTitle", "height": 32, "grow": 1 },
+                                        { "id": "system-live-branch-04--room-settings-55-dark-isolation", "type": "component", "component": "settings.plugins.isolation", "style": "toggleButton.studioFormatToggle", "focusOrder": 143, "width": 176, "shrink": 0, "height": 32 }
+                                      ]
                                     },
                                     {
                                       "id": "system-live-branch-04--room-settings-54-dark-reconfiguration",
@@ -24839,11 +24879,16 @@
                                   "gap": 12,
                                   "children": [
                                     {
-                                      "id": "live-branch-04--room-settings-55-dark",
-                                      "type": "component",
-                                      "component": "settings.plugins.formats",
-                                      "style": "label.studioSettingsTitle",
-                                      "height": 32
+                                      "id": "live-branch-04--room-settings-55-dark-header",
+                                      "type": "row",
+                                      "height": 32,
+                                      "shrink": 0,
+                                      "gap": 12,
+                                      "align": "center",
+                                      "children": [
+                                        { "id": "live-branch-04--room-settings-55-dark", "type": "component", "component": "settings.plugins.formats", "style": "label.studioSettingsTitle", "height": 32, "grow": 1 },
+                                        { "id": "live-branch-04--room-settings-55-dark-isolation", "type": "component", "component": "settings.plugins.isolation", "style": "toggleButton.studioFormatToggle", "focusOrder": 143, "width": 176, "shrink": 0, "height": 32 }
+                                      ]
                                     },
                                     {
                                       "id": "live-branch-04--room-settings-54-dark-reconfiguration",
@@ -27727,11 +27772,16 @@
                                   "gap": 12,
                                   "children": [
                                     {
-                                      "id": "room-settings-55-dark",
-                                      "type": "component",
-                                      "component": "settings.plugins.formats",
-                                      "style": "label.studioSettingsTitle",
-                                      "height": 32
+                                      "id": "room-settings-55-dark-header",
+                                      "type": "row",
+                                      "height": 32,
+                                      "shrink": 0,
+                                      "gap": 12,
+                                      "align": "center",
+                                      "children": [
+                                        { "id": "room-settings-55-dark", "type": "component", "component": "settings.plugins.formats", "style": "label.studioSettingsTitle", "height": 32, "grow": 1 },
+                                        { "id": "room-settings-55-dark-isolation", "type": "component", "component": "settings.plugins.isolation", "style": "toggleButton.studioFormatToggle", "focusOrder": 143, "width": 176, "shrink": 0, "height": 32 }
+                                      ]
                                     },
                                     {
                                       "id": "room-settings-54-dark-reconfiguration",
@@ -30755,11 +30805,16 @@
                                   "gap": 12,
                                   "children": [
                                     {
-                                      "id": "system-live-branch-06--room-settings-55",
-                                      "type": "component",
-                                      "component": "settings.plugins.formats",
-                                      "style": "label.listeningSettingsTitle",
-                                      "height": 32
+                                      "id": "system-live-branch-06--room-settings-55-header",
+                                      "type": "row",
+                                      "height": 32,
+                                      "shrink": 0,
+                                      "gap": 12,
+                                      "align": "center",
+                                      "children": [
+                                        { "id": "system-live-branch-06--room-settings-55", "type": "component", "component": "settings.plugins.formats", "style": "label.listeningSettingsTitle", "height": 32, "grow": 1 },
+                                        { "id": "system-live-branch-06--room-settings-55-isolation", "type": "component", "component": "settings.plugins.isolation", "style": "toggleButton.listeningFormatToggle", "focusOrder": 143, "width": 176, "shrink": 0, "height": 32 }
+                                      ]
                                     },
                                     {
                                       "id": "system-live-branch-06--room-settings-54-reconfiguration",
@@ -33781,11 +33836,16 @@
                                   "gap": 12,
                                   "children": [
                                     {
-                                      "id": "live-branch-06--room-settings-55",
-                                      "type": "component",
-                                      "component": "settings.plugins.formats",
-                                      "style": "label.listeningSettingsTitle",
-                                      "height": 32
+                                      "id": "live-branch-06--room-settings-55-header",
+                                      "type": "row",
+                                      "height": 32,
+                                      "shrink": 0,
+                                      "gap": 12,
+                                      "align": "center",
+                                      "children": [
+                                        { "id": "live-branch-06--room-settings-55", "type": "component", "component": "settings.plugins.formats", "style": "label.listeningSettingsTitle", "height": 32, "grow": 1 },
+                                        { "id": "live-branch-06--room-settings-55-isolation", "type": "component", "component": "settings.plugins.isolation", "style": "toggleButton.listeningFormatToggle", "focusOrder": 143, "width": 176, "shrink": 0, "height": 32 }
+                                      ]
                                     },
                                     {
                                       "id": "live-branch-06--room-settings-54-reconfiguration",

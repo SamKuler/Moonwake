@@ -91,7 +91,7 @@ int checkMusic (bool request)
 }
 
 #if MOONWAKE_DISTRIBUTION_APPSTORE
-bool checkScanner (const juce::File& root)
+bool checkPluginHelpers (const juce::File& root)
 {
     const auto fixture = juce::File::getSpecialLocation (juce::File::currentApplicationFile)
         .getChildFile ("Contents/PlugIns/Moonwake Hosting Fixture.vst3");
@@ -106,13 +106,24 @@ bool checkScanner (const juce::File& root)
     };
     PluginManager manager (config);
     if (! manager.startScan() || ! waitUntil (35, [&] { return ! manager.getScanStatus().scanning; })) return false;
+    manager.setPluginIsolationEnabled (true);
     bool vst = false, au = false;
     for (const auto& plugin : manager.getKnownPlugins())
     {
-        vst |= plugin.pluginFormatName == "VST3" && plugin.fileOrIdentifier == fixture.getFullPathName();
-        au |= plugin.pluginFormatName == "AudioUnit" && plugin.fileOrIdentifier == "AudioUnit:Effects/aufx,nbeq,appl";
+        const bool isFixture = plugin.pluginFormatName == "VST3" && plugin.fileOrIdentifier == fixture.getFullPathName();
+        const bool isEqualiser = plugin.pluginFormatName == "AudioUnit"
+                              && plugin.fileOrIdentifier == "AudioUnit:Effects/aufx,nbeq,appl";
+        if (! isFixture && ! isEqualiser) continue;
+        juce::String error;
+        if (! manager.createPluginInstance (plugin, 48000.0, 256, error))
+        {
+            std::printf ("host error=%s\n", error.toRawUTF8());
+            return false;
+        }
+        vst |= isFixture;
+        au |= isEqualiser;
     }
-    std::printf ("scanner vst=%d au=%d failed=%d\n", vst, au, manager.getScanStatus().failed);
+    std::printf ("isolatedHost vst=%d au=%d scanFailed=%d\n", vst, au, manager.getScanStatus().failed);
     return vst && au;
 }
 
@@ -137,7 +148,7 @@ int checkContainer (bool restore, const juce::String& runId, int port)
     const auto restored = access.restore().wasOk() && access.activeScopeCount() > 0
         && access.resolvedPath (fixture).loadFileAsString() == runId;
     std::printf ("restore=%d scopes=%zu\n", restored, access.activeScopeCount());
-    const auto scanned = checkScanner (root);
+    const auto hosted = checkPluginHelpers (root);
     bool listed = false;
     if (port >= 1024 && port <= 65535)
     {
@@ -157,7 +168,7 @@ int checkContainer (bool restore, const juce::String& runId, int port)
     }
     const bool cleaned = root.deleteRecursively();
     std::printf ("webdav=%d cleaned=%d\n", listed, cleaned);
-    return restored && scanned && listed && cleaned ? 0 : 9;
+    return restored && hosted && listed && cleaned ? 0 : 9;
 }
 
 int checkExternalLibrary (bool restore, const juce::String& runId, const juce::File& folder,

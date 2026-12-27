@@ -977,6 +977,7 @@ const std::vector<SkinComponentDescriptor>& catalog()
             Slot { "header.label", "label" }, Slot { "empty.message", "label" }
         }),
         makeLabelDescriptor ("settings.plugins.formats"),
+        version014Descriptor (makeDescriptor ("settings.plugins.isolation", Kind::toggleButton), { 148, 28, 176, 32 }),
         version013Descriptor (makeLabelDescriptor ("settings.plugins.scanHeading")),
         version013Descriptor (makeLabelDescriptor ("settings.plugins.inventoryHeading")),
         version013Descriptor (makeLabelDescriptor ("settings.plugins.reconfigurationTransitionLabel")),

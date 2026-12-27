@@ -7,6 +7,7 @@
 #include "app/ProductPaths.h"
 #include "library/CueSheet.h"
 #include "plugins/PluginControlScope.h"
+#include "plugins/IsolatedPluginInstance.h"
 
 #include <algorithm>
 #include <cmath>
@@ -388,6 +389,7 @@ juce::String PlayerController::takeAudioOutputError()
     auto error = audioEngine.takeOutputError();
     if (error.isEmpty()) std::swap (error, pendingDefaultOutputError);
     if (error.isEmpty()) std::swap (error, pendingLiveInputError);
+    if (error.isEmpty()) std::swap (error, pendingPluginHostError);
     if (error.isNotEmpty()) lastStatusMessage = error;
     return error;
 }
@@ -2466,7 +2468,7 @@ bool PlayerController::saveState (const juce::File& stateFile, const juce::File&
         static_cast<void> (setPlaying (false));
     juce::String stateError;
     PlayerAppState snapshot;
-    const auto stateCaptured = captureStateSnapshot (snapshot, stateError);
+    const auto stateCaptured = captureStateSnapshot (snapshot, stateError, true);
     const auto artworkReferences = stateCaptured ? retainArtworkForStateSave (snapshot) : juce::StringArray {};
     const auto stateSaved = stateCaptured
                          && AppStateStore::writeAtomically (
@@ -2519,6 +2521,8 @@ bool PlayerController::applyPreparedState (StateRestoreResult result, bool skipP
         pluginManager.restoreKnownPluginsFromXml (*result.pluginCache);
     if (! result.state || failed)
     {
+        if (! restoringEffects && result.pluginRecoveryDirectory != juce::File {})
+            restoreGuard.reset (result.pluginRecoveryDirectory, skipPlugins);
         if (! restoreDiagnostics.isEmpty())
             lastStatusMessage = restoreDiagnostics.joinIntoString (" ");
         return ! failed;
@@ -2573,6 +2577,19 @@ juce::Array<juce::PluginDescription> PlayerController::getInsertEffectPlugins() 
 PluginFormatPreferences PlayerController::getPluginFormatPreferences() const
 {
     return pluginManager.getFormatPreferences();
+}
+
+bool PlayerController::isPluginIsolationEnabled() const noexcept
+{
+    return pluginManager.isPluginIsolationEnabled();
+}
+
+void PlayerController::setPluginIsolationEnabled (bool enabled)
+{
+    const auto previous = pluginManager.isPluginIsolationEnabled();
+    pluginManager.setPluginIsolationEnabled (enabled);
+    if (previous != pluginManager.isPluginIsolationEnabled())
+        ++stateRevision;
 }
 
 PluginReconfigurationMode PlayerController::getPluginReconfigurationMode() const noexcept
@@ -3074,13 +3091,13 @@ bool PlayerController::captureConsoleSnapshot (ConsoleState& snapshot,
 }
 
 bool PlayerController::captureStateSnapshot (PlayerAppState& state,
-                                             juce::String& errorMessage)
+                                             juce::String& errorMessage, bool forcePluginState)
 {
     const PluginControlScope controlScope;
     synchronizePlayback();
     errorMessage.clear();
     ConsoleState captured;
-    if (! captureConsoleSnapshot (captured, errorMessage, false)) return false;
+    if (! captureConsoleSnapshot (captured, errorMessage, forcePluginState)) return false;
 
     std::unordered_set<std::string> retained;
     for (const auto& track : playlist.getTracks()) retained.insert (track.libraryId.toStdString());
@@ -3099,6 +3116,7 @@ bool PlayerController::captureStateSnapshot (PlayerAppState& state,
     state.libraryCollectionId = libraryCollectionId;
     state.librarySearchQuery = librarySearchQuery;
     state.pluginFormats = pluginManager.getFormatPreferences();
+    state.pluginIsolationEnabled = pluginManager.isPluginIsolationEnabled();
     state.pluginReconfigurationMode = audioEngine.getPluginReconfigurationMode();
     state.systemPlaybackEnabled = isSystemPlaybackEnabled();
     state.customVst3Directories = pluginManager.getCustomVst3Directories();
@@ -3194,6 +3212,7 @@ bool PlayerController::restoreStateSnapshot (PlayerAppState state, juce::File re
     static_cast<void> (pluginManager.setCustomVst3Directories (state.customVst3Directories));
     if (const auto error = audioEngine.setSystemPlaybackEnabled (false); error.isNotEmpty())
     { lastStatusMessage = error; return false; }
+    pluginManager.setPluginIsolationEnabled (state.pluginIsolationEnabled);
     audioEngine.setPluginReconfigurationMode (state.pluginReconfigurationMode);
     ++effectRestoreGeneration;
     restoreGuard.reset (std::move (recoveryDirectory), skipPlugins);
@@ -3543,6 +3562,26 @@ void PlayerController::synchronizeNativeEffectBypass()
     for (const auto& slot : channel.inserts.getSlots())
         if (slot.available)
             if (auto* plugin = audioEngine.getChannelEffectPlugin (channel.id, slot.id))
+            {
+               #if JUCE_MAC
+                if (auto* isolated = dynamic_cast<IsolatedPluginInstance*> (plugin))
+                {
+                    const auto failure = isolated->getFailure();
+                    if (failure.isNotEmpty())
+                    {
+                        if (! audioEngine.removeChannelEffectPlugin (channel.id, slot.id))
+                        {
+                            pluginStateRevision.fetch_add (1, std::memory_order_relaxed);
+                            continue;
+                        }
+                        pendingPluginHostError = slot.pluginName + ": " + failure
+                            + " The insert was bypassed. Choose Retry in its menu to reload it.";
+                        channel.inserts.setAvailability (slot.id, false, pendingPluginHostError);
+                        changed = true;
+                        continue;
+                    }
+                }
+               #endif
                 if (auto* bypass = plugin->getBypassParameter())
                 {
                     const auto bypassed = ! juce::approximatelyEqual (bypass->getValue(), 0.0f);
@@ -3552,6 +3591,7 @@ void PlayerController::synchronizeNativeEffectBypass()
                         changed = true;
                     }
                 }
+            }
     if (changed)
     {
         ++effectChainRevision;

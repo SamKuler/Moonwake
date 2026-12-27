@@ -1,4 +1,5 @@
 #include "EffectGraph.h"
+#include "plugins/IsolatedPluginInstance.h"
 
 #include <algorithm>
 #include <cmath>
@@ -673,6 +674,10 @@ bool EffectGraph::setBypassed (int slotId, bool shouldBypass)
         if (shouldBypass && ! processor.isSuspended())
         {
             processor.suspendProcessing (true);
+           #if JUCE_MAC
+            if (auto* isolated = dynamic_cast<IsolatedPluginInstance*> (&processor))
+                isolated->discardBufferedAudio();
+           #endif
             position->suspendedForBypass = true;
         }
         else if (! shouldBypass && position->suspendedForBypass)

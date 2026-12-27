@@ -15,6 +15,14 @@ public:
                                                            const juce::Slider& control);
     [[nodiscard]] double getValue() const { return dial.getValue(); }
     void setAccent (juce::Colour);
+    void makeReadoutReadOnly (const juce::String& hint)
+    {
+        readout.setReadOnly (true);
+        readout.setWantsKeyboardFocus (false);
+        readout.setMouseCursor (juce::MouseCursor::NormalCursor);
+        readout.setDescription (hint);
+        readout.setTooltip (hint);
+    }
     void setHelp (const juce::String& text)
     {
         setDescription (text);

@@ -5,6 +5,7 @@
 #include "JuceSkinAdapter.h"
 #include "app/PlayerController.h"
 #include "plugins/PluginControlScope.h"
+#include "plugins/IsolatedPluginInstance.h"
 
 namespace
 {
@@ -14,7 +15,7 @@ using Parameter = juce::AudioProcessorParameter;
 // Keep the node alive until all outstanding gestures for its parameters have ended.
 struct ParameterControl
 {
-    explicit ParameterControl (Parameter& p)
+    ParameterControl (Parameter& p, bool isolated)
         : parameter (p), knob (p.getName (18), 0, 1, p.getDefaultValue(), ConsoleKnob::Scale::linear, {}, 3)
     {
         knob.setHelp (p.getName (100));
@@ -30,11 +31,14 @@ struct ParameterControl
             const auto unit = parameter.getLabel().trim();
             return unit.isEmpty() || text.endsWithIgnoreCase (unit) ? text : text + " " + unit;
         };
-        slider.valueFromTextFunction = [this] (const juce::String& text)
-        {
-            const PluginControlScope control;
-            return parameter.getValueForText (text);
-        };
+        if (isolated)
+            knob.makeReadoutReadOnly ("Isolated plug-in. Drag the dial or open the floating editor to adjust this value.");
+        else
+            slider.valueFromTextFunction = [this] (const juce::String& text)
+            {
+                const PluginControlScope control;
+                return parameter.getValueForText (text);
+            };
         slider.onDragStart = [this] { begin(); };
         slider.onDragEnd = [this] { end(); };
         knob.onChange = [this] (double value)
@@ -169,8 +173,9 @@ private:
             if (! control->changing)
             {
                 const auto value = control->parameter.getValue();
-                if (! juce::exactlyEqual (value, static_cast<float> (control->knob.getValue())))
-                    control->knob.setValue (value);
+                // The helper can publish native text after the dial reaches its new value.
+                if (isolated || ! juce::exactlyEqual (value, static_cast<float> (control->knob.getValue())))
+                    control->knob.setValue (value, isolated);
             }
     }
 
@@ -184,6 +189,9 @@ private:
         if (node)
         {
             auto& processor = *node->getProcessor();
+           #if JUCE_MAC
+            isolated = dynamic_cast<IsolatedPluginInstance*> (&processor) != nullptr;
+           #endif
             if (const auto* channel = controller.getConsoleState().findChannel (channelId))
                 if (const auto* slot = channel->inserts.getSlotById (slotId))
                     pluginIdentifier = slot->pluginIdentifier;
@@ -191,7 +199,7 @@ private:
             for (auto* p : processor.getParameters())
             {
                 if (p == bypass || ! p->isAutomatable() || (p->getCategory() >> 16) == 2) continue;
-                auto& knob = controls.emplace_back (std::make_unique<ParameterControl> (*p))->knob;
+                auto& knob = controls.emplace_back (std::make_unique<ParameterControl> (*p, isolated))->knob;
                 knob.setExplicitFocusOrder (static_cast<int> (controls.size()));
                 addAndMakeVisible (knob);
                 if (controls.size() == 4) break;
@@ -209,6 +217,7 @@ private:
     juce::String pluginIdentifier;
     static constexpr int minimumColumnWidth = 40;
     int inset = 4, gap = 0, columnWidth = 0;
+    bool isolated = false;
     std::vector<std::unique_ptr<ParameterControl>> controls;
 };
 }

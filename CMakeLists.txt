@@ -271,57 +271,55 @@ target_compile_definitions(MoonwakeSkinResources
     INTERFACE MOONWAKE_VERSION="${PROJECT_VERSION}"
 )
 
-# Both the scanner and the player instantiate third-party plug-ins. Keep the
-# executable-memory exception confined to those two direct-distribution hosts.
+# Only processes that instantiate third-party plug-ins need these exceptions.
 set(moonwake_plugin_entitlements com.apple.security.cs.disable-library-validation)
 if (APPLE AND NOT MOONWAKE_IS_APPSTORE_BUILD)
     list(APPEND moonwake_plugin_entitlements com.apple.security.cs.allow-unsigned-executable-memory)
-    set(moonwake_scanner_runtime HARDENED_RUNTIME_ENABLED TRUE
+    set(moonwake_plugin_runtime HARDENED_RUNTIME_ENABLED TRUE
         HARDENED_RUNTIME_OPTIONS ${moonwake_plugin_entitlements})
 endif()
 
-juce_add_gui_app(MoonwakePluginScanner
-    COMPANY_NAME "Sam Kuler"
-    COMPANY_COPYRIGHT "Moonwake — by Sam Kuler"
-    BUNDLE_ID "com.samkuler.moonwake.scanner"
-    PRODUCT_NAME "MoonwakePluginScanner"
-    VERSION "${PROJECT_VERSION}"
-    BUILD_VERSION "${PROJECT_VERSION}"
-    APP_SANDBOX_ENABLED ${MOONWAKE_IS_APPSTORE_BUILD}
-    APP_SANDBOX_INHERIT ${MOONWAKE_IS_APPSTORE_BUILD}
-    ${moonwake_scanner_runtime}
-    PLIST_TO_MERGE "<plist><dict><key>LSBackgroundOnly</key><true/></dict></plist>"
-)
-
-target_sources(MoonwakePluginScanner
-    PRIVATE
-        Source/plugins/PluginScannerMain.cpp
-        Source/plugins/PluginScannerWorker.cpp
-)
-
-target_include_directories(MoonwakePluginScanner PRIVATE Source)
-target_compile_definitions(MoonwakePluginScanner
-    PRIVATE
+function(moonwake_add_plugin_helper target bundle_suffix launch_mode)
+    juce_add_gui_app(${target}
+        COMPANY_NAME "Sam Kuler"
+        COMPANY_COPYRIGHT "Moonwake — by Sam Kuler"
+        BUNDLE_ID "com.samkuler.moonwake.${bundle_suffix}"
+        PRODUCT_NAME "${target}"
+        VERSION "${PROJECT_VERSION}"
+        BUILD_VERSION "${PROJECT_VERSION}"
+        APP_SANDBOX_ENABLED ${MOONWAKE_IS_APPSTORE_BUILD}
+        APP_SANDBOX_INHERIT ${MOONWAKE_IS_APPSTORE_BUILD}
+        ${moonwake_plugin_runtime}
+        PLIST_TO_MERGE "<plist><dict><key>${launch_mode}</key><true/></dict></plist>"
+    )
+    target_sources(${target} PRIVATE ${ARGN})
+    target_include_directories(${target} PRIVATE Source)
+    target_compile_definitions(${target} PRIVATE
         JUCE_WEB_BROWSER=0
         JUCE_USE_CURL=0
         JUCE_PLUGINHOST_AU=$<BOOL:${APPLE}>
         JUCE_PLUGINHOST_VST3=1
-)
-target_link_libraries(MoonwakePluginScanner
-    PRIVATE
-        juce::juce_audio_processors
-        juce::juce_gui_basics
-    PUBLIC
-        juce::juce_recommended_config_flags
-        juce::juce_recommended_warning_flags
-)
-
-if (APPLE)
-    target_link_libraries(MoonwakePluginScanner PRIVATE "-framework CoreAudioKit")
-    if (MOONWAKE_IS_APPSTORE_BUILD)
-        target_sources(MoonwakePluginScanner PRIVATE Source/plugins/PluginScanAccess_mac.mm)
-        target_compile_definitions(MoonwakePluginScanner PRIVATE MOONWAKE_DISTRIBUTION_APPSTORE=1)
+    )
+    target_link_libraries(${target}
+        PRIVATE juce::juce_audio_processors juce::juce_gui_basics
+        PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags
+    )
+    if (APPLE)
+        target_link_libraries(${target} PRIVATE "-framework CoreAudioKit")
+        if (MOONWAKE_IS_APPSTORE_BUILD)
+            target_sources(${target} PRIVATE Source/plugins/PluginScanAccess_mac.mm)
+            target_compile_definitions(${target} PRIVATE MOONWAKE_DISTRIBUTION_APPSTORE=1)
+        endif()
     endif()
+endfunction()
+
+moonwake_add_plugin_helper(MoonwakePluginScanner scanner LSBackgroundOnly
+    Source/plugins/PluginScannerMain.cpp Source/plugins/PluginScannerWorker.cpp)
+set(moonwake_plugin_helpers MoonwakePluginScanner)
+if (APPLE)
+    # The host can show a native editor without a separate Dock icon.
+    moonwake_add_plugin_helper(MoonwakePluginHost plugin-host LSUIElement Source/plugins/PluginHostMain.cpp)
+    list(APPEND moonwake_plugin_helpers MoonwakePluginHost)
 endif()
 
 if (APPLE AND NOT MOONWAKE_IS_APPSTORE_BUILD)
@@ -485,6 +483,7 @@ set(MOONWAKE_SOURCES
     Source/plugins/EffectChainState.cpp
     Source/plugins/PluginFilter.cpp
     Source/plugins/PluginManager.cpp
+    Source/plugins/IsolatedPluginInstance.cpp
     Source/plugins/PluginScanProcess.cpp
     Source/state/AppStateStore.cpp
     Source/state/ListeningContext.cpp
@@ -776,10 +775,10 @@ target_link_libraries(Moonwake
         juce::juce_recommended_warning_flags
 )
 
-add_dependencies(Moonwake MoonwakePluginScanner)
+add_dependencies(Moonwake ${moonwake_plugin_helpers})
 
 if (APPLE)
-    set(moonwake_helpers MoonwakePluginScanner)
+    set(moonwake_helpers ${moonwake_plugin_helpers})
     if (TARGET MoonwakeSourceRunner)
         add_dependencies(Moonwake MoonwakeSourceRunner)
         list(APPEND moonwake_helpers MoonwakeSourceRunner)
@@ -889,9 +888,7 @@ if (APPLE)
             add_custom_command(TARGET Moonwake POST_BUILD
                 COMMAND ${moonwake_codesign} "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Frameworks/libooa.0.dylib" VERBATIM)
         endif()
-        get_target_property(scanner_entitlements MoonwakePluginScanner XCODE_ATTRIBUTE_CODE_SIGN_ENTITLEMENTS)
-        set_property(TARGET Moonwake APPEND PROPERTY LINK_DEPENDS "${scanner_entitlements}")
-        set(scanner_sign_options --entitlements "${scanner_entitlements}")
+        set(plugin_helper_sign_options)
         if (MOONWAKE_IS_APPSTORE_BUILD)
             set(scripting_entitlements "${CMAKE_CURRENT_BINARY_DIR}/generated/MoonwakeStore.entitlements")
             add_custom_command(TARGET Moonwake POST_BUILD
@@ -906,15 +903,21 @@ if (APPLE)
                 VERBATIM)
             set(moonwake_entitlements "${scripting_entitlements}")
         else()
-            list(APPEND scanner_sign_options --options runtime)
+            list(APPEND plugin_helper_sign_options --options runtime)
         endif()
+        foreach(helper IN LISTS moonwake_plugin_helpers)
+            get_target_property(helper_entitlements ${helper} XCODE_ATTRIBUTE_CODE_SIGN_ENTITLEMENTS)
+            set_property(TARGET Moonwake APPEND PROPERTY LINK_DEPENDS "${helper_entitlements}")
+            add_custom_command(TARGET Moonwake POST_BUILD
+                COMMAND ${moonwake_codesign} ${plugin_helper_sign_options} --entitlements "${helper_entitlements}"
+                    "${moonwake_helpers_dir}/${helper}.app" VERBATIM)
+        endforeach()
         if (TARGET MoonwakeSourceRunner)
             add_custom_command(TARGET Moonwake POST_BUILD
                 COMMAND ${moonwake_codesign} --options runtime "${moonwake_helpers_dir}/MoonwakeSourceRunner.app"
                 VERBATIM)
         endif()
         add_custom_command(TARGET Moonwake POST_BUILD
-            COMMAND ${moonwake_codesign} ${scanner_sign_options} "${moonwake_helpers_dir}/MoonwakePluginScanner.app"
             COMMAND ${moonwake_codesign} --options runtime --entitlements "${moonwake_entitlements}" "${moonwake_bundle}"
             VERBATIM)
     endif()
@@ -1014,6 +1017,7 @@ add_executable(MoonwakeTests
         Source/plugins/EffectChainState.cpp
         Source/plugins/PluginFilter.cpp
         Source/plugins/PluginManager.cpp
+        Source/plugins/IsolatedPluginInstance.cpp
         Source/plugins/PluginScanProcess.cpp
         Source/app/AutoSaveScheduler.cpp
         Source/app/NowPlayingCoordinator.cpp
@@ -1176,6 +1180,8 @@ add_executable(MoonwakeTests
         Tests/OutputLayoutTests.cpp
         Tests/PlayerLibraryTests.cpp
         Tests/MusicLibraryPanelTests.cpp
+        Tests/PluginIsolationTests.cpp
+        Tests/PluginIsolationPreferenceTests.cpp
         Tests/SmartPlaylistEditorTests.cpp
         Tests/MusicDirectoriesPanelTests.cpp
         Tests/PlaylistGridTests.cpp
@@ -1334,9 +1340,12 @@ target_compile_definitions(MoonwakeTests
 )
 
 add_dependencies(MoonwakeTests
-    MoonwakePluginScanner
+    ${moonwake_plugin_helpers}
     MoonwakeHostingFixture_VST3
 )
+if (TARGET MoonwakePluginHost)
+    target_compile_definitions(MoonwakeTests PRIVATE MOONWAKE_PLUGIN_HOST_PATH="$<TARGET_FILE:MoonwakePluginHost>")
+endif()
 
 if (MOONWAKE_OBJECT_AUDIO)
     if (APPLE)

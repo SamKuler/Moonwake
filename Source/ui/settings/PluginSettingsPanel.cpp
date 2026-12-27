@@ -13,6 +13,16 @@ PluginSettingsPanel::PluginSettingsPanel (PlayerController& controllerToUse,
     formatsLabel.setName ("Plug-in formats");
     formatsLabel.setTitle ("Plug-in settings");
     formatsLabel.setJustificationType (juce::Justification::centredLeft);
+    isolation.setTitle ("Run plug-ins in separate processes");
+   #if JUCE_MAC
+    isolation.setTooltip (
+        "Run each new or restored VST3 or Audio Unit insert in its own process. "
+        "Each isolated insert adds two device buffers of latency. Reload existing inserts to apply changes.");
+    isolation.onClick = [this] { controller.setPluginIsolationEnabled (isolation.getToggleState()); };
+   #else
+    isolation.setEnabled (false);
+    isolation.setTooltip ("Plug-in isolation is available on macOS only.");
+   #endif
     scanHeading.setText ("Scanning", juce::dontSendNotification);
     inventoryHeading.setText ("Installed Plug-ins", juce::dontSendNotification);
     reconfigurationTransitionLabel.setText ("Plug-in reconfiguration", juce::dontSendNotification);
@@ -113,9 +123,9 @@ void PluginSettingsPanel::setScanFolderCallback (ActionCallback callback)
 
 void PluginSettingsPanel::addTo (juce::Component& parent)
 {
-    for (auto* component : std::array<juce::Component*, 17> {
+    for (auto* component : std::array<juce::Component*, 18> {
              &formatsLabel, &scanHeading, &inventoryHeading, &scanStatus, knownList.get(), &scanAllButton, &scanFolderButton,
-             &cancelButton, &progressBar, &vst3Enabled, &auEnabled,
+             &cancelButton, &progressBar, &isolation, &vst3Enabled, &auEnabled,
              &scanScope, &defaultLocations, &customDirectories, &removeDirectory,
              &reconfigurationTransitionLabel, &reconfigurationTransition })
         parent.addAndMakeVisible (component);
@@ -126,6 +136,7 @@ void PluginSettingsPanel::bind (SkinComponentBindings& bindings,
                                 SkinValidationReport& report)
 {
     static_cast<void> (bindings.bind ("settings.plugins.formats", formatsLabel, report));
+    static_cast<void> (bindings.bind ("settings.plugins.isolation", isolation, report));
     static_cast<void> (bindings.bind ("settings.plugins.scanHeading", scanHeading, report));
     static_cast<void> (bindings.bind ("settings.plugins.inventoryHeading", inventoryHeading, report));
     static_cast<void> (bindings.bind ("settings.plugins.reconfigurationTransitionLabel", reconfigurationTransitionLabel, report));
@@ -156,8 +167,8 @@ void PluginSettingsPanel::setVisible (bool shouldBeVisible)
     cancelButton.setVisible (shouldBeVisible);
     progressBar.setVisible (shouldBeVisible);
     scanStatus.setVisible (shouldBeVisible);
-    for (auto* control : std::array<juce::Component*, 12> {
-             &vst3Enabled, &auEnabled, &filters.search, &filters.type, &filters.manufacturer, &filters.format,
+    for (auto* control : std::array<juce::Component*, 13> {
+             &isolation, &vst3Enabled, &auEnabled, &filters.search, &filters.type, &filters.manufacturer, &filters.format,
              &scanScope, &defaultLocations, &customDirectories, &removeDirectory,
              &reconfigurationTransitionLabel, &reconfigurationTransition })
         control->setVisible (shouldBeVisible);
@@ -166,6 +177,7 @@ void PluginSettingsPanel::setVisible (bool shouldBeVisible)
 void PluginSettingsPanel::refreshInventory()
 {
     formatsLabel.setText ("Plug-ins", juce::dontSendNotification);
+    isolation.setToggleState (controller.isPluginIsolationEnabled(), juce::dontSendNotification);
     const auto preferences = controller.getPluginFormatPreferences();
     vst3Enabled.setToggleState (preferences.vst3, juce::dontSendNotification);
     auEnabled.setToggleState (preferences.audioUnit, juce::dontSendNotification);

@@ -47,6 +47,7 @@ struct PlayerAppState
     EffectChainState effectChain;
     ConsoleState console;
     PluginFormatPreferences pluginFormats;
+    bool pluginIsolationEnabled = false;
     PluginReconfigurationMode pluginReconfigurationMode = PluginReconfigurationMode::fadeToSilence;
     juce::StringArray customVst3Directories;
     LoudnessPreferences loudness;

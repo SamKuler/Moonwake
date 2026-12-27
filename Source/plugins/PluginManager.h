@@ -60,6 +60,15 @@ public:
                                     double sampleRate,
                                     int blockSize,
                                     juce::AudioPluginFormat::PluginCreationCallback callback);
+    void setPluginIsolationEnabled (bool enabled) noexcept
+    {
+       #if JUCE_MAC
+        isolatePlugins = enabled;
+       #else
+        juce::ignoreUnused (enabled);
+       #endif
+    }
+    [[nodiscard]] bool isPluginIsolationEnabled() const noexcept { return isolatePlugins; }
     [[nodiscard]] std::unique_ptr<juce::XmlElement> createKnownPluginXml() const;
     void restoreKnownPluginsFromXml (const juce::XmlElement& xml);
     bool writeKnownPluginCacheAtomically (const juce::File& targetFile, juce::String& errorMessage) const;
@@ -91,4 +100,8 @@ private:
     PluginScanStatus scanStatus;
     PluginFormatPreferences formatPreferences;
     PluginFormatPreferences scanFormats;
+    bool isolatePlugins = false;
+   #if JUCE_MAC
+    std::unique_ptr<juce::ThreadPool> pluginLoaders;
+   #endif
 };

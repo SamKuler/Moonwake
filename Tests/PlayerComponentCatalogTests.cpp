@@ -140,7 +140,7 @@ juce::StringArray exactIds()
         "settings.audio.device", "settings.audio.deviceConfiguration",
         "settings.audio.sampleRate", "settings.audio.bufferSize",
         "settings.audio.channelLayout", "settings.audio.channelMap", "settings.audio.routing",
-        "settings.plugins.formats", "settings.plugins.scanHeading", "settings.plugins.inventoryHeading", "settings.plugins.reconfigurationTransitionLabel", "settings.plugins.reconfigurationTransition",
+        "settings.plugins.formats", "settings.plugins.isolation", "settings.plugins.scanHeading", "settings.plugins.inventoryHeading", "settings.plugins.reconfigurationTransitionLabel", "settings.plugins.reconfigurationTransition",
         "settings.plugins.enableVst3", "settings.plugins.enableAu", "settings.plugins.filter",
         "settings.plugins.typeFilter", "settings.plugins.manufacturerFilter", "settings.plugins.formatFilter", "effects.browser.list", "settings.plugins.knownList",
         "settings.plugins.scanAll", "settings.plugins.scanFolder",

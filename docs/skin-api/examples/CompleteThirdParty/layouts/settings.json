@@ -322,7 +322,7 @@
                         "type": "component",
                         "component": "settings.close",
                         "style": "textButton.default",
-                        "focusOrder": 120,
+                        "focusOrder": 119,
                         "height": 36,
                         "shrink": 0
                       }
@@ -945,11 +945,32 @@
                           "gap": 12,
                           "children": [
                             {
-                              "id": "room-settings-55",
-                              "type": "component",
-                              "component": "settings.plugins.formats",
-                              "style": "label.title",
-                              "height": 32
+                              "id": "room-settings-55-header",
+                              "type": "row",
+                              "height": 32,
+                              "shrink": 0,
+                              "gap": 12,
+                              "align": "center",
+                              "children": [
+                                {
+                                  "id": "room-settings-55",
+                                  "type": "component",
+                                  "component": "settings.plugins.formats",
+                                  "style": "label.title",
+                                  "height": 32,
+                                  "grow": 1
+                                },
+                                {
+                                  "id": "room-settings-55-isolation",
+                                  "type": "component",
+                                  "component": "settings.plugins.isolation",
+                                  "style": "toggleButton.default",
+                                  "focusOrder": 120,
+                                  "width": 176,
+                                  "shrink": 0,
+                                  "height": 32
+                                }
+                              ]
                             },
                             {
                               "id": "room-settings-54-reconfiguration",
@@ -3205,7 +3226,7 @@
                             "type": "component",
                             "component": "settings.close",
                             "style": "textButton.default",
-                            "focusOrder": 120,
+                            "focusOrder": 119,
                             "height": 36,
                             "shrink": 0
                           }
@@ -3828,11 +3849,32 @@
                               "gap": 12,
                               "children": [
                                 {
-                                  "id": "room-settings-162",
-                                  "type": "component",
-                                  "component": "settings.plugins.formats",
-                                  "style": "label.title",
-                                  "height": 32
+                                  "id": "room-settings-162-header",
+                                  "type": "row",
+                                  "height": 32,
+                                  "shrink": 0,
+                                  "gap": 12,
+                                  "align": "center",
+                                  "children": [
+                                    {
+                                      "id": "room-settings-162",
+                                      "type": "component",
+                                      "component": "settings.plugins.formats",
+                                      "style": "label.title",
+                                      "height": 32,
+                                      "grow": 1
+                                    },
+                                    {
+                                      "id": "room-settings-162-isolation",
+                                      "type": "component",
+                                      "component": "settings.plugins.isolation",
+                                      "style": "toggleButton.default",
+                                      "focusOrder": 120,
+                                      "width": 176,
+                                      "shrink": 0,
+                                      "height": 32
+                                    }
+                                  ]
                                 },
                                 {
                                   "id": "room-settings-161-reconfiguration",
