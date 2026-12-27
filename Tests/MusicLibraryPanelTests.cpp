@@ -178,13 +178,25 @@ struct LibraryPanelFixture
         collect (collect, menu);
         return result;
     }
-    bool chooseAction (juce::Component::SafePointer<juce::Component> menu, int action)
+    bool chooseAction (juce::Component::SafePointer<juce::Component> menu, int action, const juce::String& title = {})
     {
         if (menu == nullptr) return false;
         auto result = std::make_shared<std::optional<int>>();
         juce::ModalComponentManager::getInstance()->attachCallback (menu.getComponent(),
             juce::ModalCallbackFunction::create ([result] (int value) { *result = value; }));
-        menu->exitModalState (action);
+        if (title.isEmpty())
+            menu->exitModalState (action);
+        else
+        {
+            bool pressed = false;
+            for (auto* item : menu->getChildren())
+                if (auto* accessible = item->getAccessibilityHandler(); accessible && accessible->getTitle() == title)
+                {
+                    pressed = accessible->getActions().invoke (juce::AccessibilityActionType::press);
+                    break;
+                }
+            if (! pressed) return false;
+        }
         return waitUntil ([&] { return result->has_value() && menu == nullptr; }) && **result == action;
     }
     juce::Colour markerPixel (int row)
@@ -1110,14 +1122,14 @@ public:
                 expect (titles.contains ("Save as regular playlist"));
             }
             fixture.panel.selectCollection ("playlist:" + fixture.playlistId);
-            expect (fixture.chooseAction (menu, 43));
+            expect (fixture.chooseAction (menu, 43, "Edit rules..."));
             expectEquals (edited, smart);
             fixture.panel.showLibrary();
             fixture.bindings.find ("library.newPlaylist")->setVisible (false);
             menu = fixture.openActions();
             expect (menu != nullptr);
             if (menu != nullptr) expect (LibraryPanelFixture::menuTitles (*menu).contains ("New smart playlist..."));
-            expect (fixture.chooseAction (menu, 42));
+            expect (fixture.chooseAction (menu, 42, "New smart playlist..."));
             expect (edited.isEmpty());
         }
 
@@ -1244,11 +1256,11 @@ public:
                     expect (titles.contains (text), text);
             }
             fixture.panel.selectCollection ("playlist:" + other);
-            expect (fixture.chooseAction (menu, 27));
+            expect (fixture.chooseAction (menu, 27, "Change cover..."));
             expectEquals (coverTarget, fixture.playlistId);
             fixture.panel.selectCollection ("playlist:" + fixture.playlistId);
             menu = fixture.openDetailMenu ("library.title");
-            expect (fixture.chooseAction (menu, 21));
+            expect (fixture.chooseAction (menu, 21, "Rename"));
             auto* editor = fixture.renameEditor();
             expect (editor != nullptr);
             if (editor != nullptr)
@@ -1260,15 +1272,7 @@ public:
             }
             menu = fixture.openDetailMenu ("library.detailCover");
             fixture.panel.selectCollection ("playlist:" + other);
-            bool pressed = false;
-            if (menu != nullptr)
-                for (auto* item : menu->getChildren())
-                    if (auto* accessible = item->getAccessibilityHandler(); accessible && accessible->getTitle() == "Delete playlist")
-                    {
-                        pressed = accessible->getActions().invoke (juce::AccessibilityActionType::press);
-                        break;
-                    }
-            expect (pressed && fixture.waitUntil ([&] { return menu == nullptr; }));
+            expect (fixture.chooseAction (menu, 23, "Delete playlist"));
             expect (fixture.controller.getLibrary().getPlaylist (fixture.playlistId) == nullptr);
             expect (fixture.controller.getLibrary().getPlaylist (other) != nullptr);
             expectEquals (static_cast<int> (fixture.controller.getLibrary().getTracks().size()), 3);

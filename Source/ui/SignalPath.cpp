@@ -23,7 +23,7 @@ juce::String rate (double hz)
 
 juce::String gainText (double gain)
 {
-    return gain > 0.0 ? juce::String (juce::Decibels::gainToDecibels (gain), 2) + " dB" : I18n::tr ("studio.muted");
+    return gain > 0.0 ? I18n::decimal (juce::Decibels::gainToDecibels (gain), 2) + " dB" : I18n::tr ("studio.muted");
 }
 
 Impact processing (bool active)
@@ -207,7 +207,7 @@ void addPlayback (Report& path, const Inputs& input)
     else
     {
         const auto target = (normalization.mode == LoudnessMode::album ? I18n::tr ("studio.album") : I18n::tr ("studio.track"))
-            + separator + juce::String (normalization.targetLufs, 1) + " LUFS" + separator;
+            + separator + I18n::decimal (normalization.targetLufs, 1) + " LUFS" + separator;
         const auto gain = input.normalizationGain;
         path.steps.push_back ({ Stage::normalization, target + (gain ? gainText (*gain) : I18n::tr ("studio.gainUnverified")),
             gain ? processing (! juce::exactlyEqual (*gain, 1.0f)) : Impact::unverified });
@@ -314,7 +314,7 @@ void addConsole (Report& path, const Inputs& input, const juce::AudioChannelSet&
         auto& details = stages.mix;
         if (eqActive (strip.equalizer)) details.addIfNotAlreadyThere ("EQ");
         if (! juce::exactlyEqual (strip.faderDb, 0.0f))
-            details.addIfNotAlreadyThere (bus ? juce::String (strip.faderDb, 1) + " dB" : I18n::tr ("studio.fader"));
+            details.addIfNotAlreadyThere (bus ? I18n::decimal (strip.faderDb, 1) + " dB" : I18n::tr ("studio.fader"));
         if (strip.muted) details.addIfNotAlreadyThere (I18n::tr ("studio.muteLabel"));
         if (strip.solo) details.addIfNotAlreadyThere (I18n::tr ("studio.soloLabel"));
         if (! bus && (strip.outputRoute.targetChannelId != "master" || ! juce::exactlyEqual (strip.outputRoute.pan, 0.f)
@@ -331,7 +331,7 @@ void addConsole (Report& path, const Inputs& input, const juce::AudioChannelSet&
     if (match.enabled)
     {
         const auto db = input.state.allEffectsBypassed ? match.dryGainDb : match.wetGainDb;
-        path.steps.push_back ({ Stage::comparison, match.matched ? juce::String (db, 2) + " dB"
+        path.steps.push_back ({ Stage::comparison, match.matched ? I18n::decimal (db, 2) + " dB"
             : match.interrupted ? I18n::tr ("studio.interruptedLabel") : I18n::tr ("studio.measuringLabel"), processing (match.matched && ! juce::exactlyEqual (db, 0.0)) });
     }
 }
@@ -521,7 +521,7 @@ Report describe (const Inputs& input)
         path.title = I18n::tr ("studio.calibrationTest");
         path.steps.push_back ({ Stage::source, juce::AudioChannelSet::getAbbreviatedChannelTypeName (input.testSignal.channel)
             + separator + (input.testSignal.kind == CalibrationTestSignal::Kind::sine ? I18n::tr ("studio.sine") : I18n::tr ("studio.pinkNoise"))
-            + separator + juce::String (input.testSignal.levelDbFS, 1) + " dBFS", Impact::mayAlterSamples });
+            + separator + I18n::decimal (input.testSignal.levelDbFS, 1) + " dBFS", Impact::mayAlterSamples });
     }
     else
     {

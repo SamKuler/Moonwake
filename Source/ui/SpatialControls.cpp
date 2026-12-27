@@ -1,4 +1,5 @@
 #include "SpatialControls.h"
+#include "i18n/NumberFormat.h"
 #include "i18n/TranslationManager.h"
 #include "ConsoleActions.h"
 #include "OutputLayoutMenu.h"
@@ -1334,7 +1335,7 @@ void SpatialControls::drawSpeakerLevels (juce::Graphics& g, juce::Rectangle<int>
             : juce::AudioChannelSet::getAbbreviatedChannelTypeName (channels[i]);
         g.drawText (name, row.removeFromLeft (split ? 29 : 42), juce::Justification::centredLeft);
         g.setColour (db > 0 ? style.clip : style.ink);
-        g.drawText (db <= -60 ? juce::String::fromUTF8 ("−∞") : juce::String (db, 1),
+        g.drawText (db <= -60 ? juce::String::fromUTF8 ("−∞") : I18n::decimal (db, 1),
                     row.removeFromRight (split ? 38 : 46), juce::Justification::centredRight);
         const auto bar = row.toFloat().withSizeKeepingCentre (static_cast<float> (row.getWidth()), style.frame.meterThickness);
         g.setColour (style.frame.meterTrack.value_or (style.ink.withAlpha (.12f)));

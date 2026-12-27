@@ -656,6 +656,10 @@ if (APPLE)
         target_sources(Moonwake PRIVATE "${usage_strings}")
         set_source_files_properties("${usage_strings}" PROPERTIES
             MACOSX_PACKAGE_LOCATION "Resources/${locale}.lproj")
+        # A resource-only edit must rerun POST_BUILD signing after the bundle copy finishes.
+        set_property(TARGET Moonwake APPEND PROPERTY LINK_DEPENDS
+            "${CMAKE_CURRENT_SOURCE_DIR}/${usage_strings}"
+            "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Resources/${locale}.lproj/InfoPlist.strings")
     endforeach()
     # Copy updated artwork into the bundle before the link step signs it.
     get_target_property(MOONWAKE_ICON_FILE Moonwake JUCE_ICON_FILE)
@@ -1434,6 +1438,8 @@ find_package(Python3 COMPONENTS Interpreter QUIET)
 if (Python3_Interpreter_FOUND)
     add_test(NAME MoonwakeLanguageCatalogues
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/check-translations.py")
+    add_test(NAME MoonwakeLanguageCatalogueChecker
+        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/Tests/test_check_translations.py")
 endif()
 if (APPLE AND NOT MOONWAKE_OBJECT_AUDIO)
     add_test(NAME MoonwakeLocalAudioContracts COMMAND MoonwakeTests --object-audio)

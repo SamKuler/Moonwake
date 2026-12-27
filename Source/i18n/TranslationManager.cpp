@@ -1,4 +1,5 @@
 #include "TranslationManager.h"
+#include "LibraryDiagnostics.h"
 #include "PluginDiagnostics.h"
 #include <span>
 #include "MoonwakeLanguages.h"
@@ -196,7 +197,26 @@ bool isDiagnostic (const juce::String& id)
     return id.startsWith ("status.diag.") || id.startsWith ("status.source.") || id.startsWith ("status.movie.")
         || id.startsWith ("library.config") || id.startsWith ("help.document.")
         || id.startsWith ("help.provider.") || id.startsWith ("help.systemLyrics.")
-        || id == "status.remote.playbackCancelled" || id == "library.repeatedCollectionId"
+        || (id.startsWith ("status.remote.") && id != "status.remote.numberedSource" && id != "status.remote.playbackAndDetails")
+        || id == "status.chooseAFaderLevelBetween60And6"
+        || id == "player.theBackgroundStateWriterWasUnavailable"
+        || id == "player.unableToUpdateOutputChannel" || id == "player.systemPlayerControlIsUnavailable"
+        || id == "player.theSignalPathChangedReopenSignalPath" || id == "player.couldNotStartRestoringTheSavedLibrary"
+        || id == "player.couldNotStartPlaylistExport" || id == "player.couldNotStartTheMusicImport"
+        || id == "player.couldNotRemoveEffect" || id == "player.couldNotReorderEffect"
+        || id == "player.waitForTheCurrentBackupSessionOr" || id == "player.theSavedSessionCouldNotBeOpened"
+        || id == "player.checkingWorkspace" || id == "player.encryptingWorkspace"
+        || id == "player.checkingBackup" || id == "player.encryptingBackup"
+        || id == "player.workspaceExported" || id == "player.encryptedBackupExported"
+        || id == "player.confirmFileReplacement" || id == "player.saveWithExtension"
+        || id == "status.plugInStateMustBeCapturedOnThe" || id == "status.theEffectChainChangedWhileCapturingPlugIn"
+        || id == "status.timedOutWhilePreparingPlugInsForState" || id == "status.aPlugInFailedWhileSerializingItsState"
+        || id == "library.repeatedCollectionId"
+        || id == "library.offlineCopyRemovedMessage" || id == "library.noNewWebDAVRecordingsToQueueMessage"
+        || id == "library.webdavConnectionRemovedMessage" || id == "library.webdavConnectionSavedMessage"
+        || id == "library.webDavAddressInvalid" || id == "library.webDavPasswordRequired" || id == "library.webDavLocationRequired"
+        || id == "library.enterAConnectionNameMessage" || id == "library.unknownWebDAVConnectionMessage"
+        || id == "library.chooseASupportedWebDAVAudioFileMessage" || id == "library.webDavCredentialRemovalError"
         || id == "library.chooseProviderPlayback" || id == "library.repeatedAlbumId" || id == "library.catalogueActionRequired"
         || id == "library.differentPlaylistReceived" || id == "library.musicSourceScriptsRequireMacOSMessage"
         || id == "status.restoringPlugIn" || id == "status.speakerIsDormant"
@@ -292,6 +312,24 @@ const DiagnosticIndex& diagnostics (Language language)
     return *slot.index;
 }
 
+// AppStateStore and ListeningPresetStore append a second read error in English.
+// A filename or a console strip name can itself contain the separator.
+bool sessionReadFailure (const juce::String& text)
+{
+    const auto applicable = [] (const juce::String& id)
+    {
+        return id.startsWith ("status.diag.collectionState") || id.startsWith ("status.diag.collectionPreset")
+            || id.startsWith ("status.diag.backup") || id.startsWith ("status.diag.pluginRoute")
+            || id == "status.diag.pluginVirtualLimit" || id == "status.diag.pluginSendLimit" || id == "status.diag.pluginSendSettings";
+    };
+    const auto& index = diagnostics (Language::english);
+    if (const auto match = index.exact.find (text); match != index.exact.end()) return applicable (match->second);
+    std::vector<Argument> args;
+    for (const auto& pattern : index.patterns)
+        if (applicable (pattern.id) && pattern.match (text, args)) return true;
+    return text.startsWith ("The selected speaker for ") && pluginDiagnostic (text).isNotEmpty();
+}
+
 juce::String renderDiagnostic (const juce::String& message, bool lyrics, int depth)
 {
     if (message.isEmpty() || depth >= 4) return message;
@@ -326,6 +364,20 @@ juce::String renderDiagnostic (const juce::String& message, bool lyrics, int dep
 juce::String diagnostic (const juce::String& message) { return renderDiagnostic (message, false, 0); }
 juce::String lyricsError (const juce::String& message) { return renderDiagnostic (message, true, 0); }
 juce::String mediaError (const juce::String& message) { return diagnostic (message); }
+
+juce::String sessionDiagnostic (const juce::String& message)
+{
+    const juce::String marker = " Backup recovery failed: ";
+    for (auto split = message.indexOf (marker); split > 0; split = message.indexOf (split + marker.length(), marker))
+    {
+        const auto backup = message.substring (split + marker.length());
+        if (! sessionReadFailure (backup)) continue;
+        const auto primary = message.substring (0, split);
+        if (sessionReadFailure (primary))
+            return diagnostic (primary) + " " + format ("status.diag.collectionStateRecovery", {{ "reason", diagnostic (backup) }});
+    }
+    return diagnostic (message);
+}
 
 juce::String effectError (const juce::String& stored)
 {

@@ -523,7 +523,7 @@ private:
         std::optional<juce::String> selectionOrigin;
         PreparedAudioFormat expected;
         std::optional<PreparedAudioFormat> previousPresentation;
-        juce::String presentationError;
+        RemotePlaybackService::ErrorText presentationError;
         ObjectAudio::ObjectMix objectMix;
         Spatial::Monitor monitor;
         double target = 0, fraction = -1;
@@ -541,7 +541,15 @@ private:
     juce::String applySampleRate (double, std::shared_ptr<PreparedAudioReader>);
     juce::String applyOutputLayout (OutputLayout, MonitorMode, std::shared_ptr<PreparedAudioReader>);
     uint64_t remoteRequest = 0;
-    juce::String remoteError;
+    struct RemoteError
+    {
+        RemoteError (juce::String message = {}, RemotePlaybackService::ErrorText render = {})
+            : original (std::move (message)), describe (std::move (render)) {}
+        juce::String text() const { return describe ? describe() : original; }
+        juce::String original;
+        RemotePlaybackService::ErrorText describe;
+    };
+    RemoteError remoteError;
     double heldRemotePosition = 0;
     void cancelRemotePlayback (const TrackSource* preserveAddress = nullptr);
     void refreshRemoteSources (const std::function<bool (const TrackSource&)>& affected, bool representationChanged);

@@ -22,7 +22,17 @@ public:
         getHeader().setStretchToFitActive (true);
         setMultipleSelectionEnabled (false);
     }
-    ~SourceItemTable() override { removeMouseListener (this); setModel (nullptr); }
+    ~SourceItemTable() override
+    {
+        // Detaching the model synchronously refreshes the list and can change
+        // its selection and scroll position. The owner's other members may
+        // already be gone, so disconnect before JUCE asks for the row count.
+        rowCount = {};
+        selectionChanged = {};
+        scrolled = {};
+        removeMouseListener (this);
+        setModel (nullptr);
+    }
     void showPageRowNumbers()
     {
         if (numberedRows) return;

@@ -66,6 +66,34 @@ public:
             return JuceSkinAdapter::RuntimeBinding { skin->resolveStyle (target, style), nullptr, nullptr, false };
         }, renderer);
 
+        beginTest ("A selected source table detaches without calling its owner during teardown");
+        {
+            bool closing = false;
+            int teardownCalls = 0, selectionChanges = 0;
+            {
+                SourceItemTable table (adapter, "Recording", "Connection", "Status");
+                table.rowCount = [&]
+                {
+                    if (closing) ++teardownCalls;
+                    return closing ? 0 : 20;
+                };
+                table.selectionChanged = [&]
+                {
+                    if (closing) ++teardownCalls;
+                    else ++selectionChanges;
+                };
+                table.scrolled = [&] { if (closing) ++teardownCalls; };
+                table.setBounds (0, 0, 480, 120);
+                table.updateContent();
+                table.selectRow (19);
+                expectEquals (table.getSelectedRow(), 19);
+                expect (selectionChanges > 0);
+                // The parent may already have destroyed its row data and progress bar.
+                closing = true;
+            }
+            expectEquals (teardownCalls, 0);
+        }
+
         beginTest ("queue catalog exposes table and list presentations");
         {
             const auto* descriptor = PlayerComponentCatalog::find ("queue.table");

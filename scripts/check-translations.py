@@ -12,10 +12,13 @@ LANGUAGES = ROOT / "Resources" / "Languages"
 # The release contract is checked independently of the embedded C++ registry.
 SUPPORTED = ("en", "zh-Hans", "ja", "ko", "es", "fr")
 PLACEHOLDER = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)\}")
-DIRECT_ID = re.compile(r'\bI18n::(tr|format)\s*\(\s*"([^"]+)"')
-FORMAT_LIST = re.compile(r"\bI18n::format\s*\(\s*([^,;\n]+?)\s*,\s*(?=\{)")
-TOKEN = re.compile(r'"(?:\\.|[^"\\])*"|[{}]')
-ARGUMENT = re.compile(r'\{\s*"([A-Za-z_][A-Za-z0-9_]*)"\s*,')
+DIRECT_ID = re.compile(r'\bI18n::(tr|format)\s*\(\s*"([^"]+)"\s*(?=[,)])')
+FORMAT_LIST = re.compile(
+    r'\bI18n::format\s*\(\s*'
+    r'(?:[^,;?]+\?\s*"([\w.]+)"\s*:\s*)?'
+    r'"([\w.]+)"\s*,\s*(?=\{)')
+TOKEN = re.compile(r'''//[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\S''')
+ARGUMENT = re.compile(r'\{\s*"([^"]*)"\s*,')
 
 
 def unique_object(pairs):
@@ -65,6 +68,30 @@ def load(language):
     return result
 
 
+def literal_arguments(source, start):
+    """Return direct argument names, [] for {} and None for a computed list."""
+    names = []
+    depth = 0
+    for token in TOKEN.finditer(source, start):
+        text = token[0]
+        if text.startswith(("//", "/*")):
+            continue
+        if text == "{":
+            if depth == 1:
+                name = ARGUMENT.match(source, token.start())
+                if not name:
+                    return None
+                names.append(name[1])
+            depth += 1
+        elif text == "}":
+            depth -= 1
+            if depth == 0:
+                return names
+        elif depth == 1 and text != ",":
+            return None
+    return None
+
+
 def check_calls(source, english):
     for operation, key in DIRECT_ID.findall(source):
         if key not in english:
@@ -75,23 +102,13 @@ def check_calls(source, english):
     # Check literal initializer lists, including calls with a singular/plural
     # choice. Skip expressions whose keys or arguments are computed at runtime.
     for call in FORMAT_LIST.finditer(source):
-        keys = re.findall(r'"([\w.]+)"', call[1])
-        if not keys:
+        names = literal_arguments(source, call.end())
+        if names is None:
             continue
-        depth = 0
-        for token in TOKEN.finditer(source, call.end()):
-            if token[0] == "{":
-                depth += 1
-            elif token[0] == "}":
-                depth -= 1
-            if depth == 0:
-                break
-        names = ARGUMENT.findall(source[call.end():token.end()])
-        if not names:
-            continue
-        for key in keys:
+        for key in filter(None, call.groups()):
             if key not in english:
-                yield f"uses missing format {key}"
+                if call[1] is not None:  # DIRECT_ID already checked single literal keys.
+                    yield f"uses missing format {key}"
                 continue
             expected = set(PLACEHOLDER.findall(english[key]))
             if sorted(names) != sorted(expected):

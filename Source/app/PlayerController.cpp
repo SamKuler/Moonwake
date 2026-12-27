@@ -63,7 +63,7 @@ PlayerController::PlayerController()
     audioInitialisationError = audioEngine.initialise();
     rememberAudioDeviceSettings();
     lastStatusMessage = audioInitialisationError.isEmpty()
-        ? I18n::tr ("status.ready") : I18n::tr ("status.audioDeviceError") + audioInitialisationError;
+        ? I18n::tr ("status.ready") : I18n::tr ("status.audioDeviceError") + I18n::diagnostic (audioInitialisationError);
 }
 
 PlayerController::PlayerController (std::unique_ptr<IAudioDeviceBackend> backend)
@@ -86,7 +86,7 @@ PlayerController::PlayerController (std::unique_ptr<IAudioDeviceBackend> backend
     audioInitialisationError = audioEngine.initialise();
     rememberAudioDeviceSettings();
     lastStatusMessage = audioInitialisationError.isEmpty()
-        ? I18n::tr ("status.ready") : I18n::tr ("status.audioDeviceError") + audioInitialisationError;
+        ? I18n::tr ("status.ready") : I18n::tr ("status.audioDeviceError") + I18n::diagnostic (audioInitialisationError);
 }
 
 PlayerController::~PlayerController()
@@ -427,7 +427,7 @@ bool PlayerController::handlePlaybackReadError()
     const auto* failedTrack = playlist.getTrack (playlist.indexOfId (id));
     const bool systemFailure = isSystemPlaybackActive();
     const auto playbackFailure = systemFailure ? audioEngine.getPlaybackReadError()
-        : failedTrack && usesPreparedPlayback (*failedTrack) ? remoteError : juce::String();
+        : failedTrack && usesPreparedPlayback (*failedTrack) ? remoteError.text() : juce::String();
     if (systemFailure)
     {
         playbackCheckpoint.reset (id, audioEngine.getCurrentPositionSeconds());
@@ -2781,7 +2781,7 @@ juce::String PlayerController::getPlaybackTimeText() const
 
 juce::String PlayerController::getLastStatusMessage() const
 {
-    return lastStatusMessage;
+    return remoteError.describe && lastStatusMessage == remoteError.original ? remoteError.text() : lastStatusMessage;
 }
 
 AudioDeviceSettingsView PlayerController::getAudioDeviceSettings() const
@@ -2859,7 +2859,7 @@ PlayerViewState PlayerController::getViewState() const
         && playbackCoordinator.getIntent() == TransportIntent::playing && audioEngine.hasStreamFinished();
     state.loading = pendingRemote.has_value() || buffering || waitingForPage;
     state.loadingProgress = pendingRemote ? pendingRemote->fraction : -1;
-    state.remotePlaybackError = remoteError;
+    state.remotePlaybackError = remoteError.text();
     state.isPlaying = isPlaying();
     state.transportIntent = state.liveInputSelected
         ? (state.isPlaying ? TransportIntent::playing : TransportIntent::paused)
@@ -2898,7 +2898,8 @@ PlayerViewState PlayerController::getViewState() const
     state.darkAppearance = darkAppearance;
     state.appearanceMode = appearanceMode;
     state.statusMessage = waitingForPage ? I18n::tr ("status.loadingMoreTracks")
-        : buffering && ! pendingRemote ? I18n::tr ("status.bufferingAudio") : lastStatusMessage;
+        : buffering && ! pendingRemote ? I18n::tr ("status.bufferingAudio")
+        : remoteError.describe && lastStatusMessage == remoteError.original ? state.remotePlaybackError : lastStatusMessage;
     return state;
 }
 
@@ -3705,7 +3706,7 @@ void PlayerController::cancelRemotePlayback (const TrackSource* preserveAddress)
         preloadPlanKey.clear();
     }
     pendingRemote.reset();
-    remoteError.clear();
+    remoteError = {};
 }
 
 void PlayerController::setRemotePlaybackResolver (RemotePlaybackService::Resolver resolver,
@@ -3816,7 +3817,7 @@ void PlayerController::prepareRemote (TrackItem track, double target, bool ratio
     {
         next.expected = std::move (*initial);
         next.previousPresentation.reset();
-        next.presentationError.clear();
+        next.presentationError = {};
         next.objectMix = {};
         next.monitor = {};
     }
@@ -3883,7 +3884,7 @@ void PlayerController::prepareRemote (TrackItem track, double target, bool ratio
                 return replay (std::move (layout));
             };
             if (! audioEngine.loadPlaybackPlan ({ { std::move (item) }, -1 }, update.seconds))
-                update.error = I18n::tr ("status.couldNotPrepareTheRemoteAudioOutput");
+                update.describeError = [] { return I18n::tr ("status.couldNotPrepareTheRemoteAudioOutput"); };
             else
             {
                 if (local) setLibraryTrackAvailable (id, true);
@@ -3904,16 +3905,17 @@ void PlayerController::prepareRemote (TrackItem track, double target, bool ratio
                     }
                 }
                 if (! refreshUpcomingPlayback (pending.tail ? &*pending.tail : nullptr))
-                    update.error = I18n::tr ("status.couldNotPrepareContinuousPlayback");
+                    update.describeError = [] { return I18n::tr ("status.couldNotPrepareContinuousPlayback"); };
                 else if (pending.objectMix.active() && observed.targetSpecific)
                 {
                     // The new queue owns a fresh generation and may renumber its first item.
                     auto mix = audioEngine.getObjectMix();
                     mix.edits = pending.objectMix.edits;
                     if (! audioEngine.setObjectMix (mix))
-                        update.error = I18n::tr ("status.couldNotRestoreTheObjectMixAtThe");
+                        update.describeError = [] { return I18n::tr ("status.couldNotRestoreTheObjectMixAtThe"); };
                 }
             }
+            if (update.describeError) update.error = update.describeError();
         }
         if (update.error.isNotEmpty())
         {
@@ -3921,12 +3923,16 @@ void PlayerController::prepareRemote (TrackItem track, double target, bool ratio
             {
                 prepareRemote (*current, pending.target, pending.ratio, nullptr, *pending.previousPresentation);
                 pendingRemote->objectMix = pending.objectMix;
-                pendingRemote->presentationError = I18n::tr ("status.couldNotSwitchAudioTracks") + I18n::mediaError (update.error);
+                pendingRemote->presentationError = [reason = std::move (update.error), describe = std::move (update.describeError)]
+                {
+                    return I18n::tr ("status.couldNotSwitchAudioTracks") + (describe ? describe() : I18n::mediaError (reason));
+                };
                 return;
             }
             audioEngine.unload();
             playbackCoordinator.loadFailed();
-            remoteError = lastStatusMessage = update.error;
+            lastStatusMessage = update.error;
+            remoteError = { update.error, std::move (update.describeError) };
             if (pending.retryNavigation)
             {
                 const auto candidates = pending.queueEdited ? playlist.navigationCandidates (*pending.retryNavigation)
@@ -3959,8 +3965,11 @@ void PlayerController::prepareRemote (TrackItem track, double target, bool ratio
             }
             playbackCheckpoint.reset (id, update.seconds);
             lastStatusMessage = (shouldPlay ? I18n::tr ("status.playing") : I18n::tr ("status.loaded")) + title;
-            if (pending.presentationError.isNotEmpty())
-                remoteError = lastStatusMessage = pending.presentationError;
+            if (pending.presentationError)
+            {
+                lastStatusMessage = pending.presentationError();
+                remoteError = { lastStatusMessage, std::move (pending.presentationError) };
+            }
         }
         ++stateRevision;
     }, toAudioChannelSet (audioEngine.getOutputLayout()), pendingRemote->expected);

@@ -236,8 +236,8 @@ public:
         };
         const auto verticalStrip = edit.isVisible();
         const auto peakText = verticalStrip
-            ? (peak > 0.0f ? juce::String (juce::Decibels::gainToDecibels (peak), 1) + " dB" : juce::String ("--"))
-            : (peak > 0.0f ? juce::String (juce::Decibels::gainToDecibels (peak), 1) + " dBFS" : juce::String ("-- dBFS"));
+            ? (peak > 0.0f ? I18n::decimal (juce::Decibels::gainToDecibels (peak), 1) + " dB" : juce::String ("--"))
+            : (peak > 0.0f ? I18n::decimal (juce::Decibels::gainToDecibels (peak), 1) + " dBFS" : juce::String ("-- dBFS"));
         label ("row.source", name, slotBounds ("row.source"));
         label ("row.peak", peakText, slotBounds ("row.peak"));
         label ("row.destination", gain.getTextFromValue (gain.getValue()), slotBounds ("row.destination"));

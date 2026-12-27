@@ -1,9 +1,11 @@
 #include "i18n/TranslationManager.h"
+#include "app/PlayerController.h"
 #include "library/LibraryRestore.h"
 #include "state/AppStateStore.h"
 #include "sources/MusicSourceStore.h"
 #include "fixtures/TemporaryDirectoryCleanup.h"
 #include "fixtures/LoopbackHttp.h"
+#include "fixtures/LibraryAudioBackend.h"
 
 #include <chrono>
 #include <future>
@@ -87,6 +89,160 @@ public:
             expect (store.save (config).failed());
             expect (store.load (restored).wasOk());
             expectEquals (restored.preloadTracks, 5);
+        }
+
+        beginTest ("Never overwrite a source file with an unsupported version or an unread suffix");
+        {
+            juce::TemporaryFile temp (".xml");
+            const auto file = temp.getFile();
+            const MusicSourceStore store (file);
+            MusicSourceConfiguration config;
+            MusicSourceStore::Revision revision;
+            const juce::String valid = "<MusicSources version=\"9\"/>";
+            const auto reject = [&]
+            {
+                juce::MemoryBlock before, after;
+                expect (file.loadFileAsData (before));
+                expect (store.load (config, &revision).failed());
+                expect (! revision.loaded);
+                expect (store.save (config).failed());
+                expect (file.loadFileAsData (after) && before == after);
+            };
+            for (auto malformed : { valid + valid, valid + "garbage", valid.replace ("9", "9x"), valid.replace ("9", "4294967305") })
+            {
+                expect (file.replaceWithText (malformed));
+                reject();
+            }
+            expect (file.replaceWithText (valid));
+            expect (file.appendData ("\0extra", 6));
+            reject();
+            for (const auto utf16 : { false, true })
+            {
+                expect (file.replaceWithText ("<?xml version=\"1.0\"?>\n<!-- backup -->" + valid + "\n", utf16, true));
+                expect (store.load (config, &revision).wasOk() && revision.loaded);
+            }
+        }
+
+        beginTest ("A source revision detects creation, same-size edits, deletion and a failed reload");
+        {
+            juce::TemporaryFile temp (".xml");
+            const auto file = temp.getFile();
+            const MusicSourceStore store (file);
+            MusicSourceStore::Revision revision;
+            MusicSourceConfiguration local, external;
+            expect (store.load (local, &revision).wasOk());
+            expect (store.save (external).wasOk());
+            expect (store.save (local, &revision).failed());
+            expect (store.load (local, &revision).wasOk());
+            local.preloadTracks = 3;
+            expect (store.save (local, &revision).wasOk());
+            local.preloadTracks = 5;
+            expect (store.save (local, &revision).wasOk());
+            const auto size = file.getSize();
+            const auto modified = file.getLastModificationTime();
+            external.preloadTracks = 1;
+            expect (store.save (external).wasOk());
+            expectEquals (file.getSize(), size);
+            expect (file.setLastModificationTime (modified));
+            const auto conflict = store.save (local, &revision);
+            expect (conflict.failed());
+            expectEquals (conflict.getErrorMessage(), I18n::tr ("library.configChanged"));
+            expect (store.load (local, &revision).wasOk() && local.preloadTracks == 1);
+            expect (file.deleteFile());
+            expect (store.save (local, &revision).failed() && ! file.exists());
+            expect (file.replaceWithText ("<MusicSources version=\"99\"/>"));
+            expect (store.load (local, &revision).failed());
+            expect (file.deleteFile());
+            expect (store.save (external).wasOk());
+            expect (store.save (local, &revision).failed());
+        }
+
+        beginTest ("Cache edits after a failed startup preserve recovered WebDAV, extensions and preferences");
+        for (const bool preloadOnly : { false, true })
+        {
+            const auto root = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile (juce::Uuid().toString());
+            juce::ScopeGuard cleanup { [&] { root.deleteRecursively(); } };
+            expect (root.createDirectory().wasOk());
+            const auto file = root.getChildFile ("sources.xml");
+            const MusicSourceStore store (file);
+            const juce::String unsupported = "<MusicSources version=\"99\"/>";
+            expect (file.replaceWithText (unsupported));
+            PluginScannerConfiguration scanner;
+            scanner.candidateProvider = [] (const juce::String&, const juce::FileSearchPath&) { return juce::StringArray {}; };
+            PlayerController player (std::make_unique<LibraryAudioBackend>(), scanner, root.getChildFile ("art"),
+                                     root.getChildFile ("audio"), store);
+            auto& service = player.musicSources();
+            constexpr juce::int64 budget = 512 * 1024 * 1024;
+            const auto measureWithConfigurationError = [&] (const juce::String& expected)
+            {
+                expectEquals (service.view().configurationError, expected);
+                service.inspectAudioCache();
+                expectEquals (service.view().configurationError, expected);
+                const auto end = juce::Time::getMillisecondCounterHiRes() + 5000;
+                while (service.view().busy && juce::Time::getMillisecondCounterHiRes() < end)
+                    juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
+                expect (! service.view().busy && service.view().cacheUsage.has_value());
+                expect (service.view().error.isEmpty(), service.view().error);
+                expectEquals (service.view().configurationError, expected);
+            };
+            expectEquals (service.view().error, I18n::tr ("library.configUnsupported"));
+            measureWithConfigurationError (I18n::tr ("library.configUnsupported"));
+            expect (service.setAudioCacheBudget (budget).failed());
+            expectEquals (file.loadFileAsString(), unsupported);
+            expect (file.deleteFile());
+            expect (service.setArtworkCacheBudget (0).failed() && ! file.exists());
+
+            MusicSourceConfiguration backup;
+            backup.webDavConnections.push_back ({ "saved", "Music", "https://example.test/dav", {}, "sam", "kept-credential" });
+            auto& extension = backup.importedSources.emplace_back();
+            extension.id = "source";
+            extension.name = "Extension";
+            extension.scriptFile = root.getChildFile ("fixture.js");
+            extension.digest = "fixture";
+            extension.providers["sessions"] = { "Sessions", { "resolve" }, { "flac" } };
+            backup.preferences["sessions"] = { {}, extension.id, "flac", MusicSourcePreference::lrclib };
+            backup.cacheCurrentTrack = false;
+            backup.preloadTracks = 5;
+            backup.artworkCacheBudget = 64 * 1024 * 1024;
+            expect (store.save (backup).wasOk());
+            const auto restored = file.loadFileAsString();
+            expect (service.saveConnection ({ {}, "Unrelated", "https://example.test/other", {}, {}, {} }).failed());
+            expectEquals (file.loadFileAsString(), restored);
+            const auto edit = preloadOnly ? service.setAudioCachePolicy (std::nullopt, 3) : service.setAudioCacheBudget (budget);
+            expect (edit.wasOk(), edit.getErrorMessage());
+            expect (service.view().configurationError.isEmpty());
+            const auto& live = service.view().configuration;
+            expect (live.webDavConnections.size() == 1 && live.webDavConnections.front().id == "saved");
+            expect (live.importedSources.size() == (MusicSourceRuntime::available ? 1u : 0u));
+            expect (live.preferences.contains ("sessions") == MusicSourceRuntime::available);
+            MusicSourceConfiguration saved;
+            expect (store.load (saved).wasOk());
+            expect (saved.webDavConnections.size() == 1 && saved.webDavConnections.front().credentialId == "kept-credential");
+            expect (saved.importedSources.size() == 1 && saved.importedSources.front().providers == extension.providers);
+            expect (saved.preferences.contains ("sessions") && saved.preferences.at ("sessions").playback == extension.id
+                    && saved.preferences.at ("sessions").quality == "flac" && saved.preferences.at ("sessions").lyrics == MusicSourcePreference::lrclib);
+            expectEquals (saved.audioCacheBudget, preloadOnly ? backup.audioCacheBudget : budget);
+            expectEquals (saved.artworkCacheBudget, backup.artworkCacheBudget);
+            expect (! saved.cacheCurrentTrack && saved.preloadTracks == (preloadOnly ? 3 : 5));
+            expect (service.setAudioCachePolicy (true, std::nullopt).wasOk());
+            expect (store.load (saved).wasOk() && saved.cacheCurrentTrack && saved.preloadTracks == (preloadOnly ? 3 : 5));
+
+            if (saved.webDavConnections.empty()) { expect (false); continue; }
+            juce::MemoryBlock previous;
+            expect (file.loadFileAsData (previous));
+            saved.webDavConnections.front().name = "Externally updated";
+            expect (store.save (saved).wasOk());
+            const auto replacement = file.loadFileAsString();
+            expect (service.removeConnection ("saved").failed());
+            expect (service.setAudioCachePolicy (false, 0).failed());
+            expectEquals (service.view().error, I18n::tr ("library.configChanged"));
+            expect (service.removeConnection ("unknown").failed());
+            expectEquals (service.view().error, I18n::tr ("library.unknownWebDAVConnectionMessage"));
+            measureWithConfigurationError (I18n::tr ("library.configChanged"));
+            expectEquals (file.loadFileAsString(), replacement);
+            expect (file.replaceWithData (previous.getData(), previous.getSize()));
+            expect (service.setAudioCachePolicy (false, 0).wasOk());
+            expect (service.view().configurationError.isEmpty());
         }
 
         beginTest ("Remote library records use provider identities and retain their IDs on refresh");

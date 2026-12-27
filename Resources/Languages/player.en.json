@@ -192,7 +192,7 @@
   "player.exportPreset": "Export preset",
   "player.exportWorkspace": "Export Workspace…",
   "player.exportWorkspaceLabel": "Export Workspace",
-  "player.exported": "Exported ",
+  "player.exported": "Exported {file}.",
   "player.favourite": "Favourite",
   "player.filter": "Filter",
   "player.findAPlugIn": "Find a plug-in",

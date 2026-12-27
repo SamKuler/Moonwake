@@ -85,14 +85,22 @@ struct MusicSourceConfiguration
 class MusicSourceStore
 {
 public:
+    // An empty digest denotes a missing file. A failed read is never a writable baseline.
+    struct Revision
+    {
+        bool loaded = false;
+        juce::String digest;
+        bool operator== (const Revision&) const = default;
+    };
+
     MusicSourceStore();
     explicit MusicSourceStore (juce::File);
 
     [[nodiscard]] juce::File searchHistoryFile() const { return file.getSiblingFile ("Search History.json"); }
     [[nodiscard]] juce::File offlineAudioDirectory() const { return file.getSiblingFile ("Offline Audio"); }
     [[nodiscard]] juce::File scriptsDirectory() const { return file.getSiblingFile ("Imported Scripts"); }
-    [[nodiscard]] juce::Result load (MusicSourceConfiguration&) const;
-    [[nodiscard]] juce::Result save (const MusicSourceConfiguration&) const;
+    [[nodiscard]] juce::Result load (MusicSourceConfiguration&, Revision* = nullptr) const;
+    [[nodiscard]] juce::Result save (const MusicSourceConfiguration&, Revision* = nullptr) const;
 
 private:
     juce::File file;

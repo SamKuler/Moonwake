@@ -1168,13 +1168,15 @@ bool MusicLibraryPanel::showTrackActions (const std::vector<TrackItem>& selected
 void MusicLibraryPanel::saveOffline (const std::vector<TrackItem>& tracksToSave)
 {
     auto& sources = controller.musicSources();
-    sources.saveOffline (tracksToSave, [safe = juce::Component::SafePointer<juce::ComboBox> (&collections), this]
-        (const auto& message, bool failed)
-        {
-            if (safe && onStatus) onStatus (message, failed);
-        });
-    if (onStatus && sources.view().offlineProgress >= 0)
-        onStatus (sources.view().offlineStatus, false);
+    const auto notify = [safe = juce::Component::SafePointer<juce::ComboBox> (&collections), this]
+        (PlayerMusicSources::OfflineMessage message, bool failed)
+    {
+        if (! safe) return;
+        if (onOfflineStatus) onOfflineStatus (std::move (message), failed);
+        else if (onStatus) onStatus (message(), failed);
+    };
+    if (auto progress = sources.saveOffline (tracksToSave, notify))
+        notify (std::move (progress), false);
 }
 
 void MusicLibraryPanel::removeOffline (const juce::String& key)

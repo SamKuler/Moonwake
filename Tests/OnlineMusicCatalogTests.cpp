@@ -1357,9 +1357,15 @@ lx.send(lx.EVENT_NAMES.inited, {sources:{performances:{type:'music',name:'Record
         expect (store.load (disk).wasOk());
         expect (disk.preferences.at ("performances").quality.isEmpty());
         play (track.id);
+        // Simulate two restarts from the exact saved XML. The original player
+        // stays alive for the rollback checks below, so its file must not be
+        // overwritten by another running player. Keep the same scripts directory.
+        const auto restartFile = root.getChildFile ("restart-sources.xml");
+        expect (root.getChildFile ("sources.xml").copyFileTo (restartFile));
+        MusicSourceStore restartStore (restartFile);
         {
             OfflineSourcePlayer restartedPlayer (std::make_unique<LibraryAudioBackend>(), {}, root.getChildFile ("restart-art"),
-                root.getChildFile ("restart-audio"), store, runtime, credentials);
+                root.getChildFile ("restart-audio"), restartStore, runtime, credentials);
             expect (restartedPlayer.musicSources().setAudioCacheBudget (786432).wasOk());
             expect (await ([&] { return ! restartedPlayer.musicSources().view().busy; }));
         }
@@ -1367,7 +1373,7 @@ lx.send(lx.EVENT_NAMES.inited, {sources:{performances:{type:'music',name:'Record
             auto restartDevice = std::make_unique<LibraryAudioBackend>();
             auto* restartOutput = restartDevice.get();
             OfflineSourcePlayer restartedPlayer (std::move (restartDevice), {}, root.getChildFile ("restart-art"),
-                root.getChildFile ("restart-audio"), store, runtime, credentials);
+                root.getChildFile ("restart-audio"), restartStore, runtime, credentials);
             auto& restartedSources = restartedPlayer.musicSources();
             restartedSources.inspectAudioCache();
             expect (await ([&] { return ! restartedSources.view().busy; }));

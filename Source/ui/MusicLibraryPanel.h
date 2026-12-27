@@ -67,6 +67,7 @@ public:
    #endif
     std::function<void(const juce::String&)> onRelocateTrack;
     std::function<void(const juce::String&, bool)> onStatus;
+    PlayerMusicSources::DownloadCompletion onOfflineStatus;
 
 private:
     friend class ConsoleMixerTests;

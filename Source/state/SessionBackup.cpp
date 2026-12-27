@@ -239,11 +239,11 @@ Result prepareDocuments (const Documents& documents, const File& directory, cons
         || (scope == Scope::session && ! Moonwake::writeTextAtomically (presets, documents.entries[1])))
         return Result::fail ("Could not prepare the import. Check available disk space.");
 
-    Snapshot candidate;
+    PlayerAppState candidate;
     String error;
-    if (! AppStateStore::readFromFile (session, candidate.state, error)
-        || (scope == Scope::session && ! ListeningPresetStore::readFromFile (presets, candidate.presets, error)))
-        return Result::fail (error);
+    if (! AppStateStore::readFromFile (session, candidate, error)) return Result::fail (error);
+    if (scope == Scope::session)
+        if (auto valid = ListeningPresetStore::validateLibraryFile (presets); valid.failed()) return valid;
     if (! DesktopPreferences::read (desktop)) return Result::fail ("The imported desktop preferences are invalid.");
     if ((scope == Scope::session && ! presets.copyFileTo (ListeningPresetStore::backupFileFor (presets)))
         || ! desktop.copyFileTo (directory.getChildFile (desktopBackupName)))

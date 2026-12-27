@@ -192,7 +192,7 @@
   "player.exportPreset": "Exportar preajuste",
   "player.exportWorkspace": "Exportar espacio de trabajo…",
   "player.exportWorkspaceLabel": "Exportar espacio de trabajo",
-  "player.exported": "Se exportó ",
+  "player.exported": "Se exportó {file}.",
   "player.favourite": "Favorito",
   "player.filter": "Filtro",
   "player.findAPlugIn": "Buscar un plugin",

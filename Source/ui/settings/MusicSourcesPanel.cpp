@@ -38,6 +38,13 @@ void label (juce::Label& l, const juce::String& text)
     l.setTooltip (text);
 }
 
+juce::String taskFeedback (const MusicSourceView& view)
+{
+    // Persistent configuration errors are rendered directly from the live view.
+    if (view.error.isEmpty()) return view.message;
+    return view.error == view.configurationError ? juce::String {} : view.error;
+}
+
 void populate (juce::ComboBox& box, const juce::StringArray& names, int selected)
 {
     bool sameItems = names.size() == box.getNumItems();
@@ -332,9 +339,15 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
     cacheMode.addItem (I18n::tr ("library.cacheEntireTrack"), 2);
     for (const int count : { 0, 1, 2, 3, 5 })
         preloadCount.addItem (count == 0 ? I18n::tr ("library.off") : I18n::libraryTrackCount (count), count + 1);
-    cacheMode.onChange = preloadCount.onChange = [this]
+    cacheMode.onChange = [this]
     {
-        if (! updating) sources.setAudioCachePolicy (cacheMode.getSelectedId() == 2, preloadCount.getSelectedId() - 1);
+        if (! updating && cacheMode.getSelectedId() > 0)
+            sources.setAudioCachePolicy (cacheMode.getSelectedId() == 2, std::nullopt);
+    };
+    preloadCount.onChange = [this]
+    {
+        if (! updating && preloadCount.getSelectedId() > 0)
+            sources.setAudioCachePolicy (std::nullopt, preloadCount.getSelectedId() - 1);
     };
     coverBudget.setComponentID ("musicSources.coverBudget");
     coverBudget.addItem (I18n::tr ("library.unlimited"), 1);
@@ -567,7 +580,7 @@ void MusicSourcesPanel::saveConnection()
     const auto result = sources.saveConnection (submitted);
     if (result.failed())
     {
-        connectionFeedback = result.getErrorMessage();
+        connectionFeedback = taskFeedback (sources.view());
         refresh();
         return;
     }
@@ -779,7 +792,7 @@ void MusicSourcesPanel::confirmRemoval (bool connection)
             if (connection)
             {
                 const auto& view = safe->sources.view();
-                safe->connectionFeedback = view.error.isNotEmpty() ? view.error : view.message;
+                safe->connectionFeedback = taskFeedback (view);
             }
             safe->refresh();
         });
@@ -941,7 +954,7 @@ void MusicSourcesPanel::refreshContent (bool languageOnly)
     if (! languageOnly && cacheReadPending && ! v.busy)
     {
         cacheReadPending = false;
-        completedBeforeCache = v.error.isNotEmpty() ? v.error : v.message;
+        completedBeforeCache = taskFeedback (v);
         sources.inspectAudioCache();
     }
     clear.setEnabled (! v.busy); measure.setEnabled (! v.busy);
@@ -1055,7 +1068,7 @@ void MusicSourcesPanel::refreshContent (bool languageOnly)
     if (! isWebDav || (connectionFeedback.isEmpty() && (browsing || tested)))
     {
         if (v.message.isNotEmpty()) statusParts.add (I18n::mediaError (v.message));
-        if (v.error.isNotEmpty()) statusParts.add (I18n::mediaError (v.error));
+        if (v.error.isNotEmpty() && v.error != v.configurationError) statusParts.add (I18n::mediaError (v.error));
     }
     if (v.busy && v.error.isEmpty())
         statusParts.add (v.processed > 0 ? I18n::tr ("library.processedPrefix") + juce::String (v.processed)
@@ -1069,7 +1082,8 @@ void MusicSourcesPanel::refreshContent (bool languageOnly)
             else if (browsing && ! canImportSelection()) statusParts.add (I18n::tr ("library.saveTheConnectionToImportMessage"));
         }
     }
-    if (isCache && v.offlineStatus.isNotEmpty()) statusParts.insert (0, I18n::mediaError (v.offlineStatus));
+    if (isCache && v.offlineStatus.isNotEmpty()) statusParts.insert (0, v.offlineStatus);
+    if (v.configurationError.isNotEmpty()) statusParts.insert (0, I18n::mediaError (v.configurationError));
     const auto cancelAction = isCache && v.offlineProgress >= 0 ? I18n::tr ("library.cancelAllOfflineDownloads") : I18n::tr ("library.cancelSourceTask");
     cancel.setTitle (cancelAction);
     cancel.setTooltip (cancelAction);

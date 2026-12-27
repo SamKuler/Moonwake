@@ -722,30 +722,62 @@ public:
                     && errors[1].contains ("Invalid"), reader->error());
         }
 
-        beginTest ("Playback and catalogue failures are translated separately without changing source or provider text");
+        beginTest ("Switching language between retries translates the whole report and preserves source names and provider details");
         {
             const auto initial = I18n::currentLanguage();
             juce::ScopeGuard restore { [initial] { I18n::setLanguage (initial); } };
             I18n::setLanguage (I18n::Language::french);
             RemotePlaybackService playback (root.getChildFile ("diagnostics"));
-            const auto unavailable = [] (juce::String name, juce::String reason) -> Choice
+            const auto entered = std::make_shared<juce::WaitableEvent>();
+            const auto resume = std::make_shared<juce::WaitableEvent> (true);
+            const auto label = juce::String::fromUTF8 ("Source A — {number}\nThe source request timed out.");
+            Choice first { label, [] (const TrackSource&, const std::atomic_bool&, ResolvedMusicResource&)
             {
-                return { name, [reason] (const TrackSource&, const std::atomic_bool&, ResolvedMusicResource&)
-                {
-                    return juce::Result::fail (reason);
-                } };
+                return juce::Result::fail ("Playback source: The source request timed out.\nCatalogue details: The catalogue is busy. Try again shortly.");
+            } };
+            Choice last { "Source B", [entered, resume] (const TrackSource&, const std::atomic_bool&, ResolvedMusicResource&)
+            {
+                entered->signal();
+                resume->wait (4000);
+                return juce::Result::fail ("Provider {code} Last failed source response: HTTP 503.");
+            } };
+            playback.setPlaybackSources ([choices = std::vector { first, Choice {}, last }] (const juce::String&) { return choices; });
+            const auto expected = [&]
+            {
+                const auto both = I18n::format ("status.remote.playbackAndDetails",
+                    {{ "playback", I18n::tr ("status.source.timedOut") }, { "details", I18n::tr ("status.diag.remoteCatalogBusy") }});
+                const auto number = I18n::format ("status.remote.numberedSource", {{ "number", "2" }});
+                const auto provider = I18n::format ("status.diag.remoteLastHttp", {{ "detail", "Provider {code}" }, { "code", "503" }});
+                return label + " — " + both + "\n" + number + " — " + I18n::tr ("status.remote.sourceUnavailable")
+                     + "\nSource B — " + provider;
             };
-            playback.setPlaybackSources ([choices = std::vector {
-                unavailable ("Source A", "Playback source: The source request timed out.\nCatalogue details: The catalogue is busy. Try again shortly."),
-                unavailable ("Source B", "Provider {code} Last failed source response: HTTP 503.") }]
-                (const juce::String&) { return choices; });
-            auto reader = playback.reference (track) (juce::AudioChannelSet::stereo());
-            expect (pumpUntil ([&] { return reader->error().isNotEmpty(); }));
-            const auto first = I18n::format ("status.remote.playbackAndDetails",
-                {{ "playback", I18n::tr ("status.source.timedOut") }, { "details", I18n::tr ("status.diag.remoteCatalogBusy") }});
-            const auto second = I18n::format ("status.diag.remoteLastHttp", {{ "detail", "Provider {code}" }, { "code", "503" }});
-            expectEquals (reader->error(), juce::String::fromUTF8 ("Source A — ") + first + juce::String::fromUTF8 ("\nSource B — ") + second);
+            RemotePlaybackService::Update received;
+            auto reader = playback.prepare (track, 0, false, [&] (auto update) { received = std::move (update); });
+            expect (entered->wait (3000));
+            I18n::setLanguage (I18n::Language::japanese);
+            resume->signal();
+            expect (pumpUntil ([&] { return received.finished; }));
+            expectEquals (received.error, expected());
+            expectEquals (reader->error(), expected());
             expect (reader->error().contains ("Provider {code}"));
+            // A foreground retry retires the preload for that recording. Use a
+            // different item so both failure reports remain available to read.
+            auto queuedTrack = track;
+            queuedTrack.itemId = "queued-song";
+            playback.setPreloadTargets ({ queuedTrack });
+            expect (pumpUntil ([&] { return playback.preloadStatus().error.isNotEmpty(); }));
+            expectEquals (playback.preloadStatus().error, expected());
+            auto lease = playback.systemReference (track)();
+            expect (pumpUntil ([&] { return lease->poll().error.isNotEmpty(); }));
+            expectEquals (playback.preloadStatus().total, 1);
+            for (const auto language : { I18n::Language::english, I18n::Language::korean, I18n::Language::french })
+            {
+                I18n::setLanguage (language);
+                expectEquals (reader->error(), expected());
+                expectEquals (lease->poll().error, expected());
+                expectEquals (playback.preloadStatus().error, expected());
+                expect (received.describeError && received.describeError() == expected());
+            }
         }
 
         beginTest ("Cancelling during a source request stops the chain before the next source");
@@ -1264,7 +1296,7 @@ private:
             auto completed = false;
             actions.saveOffline ({ track, track }, [&] (const auto& message, bool failed)
             {
-                expect (! failed, message);
+                expect (! failed, message());
                 completed = true;
             });
             expect (pumpUntil ([&] { return completed; }), actions.view().offlineStatus);
@@ -2358,10 +2390,24 @@ private:
         expect (player->playLibraryTracks ({ rid }));
         const auto replacementId = player->getLoadedTrackId();
         player->setRemotePlaybackResolver ([] (const TrackSource&, const std::atomic_bool&, ResolvedMusicResource&)
-        { return juce::Result::fail ("The fixture connection was removed."); });
+        { return juce::Result::fail ("Playback source: The source request timed out.\nCatalogue details: Fixture {code}"); });
         expect (pumpUntil ([&] { return ! player->getViewState().loading; }));
         expect (player->getLoadedTrackId().isEmpty() && player->getViewState().remotePlaybackError.isNotEmpty());
         expect (player->getLibrary().getTrack (rid)->available && replacementId.isNotEmpty());
+        {
+            const auto initial = I18n::currentLanguage();
+            juce::ScopeGuard restore { [initial] { I18n::setLanguage (initial); } };
+            for (const auto language : { I18n::Language::french, I18n::Language::english })
+            {
+                I18n::setLanguage (language);
+                const auto expected = I18n::format ("status.remote.playbackAndDetails",
+                    {{ "playback", I18n::tr ("status.source.timedOut") }, { "details", "Fixture {code}" }});
+                const auto state = player->getViewState();
+                expectEquals (state.remotePlaybackError, expected);
+                expectEquals (state.statusMessage, expected);
+                expectEquals (player->getLastStatusMessage(), expected);
+            }
+        }
         server.hold = false;
         player->setRemotePlaybackResolver ([&] (const TrackSource&, const std::atomic_bool&, ResolvedMusicResource& r)
         {

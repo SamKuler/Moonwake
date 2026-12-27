@@ -367,7 +367,7 @@ void InteractiveEqDisplay::paint (juce::Graphics& g)
     const auto value = band.usesGain() ? (band.gainDb > 0 ? "+" : "") + I18n::decimal (band.gainDb, 1) + " dB"
                                        : juce::String (band.slopeDbPerOctave) + " dB/oct";
     const auto text = EqControls::typeName (band.type) + "   " + hz + "   " + value
-                    + (band.usesQ() ? "   Q " + juce::String (band.q, 2) : juce::String());
+                    + (band.usesQ() ? "   Q " + I18n::decimal (band.q, 2) : juce::String());
     if (eq.bypassed || band.bypassed)
     {
         g.setColour (style.colour ("bypassText", ink.withMultipliedAlpha (.65f)));

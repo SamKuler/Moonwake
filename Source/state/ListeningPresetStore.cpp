@@ -471,6 +471,14 @@ bool ListeningPresetStore::writeAtomically (const ListeningPresetLibrary& librar
     return writeContent (content, file, error);
 }
 
+juce::Result ListeningPresetStore::validateLibraryFile (const juce::File& file)
+{
+    ListeningPresetLibrary candidate;
+    juce::String error;
+    return readLibrary (file, candidate, error) == LibraryReadStatus::loaded
+        ? juce::Result::ok() : juce::Result::fail (error);
+}
+
 bool ListeningPresetStore::readFromFile (const juce::File& file, ListeningPresetLibrary& library, juce::String& error)
 {
     error.clear();

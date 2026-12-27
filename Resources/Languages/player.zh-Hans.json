@@ -192,7 +192,7 @@
   "player.exportPreset": "导出预设",
   "player.exportWorkspace": "导出工作区…",
   "player.exportWorkspaceLabel": "导出工作区",
-  "player.exported": "已导出 ",
+  "player.exported": "已导出 {file}。",
   "player.favourite": "收藏",
   "player.filter": "筛选",
   "player.findAPlugIn": "查找插件",

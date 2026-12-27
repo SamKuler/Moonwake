@@ -70,6 +70,13 @@ public:
         viewport.setScrollOnDragMode (juce::Viewport::ScrollOnDragMode::never);
     }
     ~RuleList() override { viewport.setViewedComponent (nullptr, false); }
+    bool commitEdits()
+    {
+        bool changed = false;
+        for (const auto& row : rows)
+            if (row->commitEdits()) changed = true;
+        return changed;
+    }
     void rebuild()
     {
         const auto scroll = viewport.getViewPosition();
@@ -147,7 +154,6 @@ private:
             I18n::bind (*this, [this]
             {
                 // Relabel without rebuilding rows or discarding incomplete edits.
-                refreshNumberFormat();
                 const auto currentField = field.getSelectedId();
                 const auto currentComparison = comparison.getSelectedId();
                 const auto currentBoolean = boolean.getSelectedId();
@@ -181,39 +187,63 @@ private:
                 control->setExplicitFocusOrder (order++);
             }
             configure();
-            field.onChange = [this]
+            field.onChange = comparison.onChange = boolean.onChange = value.onTextChange = [this]
             {
-                rule().field = static_cast<Field> (field.getSelectedId() - 1);
-                const auto supported = smartPlaylistOperatorsForField (rule().field);
-                if (std::find (supported.begin(), supported.end(), rule().comparison) == supported.end())
-                    rule().comparison = supported.front();
-                configure();
-                list.owner.updatePreview();
+                if (commitEdits()) list.owner.updatePreview();
             };
-            comparison.onChange = [this]
-            {
-                rule().comparison = static_cast<Operator> (comparison.getSelectedId() - 1);
-                list.owner.updatePreview();
-            };
-            value.onTextChange = [this]
-            {
-                if (smartPlaylistValueKind (rule().field) == SmartPlaylistValueKind::text)
-                    rule().textValue = value.getText();
-                else
-                {
-                    rule().numberValue = I18n::parseRuleNumber (value.getText()).value_or (
-                        std::numeric_limits<double>::quiet_NaN());
-                }
-                list.owner.updatePreview();
-            };
-            value.onEscapeKey = [this] { list.owner.close(); };
-            boolean.onChange = [this] { rule().boolValue = boolean.getSelectedId() == 1; list.owner.updatePreview(); };
+            value.onEscapeKey = [this] { if (isCurrent()) list.owner.close(); };
             remove.onClick = [this]
             {
+                if (! isCurrent()) return;
+                list.owner.commitEdits();
                 list.owner.draft.rules.erase (list.owner.draft.rules.begin() + static_cast<std::ptrdiff_t> (index));
                 list.owner.focusRuleAfterRebuild = index;
                 list.owner.triggerAsyncUpdate();
             };
+        }
+        bool commitEdits()
+        {
+            if (! isCurrent()) return false;
+            // JUCE posts both text and selection changes. Read the value in
+            // its original field and locale before applying a new field.
+            const auto text = inputText.toString();
+            bool changed = text != committedText;
+            const auto kind = smartPlaylistValueKind (rule().field);
+            if (changed)
+            {
+                committedText = text;
+                if (kind == SmartPlaylistValueKind::text)
+                    rule().textValue = text;
+                else if (kind == SmartPlaylistValueKind::number)
+                    rule().numberValue = I18n::parseRuleNumber (text, inputLanguage).value_or (
+                        std::numeric_limits<double>::quiet_NaN());
+            }
+            const auto language = I18n::currentLanguage();
+            if (std::exchange (inputLanguage, language) != language && kind == SmartPlaylistValueKind::number)
+                refreshNumberFormat();
+            const auto choice = boolean.getSelectedId();
+            if (kind == SmartPlaylistValueKind::boolean && choice > 0 && (choice == 1) != rule().boolValue)
+            {
+                rule().boolValue = choice == 1;
+                changed = true;
+            }
+            const auto op = comparison.getSelectedId();
+            if (op > 0 && op != static_cast<int> (rule().comparison) + 1)
+            {
+                rule().comparison = static_cast<Operator> (op - 1);
+                changed = true;
+            }
+            const auto selected = field.getSelectedId();
+            if (selected > 0 && selected != static_cast<int> (rule().field) + 1)
+            {
+                rule().field = static_cast<Field> (selected - 1);
+                const auto supported = smartPlaylistOperatorsForField (rule().field);
+                if (std::find (supported.begin(), supported.end(), rule().comparison) == supported.end())
+                    rule().comparison = supported.front();
+                configure();
+                changed = true;
+            }
+            return changed;
         }
         void focusField() { field.grabKeyboardFocus(); }
         void apply (const SkinResolvedRowLayout& layout)
@@ -229,23 +259,34 @@ private:
             list.owner.adapter.configureTextEditor (value);
         }
     private:
+        bool isCurrent() const
+        {
+            // An erased row can still receive queued notifications before
+            // the deferred rebuild. Other rows' indices may have shifted too.
+            const auto& editor = list.owner;
+            return editor.isVisible() && ! editor.closing && ! editor.focusRuleAfterRebuild
+                && index < editor.draft.rules.size();
+        }
         SmartPlaylistRule& rule() { return list.owner.draft.rules[index]; }
         void refreshNumberFormat()
         {
-            const auto previous = std::exchange (inputLanguage, I18n::currentLanguage());
-            if (previous == inputLanguage || index >= list.owner.draft.rules.size()
-                || smartPlaylistValueKind (rule().field) != SmartPlaylistValueKind::number)
-                return;
-
             // Spanish "44.100" means 44100 Hz. Keep subsequent edits in a
             // different language from silently changing its magnitude.
-            const auto text = value.getText();
-            const auto original = I18n::parseRuleNumber (text, previous);
-            if (! original || ! juce::exactlyEqual (*original, rule().numberValue)
-                || text.endsWithChar ('.') || text.endsWithChar (',')
-                || I18n::parseRuleNumber (text) == original) return;
+            const auto original = rule().numberValue;
+            if (! std::isfinite (original)) return;
+            const auto displayed = I18n::parseRuleNumber (committedText, inputLanguage);
+            const auto text = committedText.trim();
+            const auto pendingFraction = text.endsWithChar ('.') || text.endsWithChar (',');
+            const auto point = I18n::usesDecimalComma (inputLanguage) ? ',' : '.';
+            if (displayed && juce::exactlyEqual (*displayed, original)
+                && (! pendingFraction || text.endsWithChar (point))) return;
             const auto selection = value.getHighlightedRegion();
-            value.setText (ruleNumberText (*original), false);
+            // Preserve the unfinished decimal and the exact digits of the
+            // validated integer, even when formatting it would use an exponent.
+            committedText = pendingFraction
+                ? text.replaceCharacter (0x2212, '-').retainCharacters ("-0123456789") + juce::String::charToString (point)
+                : ruleNumberText (original);
+            value.setText (committedText, false);
             if (! selection.isEmpty()) value.setHighlightedRegion (selection);
         }
         void configure()
@@ -257,15 +298,19 @@ private:
             const auto kind = smartPlaylistValueKind (rule().field);
             value.setVisible (kind != SmartPlaylistValueKind::boolean);
             boolean.setVisible (kind == SmartPlaylistValueKind::boolean);
-            value.setText (kind == SmartPlaylistValueKind::text ? rule().textValue
-                : ruleNumberText (rule().numberValue), false);
+            committedText = kind == SmartPlaylistValueKind::text ? rule().textValue : ruleNumberText (rule().numberValue);
+            value.setText (committedText, false);
             boolean.setSelectedId (rule().boolValue ? 1 : 2, juce::dontSendNotification);
         }
         RuleList& list;
         size_t index;
         I18n::Language inputLanguage = I18n::currentLanguage();
+        juce::String committedText;
         FocusControl<juce::ComboBox> field { *this }, comparison { *this }, boolean { *this };
         FocusControl<juce::TextEditor> value { *this };
+        // Keep the editor's Value live so JUCE updates it on each keystroke.
+        // Otherwise a queued setText notification can restore the pre-key text.
+        const juce::Value inputText { value.getTextValue() };
         FocusControl<juce::TextButton> remove { *this };
     };
     SmartPlaylistEditor& owner;
@@ -297,7 +342,11 @@ SmartPlaylistEditor::SmartPlaylistEditor (JuceSkinAdapter& skin, std::function<i
         match.addItem (I18n::tr ("library.matchAllRules"), 1);
         match.addItem (I18n::tr ("library.matchAnyRule"), 2);
         match.setSelectedId (selected, juce::dontSendNotification);
-        if (isVisible() && ! closing && ! showingSaveError) updatePreview (false);
+        if (isVisible() && ! closing)
+        {
+            const auto edited = commitEdits();
+            if (edited || ! showingSaveError) updatePreview (edited);
+        }
     });
     int order = 1;
     for (auto* component : std::array<juce::Component*, 9> { &heading, &nameLabel, &name, &match, rules.get(), &add, &preview, &save, &cancel })
@@ -307,10 +356,11 @@ SmartPlaylistEditor::SmartPlaylistEditor (JuceSkinAdapter& skin, std::function<i
     }
     name.onTextChange = [this] { updatePreview(); };
     name.onEscapeKey = [this] { close(); };
-    match.onChange = [this] { draft.match = match.getSelectedId() == 2 ? SmartPlaylistMatch::any : SmartPlaylistMatch::all; updatePreview(); };
+    match.onChange = [this] { if (isVisible() && ! closing && commitEdits()) updatePreview(); };
     add.onClick = [this]
     {
         if (draft.rules.size() >= SmartPlaylistRules::maximumRules) return;
+        commitEdits();
         draft.rules.emplace_back();
         focusRuleAfterRebuild = draft.rules.size() - 1;
         triggerAsyncUpdate();
@@ -445,6 +495,12 @@ bool SmartPlaylistEditor::keyPressed (const juce::KeyPress& key)
     if (key == juce::KeyPress::escapeKey) { close(); return true; }
     return false;
 }
+bool SmartPlaylistEditor::commitEdits()
+{
+    const auto selected = match.getSelectedId() == 2 ? SmartPlaylistMatch::any : SmartPlaylistMatch::all;
+    const auto changed = std::exchange (draft.match, selected) != selected;
+    return rules->commitEdits() || changed;
+}
 void SmartPlaylistEditor::updatePreview (bool recount)
 {
     showingSaveError = false;
@@ -463,6 +519,7 @@ void SmartPlaylistEditor::updatePreview (bool recount)
 void SmartPlaylistEditor::saveDraft()
 {
     if (closing) return;
+    commitEdits();
     updatePreview();
     if (! save.isEnabled() || ! saveCallback) return;
     const auto result = saveCallback (name.getText().trim(), draft);

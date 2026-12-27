@@ -1336,6 +1336,10 @@ MainComponent::MainComponent (std::unique_ptr<IAudioDeviceBackend> device, std::
         updateTransportState();
     };
     musicLibraryPanel.onStatus = [this] (const juce::String& message, bool error) { showStatus (message, error); };
+    musicLibraryPanel.onOfflineStatus = [this] (PlayerMusicSources::OfflineMessage describe, bool failed)
+    {
+        showFormattedStatus (std::move (describe), failed);
+    };
     onlineMusicPanel.onNotice = [this] (const juce::String& message) { showStatus (message); };
     musicLibraryPanel.onImportPlaylist = [this] { choosePlaylistImport(); };
     musicLibraryPanel.onExportPlaylist = [this] (const auto& tracks) { choosePlaylistExport (tracks); };
@@ -1676,7 +1680,7 @@ MainComponent::MainComponent (std::unique_ptr<IAudioDeviceBackend> device, std::
     updateTransportState();
     juce::StringArray startupErrors;
     if (controller.getAudioInitialisationError().isNotEmpty())
-        startupErrors.add (I18n::tr ("player.audioDeviceError") + controller.getAudioInitialisationError());
+        startupErrors.add (I18n::tr ("player.audioDeviceError") + I18n::diagnostic (controller.getAudioInitialisationError()));
     if (skinReport.hasErrors())
         startupErrors.add (skinReport.toText());
     if (! startupErrors.isEmpty())
@@ -2327,7 +2331,7 @@ juce::PopupMenu MainComponent::signalResetMenu (juce::Component& anchor)
         add (Stage::exclusive, I18n::tr ("player.returnToSharedOutput"));
     }
     add (Stage::volume, I18n::tr ("player.playbackVolume"), I18n::tr ("player.setPlaybackVolumeTo")
-         + juce::String (juce::Decibels::gainToDecibels (PlayerViewState {}.volume), 1) + " dB");
+         + I18n::decimal (juce::Decibels::gainToDecibels (PlayerViewState {}.volume), 1) + " dB");
     return resets;
 }
 
@@ -2379,7 +2383,7 @@ void MainComponent::showSignalPath (juce::Component& anchor)
         const auto transition = controller.getSongTransitionSettings();
         if (transition.mode != SongTransitionMode::gapless)
             input.transition = juce::String (transition.mode == SongTransitionMode::intelligent ? I18n::tr ("player.intelligent") : I18n::tr ("player.crossfade"))
-                + I18n::tr ("player.upTo") + juce::String (transition.overlapSeconds, 1) + I18n::tr ("player.s");
+                + I18n::tr ("player.upTo") + I18n::decimal (transition.overlapSeconds, 1) + I18n::tr ("player.s");
     }
     const auto device = controller.getAudioDeviceSettings();
     input.sourceLevels = controller.getSourceMonitor();
@@ -2749,6 +2753,25 @@ void MainComponent::updateSkinLibraryFeedback (bool revealError)
         skinLayoutHost.revealComponent (*inlineError);
 }
 
+void MainComponent::showFormattedStatus (StatusFeedback::Formatter describe, bool isError)
+{
+    if (! describe) return;
+    const auto text = describe();
+    if (isError)
+        statusFeedback.setError (StatusFeedback::ErrorSource::operation, text, StatusFeedback::currentTime(), std::move (describe));
+    else
+        statusFeedback.showSuccess (text, StatusFeedback::currentTime(), std::move (describe));
+    updateStatus();
+}
+
+void MainComponent::showExportedFile (const juce::File& output)
+{
+    showFormattedStatus ([name = output.getFileName()]
+    {
+        return I18n::format ("player.exported", {{ "file", name }});
+    }, false);
+}
+
 void MainComponent::showStatus (const juce::String& message, bool isError)
 {
     if (isError)
@@ -2942,9 +2965,15 @@ void MainComponent::timerCallback (int timerID)
     if (playbackChanged || readFailed)
         refreshPlaylist();
     if (preparationFailed || readFailed)
-        showStatus (readFailed && ! controller.isSystemPlaybackActive()
-                        ? I18n::tr ("player.couldNotReadAnAudioFile") + I18n::mediaError (controller.getLastStatusMessage())
-                        : controller.getLastStatusMessage(), true);
+    {
+        if (readFailed && ! controller.isSystemPlaybackActive())
+            showFormattedStatus ([detail = controller.getLastStatusMessage()]
+            {
+                return I18n::tr ("player.couldNotReadAnAudioFile") + I18n::mediaError (detail);
+            }, true);
+        else
+            showStatus (controller.getLastStatusMessage(), true);
+    }
     if (const auto error = controller.takeAudioOutputError(); error.isNotEmpty())
         showStatus (error, true);
 
@@ -3025,9 +3054,19 @@ void MainComponent::handleAutoSaveCompletion (
     const auto completedAtSeconds =
         juce::Time::getMillisecondCounterHiRes() / 1000.0;
     autoSaveScheduler.acknowledge (revision, completedAtSeconds, saved);
-    const auto detail = errorMessage.isNotEmpty() ? I18n::sessionDiagnostic (errorMessage) : I18n::tr ("player.unknownWriteError");
-    setStatusError (StatusFeedback::ErrorSource::autoSave,
-                    saved ? juce::String {} : I18n::tr ("player.couldNotAutosaveMoonwakeState") + detail);
+    if (saved)
+    {
+        setStatusError (StatusFeedback::ErrorSource::autoSave, {});
+        return;
+    }
+
+    const auto describeFailure = [reason = errorMessage]
+    {
+        const auto detail = reason.isNotEmpty() ? I18n::sessionDiagnostic (reason) : I18n::tr ("player.unknownWriteError");
+        return I18n::tr ("player.couldNotAutosaveMoonwakeState") + detail;
+    };
+    if (statusFeedback.setError (StatusFeedback::ErrorSource::autoSave, errorMessage, completedAtSeconds, describeFailure))
+        updateStatus();
 }
 
 int MainComponent::getNumRows()
@@ -3342,7 +3381,7 @@ void MainComponent::startMusicDirectoryScan()
                 message = safe->controller.getMusicDirectoryStatus();
                 safe->refreshPlaylist();
                 safe->updateTransportState();
-                if (! automaticOnly && (! ok || hasErrors)) safe->showStatus (message(), true);
+                if (! automaticOnly && (! ok || hasErrors)) safe->showFormattedStatus (message, true);
             }
             safe->musicDirectoriesPanel.refresh (safe->controller.getMusicDirectories());
             safe->musicDirectoriesPanel.setScanStatusProvider (false, std::move (message));
@@ -3591,7 +3630,9 @@ void MainComponent::choosePlaylistExport (std::vector<TrackItem> exportTracks, i
                         format == 2 ? PlaylistFile::TableFormat::csv : PlaylistFile::TableFormat::txt, error);
                 juce::MessageManager::callAsync ([safeThis, output, success, error]
                 {
-                    if (safeThis != nullptr) safeThis->showStatus (success ? I18n::tr ("player.exported") + output.getFileName() + "." : error, ! success);
+                    if (safeThis == nullptr) return;
+                    if (success) safeThis->showExportedFile (output);
+                    else safeThis->showStatus (error, true);
                 });
             });
             if (! started) safeThis->showStatus (I18n::tr ("player.couldNotStartPlaylistExport"), true);
@@ -4341,7 +4382,7 @@ void MainComponent::choosePresetFile (PlayerController::PresetKind kind, const j
                 : safe->controller.exportPreset (kind, id, chooser.getResult());
             safe->refreshPresetControls();
             if (result.failed()) safe->showStatus (result.getErrorMessage(), true);
-            else if (! importing) safe->showStatus (I18n::tr ("player.exported") + chooser.getResult().getFileName() + ".");
+            else if (! importing) safe->showExportedFile (chooser.getResult());
         });
 }
 
@@ -4653,7 +4694,7 @@ void MainComponent::updateTransportState()
 
     const auto gain = static_cast<float> (state.volume);
     const auto decibels = gain > 0.00001f ? juce::Decibels::gainToDecibels (gain) : -100.0f;
-    volumeValueLabel.setText (dopActive ? "DAC" : gain > 0.00001f ? juce::String (decibels, 1) + " dB" : "-inf dB",
+    volumeValueLabel.setText (dopActive ? "DAC" : gain > 0.00001f ? I18n::decimal (decibels, 1) + " dB" : "-inf dB",
                               juce::dontSendNotification);
 
     const auto& chain = controller.getEffectChain();
@@ -4714,7 +4755,7 @@ void MainComponent::updateTransportState()
         liveStatusLabel.setTitle (I18n::tr ("player.inputMonitoring") + status);
         liveOutputLabel.setTitle (I18n::tr ("player.output") + deviceName);
         liveSignalLabel.setTooltip (livePath + (processing
-            ? I18n::tr ("player.outputPeak") + juce::String (juce::Decibels::gainToDecibels (peak, -100.0f), 1) + " dBFS"
+            ? I18n::tr ("player.outputPeak") + I18n::decimal (juce::Decibels::gainToDecibels (peak, -100.0f), 1) + " dBFS"
             : "") + (input.error.isNotEmpty() ? "\n" + input.error : ""));
         liveSignalLabel.setTitle (I18n::tr ("player.input") + state.selectedTrackTitle);
     }

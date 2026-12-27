@@ -46,6 +46,7 @@ struct MusicSourceView
     juce::String accountSourceId, accountProvider;
     std::shared_ptr<const CatalogArtistAlbumsPage> artistAlbums;
     juce::String error, message, directory, browsedConnectionId;
+    juce::String configurationError;
     std::vector<WebDavEntry> entries;
     bool busy = false, canGoBack = false, canNavigateBack = false;
     bool showingArtistAlbums = false;
@@ -85,7 +86,7 @@ public:
                         std::shared_ptr<SourceCredentials>, std::shared_ptr<const MusicAccountClient::Transport>);
    #endif
     ~PlayerMusicSources();
-    const MusicSourceView& view() const noexcept;
+    const MusicSourceView& view() const;
     SearchHistory& searchHistory();
     void cancel();
     juce::Result setAudioCacheBudget (juce::int64 bytes);
@@ -93,16 +94,19 @@ public:
     juce::Result setArtworkCacheBudget (juce::int64 bytes);
     void inspectArtworkCache (ArtworkStore::Action, std::function<void (ArtworkStore::Usage)>);
     using OfflineCompletion = std::function<void (const juce::String&, bool failed)>;
+    // Both the initial progress notice and final summary may outlive a language switch.
+    using OfflineMessage = std::function<juce::String()>;
+    using DownloadCompletion = std::function<void (OfflineMessage, bool failed)>;
     bool canSaveOffline (const TrackItem&) const;
     juce::String savedOfflineKey (const TrackItem&) const;
-    void saveOffline (const std::vector<TrackItem>&, OfflineCompletion = {});
+    OfflineMessage saveOffline (const std::vector<TrackItem>&, DownloadCompletion = {});
     void removeOffline (const juce::String& key, OfflineCompletion = {});
     void cancelOffline (const juce::String& key = {});
     void retryOffline (const juce::String& key);
     void discardOfflineDownload (const juce::String& key);
     bool canPlayOffline (const juce::String& key) const;
     void playOffline (const juce::String& key);
-    juce::Result setAudioCachePolicy (bool cacheCurrentTrack, int preloadTracks);
+    juce::Result setAudioCachePolicy (std::optional<bool> cacheCurrentTrack, std::optional<int> preloadTracks);
     juce::String audioPreloadStatus() const;
     void inspect (juce::File script);
     void discardInspected();

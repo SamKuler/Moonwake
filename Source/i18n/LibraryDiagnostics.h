@@ -45,12 +45,6 @@ inline juce::String libraryDiagnostic (const juce::String& message)
     return playlistDiagnostic (message);
 }
 
-inline juce::String sessionDiagnostic (const juce::String& message)
-{
-    constexpr auto backup = " Backup recovery failed: ";
-    const auto separator = message.indexOf (backup);
-    if (separator > 0)
-        return diagnostic (message.substring (0, separator)) + " " + diagnostic (message.substring (separator + 1));
-    return diagnostic (message);
-}
+// A failed session or preset recovery may contain two independent diagnostics.
+[[nodiscard]] juce::String sessionDiagnostic (const juce::String& message);
 }

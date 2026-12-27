@@ -1,4 +1,5 @@
 #include "ConsoleMixerComponent.h"
+#include "i18n/NumberFormat.h"
 #include "i18n/TranslationManager.h"
 #include "OutputLayoutMenu.h"
 #include "ConsoleChannelName.h"
@@ -205,7 +206,7 @@ public:
             const auto db = juce::Decibels::gainToDecibels (peak, -60.0f);
             if (juce::exactlyEqual (ch.db, db)) continue;
             ch.db = db;
-            ch.peak.setText (db <= -60.0f ? juce::String::fromUTF8 ("−∞") : juce::String (db, 1),
+            ch.peak.setText (db <= -60.0f ? juce::String::fromUTF8 ("−∞") : I18n::decimal (db, 1),
                              juce::dontSendNotification);
             repaint (ch.meter);
         }

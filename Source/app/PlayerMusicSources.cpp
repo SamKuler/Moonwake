@@ -699,19 +699,15 @@ struct PlayerMusicSources::Impl
                     entry->updateLog = log;
                     entry->updateUrl = url;
                     // A notification leaves catalogue, playback and foreground job bindings intact.
-                    if (auto result = store.save (next); result.failed()) report (result);
-                    else { state.configuration = std::move (next); ++state.revision; }
+                    if (configurationResult (store.save (next, &configRevision)).wasOk())
+                        state.configuration = std::move (next);
+                    ++state.revision;
                 });
             }), credentials (c ? std::move (c) : std::make_shared<SourceCredentials>())
     {
-        state.error = store.load (state.configuration).getErrorMessage();
-        if (! MusicSourceRuntime::available)
-        {
-            state.configuration.importedSources.clear();
-            state.configuration.preferences.clear();
-        }
+        state.error = configurationResult (loadConfiguration (false)).getErrorMessage();
         if (state.error.isEmpty() && reconcileQualities (state.configuration))
-            state.error = store.save (state.configuration).getErrorMessage();
+            state.error = configurationResult (store.save (state.configuration, &configRevision)).getErrorMessage();
         player.remotePlayback.cacheForMaintenance().setBudget (state.configuration.audioCacheBudget);
         player.remotePlayback.setPlaybackSources (playbackSources());
         if (store.offlineAudioDirectory().isDirectory()) readOfflineIndex();
@@ -746,11 +742,25 @@ struct PlayerMusicSources::Impl
         };
     }
     using DownloadState = OfflineRecording::State;
+    // Keep the original counts and diagnostics, but never a completed task,
+    // its credentials or its completion callback, for subsequent relabelling.
+    OfflineMessage offlineStatusText;
+    I18n::Language offlineStatusLanguage = I18n::currentLanguage();
+    void refreshOfflineStatus()
+    {
+        state.offlineStatus = offlineStatusText ? offlineStatusText() : juce::String {};
+        offlineStatusLanguage = I18n::currentLanguage();
+    }
+    void setOfflineStatus (OfflineMessage text)
+    {
+        offlineStatusText = std::move (text);
+        refreshOfflineStatus();
+    }
     struct OfflineBatch
     {
         size_t total = 0, saved = 0, cancelled = 0, failed = 0;
         juce::String error;
-        OfflineCompletion done;
+        DownloadCompletion done;
     };
     struct OfflineTask
     {
@@ -760,8 +770,12 @@ struct PlayerMusicSources::Impl
         WebDavConnection connection;
         std::shared_ptr<OfflineBatch> batch;
     };
-    void updateOfflineView()
+    // Only missing accounts use translated row text. Keep real names and
+    // recording titles verbatim, even when they happen to match a placeholder.
+    std::optional<I18n::Language> offlinePlaceholderLanguage;
+    void renderOfflineRows()
     {
+        offlinePlaceholderLanguage.reset();
         std::map<juce::String, juce::String> accounts;
         for (const auto& connection : state.configuration.webDavConnections)
             accounts.emplace (WebDavOfflineStore::accountKey (connection), connection.name);
@@ -773,6 +787,7 @@ struct PlayerMusicSources::Impl
             if (account != accounts.end()) row.connection = account->second;
             else
             {
+                offlinePlaceholderLanguage = I18n::currentLanguage();
                 row.title = I18n::tr ("library.webdavDownload");
                 row.connection = I18n::tr ("library.connectionUnavailable");
                 row.error.clear();
@@ -786,6 +801,7 @@ struct PlayerMusicSources::Impl
         {
             const auto account = accounts.find (entry.account);
             const bool matchesAccount = account != accounts.end();
+            if (! matchesAccount) offlinePlaceholderLanguage = I18n::currentLanguage();
             state.offlineRecordings.push_back ({ key,
                 matchesAccount ? entry.title : I18n::tr ("library.savedWebDAVRecording"),
                 matchesAccount ? account->second : I18n::tr ("library.connectionUnavailable"), entry.bytes });
@@ -795,6 +811,10 @@ struct PlayerMusicSources::Impl
             const auto order = a.title.compareNatural (b.title);
             return order == 0 ? a.key < b.key : order < 0;
         });
+    }
+    void updateOfflineView()
+    {
+        renderOfflineRows();
         ++state.revision;
     }
     void assignOfflineEntries (std::vector<WebDavOfflineStore::Entry> entries)
@@ -831,7 +851,7 @@ struct PlayerMusicSources::Impl
                     task.account = item.account;
                 }
                 state.offlineBusy = false;
-                if (status.failed()) state.offlineStatus = status.getErrorMessage();
+                if (status.failed()) setOfflineStatus ([error = status.getErrorMessage()] { return I18n::mediaError (error); });
                 advanceOfflineQueue();
             });
         });
@@ -873,15 +893,19 @@ struct PlayerMusicSources::Impl
             stoppedDownloads[key] = std::move (task);
         }
         if (batch->saved + batch->cancelled + batch->failed != batch->total) return;
-        auto message = I18n::format ("library.offlineProgress",
-            { { "saved", juce::String (batch->saved) }, { "total", juce::String (batch->total) } });
-        if (batch->cancelled > 0)
-            message += " " + I18n::format (batch->cancelled == 1 ? "library.downloadCancelledOne" : "library.downloadsCancelled",
-                                           {{ "count", juce::String (batch->cancelled) }});
-        if (batch->failed > 0) message += " " + I18n::mediaError (batch->error);
-        state.offlineStatus = message;
+        const auto summary = [saved = batch->saved, total = batch->total, cancelled = batch->cancelled, reason = batch->error]
+        {
+            auto message = I18n::format ("library.offlineProgress",
+                {{ "saved", juce::String (saved) }, { "total", juce::String (total) }});
+            if (cancelled > 0)
+                message += " " + I18n::format (cancelled == 1 ? "library.downloadCancelledOne" : "library.downloadsCancelled",
+                                               {{ "count", juce::String (cancelled) }});
+            if (reason.isNotEmpty()) message += " " + I18n::mediaError (reason);
+            return message;
+        };
+        setOfflineStatus (summary);
         if (batch->done)
-            post (lifetime, [batch, message] { batch->done (message, batch->failed != 0); });
+            post (lifetime, [done = std::move (batch->done), summary, failed = batch->failed != 0] { done (summary, failed); });
     }
     void downloadProgress (juce::int64 received, juce::int64 total)
     {
@@ -893,12 +917,17 @@ struct PlayerMusicSources::Impl
         const auto& batch = *task.batch;
         const auto completed = batch.saved + batch.failed + batch.cancelled;
         state.offlineProgress = (static_cast<double> (completed) + fraction) / static_cast<double> (batch.total);
-        const auto separator = juce::String::fromUTF8 (" · ");
-        state.offlineStatus = row.state == DownloadState::cancelling ? I18n::tr ("library.cancellingAction")
-            : I18n::tr ("library.downloadingPrefix") + juce::String (completed + 1) + "/" + juce::String (batch.total)
-                + separator + I18n::fileSize (received)
-                + (total > 0 ? " / " + I18n::fileSize (total) : juce::String {})
-                + separator + juce::String (offlineQueue.size() - 1) + I18n::tr ("library.queuedSuffix") + separator + row.title;
+        if (row.state == DownloadState::cancelling)
+            setOfflineStatus ([] { return I18n::tr ("library.cancellingAction"); });
+        else
+            setOfflineStatus ([completed, tracks = batch.total, received, total, queued = offlineQueue.size() - 1, title = row.title]
+            {
+                const auto separator = juce::String::fromUTF8 (" · ");
+                return I18n::tr ("library.downloadingPrefix") + juce::String (completed + 1) + "/" + juce::String (tracks)
+                    + separator + I18n::fileSize (received)
+                    + (total > 0 ? " / " + I18n::fileSize (total) : juce::String {})
+                    + separator + juce::String (queued) + I18n::tr ("library.queuedSuffix") + separator + title;
+            });
         ++state.revision;
     }
     void advanceOfflineQueue()
@@ -1097,22 +1126,65 @@ struct PlayerMusicSources::Impl
    #else
     CatalogueReader reader() const { return { catalog }; }
    #endif
+    // A successful foreground task (including cache measurement) cannot resolve
+    // a configuration error. Background saves must also preserve that task's result.
+    Status configurationResult (Status result)
+    {
+        if (state.error == state.configurationError) state.error.clear();
+        state.configurationError = result.getErrorMessage();
+        return result;
+    }
+
+    Status loadConfiguration (bool requireExisting)
+    {
+        MusicSourceConfiguration loaded;
+        MusicSourceStore::Revision revision;
+        if (auto result = store.load (loaded, &revision); result.failed()) return result;
+        if (requireExisting && revision.digest.isEmpty()) return Status::fail (I18n::tr ("library.configChanged"));
+        if constexpr (! MusicSourceRuntime::available)
+        {
+            loaded.importedSources.clear();
+            loaded.preferences.clear();
+        }
+        state.configuration = std::move (loaded);
+        configRevision = std::move (revision);
+        return Status::ok();
+    }
+
+    Status saveCacheSettings (auto edit)
+    {
+        // A cache edit can be replayed on a restored file. Never replay account,
+        // connection or extension edits prepared against an unavailable configuration.
+        if (! configRevision.loaded)
+        {
+            if (auto result = configurationResult (loadConfiguration (true)); result.failed()) return report (result);
+            player.remotePlayback.cacheForMaintenance().setBudget (state.configuration.audioCacheBudget);
+            player.remotePlayback.setPlaybackSources (playbackSources());
+            updateOfflineView();
+        }
+        auto next = state.configuration;
+        edit (next);
+        return save (std::move (next), false);
+    }
+
     Status save (MusicSourceConfiguration next, bool playbackChanged = true)
     {
-        reconcileQualities (next);
+        if (playbackChanged) reconcileQualities (next);
         if constexpr (MusicSourceRuntime::available)
         {
-            if (auto result = store.save (next); result.failed()) return report (result);
+            if (auto result = configurationResult (store.save (next, &configRevision)); result.failed()) return report (result);
         }
         else
         {
             // Keep another edition's inactive source records when updating WebDAV and cache settings.
             MusicSourceConfiguration previous;
-            if (auto result = store.load (previous); result.failed()) return report (result);
+            MusicSourceStore::Revision previousRevision;
+            if (auto result = store.load (previous, &previousRevision); result.failed()) return report (configurationResult (result));
+            if (previousRevision != configRevision) return report (configurationResult (Status::fail (I18n::tr ("library.configChanged"))));
             auto persisted = next;
             persisted.importedSources = std::move (previous.importedSources);
             persisted.preferences = std::move (previous.preferences);
-            if (auto result = store.save (persisted); result.failed()) return report (result);
+            if (auto result = configurationResult (store.save (persisted, &configRevision)); result.failed()) return report (result);
         }
         if (foregroundBinding && ! foregroundBinding (next)) cancel();
         if (continuation && ! continuation->binding (next)) stopContinuation();
@@ -1235,7 +1307,8 @@ struct PlayerMusicSources::Impl
         state.message = std::move (message);
         if (oldCredential.isNotEmpty())
             if (auto cleanup = credentials->remove (oldCredential); cleanup.failed())
-                state.error = I18n::tr ("library.webDavCredentialRemovalError") + I18n::mediaError (cleanup.getErrorMessage());
+                state.error = I18n::format ("library.webDavCredentialRemovalError",
+                                            {{ "reason", I18n::mediaError (cleanup.getErrorMessage()) }});
         ++state.revision;
         return Status::ok();
     }
@@ -1421,6 +1494,7 @@ struct PlayerMusicSources::Impl
                           bool keepLocalCopy = false);
     PlayerController& player;
     MusicSourceStore store;
+    MusicSourceStore::Revision configRevision;
     SearchHistory searches { store.searchHistoryFile() };
     MusicSourceRuntime runtime;
     Flag lifetime = std::make_shared<std::atomic_bool> (false);
@@ -1508,7 +1582,13 @@ PlayerMusicSources::PlayerMusicSources (PlayerController& p, MusicSourceStore s,
 }
 #endif
 PlayerMusicSources::~PlayerMusicSources() = default;
-const MusicSourceView& PlayerMusicSources::view() const noexcept { return impl->state; }
+const MusicSourceView& PlayerMusicSources::view() const
+{
+    const auto language = I18n::currentLanguage();
+    if (impl->offlinePlaceholderLanguage && *impl->offlinePlaceholderLanguage != language) impl->renderOfflineRows();
+    if (impl->offlineStatusLanguage != language) impl->refreshOfflineStatus();
+    return impl->state;
+}
 SearchHistory& PlayerMusicSources::searchHistory() { return impl->searches; }
 void PlayerMusicSources::cancel() { impl->cancel(); }
 
@@ -1525,7 +1605,7 @@ juce::String PlayerMusicSources::savedOfflineKey (const TrackItem& track) const
     return entry != impl->offlineEntries.end() && entry->second.matches (track.source) ? key : juce::String {};
 }
 
-void PlayerMusicSources::saveOffline (const std::vector<TrackItem>& tracks, OfflineCompletion completion)
+PlayerMusicSources::OfflineMessage PlayerMusicSources::saveOffline (const std::vector<TrackItem>& tracks, DownloadCompletion completion)
 {
     auto batch = std::make_shared<Impl::OfflineBatch>();
     batch->done = std::move (completion);
@@ -1547,8 +1627,13 @@ void PlayerMusicSources::saveOffline (const std::vector<TrackItem>& tracks, Offl
                                         track.libraryId, track.source, *connection, batch });
         ++batch->total;
     }
-    if (batch->total > 0) impl->advanceOfflineQueue();
-    else if (batch->done) batch->done (I18n::tr ("library.noNewWebDAVRecordingsToQueueMessage"), false);
+    if (batch->total == 0)
+    {
+        if (batch->done) batch->done ([] { return I18n::tr ("library.noNewWebDAVRecordingsToQueueMessage"); }, false);
+        return {};
+    }
+    impl->advanceOfflineQueue();
+    return impl->state.offlineProgress >= 0 ? impl->offlineStatusText : OfflineMessage {};
 }
 
 void PlayerMusicSources::retryOffline (const juce::String& key)
@@ -1561,7 +1646,7 @@ void PlayerMusicSources::retryOffline (const juce::String& key)
     else { track.source = task.source; track.title = task.row.title; }
     if (impl->offlineKey (track.source) != key)
     {
-        impl->state.offlineStatus = I18n::tr ("library.restoreBeforeRetry");
+        impl->setOfflineStatus ([] { return I18n::tr ("library.restoreBeforeRetry"); });
         ++impl->state.revision;
         return;
     }
@@ -1580,7 +1665,10 @@ void PlayerMusicSources::discardOfflineDownload (const juce::String& key)
         post (flag, [this, result, key]
         {
             if (result.wasOk()) impl->stoppedDownloads.erase (key);
-            impl->state.offlineStatus = result.wasOk() ? I18n::tr ("library.downloadDiscardedMessage") : result.getErrorMessage();
+            impl->setOfflineStatus ([result]
+            {
+                return result.wasOk() ? I18n::tr ("library.downloadDiscardedMessage") : I18n::mediaError (result.getErrorMessage());
+            });
             impl->state.offlineBusy = false;
             impl->advanceOfflineQueue();
         });
@@ -1591,7 +1679,7 @@ void PlayerMusicSources::removeOffline (const juce::String& key, OfflineCompleti
 {
     if (impl->state.offlineBusy) return;
     impl->state.offlineBusy = true;
-    impl->state.offlineStatus = I18n::tr ("library.removingOfflineAudioAction");
+    impl->setOfflineStatus ([] { return I18n::tr ("library.removingOfflineAudioAction"); });
     ++impl->state.revision;
     impl->offlineJobs().start ([this, archive = WebDavOfflineStore (impl->store), key, done = std::move (completion)] (const Flag& flag)
     {
@@ -1601,11 +1689,14 @@ void PlayerMusicSources::removeOffline (const juce::String& key, OfflineCompleti
         {
             impl->resetSavedPreloads ([&] (const auto& source) { return impl->offlineKey (source) == key; });
             impl->assignOfflineEntries (std::move (entries));
-            const auto message = result.wasOk() ? I18n::tr ("library.offlineCopyRemovedMessage") : result.getErrorMessage();
-            impl->state.offlineStatus = message;
+            const auto message = [result]
+            {
+                return result.wasOk() ? I18n::tr ("library.offlineCopyRemovedMessage") : I18n::mediaError (result.getErrorMessage());
+            };
+            impl->setOfflineStatus (message);
             impl->state.offlineBusy = false;
             impl->advanceOfflineQueue();
-            if (done) done (message, result.failed());
+            if (done) done (message(), result.failed());
         });
     });
 }
@@ -1624,8 +1715,8 @@ bool PlayerMusicSources::canPlayOffline (const juce::String& key) const
 void PlayerMusicSources::playOffline (const juce::String& key)
 {
     if (canPlayOffline (key) && impl->player.playLibraryTracks ({ impl->offlineEntries.at (key).libraryId }))
-        impl->state.offlineStatus = I18n::tr ("library.preparingOfflinePlaybackAction");
-    else impl->state.offlineStatus = I18n::tr ("library.libraryRecordingMissing");
+        impl->setOfflineStatus ([] { return I18n::tr ("library.preparingOfflinePlaybackAction"); });
+    else impl->setOfflineStatus ([] { return I18n::tr ("library.libraryRecordingMissing"); });
     ++impl->state.revision;
 }
 
@@ -2770,9 +2861,7 @@ void PlayerMusicSources::refreshPlaylist (juce::String saved, PlaylistCompletion
 
 juce::Result PlayerMusicSources::setAudioCacheBudget (juce::int64 bytes)
 {
-    auto next = impl->state.configuration;
-    next.audioCacheBudget = bytes;
-    auto result = impl->save (std::move (next), false);
+    auto result = impl->saveCacheSettings ([bytes] (auto& next) { next.audioCacheBudget = bytes; });
     if (result.wasOk())
     {
         impl->player.remotePlayback.clearPreloads();
@@ -2784,9 +2873,7 @@ juce::Result PlayerMusicSources::setAudioCacheBudget (juce::int64 bytes)
 
 juce::Result PlayerMusicSources::setArtworkCacheBudget (juce::int64 bytes)
 {
-    auto next = impl->state.configuration;
-    next.artworkCacheBudget = bytes;
-    auto result = impl->save (std::move (next), false);
+    auto result = impl->saveCacheSettings ([bytes] (auto& next) { next.artworkCacheBudget = bytes; });
     if (result.wasOk()) impl->player.inspectArtworkCache (ArtworkStore::Action::trim, {});
     return result;
 }
@@ -2796,12 +2883,13 @@ void PlayerMusicSources::inspectArtworkCache (ArtworkStore::Action action, std::
     impl->player.inspectArtworkCache (action, std::move (callback));
 }
 
-juce::Result PlayerMusicSources::setAudioCachePolicy (bool cacheCurrentTrack, int preloadTracks)
+juce::Result PlayerMusicSources::setAudioCachePolicy (std::optional<bool> cacheCurrentTrack, std::optional<int> preloadTracks)
 {
-    auto next = impl->state.configuration;
-    next.cacheCurrentTrack = cacheCurrentTrack;
-    next.preloadTracks = preloadTracks;
-    auto result = impl->save (std::move (next), false);
+    auto result = impl->saveCacheSettings ([cacheCurrentTrack, preloadTracks] (auto& next)
+    {
+        if (cacheCurrentTrack) next.cacheCurrentTrack = *cacheCurrentTrack;
+        if (preloadTracks) next.preloadTracks = *preloadTracks;
+    });
     if (result.wasOk()) impl->player.refreshRemotePreloads();
     return result;
 }
@@ -2814,7 +2902,7 @@ juce::String PlayerMusicSources::audioPreloadStatus() const
 }
 void PlayerMusicSources::inspectAudioCache (bool clearUnused, bool restartPreloads)
 {
-    if (! impl->state.offlineBusy) impl->state.offlineStatus.clear();
+    if (! impl->state.offlineBusy) impl->setOfflineStatus ({});
     if (clearUnused) impl->player.remotePlayback.clearPreloads();
     impl->begin ([this, cache = impl->player.remotePlayback.cacheForMaintenance(),
                   cleanup = impl->player.remotePlayback.preloadCleanup(), clearUnused, restartPreloads] (const Flag& flag)

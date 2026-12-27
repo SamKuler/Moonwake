@@ -1,4 +1,5 @@
 #include "ui/LoudnessControls.h"
+#include "i18n/NumberFormat.h"
 #include "i18n/TranslationManager.h"
 #include <cmath>
 
@@ -134,10 +135,10 @@ void LoudnessControls::refreshComparisonText (bool systemPlayback)
     }
     else if (comparison.interrupted) text = I18n::tr ("studio.measurementInterruptedReMeasure");
     else if (comparison.matched) text = I18n::tr ("studio.matchedPrefix") + juce::String (comparison.dryGainDb < comparison.wetGainDb ? I18n::tr ("studio.originalPrefix") : I18n::tr ("studio.effectsPrefix"))
-                                        + juce::String (juce::jmin (comparison.dryGainDb, comparison.wetGainDb), 1) + " dB";
+                                        + I18n::decimal (juce::jmin (comparison.dryGainDb, comparison.wetGainDb), 1) + " dB";
     else if (! comparison.capturing) text = I18n::tr ("studio.finalizingLevelMatch");
     else if (comparison.measuredSeconds >= 3.0) text = I18n::tr ("studio.waitingForMeasurableAudio");
-    else text = comparison.measuredSeconds < 0.1 ? I18n::tr ("studio.playAudioToMeasure") : I18n::tr ("studio.measuring") + juce::String (comparison.measuredSeconds, 1) + " s";
+    else text = comparison.measuredSeconds < 0.1 ? I18n::tr ("studio.playAudioToMeasure") : I18n::tr ("studio.measuring") + I18n::decimal (comparison.measuredSeconds, 1) + " s";
     comparisonStatus.setText (text, juce::dontSendNotification);
     comparisonStatus.setTooltip (text);
 }

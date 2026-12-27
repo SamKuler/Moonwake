@@ -28,6 +28,7 @@ public:
 
 private:
     class RuleList;
+    bool commitEdits();
     void updatePreview (bool recount = true);
     void saveDraft();
     void componentMovedOrResized (juce::Component&, bool, bool) override;

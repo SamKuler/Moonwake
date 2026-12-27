@@ -1,4 +1,5 @@
 #include "SpeakerRoomComponent.h"
+#include "i18n/NumberFormat.h"
 #include "i18n/TranslationManager.h"
 #include "OutputLayoutMenu.h"
 #include "SignalPath.h"
@@ -1044,7 +1045,7 @@ void drawChannel (juce::Graphics& g, const Style& style, juce::Rectangle<float> 
     auto value = row.removeFromRight (large ? 64 : 46);
     g.setColour (db > 0 ? style.clip : style.ink);
     g.setFont (large ? style.gain : style.peak);
-    g.drawText (db <= -60 ? juce::String::fromUTF8 ("−∞") : juce::String (db, 1), value, juce::Justification::centredRight);
+    g.drawText (db <= -60 ? juce::String::fromUTF8 ("−∞") : I18n::decimal (db, 1), value, juce::Justification::centredRight);
     const auto rail = row.withSizeKeepingCentre (row.getWidth(), style.frame.meterThickness * (large ? 2.5f : 1.f));
     g.setColour (style.frame.meterTrack.value_or (style.ink.withAlpha (.12f)));
     g.fillRoundedRectangle (rail, 2);

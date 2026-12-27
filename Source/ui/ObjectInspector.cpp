@@ -1,4 +1,5 @@
 #include "ObjectInspector.h"
+#include "i18n/NumberFormat.h"
 #include "i18n/TranslationManager.h"
 #include "ConsoleActions.h"
 #include "ConsoleMixerComponent.h"
@@ -401,7 +402,7 @@ juce::String ObjectInspector::getTooltipForRow (int row)
     const auto& item = items[static_cast<size_t> (row)];
     auto text = getNameForRow (row) + juce::String::fromUTF8 ("  ·  ID ") + juce::String (item.state.id);
     if (item.peak >= 0)
-        text += item.peak > 0 ? I18n::tr ("studio.sourcePeakBreak") + juce::String (juce::Decibels::gainToDecibels (item.peak), 1) + " dBFS"
+        text += item.peak > 0 ? I18n::tr ("studio.sourcePeakBreak") + I18n::decimal (juce::Decibels::gainToDecibels (item.peak), 1) + " dBFS"
                               : I18n::tr ("studio.silentSource");
     return text;
 }

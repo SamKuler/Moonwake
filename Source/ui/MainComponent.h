@@ -112,6 +112,8 @@ public:
     void showVideoOptions();
     void showTransitionOptions();
     void showStatus (const juce::String&, bool isError = false);
+    void showFormattedStatus (StatusFeedback::Formatter, bool isError);
+    void showExportedFile (const juce::File&);
     [[nodiscard]] bool supportsPresentation (PlayerPresentation) const;
     [[nodiscard]] PlayerWindowSizing windowSizing (PlayerPresentation) const;
     [[nodiscard]] bool usesIntegratedTitleBar() const;

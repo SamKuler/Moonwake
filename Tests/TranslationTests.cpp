@@ -1,4 +1,5 @@
 #include "i18n/TranslationManager.h"
+#include "i18n/LibraryDiagnostics.h"
 #include "app/ProductPaths.h"
 #include "ui/MainComponent.h"
 #include "ui/ConsoleChannelName.h"
@@ -100,7 +101,8 @@ public:
                         if (key.startsWith ("status.diag.") || key.startsWith ("status.movie.")
                             || key.startsWith ("status.source.") || key.startsWith ("library.config")
                             || key.startsWith ("help.document.") || key.startsWith ("help.provider.")
-                            || key.startsWith ("help.systemLyrics.") || key == "status.remote.playbackCancelled"
+                            || key.startsWith ("help.systemLyrics.")
+                            || (key.startsWith ("status.remote.") && key != "status.remote.numberedSource" && key != "status.remote.playbackAndDetails")
                             || key == "library.chooseProviderPlayback")
                         {
                             if (language == Language::english) diagnostics.set (key, example (text));
@@ -129,6 +131,18 @@ public:
         {
             I18n::setLanguage (Language::english);
             auto configError = I18n::format ("library.configKept", {{ "reason", I18n::tr ("library.configUnsupported") }});
+            auto faderError = I18n::tr ("status.chooseAFaderLevelBetween60And6");
+            const auto credentialError = [] { return I18n::format ("library.webDavCredentialRemovalError",
+                                                  {{ "reason", "Keychain error {code} -123" }}); };
+            auto credentialMessage = credentialError();
+            const auto webDavIds = { "library.offlineCopyRemovedMessage", "library.noNewWebDAVRecordingsToQueueMessage",
+                "library.webdavConnectionRemovedMessage", "library.webdavConnectionSavedMessage", "library.webDavAddressInvalid",
+                "library.webDavPasswordRequired", "library.webDavLocationRequired", "library.enterAConnectionNameMessage",
+                "library.unknownWebDAVConnectionMessage", "library.chooseASupportedWebDAVAudioFileMessage" };
+            std::vector<juce::String> webDavMessages;
+            for (auto id : webDavIds) webDavMessages.push_back (I18n::tr (id));
+            auto channelError = I18n::format ("status.remote.unsupportedChannelCount", {{ "count", "3" }});
+            auto captureError = I18n::tr ("status.aPlugInFailedWhileSerializingItsState");
             const auto fileName = juce::String::fromUTF8 ("{count} - 森.lrc");
             auto lyricsError = I18n::format ("help.provider.file", {{ "file", fileName }});
             for (auto lang : { Language::simplifiedChinese, Language::japanese, Language::korean,
@@ -136,11 +150,42 @@ public:
             {
                 I18n::setLanguage (lang);
                 configError = I18n::mediaError (configError);
+                faderError = I18n::diagnostic (faderError);
+                channelError = I18n::mediaError (channelError);
+                captureError = I18n::diagnostic (captureError);
+                expectEquals (faderError, I18n::tr ("status.chooseAFaderLevelBetween60And6"));
+                credentialMessage = I18n::mediaError (credentialMessage);
+                expectEquals (credentialMessage, credentialError());
+                size_t webDavIndex = 0;
+                for (auto id : webDavIds)
+                {
+                    auto& message = webDavMessages[webDavIndex++];
+                    message = I18n::mediaError (message);
+                    expectEquals (message, I18n::tr (id));
+                }
+                expectEquals (channelError, I18n::format ("status.remote.unsupportedChannelCount", {{ "count", "3" }}));
+                expectEquals (captureError, I18n::tr ("status.aPlugInFailedWhileSerializingItsState"));
+                const auto path = "Backup recovery failed: Session Backup recovery failed: A.xml";
+                const auto stateFailure = juce::String ("Player state file is not valid XML: ") + path;
+                const auto presetFailure = juce::String ("Could not read preset file: ") + path;
+                for (const auto& primary : { stateFailure, presetFailure })
+                {
+                    const auto translated = I18n::diagnostic (primary);
+                    expect (translated.contains (path));
+                    expectEquals (I18n::sessionDiagnostic (primary), translated);
+                    expectEquals (I18n::sessionDiagnostic (primary + " Backup recovery failed: " + primary + ".bak"),
+                                  translated + " " + I18n::format ("status.diag.collectionStateRecovery",
+                                      {{ "reason", I18n::diagnostic (primary + ".bak") }}));
+                }
+                const auto external = juce::String ("Driver failure. Backup recovery failed: ") + stateFailure;
+                expectEquals (I18n::sessionDiagnostic (external), external);
                 lyricsError = I18n::lyricsError (lyricsError);
                 expectEquals (configError, I18n::format ("library.configKept", {{ "reason", I18n::tr ("library.configUnsupported") }}));
                 expectEquals (lyricsError, I18n::format ("help.provider.file", {{ "file", fileName }}));
-                for (const auto* raw : { "Vendor: Account request cancelled.", "Third-party {detail}",
-                                                 "The audio source returned HTTP 403. More text", "Decode video frame (1.5)" })
+                for (const auto* raw : { "Vendor: Account request cancelled.", "Third-party {detail}", "Source 42",
+                                         "Vendor: Choose a fader level between -60 and +6 dB.",
+                                         "Playback source: User source\nCatalogue details: User details",
+                                         "The audio source returned HTTP 403. More text", "Decode video frame (1.5)" })
                     expectEquals (I18n::diagnostic (raw), juce::String (raw));
                 expectEquals (I18n::mediaError ("The source returned an unsupported redirect (HTTP 307). Account request cancelled."),
                               I18n::format ("status.source.redirect", {{ "code", "307" }, { "reason", I18n::tr ("status.source.accountCancelled") }}));
@@ -354,6 +399,10 @@ public:
                 expect (index >= 0);
                 if (index >= 0) expectEquals (selector->getItemText (index), option.label());
             }
+            auto volume = juce::String (juce::Decibels::gainToDecibels (static_cast<float> (state.volume)), 1);
+            if (language == Language::spanish || language == Language::french)
+                volume = volume.replaceCharacter ('.', ',');
+            expectEquals (main.volumeValueLabel.getText(), volume + " dB");
             expectEquals (main.settingsTitleLabel.getText(), I18n::tr ("player.settingsLabel"));
             expectEquals (selector->getTitle(), I18n::tr ("player.language"));
             expectEquals (main.appearanceHeading.getText(), I18n::tr ("player.appearance"));
@@ -441,6 +490,117 @@ public:
                 main.setSettingsSection (SettingsSection::appearance);
                 main.applyWorkspaceVisuals();
                 main.resized();
+            }
+        }
+
+        beginTest ("Player notices follow language changes without interpreting filenames or provider text");
+        {
+            const auto name = juce::String::fromUTF8 ("森 {file} - {count}.live.m3u8");
+            main.showExportedFile (root.getChildFile (name));
+            for (auto language : cycle)
+            {
+                I18n::setLanguage (language);
+                expectEquals (main.statusLabel.getText(), I18n::format ("player.exported", {{ "file", name }}));
+                expect (main.statusLabel.getText().contains (name));
+                expectEquals (main.statusLabel.skinSeverity(), juce::String ("Success"));
+            }
+            expect (main.statusFeedback.dismissCurrent());
+            main.updateStatus();
+            for (auto key : { "player.couldNotStartPlaylistExport", "player.couldNotStartTheMusicImport",
+                              "player.theSignalPathChangedReopenSignalPath", "player.systemPlayerControlIsUnavailable",
+                              "player.unableToUpdateOutputChannel", "player.couldNotRemoveEffect",
+                              "player.couldNotReorderEffect", "player.theSavedSessionCouldNotBeOpened" })
+            {
+                main.showStatus (I18n::tr (key), true);
+                I18n::setLanguage (Language::simplifiedChinese);
+                expectEquals (main.statusLabel.getText(), I18n::tr (key), key);
+                expectEquals (main.statusLabel.skinSeverity(), juce::String ("Error"));
+                I18n::setLanguage (Language::english);
+                expectEquals (main.statusLabel.getText(), I18n::tr (key), key);
+                expect (main.statusFeedback.dismissCurrent());
+                main.updateStatus();
+            }
+            const auto vendor = "Provider: Could not start playlist export.";
+            main.showStatus (vendor, true);
+            I18n::setLanguage (Language::french);
+            expectEquals (main.statusLabel.getText(), juce::String (vendor));
+            expect (main.statusFeedback.dismissCurrent());
+            main.updateStatus();
+            I18n::setLanguage (Language::english);
+        }
+
+        beginTest ("Visible fader errors and pending autosave failures follow the current language");
+        {
+            const auto schedule = main.autoSaveScheduler;
+            const auto revision = player.getStateRevision();
+            const auto path = juce::String::fromUTF8 ("/Sessions/A. Smith: {count} Backup recovery failed: 森.xml");
+            const auto writeFailure = [&] { return I18n::format ("status.diag.collectionStateTemp", {{ "detail", path }}); };
+            main.handleAutoSaveCompletion (revision, false, writeFailure());
+            const auto failure = player.setChannelMix ("master", 30.0f, false, false, false);
+            expect (failure.failed());
+            main.showStatus (failure.getErrorMessage(), true);
+            I18n::setLanguage (Language::japanese);
+            expectEquals (main.statusLabel.getText(), I18n::tr ("status.chooseAFaderLevelBetween60And6"));
+            expect (main.statusFeedback.dismissCurrent());
+            main.updateStatus();
+            const auto checkSaveError = [&] (const juce::String& detail)
+            {
+                expectEquals (main.statusLabel.getText(), I18n::tr ("player.couldNotAutosaveMoonwakeState") + detail);
+                expectEquals (main.statusLabel.skinSeverity(), juce::String ("Error"));
+            };
+            checkSaveError (writeFailure());
+            I18n::setLanguage (Language::spanish);
+            checkSaveError (writeFailure());
+            main.handleAutoSaveCompletion (revision, false, "Existing state was preserved. Player state file not found: state.xml"
+                                                            " Backup recovery failed: Player state file not found: state.xml.bak");
+            checkSaveError (I18n::format ("status.diag.collectionStatePreserved",
+                                {{ "reason", I18n::format ("status.diag.collectionStateMissing", {{ "detail", "state.xml" }}) }})
+                            + " " + I18n::format ("status.diag.collectionStateRecovery",
+                                {{ "reason", I18n::format ("status.diag.collectionStateMissing", {{ "detail", "state.xml.bak" }}) }}));
+            main.handleAutoSaveCompletion (revision, false, I18n::tr ("player.theBackgroundStateWriterWasUnavailable"));
+            I18n::setLanguage (Language::simplifiedChinese);
+            checkSaveError (I18n::tr ("player.theBackgroundStateWriterWasUnavailable"));
+            main.handleAutoSaveCompletion (revision, false, {});
+            I18n::setLanguage (Language::korean);
+            checkSaveError (I18n::tr ("player.unknownWriteError"));
+            const auto vendor = "Driver: device {code} unavailable. Backup recovery failed: vendor error";
+            main.handleAutoSaveCompletion (revision, false, vendor);
+            I18n::setLanguage (Language::french);
+            checkSaveError (vendor);
+            expect (main.statusFeedback.dismissCurrent());
+            main.updateStatus();
+            I18n::setLanguage (Language::english);
+            main.handleAutoSaveCompletion (revision, false, vendor);
+            expect (main.statusFeedback.error() == nullptr);
+            main.handleAutoSaveCompletion (revision, true, {});
+            main.handleAutoSaveCompletion (revision, false, vendor);
+            checkSaveError (vendor);
+            main.handleAutoSaveCompletion (revision, true, {});
+            expect (main.statusFeedback.error() == nullptr);
+            main.autoSaveScheduler = schedule;
+        }
+
+        beginTest ("WebDAV notices follow language switches in the main window, including errors and dismissal");
+        {
+            const auto summary = []
+            {
+                return I18n::format ("library.offlineProgress", {{ "saved", "1" }, { "total", "3" }}) + " "
+                     + I18n::format ("library.downloadCancelledOne", {{ "count", "1" }});
+            };
+            for (const bool failed : { false, true })
+            {
+                main.musicLibraryPanel.onOfflineStatus (summary, failed);
+                for (const auto& option : I18n::languageOptions)
+                {
+                    if (option.id == Language::system) continue;
+                    I18n::setLanguage (option.id);
+                    expectEquals (main.statusLabel.getText(), summary());
+                    expect ((main.statusFeedback.error() != nullptr) == failed);
+                }
+                expect (main.statusFeedback.dismissCurrent());
+                main.updateStatus();
+                I18n::setLanguage (Language::english);
+                expect (main.statusFeedback.message().isEmpty());
             }
         }
 

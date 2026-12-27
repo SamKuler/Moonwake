@@ -1370,16 +1370,22 @@ public:
         if (! imported) return;
         auto recording = *imported;
         recording.libraryId = imported->id;
-        service.saveOffline ({ recording });
+        PlayerMusicSources::OfflineMessage completionNotice;
+        service.saveOffline ({ recording }, [&] (auto describe, bool failed)
+        {
+            expect (! failed);
+            completionNotice = std::move (describe);
+        });
         const auto settleOffline = [&]
         {
             const auto deadline = juce::Time::getMillisecondCounterHiRes() + 4000.0;
-            while (service.view().offlineBusy && juce::Time::getMillisecondCounterHiRes() < deadline)
+            while ((service.view().offlineBusy || ! completionNotice) && juce::Time::getMillisecondCounterHiRes() < deadline)
                 juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
             panel.refresh();
             expect (! service.view().offlineBusy, service.view().offlineStatus);
         };
         settleOffline();
+        expect (bool (completionNotice));
         auto* downloads = named<SourceItemTable> (panel, "WebDAV downloads and offline recordings");
         auto* playOffline = named<juce::TextButton> (panel, "Play offline");
         auto* removeOffline = named<juce::TextButton> (panel, "Remove offline copy");
@@ -1392,11 +1398,39 @@ public:
         const auto completed = feedback->getText();
         expect (completed.isNotEmpty() && completed.contains (service.view().offlineStatus));
 
+        beginTest ("A finished WebDAV batch follows the display language without restarting work or moving selection");
+        const auto expectOfflineStatus = [&] (const juce::String& expected)
+        {
+            expectEquals (service.view().offlineStatus, expected);
+            expect (feedback->getText().startsWith (expected), feedback->getText());
+            expectEquals (feedback->getTooltip(), feedback->getText());
+        };
+        {
+            const auto originalLanguage = I18n::currentLanguage();
+            juce::ScopeGuard restoreLanguage { [originalLanguage] { I18n::setLanguage (originalLanguage); } };
+            const auto revision = service.view().revision;
+            const auto requests = server.requests.load();
+            for (const auto& option : I18n::languageOptions)
+            {
+                if (option.id == I18n::Language::system) continue;
+                I18n::setLanguage (option.id);
+                expectOfflineStatus (I18n::format ("library.offlineProgress", {{ "saved", "1" }, { "total", "1" }}));
+                if (completionNotice) expectEquals (completionNotice(), service.view().offlineStatus);
+                expect (downloads->getSelectedRow() == 0 && playOffline->isEnabled() && removeOffline->isEnabled());
+                expect (service.view().revision == revision && ! service.view().offlineBusy);
+            }
+            expectEquals (server.requests.load(), requests);
+        }
+
         clear->onClick();
         panel.refresh();
         expect (service.view().busy && service.view().offlineStatus.isEmpty());
         expect (feedback->getText().isNotEmpty() && feedback->getText() != completed);
         settle();
+        I18n::setLanguage (I18n::Language::french);
+        expect (service.view().offlineStatus.isEmpty());
+        expect (! feedback->getText().contains (I18n::format ("library.offlineProgress", {{ "saved", "1" }, { "total", "1" }})));
+        I18n::setLanguage (I18n::Language::english);
         expect (downloads->isVisible() && downloads->getTableListBoxModel()->getNumRows() == 1);
 
         beginTest ("The directory keeps its rows until a queued switch to offline recordings takes effect");
@@ -1432,6 +1466,88 @@ public:
         settleOffline();
         expectEquals (downloads->getTableListBoxModel()->getNumRows(), 0);
         expect (player.getLibrary().findTrackBySource (metadata.track.source) != nullptr);
+
+        beginTest ("WebDAV progress, cancellations and the first failure are relabelled independently");
+        const auto originalLanguage = I18n::currentLanguage();
+        juce::ScopeGuard restoreLanguage { [originalLanguage] { I18n::setLanguage (originalLanguage); } };
+        I18n::setLanguage (I18n::Language::french);
+        expectOfflineStatus (I18n::tr ("library.offlineCopyRemovedMessage"));
+        for (int cancelled : { 1, 2 })
+        {
+            I18n::setLanguage (I18n::Language::english);
+            auto changed = recording;
+            changed.source.etag = "\"v2\""; // The fixture returns v1, so the first recording will fail validation.
+            changed.title = "Recording {count}";
+            std::vector<TrackItem> batch { changed };
+            for (int i = 0; i < cancelled; ++i)
+            {
+                auto waiting = recording;
+                waiting.libraryId = "waiting-" + juce::String (i);
+                waiting.source.path = waiting.libraryId + ".wav";
+                batch.push_back (waiting);
+            }
+            service.saveOffline (batch);
+            // Cancel only queued items, before dispatching the active download's completion.
+            const auto queued = service.view().offlineDownloads;
+            expect (queued.size() == batch.size());
+            if (queued.size() != batch.size()) return;
+            for (size_t i = 1; i < queued.size(); ++i) service.cancelOffline (queued[i].key);
+            I18n::setLanguage (I18n::Language::french);
+            expect (service.view().offlineStatus.startsWith (I18n::tr ("library.downloadingPrefix")));
+            expect (service.view().offlineStatus.endsWith (changed.title));
+            expect (feedback->getText().startsWith (service.view().offlineStatus));
+            settleOffline();
+            for (const auto language : { I18n::Language::french, I18n::Language::english, I18n::Language::spanish })
+            {
+                I18n::setLanguage (language);
+                const auto summary = I18n::format ("library.offlineProgress", {{ "saved", "0" }, { "total", juce::String (cancelled + 1) }});
+                const auto stopped = I18n::format (cancelled == 1 ? "library.downloadCancelledOne" : "library.downloadsCancelled",
+                                                   {{ "count", juce::String (cancelled) }});
+                expectOfflineStatus (summary + " " + stopped + " " + I18n::tr ("status.diag.remoteDavChanged"));
+            }
+        }
+
+        beginTest ("Only disconnected WebDAV rows translate their placeholder names and tooltips");
+        I18n::setLanguage (I18n::Language::english);
+        auto namedRecording = recording;
+        namedRecording.title = I18n::tr ("library.savedWebDAVRecording");
+        service.saveOffline ({ namedRecording });
+        settleOffline();
+        const auto savedKey = service.savedOfflineKey (namedRecording);
+        const auto savedRow = static_cast<int> (service.view().offlineDownloads.size());
+        expect (savedKey.isNotEmpty() && savedRow > 0 && downloads->rowCount() == savedRow + 1);
+        if (savedKey.isEmpty() || savedRow == 0 || downloads->rowCount() != savedRow + 1) return;
+        downloads->selectRow (savedRow);
+        I18n::setLanguage (I18n::Language::french);
+        expectEquals (downloads->row (savedRow).title, namedRecording.title);
+        expectEquals (downloads->row (savedRow).location, juce::String ("Fixture"));
+        I18n::setLanguage (I18n::Language::english);
+        expect (service.removeConnection ("fixture").wasOk());
+        settle();
+        const auto revision = service.view().revision;
+        for (const auto language : { I18n::Language::french, I18n::Language::spanish, I18n::Language::english })
+        {
+            I18n::setLanguage (language);
+            const auto& view = service.view();
+            expect (view.revision == revision && ! view.offlineBusy);
+            expect (feedback->getText().contains (I18n::tr ("library.webdavConnectionRemovedMessage")));
+            expect (downloads->getSelectedRow() == savedRow && ! playOffline->isEnabled() && removeOffline->isEnabled());
+            expect (view.offlineRecordings.size() == 1 && ! view.offlineDownloads.empty() && downloads->rowCount() == savedRow + 1);
+            if (view.offlineRecordings.empty() || view.offlineDownloads.empty() || downloads->rowCount() != savedRow + 1) return;
+            expectEquals (view.offlineRecordings.front().key, savedKey);
+            const auto unavailable = I18n::tr ("library.connectionUnavailable");
+            const auto checkRow = [&] (int index, const OfflineRecording& item, const juce::String& title)
+            {
+                expectEquals (item.title, title);
+                expectEquals (item.connection, unavailable);
+                const auto displayed = downloads->row (index);
+                expectEquals (displayed.title, title);
+                expectEquals (displayed.location, unavailable);
+                expect (displayed.tooltip.startsWith (title + "\n" + unavailable + "\n"));
+            };
+            checkRow (savedRow, view.offlineRecordings.front(), I18n::tr ("library.savedWebDAVRecording"));
+            checkRow (0, view.offlineDownloads.front(), I18n::tr ("library.webdavDownload"));
+        }
     }
 };
 static MusicSourceCacheSettingsTests musicSourceCacheSettingsTests;

@@ -192,7 +192,7 @@
   "player.exportPreset": "프리셋 내보내기",
   "player.exportWorkspace": "작업 공간 내보내기…",
   "player.exportWorkspaceLabel": "작업 공간 내보내기",
-  "player.exported": "내보냄: ",
+  "player.exported": "{file} 내보내기 완료",
   "player.favourite": "즐겨찾기",
   "player.filter": "필터",
   "player.findAPlugIn": "플러그인 찾기",

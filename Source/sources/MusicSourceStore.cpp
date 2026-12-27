@@ -4,6 +4,7 @@
 #include "TrackSource.h"
 #include "app/ProductPaths.h"
 
+#include <juce_cryptography/juce_cryptography.h>
 #include <unordered_set>
 #if JUCE_MAC
  #include <fcntl.h>
@@ -188,19 +189,40 @@ MusicSourceStore::MusicSourceStore()
 
 MusicSourceStore::MusicSourceStore (juce::File configFile) : file (std::move (configFile)) {}
 
-juce::Result MusicSourceStore::load (MusicSourceConfiguration& configuration) const
+juce::Result MusicSourceStore::load (MusicSourceConfiguration& configuration, Revision* revision) const
 {
+    if (revision) *revision = {};
     if (! file.exists())
     {
         configuration = {};
+        if (revision) revision->loaded = true;
         return juce::Result::ok();
     }
-    if (! file.existsAsFile() || file.getSize() > maxConfigBytes)
+    juce::MemoryBlock bytes;
+    if (! file.existsAsFile() || file.getSize() > maxConfigBytes
+        || ! file.loadFileAsData (bytes) || bytes.getSize() > maxConfigBytes)
         return juce::Result::fail (I18n::tr ("library.configRead"));
-    const auto content = file.loadFileAsString();
-    const auto root = content.contains ("<!DOCTYPE") ? nullptr : juce::XmlDocument::parse (content);
-    if (root == nullptr || ! root->hasTagName ("MusicSources")
-        || (root->getIntAttribute ("version") < 1 || root->getIntAttribute ("version") > websitePanelSchemaVersion))
+    // A valid prefix is not sufficient for a file we may later overwrite. JUCE
+    // stops at a NUL in the input string and at the first complete XML element.
+    const auto* data = static_cast<const juce::uint8*> (bytes.getData());
+    const auto size = bytes.getSize();
+    const bool utf16 = size >= 2 && (juce::CharPointer_UTF16::isByteOrderMarkBigEndian (data)
+                                   || juce::CharPointer_UTF16::isByteOrderMarkLittleEndian (data));
+    if (utf16 && size % 2 != 0) return juce::Result::fail (I18n::tr ("library.configRead"));
+    for (size_t i = 0; i < size; i += utf16 ? 2 : 1)
+        if (data[i] == 0 && (! utf16 || data[i + 1] == 0))
+            return juce::Result::fail (I18n::tr ("library.configRead"));
+
+    const auto content = juce::String::createStringFromData (data, static_cast<int> (size));
+    const auto document = content.contains ("<!DOCTYPE") ? nullptr
+        : juce::XmlDocument::parse ("<Document>" + content + "<End/></Document>");
+    const auto* root = document != nullptr ? document->getFirstChildElement() : nullptr;
+    if (root == nullptr || ! root->hasTagName ("MusicSources") || document->getNumChildElements() != 2
+        || ! document->getChildElement (1)->hasTagName ("End"))
+        return juce::Result::fail (I18n::tr ("library.configUnsupported"));
+    const auto version = root->getStringAttribute ("version").trim();
+    if (version.isEmpty() || version.length() > 9 || ! version.containsOnly ("0123456789")
+        || version.getIntValue() < 1 || version.getIntValue() > websitePanelSchemaVersion)
         return juce::Result::fail (I18n::tr ("library.configUnsupported"));
 
     MusicSourceConfiguration restored;
@@ -344,18 +366,13 @@ juce::Result MusicSourceStore::load (MusicSourceConfiguration& configuration) co
     }
     if (const auto valid = validate (restored); valid.failed()) return valid;
     configuration = std::move (restored);
+    if (revision) *revision = { true, juce::SHA256 (bytes.getData(), bytes.getSize()).toHexString() };
     return juce::Result::ok();
 }
 
-juce::Result MusicSourceStore::save (const MusicSourceConfiguration& configuration) const
+juce::Result MusicSourceStore::save (const MusicSourceConfiguration& configuration, Revision* revision) const
 {
     if (const auto valid = validate (configuration); valid.failed()) return valid;
-    if (file.exists())
-    {
-        MusicSourceConfiguration previous;
-        if (const auto current = load (previous); current.failed())
-            return juce::Result::fail (I18n::format ("library.configKept", {{ "reason", current.getErrorMessage() }}));
-    }
 
     juce::XmlElement root ("MusicSources");
     root.setAttribute ("version", schemaVersion);
@@ -474,7 +491,23 @@ juce::Result MusicSourceStore::save (const MusicSourceConfiguration& configurati
         if (stream.getStatus().failed() || stream.getPosition() > maxConfigBytes)
             return juce::Result::fail (I18n::tr ("library.configWrite"));
     }
-    if (! temporary.overwriteTargetFileWithTemporary())
+    // Serialize cooperating writers and check the bytes just before replacing the file.
+    // Keep the digest of our staged data, even if an external restore follows the rename.
+    const auto digest = revision ? juce::SHA256 (temporary.getFile()).toHexString() : juce::String {};
+    static juce::CriticalSection writers;
+    const juce::ScopedLock guard (writers);
+    juce::InterProcessLock lock ("Moonwake.MusicSources." + juce::String::toHexString (file.getFullPathName().toLowerCase().hashCode64()));
+    if (! lock.enter (0)) return juce::Result::fail (I18n::tr ("library.configWrite"));
+    juce::ScopeGuard unlock { [&] { lock.exit(); } };
+    MusicSourceConfiguration previous;
+    Revision current;
+    if (const auto result = load (previous, &current); result.failed())
+        return juce::Result::fail (I18n::format ("library.configKept", {{ "reason", result.getErrorMessage() }}));
+    if (revision && *revision != current)
+        return juce::Result::fail (I18n::tr ("library.configChanged"));
+    // A retry would need a fresh check of the destination revision.
+    if (! temporary.getFile().replaceFileIn (file))
         return juce::Result::fail (I18n::tr ("library.configWrite"));
+    if (revision) *revision = { true, digest };
     return juce::Result::ok();
 }

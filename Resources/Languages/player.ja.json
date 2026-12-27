@@ -192,7 +192,7 @@
   "player.exportPreset": "プリセットを書き出す",
   "player.exportWorkspace": "ワークスペースを書き出す…",
   "player.exportWorkspaceLabel": "ワークスペースを書き出す",
-  "player.exported": "書き出しました： ",
+  "player.exported": "{file} を書き出しました。",
   "player.favourite": "お気に入り",
   "player.filter": "フィルタ",
   "player.findAPlugIn": "プラグインを検索",

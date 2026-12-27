@@ -192,7 +192,7 @@
   "player.exportPreset": "Exporter le préréglage",
   "player.exportWorkspace": "Exporter l’espace de travail…",
   "player.exportWorkspaceLabel": "Exporter l’espace de travail",
-  "player.exported": "Export effectué : ",
+  "player.exported": "Export effectué : {file}.",
   "player.favourite": "Favori",
   "player.filter": "Filtrer",
   "player.findAPlugIn": "Rechercher un plug-in",

@@ -194,10 +194,10 @@ void OutputStageComponent::paint (juce::Graphics& graphics)
         if (path == "meter.interrupted") return SkinExpressionValue (readings.measurementInterrupted);
         if (path == "meter.status") return SkinExpressionValue (juce::String (
             readings.measurementInterrupted ? I18n::tr ("studio.measurementRestartedAfterAProcessingGap")
-                                            : readings.available ? I18n::tr ("studio.masterMixPrefix") + juce::String (readings.measuredSeconds, 1) + " s" : I18n::tr ("studio.waitingForAudio")));
+                                            : readings.available ? I18n::tr ("studio.masterMixPrefix") + I18n::decimal (readings.measuredSeconds, 1) + " s" : I18n::tr ("studio.waitingForAudio")));
         const auto number = [] (double value) { return SkinExpressionValue (std::isfinite (value) ? value : -100.0); };
         const auto text = [] (double value) { return SkinExpressionValue (
-            std::isfinite (value) ? juce::String (value, 1) : juce::String ("--")); };
+            std::isfinite (value) ? I18n::decimal (value, 1) : juce::String ("--")); };
         if (path == "meter.momentary") return number (readings.momentaryLufs);
         if (path == "meter.shortTerm") return number (readings.shortTermLufs);
         if (path == "meter.integrated") return number (readings.integratedLufs);
