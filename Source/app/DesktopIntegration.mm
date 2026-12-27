@@ -2,6 +2,7 @@
 #import <Carbon/Carbon.h>
 #import <QuartzCore/QuartzCore.h>
 #include "DesktopIntegration.h"
+#include "MenuBarIcons_mac.h"
 #import "MenuBarCaption_mac.h"
 
 @interface MWDesktopTarget : NSObject
@@ -138,8 +139,16 @@ public:
             [caption updateText:text reduceMotion:NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion
                   lyricProgress:progress ? @(*progress) : nil atTime:CACurrentMediaTime()];
             auto menu = item.menu;
-            [menu itemWithTag:0].title = s.playing ? @"Pause" : @"Play";
-            [menu itemWithTag:0].enabled = s.canPlayPause;
+            auto playback = [menu itemWithTag:0];
+            NSString* title = s.playing ? @"Pause" : @"Play";
+            if (! [playback.title isEqualToString:title])
+            {
+                playback.title = title;
+                if (@available(macOS 11.0, *))
+                    playback.image = [NSImage imageWithSystemSymbolName:s.playing ? @"pause.fill" : @"play.fill"
+                                                accessibilityDescription:nil];
+            }
+            playback.enabled = s.canPlayPause;
             [menu itemWithTag:1].enabled = s.canPrevious;
             [menu itemWithTag:2].enabled = s.canNext;
             [menu itemWithTag:4].title = s.lyricsVisible ? @"Hide Desktop Lyrics" : @"Show Desktop Lyrics";
@@ -210,6 +219,8 @@ private:
         caption = [[MWMenuBarCaption alloc] initWithButton:item.button];
         NSMenu* menu = [NSMenu new];
         menu.autoenablesItems = NO;
+        NSArray<NSString*>* symbols = @[@"playpause.fill", @"backward.end.fill", @"forward.end.fill", @"macwindow",
+                                         @"text.quote", @"lock.open", @"gearshape", @"arrow.triangle.2.circlepath"];
         for (NSInteger i = 0; i < 8; ++i)
         {
             if (i == 3 || i == 6) [menu addItem:[NSMenuItem separatorItem]];
@@ -217,6 +228,8 @@ private:
             NSMenuItem* entry = [menu addItemWithTitle:title action:@selector(invoke:) keyEquivalent:@""];
             entry.target = target;
             entry.tag = i;
+            if (@available(macOS 11.0, *))
+                entry.image = [NSImage imageWithSystemSymbolName:symbols[static_cast<NSUInteger> (i)] accessibilityDescription:nil];
         }
         item.menu = menu;
     }
@@ -234,3 +247,48 @@ private:
 };
 }
 std::unique_ptr<DesktopBackend> makeDesktopBackend (DesktopIntegration& d) { return std::make_unique<MacDesktop> (d); }
+
+void MenuBarIcons::set (int group, const juce::String& title, const juce::String& symbol)
+{
+    groups[group].set (title, symbol);
+}
+
+void MenuBarIcons::attach()
+{
+    detach = observeMenuBarIcons (NSApp.mainMenu, groups);
+}
+
+std::function<void()> observeMenuBarIcons (NSMenu* bar, const MenuBarIcons::Groups& groups)
+{
+    if (@available(macOS 11.0, *))
+    {
+        const auto apply = ^(NSMenuItem* entry)
+        {
+            NSMenu* parent = entry.menu.supermenu;
+            if (parent != bar || entry.isSeparatorItem || entry.image) return;
+            const auto group = groups.find (static_cast<int> ([parent indexOfItemWithSubmenu:entry.menu]) - 1);
+            if (group == groups.end()) return;
+            const auto symbol = group->second[juce::String::fromUTF8 (entry.title.UTF8String)];
+            if (symbol.isNotEmpty())
+                entry.image = [NSImage imageWithSystemSymbolName:ns (symbol) accessibilityDescription:nil];
+        };
+        for (NSMenuItem* group in bar.itemArray)
+            for (NSMenuItem* entry in group.submenu.itemArray) apply (entry);
+
+        // JUCE recreates the immediate items each time a menu opens.
+        id token = [NSNotificationCenter.defaultCenter addObserverForName:NSMenuDidAddItemNotification
+            object:nil queue:nil usingBlock:^(NSNotification* notice)
+            {
+                NSMenu* menu = notice.object;
+                if (menu.supermenu == bar)
+                    apply ([menu itemAtIndex:[notice.userInfo[@"NSMenuItemIndex"] integerValue]]);
+            }];
+        return [token] { [NSNotificationCenter.defaultCenter removeObserver:token]; };
+    }
+    return {};
+}
+
+MenuBarIcons::~MenuBarIcons()
+{
+    if (detach) detach();
+}

@@ -7,7 +7,9 @@
 #include "plugins/PluginControlScope.h"
 #include "ui/PlayerWindow.h"
 
-#if JUCE_WINDOWS
+#if JUCE_MAC
+ #include "app/MenuBarIcons_mac.h"
+#elif JUCE_WINDOWS
  #include "app/WindowsApplicationIdentity.h"
 #endif
 
@@ -37,16 +39,18 @@ public:
         }
         commands.registerAllCommandsForTarget (this);
         commands.setFirstCommandTarget (this);
-        applicationMenu.addItem (30, "About Moonwake");
+        addCommand (applicationMenu, -1, 30, "About Moonwake", "info.circle");
         applicationMenu.addCommandItem (&commands, settingsCommand);
+        menuIcons.set (-1, commands.getNameOfCommand (settingsCommand), "gearshape");
         applicationMenu.addSeparator();
-        applicationMenu.addItem (33, juce::String::fromUTF8 ("Export Workspace…"));
-        applicationMenu.addItem (34, juce::String::fromUTF8 ("Import Workspace…"));
+        addCommand (applicationMenu, -1, 33, juce::String::fromUTF8 ("Export Workspace…"), "square.and.arrow.up");
+        addCommand (applicationMenu, -1, 34, juce::String::fromUTF8 ("Import Workspace…"), "square.and.arrow.down");
         applicationMenu.addSeparator();
-        applicationMenu.addItem (31, juce::String::fromUTF8 ("Export Encrypted Backup…"));
-        applicationMenu.addItem (32, juce::String::fromUTF8 ("Restore from Backup…"));
+        addCommand (applicationMenu, -1, 31, juce::String::fromUTF8 ("Export Encrypted Backup…"), "lock");
+        addCommand (applicationMenu, -1, 32, juce::String::fromUTF8 ("Restore from Backup…"), "arrow.counterclockwise");
         applicationMenu.addSeparator();
         juce::MenuBarModel::setMacMainMenu (this, &applicationMenu);
+        menuIcons.attach();
        #endif
         const auto profile = ProductPaths::applicationDataRoot();
         const bool firstLaunch = commandLine.trim().isEmpty()
@@ -130,16 +134,23 @@ private:
         if (mainWindow) mainWindow->showSettings();
         return true;
     }
+    MenuBarIcons menuIcons;
     juce::PopupMenu applicationMenu;
+    void addCommand (juce::PopupMenu& menu, int group, int id, const juce::String& label,
+                     const char* symbol, bool enabled = true)
+    {
+        menuIcons.set (group, label, symbol);
+        menu.addItem (id, label, enabled);
+    }
     juce::StringArray getMenuBarNames() override { return { "Playback", "View", "Help" }; }
     juce::PopupMenu getMenuForIndex (int index, const juce::String&) override
     {
         juce::PopupMenu menu;
         if (index == 0)
         {
-            menu.addItem (40, "Play / Pause", mainWindow && mainWindow->isPlaybackActionEnabled (DesktopAction::playPause));
-            menu.addItem (41, "Previous", mainWindow && mainWindow->isPlaybackActionEnabled (DesktopAction::previous));
-            menu.addItem (42, "Next", mainWindow && mainWindow->isPlaybackActionEnabled (DesktopAction::next));
+            addCommand (menu, index, 40, "Play / Pause", "playpause.fill", mainWindow && mainWindow->isPlaybackActionEnabled (DesktopAction::playPause));
+            addCommand (menu, index, 41, "Previous", "backward.end.fill", mainWindow && mainWindow->isPlaybackActionEnabled (DesktopAction::previous));
+            addCommand (menu, index, 42, "Next", "forward.end.fill", mainWindow && mainWindow->isPlaybackActionEnabled (DesktopAction::next));
             menu.addSeparator();
             juce::PopupMenu players;
             const auto selected = mainWindow ? mainWindow->selectedSystemPlayer() : juce::String{};
@@ -149,19 +160,19 @@ private:
             for (const auto& target : SystemPlayers::targets())
                 players.addItem (item++, target.name, true, selected == target.id);
             menu.addSubMenu ("System player", players, mainWindow != nullptr);
-            menu.addItem (24, juce::String::fromUTF8 ("Video for Current Song…"));
+            addCommand (menu, index, 24, juce::String::fromUTF8 ("Video for Current Song…"), "film");
         }
         else if (index == 1)
         {
             if (MusicSourceRuntime::available)
             {
-                menu.addItem (2, "Online Catalogue");
+                addCommand (menu, index, 2, "Online Catalogue", "globe");
                 menu.addSeparator();
             }
-            menu.addItem (20, "Show / Hide Desktop Lyrics");
-            menu.addItem (21, "Unlock Desktop Lyrics");
+            addCommand (menu, index, 20, "Show / Hide Desktop Lyrics", "text.quote");
+            addCommand (menu, index, 21, "Unlock Desktop Lyrics", "lock.open");
             menu.addSeparator();
-            menu.addItem (1, "Visualizer");
+            addCommand (menu, index, 1, "Visualizer", "waveform");
             juce::PopupMenu plots;
             for (const auto plot : visualiserPlots)
                 plots.addItem (4 + static_cast<int> (plot), "New " + juce::String (visualiserPlotTitles[static_cast<size_t> (plot)]) + " Window",
@@ -170,18 +181,18 @@ private:
         }
         else if (index == 2)
         {
-            menu.addItem (50, "Moonwake Help");
-            menu.addItem (51, "Keyboard Shortcuts");
+            addCommand (menu, index, 50, "Moonwake Help", "questionmark.circle");
+            addCommand (menu, index, 51, "Keyboard Shortcuts", "keyboard");
             menu.addSeparator();
-            menu.addItem (52, "Check Signal Path");
-            menu.addItem (53, juce::String::fromUTF8 ("Send Feedback…"));
-            menu.addItem (54, juce::String::fromUTF8 ("Export Diagnostics…"));
-            menu.addItem (25, "Copy Audio Diagnostics", mainWindow != nullptr);
+            addCommand (menu, index, 52, "Check Signal Path", "arrow.triangle.branch");
+            addCommand (menu, index, 53, juce::String::fromUTF8 ("Send Feedback…"), "envelope");
+            addCommand (menu, index, 54, juce::String::fromUTF8 ("Export Diagnostics…"), "square.and.arrow.up");
+            addCommand (menu, index, 25, "Copy Audio Diagnostics", "doc.on.doc", mainWindow != nullptr);
             menu.addSeparator();
-            menu.addItem (55, "Privacy Policy");
-            menu.addItem (56, "Third-Party Licences");
+            addCommand (menu, index, 55, "Privacy Policy", "hand.raised");
+            addCommand (menu, index, 56, "Third-Party Licences", "doc.text");
             if (! UpdateService::managedByStore)
-                menu.addItem (23, juce::String::fromUTF8 ("Check for Updates…"));
+                addCommand (menu, index, 23, juce::String::fromUTF8 ("Check for Updates…"), "arrow.triangle.2.circlepath");
         }
         return menu;
     }
