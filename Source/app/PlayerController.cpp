@@ -173,9 +173,6 @@ juce::String PlayerController::selectAudioInput (const juce::String& id)
     if (id.isEmpty())
     {
         returnToMusicLibrary (true);
-        if (isLiveInputSelected()) return lastStatusMessage;
-        if (const auto input = audioEngine.getLiveInputStatus(); input.cleanupErrorPending)
-            return lastStatusMessage = input.error;
         lastStatusMessage = I18n::tr ("status.musicLibrarySelected");
         return {};
     }
@@ -333,12 +330,6 @@ bool PlayerController::setPlaying (bool shouldPlay)
             return error.isEmpty();
         }
         audioEngine.stopLiveInput();
-        if (const auto error = audioEngine.getLiveInputStatus().error; error.isNotEmpty())
-        {
-            lastStatusMessage = reportedLiveInputError = error;
-            ++stateRevision;
-            return false;
-        }
         lastStatusMessage = I18n::tr ("status.liveInputStopped");
         ++stateRevision;
         return true;

@@ -2,7 +2,6 @@
 #include "SystemNowPlayingService.h"
 #include "ProductIdentity.h"
 #include <cmath>
-#include <optional>
 
 #if ! JUCE_MAC
 std::unique_ptr<SystemPlayerAdapter> SystemPlayers::create() { return {}; }
@@ -300,35 +299,30 @@ void SystemNowPlayingService::run()
             active = selection;
             projection = {};
         }
-        // A command queued during read() or send() must not be validated against
-        // an earlier track. Pair each dispatch with a fresh player snapshot.
-        juce::String player;
-        std::optional<PendingCommand> command;
-        bool morePending = false;
-        {
-            std::lock_guard lock (commandsMutex);
-            if (generation.load() != selection) continue;
-            player = preferred;
-            if (commandCount > 0)
-            {
-                command.emplace (std::move (commands[commandRead]));
-                commandRead = (commandRead + 1) % commands.size();
-                --commandCount;
-                morePending = commandCount > 0;
-            }
-        }
-        auto update = adapter->read (player);
+        auto update = adapter->read (selectedPlayer());
         if (exiting || generation.load() != selection) continue;
         auto next = projection.apply (update);
         next->availabilityResolved = true;
         next->selectionGeneration = selection;
-        if (exiting || generation.load() != selection) continue;
-        const bool dispatched = command && command->selectionGeneration == selection && command->source == next->source
-            && command->identity == next->identity && next->supports (command->operation);
-        if (dispatched && ! adapter->send (*next, command->operation, command->position))
-            next->error = I18n::tr ("status.theSourcePlayerCouldNotPerformThisAction");
+        bool dispatched = false;
+        while (! exiting && generation.load() == selection)
+        {
+            PendingCommand command;
+            {
+                std::lock_guard lock (commandsMutex);
+                if (! commandCount || generation.load() != selection) break;
+                command = std::move (commands[commandRead]);
+                commandRead = (commandRead + 1) % commands.size();
+                --commandCount;
+            }
+            if (command.selectionGeneration != selection || command.source != next->source
+                || command.identity != next->identity || ! next->supports (command.operation)) continue;
+            dispatched = true;
+            if (! adapter->send (*next, command.operation, command.position))
+                next->error = I18n::tr ("status.theSourcePlayerCouldNotPerformThisAction");
+        }
         if (generation.load() != selection) continue;
         std::atomic_store (&current, std::shared_ptr<const SystemNowPlayingSnapshot> (std::move (next)));
-        if (! morePending) wake->wait (dispatched ? 100 : 850);
+        wake->wait (dispatched ? 100 : 850);
     }
 }

@@ -443,7 +443,6 @@
   "help.updates.checking": "アップデートを確認中…",
   "help.updates.missing": "{version} には macOS 用インストーラがありません",
   "help.updates.offline": "GitHub のリリースフィードを読み取れませんでした",
-  "help.updates.releaseAvailable": "{version} が公開されました。「公式リリース」でお使いの環境に合ったダウンロードをお探しください。",
   "help.updates.releaseDownloads": "「公式リリース」でお使いの環境に合ったダウンロードをお探しください。",
   "help.updates.store": "アップデートは App Store が管理します",
   "help.updates.unpublished": "このチャンネルに公開済みのリリースはありません",

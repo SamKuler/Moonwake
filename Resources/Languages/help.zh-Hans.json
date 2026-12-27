@@ -443,7 +443,6 @@
   "help.updates.checking": "正在检查更新…",
   "help.updates.missing": "{version} 没有 macOS 安装包",
   "help.updates.offline": "无法获取 GitHub 发布信息",
-  "help.updates.releaseAvailable": "新版本 {version} 已发布。请打开“官方发布”查看适用于当前平台的下载选项。",
   "help.updates.releaseDownloads": "请打开“官方发布”查看适用于当前平台的下载选项。",
   "help.updates.store": "由 App Store 管理更新",
   "help.updates.unpublished": "此渠道暂无发布版本",

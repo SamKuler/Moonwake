@@ -60,7 +60,6 @@ juce::String releaseLink (const juce::var& link, const juce::String& path)
     return {};
 }
 
-#if JUCE_MAC
 juce::String installerUrl (const juce::var& release, const juce::String& tag)
 {
     const auto* assets = release["assets"].getArray();
@@ -79,7 +78,6 @@ juce::String installerUrl (const juce::var& release, const juce::String& tag)
     }
     return {};
 }
-#endif
 }
 
 UpdateService::Response UpdateService::fetch()
@@ -130,13 +128,8 @@ UpdateService::Result UpdateService::evaluate (const juce::String& installed, co
         candidate.releaseUrl = releaseLink (release["html_url"], "tag/" + tag);
         if (compare (*version, *local) > 0)
         {
-           #if JUCE_MAC
             candidate.assetUrl = installerUrl (release, tag);
             candidate.status = candidate.assetUrl.isEmpty() ? Status::missingAsset : Status::update;
-           #else
-            // Only macOS has a validated direct installer. Link to the release on other platforms.
-            candidate.status = Status::update;
-           #endif
         }
         // A release still being uploaded must not hide an available installer.
         if (result.status == Status::update && candidate.status != Status::update) continue;
@@ -155,12 +148,7 @@ juce::String UpdateService::Result::description() const
     {
         case Status::idle: return I18n::tr ("help.updates.check");
         case Status::checking: return I18n::tr ("help.updates.checking");
-        case Status::update:
-           #if JUCE_MAC
-            return I18n::format ("help.updates.available", {{"version", version}});
-           #else
-            return I18n::format ("help.updates.releaseAvailable", {{"version", version}});
-           #endif
+        case Status::update: return I18n::format ("help.updates.available", {{"version", version}});
         case Status::current: return I18n::tr ("help.updates.upToDate");
         case Status::network: return I18n::tr ("help.updates.offline");
         case Status::unpublished: return I18n::tr ("help.updates.unpublished");

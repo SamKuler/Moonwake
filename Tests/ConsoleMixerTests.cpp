@@ -3380,35 +3380,6 @@ class ConsoleMixerTests final : public juce::UnitTest
             expect (player.removeVirtualChannel (testAux).wasOk());
             main.refreshConsole();
         }
-        beginTest ("Spatial reset confirms channel positions even when only an inactive layout has edits");
-        {
-            const auto saved = player.getSpatialSettings();
-            auto edited = saved;
-            static_cast<Spatial::Parameters&> (edited) = {};
-            edited.sourcePositions = {};
-            Spatial::Trajectory position;
-            position.centre.azimuth = 26.f;
-            edited.field (OutputLayout::fiveOne).set (0, position);
-            player.setSpatialSettings (edited);
-            auto resets = main.signalResetMenu (main.deviceStatusLabel);
-            juce::PopupMenu::MenuItemIterator entry (resets);
-            std::function<void()> clear;
-            while (entry.next())
-            {
-                const auto& item = entry.getItem();
-                if (item.text != I18n::tr ("player.spatialProcessing")) continue;
-                expect (! item.action && item.subMenu && item.subMenu->getNumItems() == 1);
-                if (! item.subMenu) break;
-                juce::PopupMenu::MenuItemIterator confirm (*item.subMenu);
-                if (! confirm.next()) break;
-                expectEquals (confirm.getItem().text, I18n::tr ("player.resetChannelPositionsAndPaths"));
-                clear = confirm.getItem().action;
-            }
-            expect (clear && ! player.getSpatialSettings().field (OutputLayout::fiveOne).empty());
-            if (clear) clear();
-            expect (player.getSpatialSettings().field (OutputLayout::fiveOne).empty());
-            player.setSpatialSettings (saved);
-        }
         beginTest ("Spatial keeps playback controls usable and Escape restores the input meters");
         selectView (spatialButton);
         room.showRenderingControls();

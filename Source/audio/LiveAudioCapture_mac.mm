@@ -43,11 +43,8 @@ OSStatus readProperty (AudioObjectID object, AudioObjectPropertyAddress property
 
 juce::String audioError (const juce::String& action, OSStatus error)
 {
-    const auto code = juce::String (static_cast<int> (error));
-    if (error == kAudioDevicePermissionsError)
-        return "System audio capture was denied (Core Audio " + code
-             + "). Check System Settings > Privacy & Security > Screen & System Audio Recording, then try again.";
-    return action + " (Core Audio " + code + ").";
+    return action + " (Core Audio " + juce::String (static_cast<int> (error))
+           + "). Check System Settings > Privacy & Security > Screen & System Audio Recording, then try again.";
 }
 
 bool isFloatPCM (const AudioStreamBasicDescription& value)
@@ -414,7 +411,8 @@ std::unique_ptr<LiveAudioCapture> openSystemAudioCapture (CaptureSink& sink, juc
         if (error.isNotEmpty())
         {
             const auto stopError = capture->stop();
-            if (stopError.isNotEmpty()) error = stopError;
+            if (stopError.isNotEmpty())
+                error += " " + stopError;
             return {};
         }
         return capture;

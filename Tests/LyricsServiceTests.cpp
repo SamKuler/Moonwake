@@ -1,6 +1,5 @@
 #include "lyrics/LyricsService.h"
 #include "lyrics/LyricsRecordingMatch.h"
-#include "ui/ResetMenu.h"
 #include <juce_events/juce_events.h>
 #include <optional>
 
@@ -35,22 +34,6 @@ public:
     LyricsServiceTests() : UnitTest ("LyricsService", "lyrics") {}
     void runTest() override
     {
-        beginTest ("Clearing saved lyrics requires confirmation for both local tracks and system audio");
-        for (const bool systemAudio : { false, true })
-        {
-            juce::PopupMenu menu;
-            ResetMenu::addLyricsClear (menu, systemAudio, 4);
-            juce::PopupMenu::MenuItemIterator entry (menu);
-            if (! entry.next()) { expect (false); continue; }
-            const auto& item = entry.getItem();
-            expectEquals (item.text, systemAudio ? I18n::tr ("player.clearSavedLyricsForThisSong")
-                                                 : I18n::tr ("player.useAutomaticLyrics"));
-            expect (item.itemID == 0 && ! item.action && item.subMenu && item.subMenu->getNumItems() == 1);
-            if (! item.subMenu) continue;
-            juce::PopupMenu::MenuItemIterator confirm (*item.subMenu);
-            expect (confirm.next() && confirm.getItem().itemID == 4
-                    && confirm.getItem().text == I18n::tr ("player.confirmClearLyricsCopies"));
-        }
         beginTest ("Featured credits move between title and artist without changing recording identity");
         {
             const auto expectedTitle = juce::String ("Here With Me (feat. CHVRCHES)");
@@ -92,12 +75,9 @@ public:
                                                      "Song", "Artist, Guest", "Album", 120));
         }
         beginTest ("Automatic exact match caches lyrics for an offline restart");
-        const auto directory = juce::File::getSpecialLocation (juce::File::tempDirectory)
-            .getChildFile ("moonwake-lyrics-services-" + juce::Uuid().toString());
-        const auto created = directory.createDirectory();
-        expect (created.wasOk(), created.getErrorMessage());
-        if (created.failed()) return;
-        juce::ScopeGuard cleanup ([&] { expect (directory.deleteRecursively()); });
+        const auto directory = juce::File::getCurrentWorkingDirectory().getChildFile ("build")
+            .getNonexistentChildFile ("lyrics-services", "");
+        expect (directory.createDirectory().wasOk());
         TrackItem track { directory.getChildFile ("song.wav"), "Song", 120.0 };
         track.artist = "Artist";
         track.album = "Album";
@@ -710,23 +690,15 @@ public:
                 expectEquals (sourceRequests.load(), 1);
             }
             auto legacy = saved.clone();
-            auto* legacyObject = legacy.getDynamicObject();
-            expect (legacyObject != nullptr, "The persisted lyrics cache must contain an object");
-            if (legacyObject == nullptr) return;
-            legacyObject->setProperty ("version", 1);
-            for (auto field : { "tlyric", "rlyric", "lxlyric" }) legacyObject->removeProperty (field);
+            legacy.getDynamicObject()->setProperty ("version", 1);
+            for (auto field : { "tlyric", "rlyric", "lxlyric" }) legacy.getDynamicObject()->removeProperty (field);
             const auto cacheFile = sourceCache.getChildFile (LyricsService::trackKey (remote) + ".cache.json");
             expect (cacheFile.replaceWithText (juce::JSON::toString (legacy)));
             {
                 LyricsService service (sourceCache, http);
                 loaded.reset();
                 service.loadSource (remote, "source-revision-1", std::make_shared<std::atomic_bool> (false), lookup, receive);
-                if (waitLoaded())
-                {
-                    expect (! loaded->document.lines.empty());
-                    if (! loaded->document.lines.empty())
-                        expectEquals (loaded->document.lines.front().text, juce::String::fromUTF8 ("空を見る"));
-                }
+                if (waitLoaded()) expectEquals (loaded->document.lines.front().text, juce::String::fromUTF8 ("空を見る"));
                 expectEquals (sourceRequests.load(), 1);
                 expect (service.setOnlineLookupEnabled (true).wasOk());
                 beginTest ("Failed online source upgrades retain valid identity-matched cached lyrics");
@@ -1011,6 +983,7 @@ public:
                 expectWithinAbsoluteError (loaded->offsetSeconds, -0.75, 0.00001);
             }
         }
+        expect (directory.deleteRecursively());
     }
 };
 static LyricsServiceTests lyricsServiceTests;

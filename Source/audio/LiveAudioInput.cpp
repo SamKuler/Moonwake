@@ -10,7 +10,6 @@
 #include <array>
 #include <cmath>
 #include <thread>
-#include <utility>
 
 namespace
 {
@@ -64,20 +63,13 @@ public:
 
         auto opened = moonwake::live::openCapture (id, *this, lastError);
         if (opened == nullptr)
-        {
-            if (cleanupFailure.load()) recordCleanupError (lastError);
             return lastError;
-        }
         inputFormat = opened->format();
         if (inputFormat.channels <= 0 || inputFormat.channels > moonwake::live::maximumInputChannels
             || ! std::isfinite (inputFormat.sampleRate)
             || inputFormat.sampleRate < 8000.0 || inputFormat.sampleRate > 384000.0
             || inputFormat.blockSize <= 0 || inputFormat.blockSize >= ringFrames / 4)
-        {
-            lastError = juce::String::fromUTF8 ("Select an input at 8–384 kHz with a buffer smaller than 16384 frames.");
-            recordCleanupError (opened->stop());
-            return lastError;
-        }
+            return lastError = juce::String::fromUTF8 ("Select an input at 8–384 kHz with a buffer smaller than 16384 frames.");
 
         outputLayout = layout;
         updateRouting();
@@ -91,7 +83,9 @@ public:
         if (outputPrepared && ! configureProcessing())
         {
             lastError = failureMessage (moonwake::live::CaptureFailure::unsupportedOutput);
-            recordCleanupError (opened->stop());
+            const auto stopError = opened->stop();
+            if (stopError.isNotEmpty())
+                lastError += " " + stopError;
             return lastError;
         }
         resetStream (0);
@@ -103,7 +97,9 @@ public:
         if (lastError.isNotEmpty())
         {
             accepting.store (false);
-            recordCleanupError (capture->stop());
+            const auto stopError = capture->stop();
+            if (stopError.isNotEmpty())
+                lastError = lastError.isEmpty() ? stopError : lastError + " " + stopError;
             capture.reset();
             return lastError;
         }
@@ -118,16 +114,6 @@ public:
         return {};
     }
 
-    void recordCleanupError (const juce::String& error)
-    {
-        if (error.isEmpty()) return;
-        // A failed detach requires the user to quit, even after returning to the library.
-        cleanupFailure.store (true);
-        pendingCleanupError = lastError = error;
-    }
-
-    juce::String takeCleanupError() { return std::exchange (pendingCleanupError, {}); }
-
     void stop()
     {
         stopTimer();
@@ -135,7 +121,9 @@ public:
         disableRender();
         if (capture != nullptr)
         {
-            recordCleanupError (capture->stop());
+            const auto stopError = capture->stop();
+            if (stopError.isNotEmpty())
+                lastError = lastError.isEmpty() ? stopError : lastError + " " + stopError;
             capture.reset();
         }
         active.store (false);
@@ -165,7 +153,7 @@ public:
         serviceFailure();
         return { isActive(), inputName, lastError, inputFormat.sampleRate,
                  inputFormat.channels, underruns.load(), overruns.load(),
-                 capture && capture->waiting(), pendingCleanupError.isNotEmpty() };
+                 capture && capture->waiting() };
     }
 
     void prepare (int blockSize, double rate)
@@ -480,7 +468,7 @@ private:
     std::unique_ptr<moonwake::live::LiveAudioCapture> capture;
     moonwake::live::CaptureFormat inputFormat;
     juce::AudioChannelSet outputLayout;
-    juce::String inputName, lastError, pendingCleanupError;
+    juce::String inputName, lastError;
     juce::AudioBuffer<float> ring, filteredRing, inputScratch, resampled;
     std::array<std::vector<juce::dsp::IIR::Filter<double>>, moonwake::live::maximumInputChannels> inputFilters;
     std::array<std::array<float, moonwake::live::maximumInputChannels>, moonwake::live::maximumInputChannels> routingGains {};
@@ -504,7 +492,6 @@ juce::String LiveAudioInput::start (const juce::String& id, const juce::AudioCha
     return impl->start (id, layout);
 }
 void LiveAudioInput::stop() { impl->stop(); }
-juce::String LiveAudioInput::takeCleanupError() { return impl->takeCleanupError(); }
 void LiveAudioInput::setInputTap (PlaybackInputTap* tap) noexcept { impl->inputTap = tap; }
 void LiveAudioInput::setOutputLayout (const juce::AudioChannelSet& layout) { impl->setOutputLayout (layout); }
 bool LiveAudioInput::isActive() const noexcept { return impl->isActive(); }

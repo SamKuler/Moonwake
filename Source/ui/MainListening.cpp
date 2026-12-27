@@ -1,7 +1,6 @@
 #include "i18n/TranslationManager.h"
 #include "MainComponent.h"
 #include "ui/SkinMenu.h"
-#include "ResetMenu.h"
 #include "ConsoleKnob.h"
 #include "EqControls.h"
 #include "NowPlayingFormatDisplay.h"
@@ -1803,8 +1802,6 @@ void MainComponent::showLyricsActions()
                 case 2: safe->chooseLyricsFile (track); break;
                 case 3: safe->reloadLyrics (true); break;
                 case 4:
-                    if (! safe->lyricsTrack || safe->lyricsPlaybackPosition().trackId != track.id
-                        || LyricsService::trackKey (*safe->lyricsTrack) != LyricsService::trackKey (track)) return;
                     safe->lyricsService->reset (track, [safe, track] (LyricsLoadResult result)
                     {
                         if (! safe) return;

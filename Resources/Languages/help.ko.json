@@ -443,7 +443,6 @@
   "help.updates.checking": "업데이트 확인 중…",
   "help.updates.missing": "{version} 버전에는 macOS 설치 프로그램이 없습니다",
   "help.updates.offline": "GitHub 릴리스 피드를 읽을 수 없습니다",
-  "help.updates.releaseAvailable": "{version} 버전이 출시되었습니다. ‘공식 릴리스’를 열고 사용 중인 플랫폼에 맞는 다운로드 파일을 찾으세요.",
   "help.updates.releaseDownloads": "‘공식 릴리스’를 열고 사용 중인 플랫폼에 맞는 다운로드 파일을 찾으세요.",
   "help.updates.store": "App Store가 업데이트를 관리합니다",
   "help.updates.unpublished": "이 채널에 게시된 릴리스 없음",

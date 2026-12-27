@@ -443,7 +443,6 @@
   "help.updates.checking": "Recherche de mises à jour…",
   "help.updates.missing": "Aucun programme d’installation macOS pour {version}",
   "help.updates.offline": "Impossible de lire le flux des versions GitHub",
-  "help.updates.releaseAvailable": "La version {version} est disponible. Ouvrez « Versions officielles » pour trouver le téléchargement adapté à votre plateforme.",
   "help.updates.releaseDownloads": "Ouvrez « Versions officielles » pour trouver le téléchargement adapté à votre plateforme.",
   "help.updates.store": "L’App Store gère les mises à jour",
   "help.updates.unpublished": "Aucune version publiée pour ce canal",

@@ -10,7 +10,6 @@ void refreshSkin (const juce::Component& host, const SkinTokenStore*, bool dark)
 
 #ifdef __OBJC__
 #include "sources/MusicSourceStore.h"
-#include <map>
 #import <WebKit/WebKit.h>
 
 @interface MWWebsiteLoginView : NSView
@@ -43,7 +42,6 @@ struct Page
     NSRect signInCode = NSZeroRect;
     bool loginPanel = false;
     bool hasNext = false;
-    bool hasPrevious = false;
     bool advanced = false;
     juce::String pageNumber;
     juce::String libraryLink;
@@ -52,34 +50,9 @@ struct Page
     bool incomplete = false;
 };
 
-// Keep the page boundaries for the lifetime of the sheet only. Two different
-// pages can legitimately contain the very same track IDs in the same order.
-struct Selection
-{
-    WebsitePlaylists::Items items;
-    bool partial = false;
-    void merge (Page, Mode);
-    bool needsReview (const WebsitePlaylists::Items& saved) const;
-
-private:
-    struct Batch
-    {
-        int number;
-        bool hasPrevious, hasNext;
-        juce::StringArray tracks;
-    };
-    struct Feed
-    {
-        std::vector<Batch> batches;
-        bool manual = false;
-    };
-    std::map<juce::String, Feed> feeds;
-};
-
 void open (NSWindow*, const MusicSourceAccount&, std::function<void (WebsitePlaylists::Items)>, Mode = Mode::signIn,
-           const SkinTokenStore* = nullptr, bool dark = false, bool freshProfile = false);
-bool needsSaveConfirmation (const WebsitePlaylists::Items& saved, const WebsitePlaylists::Items& incoming,
-                            bool freshProfile);
+           const SkinTokenStore* = nullptr, bool dark = false);
+void readPage (WKWebView*, const MusicSourceAccount&, std::function<void (WebsitePlaylists::Items)>);
 void inspect (WKWebView*, const MusicSourceAccount&, const juce::String& expectedPath, std::function<void (Page)>,
               Step = Step::read);
 }

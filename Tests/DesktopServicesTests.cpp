@@ -77,23 +77,13 @@ public:
         expect (UpdateService::evaluate ("1.0.0", {403,"[]"}).status == Status::network);
         constexpr auto prerelease = R"([{"tag_name":"v2.0.0-rc.1","prerelease":true}])";
         expect (evaluate (prerelease).status == Status::unpublished);
-       #if JUCE_MAC
-        constexpr auto noInstaller = Status::missingAsset;
-       #else
-        constexpr auto noInstaller = Status::update;
-       #endif
-        expect (evaluate (prerelease,"1.0.0-dev").status == noInstaller);
+        expect (evaluate (prerelease,"1.0.0-dev").status == Status::missingAsset);
         constexpr auto release = R"([{"tag_name":"v2.0.0","draft":true},{"tag_name":"v1.1.0","body":"Notes","html_url":"https://github.com/SamKuler/Moonwake/releases/tag/v1.1.0","assets":[{"name":"Moonwake-1.1.0-macOS.dmg","browser_download_url":"https://github.com/SamKuler/Moonwake/releases/download/v1.1.0/Moonwake-1.1.0-macOS.dmg"}]}])";
         auto update = evaluate (release);
         expect (update.status == Status::update && update.version == "v1.1.0" && update.notes == "Notes");
-        expect (update.releaseUrl.isNotEmpty());
-       #if JUCE_MAC
-        expect (update.assetUrl.isNotEmpty());
-       #else
-        expect (update.assetUrl.isEmpty() && ! update.description().contains ("macOS"));
-       #endif
+        expect (update.releaseUrl.isNotEmpty() && update.assetUrl.isNotEmpty());
         expect (evaluate (release,"1.1.0").status == Status::current);
-        expect (evaluate (R"([{"tag_name":"1.1.0","assets":[{"name":"x.dmg","browser_download_url":"https://example.com/x.dmg"}]}])").status == noInstaller);
+        expect (evaluate (R"([{"tag_name":"1.1.0","assets":[{"name":"x.dmg","browser_download_url":"https://example.com/x.dmg"}]}])").status == Status::missingAsset);
         beginTest ("Release links and installer paths must match the chosen tag and packaged version");
         const auto changed = [&] (const juce::String& from, const juce::String& to)
         {
@@ -105,13 +95,9 @@ public:
                                     changed ("Moonwake-1.1.0-", "Moonwake-2.0.0-"),
                                     changed ("/Moonwake-1.1.0-macOS.dmg", "/Moonwake-1.1.0-macOS.dmg?next=elsewhere"),
                                     changed (R"("name":)", R"("state":"open","name":)") })
-            expect (result.status == noInstaller && result.assetUrl.isEmpty());
+            expect (result.status == Status::missingAsset && result.assetUrl.isEmpty());
         const auto uploading = changed (R"("draft":true)", R"("draft":false)");
-       #if JUCE_MAC
         expect (uploading.status == Status::update && uploading.version == update.version && uploading.assetUrl == update.assetUrl);
-       #else
-        expect (uploading.status == Status::update && uploading.version == "v2.0.0" && uploading.assetUrl.isEmpty());
-       #endif
         const auto preview = juce::String (release).replace ("v1.1.0", "v1.1.0-rc.2%2Bmac")
                                                    .replace (R"("tag_name":"v1.1.0-rc.2%2Bmac")", R"("tag_name":"v1.1.0-rc.2+mac")");
         expect (UpdateService::evaluate ("1.0.0", {200, preview}).status == Status::unpublished);

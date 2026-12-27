@@ -31,7 +31,7 @@ inline std::optional<Packing> dopPacking (const AudioStreamBasicDescription& for
 class DopTransport final
 {
 public:
-    enum class State { running, finished, changed, systemRouteChanged, exclusiveLost, underrun, readFailed, stopped };
+    enum class State { running, finished, changed, underrun, readFailed, stopped };
 
     DopTransport (Packing packing, juce::int64 first, juce::int64 end)
         : bytesPerFrame (packing == Packing::packed24 ? 6 : 8), position (first),

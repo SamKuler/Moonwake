@@ -443,7 +443,6 @@
   "help.updates.checking": "Buscando actualizaciones...",
   "help.updates.missing": "{version} no tiene instalador para macOS",
   "help.updates.offline": "No se pudo leer el canal de versiones de GitHub",
-  "help.updates.releaseAvailable": "Ya está disponible la versión {version}. En Versiones oficiales encontrarás las descargas para tu plataforma.",
   "help.updates.releaseDownloads": "En Versiones oficiales encontrarás las descargas para tu plataforma.",
   "help.updates.store": "El App Store gestiona las actualizaciones",
   "help.updates.unpublished": "Sin versiones publicadas para este canal",

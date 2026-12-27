@@ -41,34 +41,6 @@ namespace
 {
 constexpr int vuViewId = 5;
 
-struct SpatialResetScope
-{
-    bool path, channels, objects;
-    uint64_t generation, token;
-    bool operator== (const SpatialResetScope&) const = default;
-
-    juce::String confirmation() const
-    {
-        if (channels && ! path)
-            return objects ? I18n::tr ("player.resetChannelPositionsPathsAndObjects") : I18n::tr ("player.resetChannelPositionsAndPaths");
-        if (channels)
-            return objects ? I18n::tr ("player.resetAllSpatialPathsAndObjects") : I18n::tr ("player.resetAllSpatialPaths");
-        if (path)
-            return objects ? I18n::tr ("player.resetSpatialPathAndObjects") : I18n::tr ("player.resetSpatialProcessingAndClearTheCurrent");
-        return objects ? I18n::tr ("player.resetSpatialProcessingAndObjectEdits") : juce::String {};
-    }
-};
-
-SpatialResetScope spatialResetScope (const PlayerController& player)
-{
-    const auto settings = player.getSpatialSettings();
-    const auto mix = player.getObjectMix();
-    const bool objects = mix.active();
-    return { settings.pathSize > 0, settings.sourcePositions != decltype (settings.sourcePositions) {},
-             objects, objects ? mix.generation : 0, objects ? mix.token : 0 };
-}
-
-
 struct RepeatControl
 {
     juce::String label;
@@ -2357,19 +2329,17 @@ juce::PopupMenu MainComponent::signalResetMenu (juce::Component& anchor)
     juce::PopupMenu resets;
     resets.setLookAndFeel (&anchor.getLookAndFeel());
     if (controller.singleTrackDop().progress().carrierRate > 0 || controller.isPresetApplyRunning()) return resets;
-    const auto spatial = spatialResetScope (controller);
     const auto add = [&] (Stage stage, const juce::String& title, const juce::String& confirm = {})
     {
         if (! controller.canResetStage (stage)) return;
         ResetMenu::add (resets, title, true,
-            [safe = juce::Component::SafePointer<MainComponent> (this), stage, spatial,
+            [safe = juce::Component::SafePointer<MainComponent> (this), stage,
              device = controller.getAudioDeviceConfigurationRevision(), deck = controller.getSourceEffects().selected]
             {
                 if (! safe) return;
                 auto& player = safe->controller;
                 if ((stage == Stage::outputPorts && device != player.getAudioDeviceConfigurationRevision())
-                    || (stage == Stage::speed && deck != player.getSourceEffects().selected)
-                    || (stage == Stage::spatial && spatial != spatialResetScope (player)))
+                    || (stage == Stage::speed && deck != player.getSourceEffects().selected))
                 {
                     safe->showStatus (I18n::tr ("player.theSignalPathChangedReopenSignalPath"), true);
                     return;
@@ -2389,7 +2359,9 @@ juce::PopupMenu MainComponent::signalResetMenu (juce::Component& anchor)
     if (! controller.isSystemPlaybackActive())
     {
         add (Stage::normalization, I18n::tr ("player.loudnessNormalization"));
-        add (Stage::spatial, I18n::tr ("player.spatialProcessing"), spatial.confirmation());
+        add (Stage::spatial, I18n::tr ("player.spatialProcessing"), controller.getSpatialSettings().pathSize > 0
+            ? I18n::tr ("player.resetSpatialProcessingAndClearTheCurrent")
+            : controller.getObjectMix().active() ? I18n::tr ("player.resetSpatialProcessingAndObjectEdits") : "");
         add (Stage::speed, controller.getSourceEffects().selected == SourceDeck::vinyl ? I18n::tr ("player.vinylSpeed") : I18n::tr ("player.tapeSpeed"));
         add (Stage::transitions, I18n::tr ("player.songTransitions"));
         juce::PopupMenu channels, master;

@@ -404,7 +404,7 @@ bool indexArchive (const juce::File& archive,
                    std::map<juce::String, PackageEntry>& entries,
                    SkinValidationReport& report)
 {
-    if (archive.getSize() > maximumArchiveBytes)
+    if (archive.getSize() < 22 || archive.getSize() > maximumArchiveBytes)
         return addPathDiagnostic (report, "PKG003", archive.getFileName(),
                                   "Published skin archive exceeds the 25 MiB compressed limit.");
 
@@ -415,9 +415,6 @@ bool indexArchive (const juce::File& archive,
 
     const auto* bytes = static_cast<const uint8_t*> (data.getData());
     const auto size = data.getSize();
-    if (size < 22)
-        return addPathDiagnostic (report, "PKG006", archive.getFileName(),
-                                  "Skin archive is incomplete or invalid.");
     size_t eocd = std::numeric_limits<size_t>::max();
     const auto earliest = size > 22 + 65535 ? size - 22 - 65535 : 0;
     for (size_t position = size - 22;; --position)

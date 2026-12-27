@@ -49,7 +49,6 @@ struct MusicSourceView
     juce::String accountSourceId, accountProvider;
     std::shared_ptr<const CatalogArtistAlbumsPage> artistAlbums;
     juce::String error, message, directory, browsedConnectionId;
-    juce::String configurationError;
     std::vector<WebDavEntry> entries;
     bool busy = false, canGoBack = false, canNavigateBack = false;
     bool showingArtistAlbums = false;
@@ -204,8 +203,8 @@ public:
     // startRow is relative to the visible page. -1 starts at the beginning or a random track.
     void playCollection (bool shuffled, int startRow = -1);
     using PlaylistCompletion = std::function<void (const juce::String&, bool failed)>;
-    void importPlaylist (juce::String updateSavedPlaylistId = {}, PlaylistCompletion = {}, bool keepLocalCopy = false);
-    void refreshPlaylist (juce::String savedPlaylistId, PlaylistCompletion = {}, bool keepLocalCopy = false);
+    void importPlaylist (juce::String updateSavedPlaylistId = {}, PlaylistCompletion = {});
+    void refreshPlaylist (juce::String savedPlaylistId, PlaylistCompletion = {});
     [[nodiscard]] juce::String sourceName (const TrackItem&) const;
     juce::String locationDescription (const TrackItem&) const;
     juce::String contentKey (const TrackItem&, const juce::String& action) const;

@@ -767,7 +767,7 @@ void AudioEngine::pollLiveInput()
 LiveInputStatus AudioEngine::getLiveInputStatus() const
 {
     auto status = liveInput.status();
-    if (! status.cleanupErrorPending && liveInputOutputError.isNotEmpty()) status.error = liveInputOutputError;
+    if (liveInputOutputError.isNotEmpty()) status.error = liveInputOutputError;
     return status;
 }
 
@@ -1933,7 +1933,6 @@ void AudioEngine::updateExclusiveOutput (bool playing)
 
 juce::String AudioEngine::takeOutputError()
 {
-    if (auto error = liveInput.takeCleanupError(); error.isNotEmpty()) return error;
     if (effectProcessingSource.monitorFailed.exchange (false))
         return "Headphone rendering failed. Monitoring is muted. Select a different monitor or output device.";
     if (dopStopError.isNotEmpty()) return std::exchange (dopStopError, {});

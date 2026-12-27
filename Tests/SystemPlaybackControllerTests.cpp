@@ -1,5 +1,4 @@
 #include "app/PlayerController.h"
-#include "i18n/TranslationManager.h"
 #include "fixtures/LibraryAudioBackend.h"
 #include "fixtures/SystemAudioFeed.h"
 #include "fixtures/WavServer.h"
@@ -128,33 +127,6 @@ public:
         expect (player.isSystemPlaybackActive());
         expectWithinAbsoluteError (player.getCurrentPositionSeconds(), 4.0, 0.0001);
         expect (! player.isPlaying());
-
-        beginTest ("Capture cleanup errors survive input changes and are consumed once on the control thread");
-        for (const auto stopFirst : { false, true })
-        {
-            const auto previous = I18n::currentLanguage();
-            juce::ScopeGuard language { [previous] { I18n::setLanguage (previous); } };
-            SystemAudioFeed feed;
-            PlayerController live (std::make_unique<LibraryAudioBackend>());
-            expect (live.selectAudioInput (moonwake::live::systemAudioDeviceID).isEmpty());
-            expect (live.setPlaying (true));
-            I18n::setLanguage (I18n::Language::simplifiedChinese);
-            expectEquals (live.getLiveInputStatus().name, I18n::tr ("studio.systemAudio"));
-            expectEquals (live.getViewState().selectedTrackTitle, I18n::tr ("studio.systemAudio"));
-            const juce::String message = "System audio did not stop completely (Core Audio -50). "
-                                         "Quit Moonwake to release the audio capture and restore source sound.";
-            feed.failOnStop (message);
-            if (stopFirst) expect (! live.setPlaying (false));
-            expectEquals (live.selectAudioInput ({}), message);
-            expectEquals (live.getLastStatusMessage(), message);
-            expect (! live.isLiveInputSelected());
-            live.synchronizePlayback();
-            const auto error = live.takeAudioOutputError();
-            expectEquals (error, message);
-            const auto translated = I18n::diagnostic (error);
-            expect (translated != error && translated.contains ("-50") && translated.contains ("Moonwake"));
-            expect (live.takeAudioOutputError().isEmpty());
-        }
 
         beginTest ("Switching a saved loop follows the system input clock and a spatial reset keeps its library");
         {

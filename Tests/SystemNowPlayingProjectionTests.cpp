@@ -80,7 +80,7 @@ public:
         {
             struct FakePlayer final : SystemPlayerAdapter
             {
-                juce::WaitableEvent dispatched, allowReturn;
+                juce::WaitableEvent dispatched;
                 std::atomic<int> token { 1 }, resetCount { 0 }, seeks { 0 };
                 void reset() override { ++resetCount; }
                 SystemPlayerUpdate read (const juce::String& player) override
@@ -93,13 +93,8 @@ public:
                 }
                 bool send (const SystemNowPlayingSnapshot&, SystemMediaCommand command, double position) override
                 {
-                    if (command == SystemMediaCommand::seek && position >= 0 && ++seeks == 1)
-                    {
-                        // Queue the stale seek before this send returns. The worker
-                        // must read the new track before dispatching another command.
-                        dispatched.signal();
-                        return allowReturn.wait (2000);
-                    }
+                    if (command == SystemMediaCommand::seek && position >= 0) ++seeks;
+                    dispatched.signal();
                     return true;
                 }
             };
@@ -124,7 +119,6 @@ public:
             expect (service.seekTo (8, old->identity) && probe->dispatched.wait (2000));
             probe->token = 2;
             expect (service.seekTo (4, old->identity));
-            probe->allowReturn.signal();
             expect (waitFor ("first", "2"));
             expectEquals (probe->seeks.load(), 1);
             service.selectPlayer ("second");

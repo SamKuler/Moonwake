@@ -324,19 +324,6 @@ public:
             expect (report.hasCode ("PKG003"));
         }
 
-        beginTest ("An incomplete archive is not reported as exceeding the size limit");
-        {
-            TemporaryDirectory temporary;
-            const auto snapshots = temporary.directory.getChildFile ("snapshots");
-            snapshots.createDirectory();
-            const auto archive = temporary.directory.getChildFile ("short.moonwake-skin");
-            expect (archive.replaceWithData ("P", 1));
-            SkinValidationReport report;
-            expect (! SkinPackage::captureSnapshot (archive, snapshots, report));
-            expect (report.hasCode ("PKG006"));
-            expect (! report.hasCode ("PKG003"));
-        }
-
         beginTest ("ZIP capture rejects traversal and no longer depends on its source");
         {
             TemporaryDirectory temporary;

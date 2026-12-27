@@ -443,7 +443,6 @@
   "help.updates.checking": "Checking for updates...",
   "help.updates.missing": "{version} has no macOS installer",
   "help.updates.offline": "Could not read the GitHub releases feed",
-  "help.updates.releaseAvailable": "{version} is available. Open Official releases to find the download for your platform.",
   "help.updates.releaseDownloads": "Open Official releases to find the download for your platform.",
   "help.updates.store": "Updates are managed by the App Store",
   "help.updates.unpublished": "No published release for this channel",

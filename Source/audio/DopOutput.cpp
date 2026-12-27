@@ -77,9 +77,7 @@ juce::String stoppedReason (State state)
 {
     switch (state)
     {
-        case State::changed: return "DoP stopped because the DAC or its output configuration changed.";
-        case State::systemRouteChanged: return "DoP stopped after a system output change. Use other outputs for system audio and alerts.";
-        case State::exclusiveLost: return "DoP stopped because exclusive access to the DAC could not be verified.";
+        case State::changed: return "DoP stopped because the DAC or its output format changed.";
         case State::underrun: return "DoP stopped because the audio buffer ran dry.";
         case State::readFailed: return "Could not read complete DoP frames from the DSD file.";
         case State::running:
@@ -138,14 +136,7 @@ struct DopOutput::Session
         device = *id;
         transport = std::make_shared<Transport> (output->packing, first, length);
         const auto data = transport;
-        listener = Block_copy (^(UInt32 count, const AudioObjectPropertyAddress* changed)
-        {
-            for (UInt32 i = 0; i < count; ++i)
-                if (changed[i].mSelector == kAudioHardwarePropertyDefaultOutputDevice
-                    || changed[i].mSelector == kAudioHardwarePropertyDefaultSystemOutputDevice)
-                    return data->fail (State::systemRouteChanged);
-            data->fail (State::changed);
-        });
+        listener = Block_copy (^(UInt32, const AudioObjectPropertyAddress*) { data->fail (State::changed); });
         const auto monitor = [&] (AudioObjectID object, AudioObjectPropertyAddress property)
         {
             if (AudioObjectAddPropertyListenerBlock (object, &property, nullptr, listener) != noErr) return false;
@@ -197,14 +188,8 @@ struct DopOutput::Session
                 data->render (out->mBuffers[0].mData, out->mBuffers[0].mDataByteSize);
             });
         if (result != noErr || ! proc) return "Could not create the DoP output callback.";
-        if (! separateOutput (device)) return stoppedReason (State::systemRouteChanged);
-        if (! lease.activeFor (uid)) return stoppedReason (State::exclusiveLost);
-        if (resolveDevice (uid) != device || inspect (device) != output) return stoppedReason (State::changed);
-        if (const auto state = data->state.load(); state != State::running)
-        {
-            const auto reason = stoppedReason (state);
-            return reason.isEmpty() ? stoppedReason (State::changed) : reason;
-        }
+        if (! lease.activeFor (uid) || resolveDevice (uid) != device || inspect (device) != output
+            || data->state.load() != State::running) return stoppedReason (State::changed);
         if (AudioDeviceStart (device, proc) != noErr) return "Could not start the DoP output.";
         started = true;
         return {};
@@ -227,7 +212,7 @@ struct DopOutput::Session
         if (worker.joinable()) worker.join();
         if (transport) first = transport->position.load();
         transport.reset();
-        if (releaseError.isNotEmpty()) return "Could not confirm that DoP released exclusive access to the DAC. Check whether the device is still in use.";
+        if (releaseError.isNotEmpty()) return releaseError;
         return failed ? "Could not close the DoP output cleanly." : juce::String {};
     }
 };
@@ -262,7 +247,7 @@ juce::String DopOutput::resume()
     if (auto error = session->open(); error.isNotEmpty())
     {
         const auto cleanup = stop();
-        return cleanup.isEmpty() ? error : "Could not start DoP: " + error + " Cleanup: " + cleanup;
+        return cleanup.isEmpty() ? error : error + " " + cleanup;
     }
     return {};
 }
@@ -270,13 +255,7 @@ juce::String DopOutput::resume()
 juce::String DopOutput::pause()
 {
     if (! session) return {};
-    auto reason = session->transport ? session->transport->state.load() : State::stopped;
-    if (reason == State::changed)
-    {
-        if (! separateOutput (session->device)) reason = State::systemRouteChanged;
-        else if (! session->lease.activeFor (session->uid)) reason = State::exclusiveLost;
-    }
-    const auto error = stoppedReason (reason);
+    const auto error = session->transport ? stoppedReason (session->transport->state.load()) : juce::String {};
     const auto cleanup = session->close();
     if (error.isNotEmpty() || cleanup.isNotEmpty()) session.reset();
     return cleanup.isNotEmpty() ? cleanup : error;
@@ -302,8 +281,8 @@ juce::String DopOutput::seek (double seconds)
 juce::String DopOutput::poll()
 {
     if (! session || ! session->transport) return {};
-    if (! separateOutput (session->device)) session->transport->fail (State::systemRouteChanged);
-    else if (! session->lease.activeFor (session->uid)) session->transport->fail (State::exclusiveLost);
+    if (! separateOutput (session->device) || ! session->lease.activeFor (session->uid))
+        session->transport->fail (State::changed);
     return session->transport->state.load() == State::running ? juce::String {} : pause();
 }
 
