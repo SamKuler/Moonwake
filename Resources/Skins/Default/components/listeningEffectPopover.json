@@ -7,7 +7,7 @@
       "type": "roundedRect",
       "frame": {
         "anchor": "bounds",
-        "inset": 1
+        "inset": 7
       },
       "radius": 9,
       "fill": {
@@ -22,9 +22,9 @@
       },
       "shadow": {
         "color": "#00000038",
-        "radius": 9,
+        "radius": 4,
         "offsetX": 0,
-        "offsetY": 3
+        "offsetY": 1
       }
     }
   ]

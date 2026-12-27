@@ -1498,6 +1498,10 @@ juce::Rectangle<int> JuceSkinAdapter::getTooltipBounds (
     const auto controls = controlStyleFor (ancillaryProxy, SkinRenderTarget::tooltip, context);
     if (! controls || ! controls->maxWidth || ! controls->offsetX || ! controls->offsetY)
         return placeTip (fallback, 8);
+    const auto clearance = juce::jlimit (0, juce::jmin (parentArea.getWidth(), parentArea.getHeight()) / 8,
+                                         juce::roundToInt (*controls->offsetY));
+    parentArea = parentArea.reduced (clearance);
+    context.bounds = parentArea.withPosition (0, 0).toFloat();
     context.bounds.setWidth (juce::jmin (context.bounds.getWidth(), *controls->maxWidth));
     context.contentBounds = context.bounds;
     const auto style = textStyleFor (ancillaryProxy, SkinRenderTarget::tooltip, context);

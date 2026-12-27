@@ -25,7 +25,12 @@
       "type": "text",
       "frame": {
         "anchor": "contentBounds",
-        "inset": 7
+        "inset": {
+          "left": 10,
+          "right": 10,
+          "top": 7,
+          "bottom": 7
+        }
       },
       "text": {
         "$context": "text.primary"

@@ -3141,6 +3141,28 @@ public:
                 }
             }
         }
+
+        beginTest ("Tooltip text and overlay shadows leave room at the edge of the window");
+        for (const auto& theme : { juce::String ("studio"), juce::String ("listening") })
+        {
+            SkinRenderer renderer;
+            JuceSkinAdapter adapter ([&] (const juce::Component&, SkinRenderTarget target, const juce::String&)
+                { return JuceSkinAdapter::RuntimeBinding { skin->resolveStyle (target, "tooltip." + theme), nullptr, nullptr, false }; }, renderer);
+            const juce::Rectangle<int> pane (12, 24, 280, 158);
+            for (const auto& point : { pane.getTopLeft(), pane.getBottomRight() - juce::Point<int> (1, 1) })
+            {
+                const auto tip = adapter.getTooltipBounds ("Replace from a file or link an HTTPS script for updates.", point, pane);
+                expect (pane.reduced (5).contains (tip) && tip.getHeight() > 32, theme + " wrapped tooltip");
+            }
+            for (const auto* surface : { "EffectDrawer", "QueueOverlay" })
+            {
+                const auto& style = skin->renderers.at ("surface." + theme + surface);
+                const auto alpha = [&] (int x, int y) { return renderPixelWithContext (style, {}, 120, 100, x, y).getAlpha(); };
+                expect (alpha (60, 50) > 220 && alpha (60, 95) > 0, theme + surface + " surface and shadow");
+                expect (alpha (60, 0) == 0 && alpha (60, 99) == 0 && alpha (0, 50) == 0 && alpha (119, 50) == 0,
+                        theme + surface + " shadow fades inside the layer");
+            }
+        }
     }
 } skinPopupSizingTests;
 

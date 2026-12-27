@@ -903,15 +903,15 @@
                 "visibleWhen": "view.effectsBrowserOpen",
                 "shrink": 0,
                 "style": "surface.listeningEffectDrawer",
-                "padding": 12,
+                "padding": 17,
                 "anchors": {
                   "right": 0,
                   "top": 0
                 },
                 "zIndex": 20,
                 "pointerEvents": "block",
-                "width": 328,
-                "height": 417
+                "width": 338,
+                "height": 427
               }
             ],
             "anchors": {
@@ -2100,15 +2100,15 @@
                     "visibleWhen": "view.effectsBrowserOpen",
                     "shrink": 0,
                     "style": "surface.studioEffectDrawer",
-                    "padding": 12,
+                    "padding": 17,
                     "anchors": {
                       "right": 0,
                       "top": 0
                     },
                     "zIndex": 20,
                     "pointerEvents": "block",
-                    "width": 328,
-                    "height": 417
+                    "width": 338,
+                    "height": 427
                   }
                 ],
                 "anchors": {
@@ -3297,15 +3297,15 @@
                     "visibleWhen": "view.effectsBrowserOpen",
                     "shrink": 0,
                     "style": "surface.studioEffectDrawer",
-                    "padding": 12,
+                    "padding": 17,
                     "anchors": {
                       "right": 0,
                       "top": 0
                     },
                     "zIndex": 20,
                     "pointerEvents": "block",
-                    "width": 328,
-                    "height": 417
+                    "width": 338,
+                    "height": 427
                   }
                 ],
                 "anchors": {
@@ -4344,15 +4344,15 @@
                     "visibleWhen": "view.effectsBrowserOpen",
                     "shrink": 0,
                     "style": "surface.studioEffectDrawer",
-                    "padding": 12,
+                    "padding": 17,
                     "anchors": {
                       "right": 0,
                       "top": 0
                     },
                     "zIndex": 20,
                     "pointerEvents": "block",
-                    "width": 328,
-                    "height": 417
+                    "width": 338,
+                    "height": 427
                   }
                 ],
                 "anchors": {
@@ -5541,15 +5541,15 @@
                     "visibleWhen": "view.effectsBrowserOpen",
                     "shrink": 0,
                     "style": "surface.listeningEffectDrawer",
-                    "padding": 12,
+                    "padding": 17,
                     "anchors": {
                       "right": 0,
                       "top": 0
                     },
                     "zIndex": 20,
                     "pointerEvents": "block",
-                    "width": 328,
-                    "height": 417
+                    "width": 338,
+                    "height": 427
                   }
                 ],
                 "anchors": {
@@ -6731,15 +6731,15 @@
                     "visibleWhen": "view.effectsBrowserOpen",
                     "shrink": 0,
                     "style": "surface.listeningEffectDrawer",
-                    "padding": 12,
+                    "padding": 17,
                     "anchors": {
                       "right": 0,
                       "top": 0
                     },
                     "zIndex": 20,
                     "pointerEvents": "block",
-                    "width": 328,
-                    "height": 417
+                    "width": 338,
+                    "height": 427
                   }
                 ],
                 "anchors": {
