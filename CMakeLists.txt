@@ -532,6 +532,8 @@ set(MOONWAKE_SOURCES
     Source/ui/SkinEffectChainViewport.cpp
     Source/ui/SkinLayoutHost.cpp
     Source/ui/MusicLibraryPanel.cpp
+    Source/ui/ListeningHomePanel.cpp
+    Source/ui/GlobalSearchPanel.cpp
     Source/ui/RecordingVersionDisplay.cpp
     Source/ui/OnlineMusicPanel.cpp
     Source/ui/settings/MusicSourcesPanel.cpp
@@ -1072,6 +1074,8 @@ add_executable(MoonwakeTests
         Source/ui/SkinEffectChainViewport.cpp
         Source/ui/SkinLayoutHost.cpp
         Source/ui/MusicLibraryPanel.cpp
+        Source/ui/ListeningHomePanel.cpp
+        Source/ui/GlobalSearchPanel.cpp
         Source/ui/RecordingVersionDisplay.cpp
         Source/ui/OnlineMusicPanel.cpp
         Source/ui/settings/MusicSourcesPanel.cpp
@@ -1184,6 +1188,7 @@ add_executable(MoonwakeTests
         Tests/OutputLayoutTests.cpp
         Tests/PlayerLibraryTests.cpp
         Tests/MusicLibraryPanelTests.cpp
+        Tests/ListeningHomeTests.cpp
         Tests/ListeningProfileTests.cpp
         Tests/RadioPlaybackTests.cpp
         Tests/RecordingVersionsTests.cpp
@@ -1314,7 +1319,7 @@ target_compile_definitions(MoonwakeTests
 
 if (NOT MOONWAKE_IS_APPSTORE_BUILD)
     set(source_tests Tests/SkinCatalogueStyleTests.cpp Tests/SourceActionHierarchyTests.cpp Tests/MusicSourceRuntimeTests.cpp Tests/OnlineMusicCatalogTests.cpp
-        Tests/GlobalSearchTests.cpp
+        Tests/GlobalSearchTests.cpp Tests/GlobalSearchPanelTests.cpp
         Tests/MusicSourcePageTests.cpp Tests/OnlineCollectionBrowsingTests.cpp Tests/ExternalLyricsLookupTests.cpp)
     if (APPLE)
         list(APPEND source_tests Tests/AccountPlaylistTests.cpp Tests/AccountFeedsTests.cpp Tests/MusicAccountClientTests.cpp Tests/MusicAccountQRTests.mm
