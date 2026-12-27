@@ -22,6 +22,8 @@ struct TrackItem
     juce::String artworkUrl, externalUrl;
     juce::String id { juce::Uuid().toString() };
     juce::String libraryId;
+    // Queue occurrences keep their source even when the user browses another collection.
+    juce::String sourcePlaylistId;
     bool inLibrary = true;
     int metadataOverrides = 0;
     juce::String title;

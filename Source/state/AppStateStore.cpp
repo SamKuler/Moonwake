@@ -405,7 +405,8 @@ bool restoreLibrary (const juce::ValueTree& root, MusicLibrary& library)
     {
         if (! child.hasType ("Play")) return false;
         history.push_back ({ child.getProperty (idProperty).toString(), child.getProperty ("trackId").toString(),
-                             static_cast<juce::int64> (child.getProperty ("playedAtMs")) });
+                             static_cast<juce::int64> (child.getProperty ("playedAtMs")),
+                             child.getProperty ("sourcePlaylistId").toString() });
     }
     return library.restore (std::move (tracks), std::move (playlists), std::move (favourites), std::move (history));
 }
@@ -749,6 +750,8 @@ juce::ValueTree AppStateStore::toValueTree (const PlayerAppState& state)
         juce::ValueTree entry (trackType);
         entry.setProperty (idProperty, track.id, nullptr);
         entry.setProperty ("libraryId", libraryId, nullptr);
+        if (track.sourcePlaylistId.isNotEmpty())
+            entry.setProperty ("sourcePlaylistId", track.sourcePlaylistId, nullptr);
         playlistTree.appendChild (entry, nullptr);
     }
     juce::ValueTree libraryTree ("MusicLibrary");
@@ -760,6 +763,8 @@ juce::ValueTree AppStateStore::toValueTree (const PlayerAppState& state)
         play.setProperty (idProperty, entry.id, nullptr);
         play.setProperty ("trackId", entry.trackId, nullptr);
         play.setProperty ("playedAtMs", entry.playedAtMs, nullptr);
+        if (entry.sourcePlaylistId.isNotEmpty())
+            play.setProperty ("sourcePlaylistId", entry.sourcePlaylistId, nullptr);
         history.appendChild (play, nullptr);
     }
     libraryTree.appendChild (history, nullptr);
@@ -994,6 +999,7 @@ std::optional<PlayerAppState> restoreSession (const juce::ValueTree& tree, Conso
                 track = *record;
                 track.id = trackTree.getProperty (idProperty).toString();
                 track.libraryId = libraryId;
+                track.sourcePlaylistId = trackTree.getProperty ("sourcePlaylistId").toString();
             }
             else
             {

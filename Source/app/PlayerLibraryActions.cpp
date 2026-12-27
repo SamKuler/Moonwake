@@ -1,5 +1,6 @@
 #include "PlayerController.h"
 #include "library/CueSheet.h"
+#include "library/RecordingVersions.h"
 #include "sources/SourceHttp.h"
 
 #include <algorithm>
@@ -10,6 +11,15 @@ namespace
 juce::String playlistId (const juce::String& collection)
 {
     return collection.startsWith ("playlist:") ? collection.substring (9) : juce::String {};
+}
+
+void refreshOccurrence (TrackItem& occurrence, const TrackItem& canonical)
+{
+    const auto id = occurrence.id, origin = occurrence.sourcePlaylistId;
+    occurrence = canonical;
+    occurrence.id = id;
+    occurrence.libraryId = canonical.id;
+    occurrence.sourcePlaylistId = origin;
 }
 
 template <typename Entry>
@@ -200,15 +210,13 @@ void PlayerController::inspectArtworkCache (ArtworkStore::Action action,
 
 void PlayerController::refreshQueueMetadata()
 {
-    auto tracks = playlist.getTracks();
-    for (auto& occurrence : tracks)
+    const auto refresh = [&] (TrackItem& occurrence)
+    {
         if (const auto* canonical = library.getTrack (occurrence.libraryId))
-        {
-            const auto id = occurrence.id;
-            occurrence = *canonical;
-            occurrence.id = id;
-            occurrence.libraryId = canonical->id;
-        }
+            refreshOccurrence (occurrence, *canonical);
+    };
+    auto tracks = playlist.getTracks();
+    for (auto& occurrence : tracks) refresh (occurrence);
     playlist.replaceTracks (std::move (tracks));
     refreshNormalizationGains();
 }
@@ -273,12 +281,7 @@ juce::String PlayerController::addPreparedTracks (std::vector<TrackMetadataResul
         synchronizePlayback();
         refreshQueueMetadata();
         for (auto& occurrence : inserted)
-        {
-            const auto id = occurrence.id, libraryId = occurrence.libraryId;
-            occurrence = *library.getTrack (libraryId);
-            occurrence.id = id;
-            occurrence.libraryId = libraryId;
-        }
+            refreshOccurrence (occurrence, *library.getTrack (occurrence.libraryId));
         playlist.insertTracks (playlist.size(), std::move (inserted));
         invalidateCollectionUndo ("queue");
         ++stateRevision;
@@ -293,8 +296,10 @@ juce::String PlayerController::addPreparedTracks (std::vector<TrackMetadataResul
 
 juce::String PlayerController::importPreparedTracks (std::vector<TrackMetadataResult> prepared,
                                                     const juce::String& target,
-                                                    juce::String* warningMessage)
+                                                    juce::String* warningMessage,
+                                                    std::vector<juce::String>* queuedOccurrenceIds)
 {
+    if (queuedOccurrenceIds) queuedOccurrenceIds->clear();
     synchronizePlayback();
     std::vector<juce::String> ids;
     juce::StringArray skipped, warnings, artworkCandidates;
@@ -316,7 +321,7 @@ juce::String PlayerController::importPreparedTracks (std::vector<TrackMetadataRe
         ++stateRevision;
         if (target == "queue")
         {
-            if (! enqueueLibraryTracks (ids, false)) destinationWarning = " " + lastStatusMessage;
+            if (! enqueueLibraryTracks (ids, false, {}, queuedOccurrenceIds)) destinationWarning = " " + lastStatusMessage;
         }
         else if (target == "favourites") setTrackFavourites (ids, true);
         else if (target.startsWith ("playlist:"))
@@ -340,12 +345,11 @@ juce::String PlayerController::importPreparedTracks (std::vector<TrackMetadataRe
 
 bool PlayerController::playDroppedTracks (std::vector<TrackMetadataResult> tracks, juce::String* warningMessage)
 {
-    const auto first = playlist.size();
-    const auto imported = importPreparedTracks (std::move (tracks), "queue", warningMessage);
+    std::vector<juce::String> dropped;
+    const auto imported = importPreparedTracks (std::move (tracks), "queue", warningMessage, &dropped);
     juce::String playbackWarnings;
-    for (int index = first; index < playlist.size(); ++index)
+    for (const auto& id : dropped)
     {
-        const auto id = playlist.getTrack (index)->id;
         if (loadTrackById (id, true))
         {
             lastStatusMessage = imported + playbackWarnings;
@@ -683,9 +687,11 @@ bool PlayerController::setTrackFavourites (const std::vector<juce::String>& ids,
 }
 
 bool PlayerController::makeQueueOccurrences (const std::vector<juce::String>& ids,
-                                             std::vector<TrackItem>& occurrences)
+                                             std::vector<TrackItem>& occurrences,
+                                             const juce::String& sourceCollection)
 {
     if (ids.empty()) { lastStatusMessage = "Choose tracks from the library."; return false; }
+    const auto origin = playlistId (sourceCollection);
     for (const auto& id : ids)
     {
         const auto* track = library.getTrack (id);
@@ -693,21 +699,62 @@ bool PlayerController::makeQueueOccurrences (const std::vector<juce::String>& id
         auto occurrence = *track;
         occurrence.id = juce::Uuid().toString();
         occurrence.libraryId = id;
+        occurrence.sourcePlaylistId = origin;
         occurrences.push_back (std::move (occurrence));
     }
     return true;
 }
 
-bool PlayerController::playLibraryTracks (const std::vector<juce::String>& ids, int startIndex)
+bool PlayerController::playQueueVersion (juce::String occurrenceId, juce::String libraryId)
+{
+    synchronizePlayback();
+    const auto index = playlist.indexOfId (occurrenceId);
+    const auto* entry = playlist.getTrack (index);
+    if (! entry)
+    {
+        lastStatusMessage = "This queue entry has been removed.";
+        return false;
+    }
+    const auto versions = library.recordingVersions (entry->libraryId);
+    const auto match = std::ranges::find (versions, libraryId, &TrackItem::id);
+    if (match == versions.end() || ! RecordingVersions::canPlay (**match, &musicSources().view().configuration,
+                                                                 isSystemPlaybackEnabled()))
+    {
+        lastStatusMessage = "The selected version is no longer available.";
+        return false;
+    }
+    if (libraryId == entry->libraryId) return loadTrackById (occurrenceId, true);
+
+    // Give the new media its own decoder identity. Neighbours and duplicate
+    // occurrences keep their queue IDs, history and pending Play Next entries.
+    auto tracks = playlist.getTracks();
+    auto& replacement = tracks[static_cast<size_t> (index)];
+    refreshOccurrence (replacement, **match);
+    const auto nextId = juce::Uuid().toString();
+    replacement.id = nextId;
+    if (! playlist.replaceTracks (std::move (tracks))) return false;
+    invalidateCollectionUndo ("queue");
+    ++stateRevision;
+    return loadTrackById (nextId, true);
+}
+
+bool PlayerController::playLibraryTracks (const std::vector<juce::String>& ids, int startIndex,
+                                          const juce::String& sourceCollection)
 {
     std::vector<TrackItem> occurrences;
-    if (! makeQueueOccurrences (ids, occurrences)) return false;
+    if (! makeQueueOccurrences (ids, occurrences, sourceCollection)) return false;
     if (startIndex < 0 || startIndex >= static_cast<int> (occurrences.size()))
     {
         lastStatusMessage = "Choose a track to play.";
         return false;
     }
-    const auto id = occurrences[static_cast<size_t> (startIndex)].id;
+    const auto& first = occurrences[static_cast<size_t> (startIndex)];
+    if (isSystemPlaybackEnabled() && first.cueRange)
+    {
+        lastStatusMessage = "Switch off System Playback to play a CUE track.";
+        return false;
+    }
+    const auto id = first.id;
     synchronizePlayback();
     playlist.replaceTracks (std::move (occurrences));
     // Seed the new shuffle cycle at the requested occurrence before further pages can be appended.
@@ -718,17 +765,33 @@ bool PlayerController::playLibraryTracks (const std::vector<juce::String>& ids, 
     return navigatePlayback (PlaylistNavigation::manualNext, true);
 }
 
-bool PlayerController::enqueueLibraryTracks (const std::vector<juce::String>& ids, bool playNext)
+bool PlayerController::enqueueLibraryTracks (const std::vector<juce::String>& ids, bool playNext,
+                                             const juce::String& sourceCollection,
+                                             std::vector<juce::String>* queuedOccurrenceIds)
 {
     std::vector<TrackItem> occurrences;
-    if (! makeQueueOccurrences (ids, occurrences)) return false;
+    if (! makeQueueOccurrences (ids, occurrences, sourceCollection))
+    {
+        if (queuedOccurrenceIds) queuedOccurrenceIds->clear();
+        return false;
+    }
     synchronizePlayback();
     const auto index = playNext && playlist.getSelectedIndex() >= 0 ? playlist.getSelectedIndex() + 1 : playlist.size();
-    std::vector<juce::String> nextIds;
-    if (playNext && ! playlist.isEmpty())
-        for (const auto& occurrence : occurrences) nextIds.push_back (occurrence.id);
-    playlist.insertTracks (index, std::move (occurrences));
-    if (! nextIds.empty()) playlist.prioritiseNextTracks (nextIds);
+    const auto prioritise = playNext && ! playlist.isEmpty();
+    const auto count = static_cast<int> (occurrences.size());
+    if (! playlist.insertTracks (index, std::move (occurrences)))
+    {
+        if (queuedOccurrenceIds) queuedOccurrenceIds->clear();
+        lastStatusMessage = "Could not add the selected tracks to the queue.";
+        return false;
+    }
+    if (prioritise || queuedOccurrenceIds)
+    {
+        std::vector<juce::String> inserted;
+        for (int i = 0; i < count; ++i) inserted.push_back (playlist.getTrack (index + i)->id);
+        if (prioritise) playlist.prioritiseNextTracks (inserted);
+        if (queuedOccurrenceIds) *queuedOccurrenceIds = std::move (inserted);
+    }
     invalidateCollectionUndo ("queue");
     ++stateRevision;
     const auto prepared = refreshUpcomingPlayback();
@@ -965,12 +1028,7 @@ bool PlayerController::undoCollectionEdit (const juce::String& collection)
         synchronizePlayback();
         for (auto& track : edit.queue)
             if (const auto* canonical = library.getTrack (track.libraryId))
-            {
-                const auto id = track.id;
-                track = *canonical;
-                track.id = id;
-                track.libraryId = canonical->id;
-            }
+                refreshOccurrence (track, *canonical);
         playlist.replaceTracks (std::move (edit.queue));
         playlist.restorePendingNextTracks (edit.pendingNextTracks);
     }

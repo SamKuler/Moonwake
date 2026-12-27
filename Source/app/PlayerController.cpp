@@ -2895,7 +2895,7 @@ void PlayerController::recordStartedOccurrence()
     const auto* track = playlist.getSelectedTrack();
     if (track != nullptr && track->id != lastPlayedOccurrence)
     {
-        library.recordPlay (track->libraryId);
+        library.recordPlay (track->libraryId, track->sourcePlaylistId);
         lastPlayedOccurrence = track->id;
         ++stateRevision;
     }
@@ -3624,19 +3624,24 @@ void PlayerController::recordRemotePresentation (const juce::String& occurrenceI
 {
     const auto index = playlist.indexOfId (occurrenceId);
     const auto* occurrence = playlist.getTrack (index);
-    if (! occurrence || ! occurrence->source.isRemote()) return;
+    if (! occurrence || ! occurrence->source.isRemote() || format.frames <= 0 || format.sampleRate <= 0) return;
     // An alternate soundtrack belongs to this playback occurrence only.
     if (format.presentation && format.presentation->selection.stream >= 0) return;
+    const auto* canonical = library.getTrack (occurrence->libraryId);
+    const auto& previous = canonical ? *canonical : *occurrence;
+    // WebDAV identifies a complete file. Catalogue streams can be shorter previews.
+    const auto duration = previous.source.kind == TrackSource::Kind::webdav
+        ? static_cast<double> (format.frames) / format.sampleRate : previous.durationSeconds;
     const auto recordFormat = [&] (TrackItem& track)
     {
         track.formatName = format.sourceFormatName;
         track.sampleRate = format.sampleRate;
+        track.durationSeconds = duration;
         track.channelCount = format.sourceChannels;
         track.inspectedPresentation = true;
     };
-    const auto* canonical = library.getTrack (occurrence->libraryId);
-    const auto& previous = canonical ? *canonical : *occurrence;
     if (previous.inspectedPresentation && previous.formatName == format.sourceFormatName
+        && juce::exactlyEqual (previous.durationSeconds, duration)
         && previous.channelCount == format.sourceChannels && juce::exactlyEqual (previous.sampleRate, format.sampleRate)) return;
     if (canonical)
     {
@@ -3730,6 +3735,7 @@ void PlayerController::refreshRemoteSources (const std::function<bool (const Tra
         {
             record.inspectedPresentation = false;
             record.formatName.clear();
+            if (record.source.kind == TrackSource::Kind::webdav) record.durationSeconds = 0;
             record.sampleRate = 0;
             record.channelCount = 0;
         };

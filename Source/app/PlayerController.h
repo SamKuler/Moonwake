@@ -163,7 +163,8 @@ public:
     void setLibraryBrowseState (juce::String collectionId, juce::String query);
     juce::String importPreparedTracks (std::vector<TrackMetadataResult>,
                                       const juce::String& targetCollectionId,
-                                      juce::String* warningMessage = nullptr);
+                                      juce::String* warningMessage = nullptr,
+                                      std::vector<juce::String>* queuedOccurrenceIds = nullptr);
     bool playDroppedTracks (std::vector<TrackMetadataResult>, juce::String* warningMessage = nullptr);
     struct PreparedPlaylist
     {
@@ -194,8 +195,12 @@ public:
     bool moveSavedPlaylist (const juce::String& id, int toIndex);
     bool addTracksToSavedPlaylist (const juce::String& id, const std::vector<juce::String>& libraryIds);
     bool setTrackFavourites (const std::vector<juce::String>& libraryIds, bool favourite);
-    bool playLibraryTracks (const std::vector<juce::String>& libraryIds, int startIndex = 0);
-    bool enqueueLibraryTracks (const std::vector<juce::String>& libraryIds, bool playNext);
+    bool playQueueVersion (juce::String occurrenceId, juce::String libraryId);
+    bool playLibraryTracks (const std::vector<juce::String>& libraryIds, int startIndex = 0,
+                            const juce::String& sourceCollection = {});
+    bool enqueueLibraryTracks (const std::vector<juce::String>& libraryIds, bool playNext,
+                               const juce::String& sourceCollection = {},
+                               std::vector<juce::String>* queuedOccurrenceIds = nullptr);
     juce::String saveQueueAsPlaylist (juce::String name);
     bool removeCollectionEntries (const juce::String& collectionId,
                                   const std::vector<juce::String>& entryIds);
@@ -464,7 +469,8 @@ private:
     void refreshQueueMetadata();
     void setLibraryTrackAvailable (const juce::String& occurrenceId, bool available);
     bool finishQueueEdit();
-    bool makeQueueOccurrences (const std::vector<juce::String>&, std::vector<TrackItem>&);
+    bool makeQueueOccurrences (const std::vector<juce::String>&, std::vector<TrackItem>&,
+                               const juce::String& sourceCollection);
     ListeningPresetLibrary presetLibrary;
     std::vector<SpatialPathPreset> spatialPathPresets;
     juce::String lastSpatialPathId;

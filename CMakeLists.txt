@@ -467,6 +467,7 @@ set(MOONWAKE_SOURCES
     Source/library/ArtworkStore.cpp
     Source/library/LibraryProjection.cpp
     Source/library/MusicLibrary.cpp
+    Source/library/RecordingVersions.cpp
     Source/library/LibraryMaintenance.cpp
     Source/library/ListeningStats.cpp
     Source/library/CueSheet.cpp
@@ -531,6 +532,7 @@ set(MOONWAKE_SOURCES
     Source/ui/SkinEffectChainViewport.cpp
     Source/ui/SkinLayoutHost.cpp
     Source/ui/MusicLibraryPanel.cpp
+    Source/ui/RecordingVersionDisplay.cpp
     Source/ui/OnlineMusicPanel.cpp
     Source/ui/settings/MusicSourcesPanel.cpp
     Source/ui/SmartPlaylistEditor.cpp
@@ -997,6 +999,7 @@ add_executable(MoonwakeTests
         Source/library/ArtworkStore.cpp
         Source/library/LibraryProjection.cpp
         Source/library/MusicLibrary.cpp
+        Source/library/RecordingVersions.cpp
         Source/library/LibraryMaintenance.cpp
         Source/library/ListeningStats.cpp
         Source/library/CueSheet.cpp
@@ -1069,6 +1072,7 @@ add_executable(MoonwakeTests
         Source/ui/SkinEffectChainViewport.cpp
         Source/ui/SkinLayoutHost.cpp
         Source/ui/MusicLibraryPanel.cpp
+        Source/ui/RecordingVersionDisplay.cpp
         Source/ui/OnlineMusicPanel.cpp
         Source/ui/settings/MusicSourcesPanel.cpp
         Source/ui/SmartPlaylistEditor.cpp
@@ -1180,6 +1184,7 @@ add_executable(MoonwakeTests
         Tests/OutputLayoutTests.cpp
         Tests/PlayerLibraryTests.cpp
         Tests/MusicLibraryPanelTests.cpp
+        Tests/RecordingVersionsTests.cpp
         Tests/PluginIsolationTests.cpp
         Tests/PluginIsolationPreferenceTests.cpp
         Tests/SmartPlaylistEditorTests.cpp
