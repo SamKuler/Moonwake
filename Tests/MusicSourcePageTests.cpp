@@ -1247,7 +1247,7 @@ public:
         auto* clear = named<juce::TextButton> (panel, "Clear unused audio");
         auto* covers = named<juce::ComboBox> (panel, "Online cover limit");
         auto* clean = named<juce::TextButton> (panel, "Clean unused covers");
-        auto* online = named<juce::TextButton> (panel, "Clear online covers");
+        auto* online = named<juce::TextButton> (panel, "Clear cover cache");
         expect (area && mode && count && budget && clear && covers && clean && online);
         if (! area || ! mode || ! count || ! budget || ! clear || ! covers || ! clean || ! online) return;
         ArtworkStore artwork (root.getChildFile ("art"));

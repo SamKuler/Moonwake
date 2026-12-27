@@ -29,7 +29,14 @@ public:
     void refresh();
     [[nodiscard]] juce::Image cachedArtwork (const juce::File&, const juce::String& fallbackUrl = {}) const;
     void prepareArtwork (const juce::File& file) { static_cast<void> (rowCovers.getLocal (file)); }
-    void clearThumbnails() { rowCovers.clear(); }
+    void clearThumbnails()
+    {
+        rowCovers.clear();
+        grid.clearArtwork();
+        ++artworkGeneration;
+        detailArtworkKey.clear();
+        detailCover.setImage ({}, {}, {});
+    }
     void updateVisibility();
     void updatePlayback();
     void repaintPlaybackIndicators();

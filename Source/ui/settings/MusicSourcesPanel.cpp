@@ -180,7 +180,7 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
     list.setTooltip ("Browse folders before or after saving the connection.");
     for (auto* c : std::initializer_list<juce::Component*> { &test, &list, &save, &directory, &up, &edit, &open, &add, &items,
         &budgetLabel, &cacheBudget, &usage, &measure, &clear, &cacheModeLabel, &cacheMode, &preloadLabel, &preloadCount, &preloadStatus,
-        &playbackHeading, &storageHeading, &offlineHeading, &coverBudgetLabel, &coverBudget, &coverUsage, &coverDetail, &cleanCovers, &clearOnline }) addControl (*c);
+        &playbackHeading, &storageHeading, &offlineHeading, &coverBudgetLabel, &coverBudget, &coverUsage, &coverDetail, &cleanCovers, &clearCoverCache }) addControl (*c);
     if constexpr (MusicSourceRuntime::available)
         for (auto* c : std::initializer_list<juce::Component*> { &extensionLabel, &installed, &enabled, &extensionActions,
             &guide, &inspect, &importTitle, &scriptLabel, &trustHint, &scriptUrl, &inspectLink, &chooseFile, &closeImport,
@@ -462,16 +462,16 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
     coverDetail.setComponentID ("musicSources.coverDetail");
     coverDetail.setTitle ("Cover cache details");
     cleanCovers.setComponentID ("musicSources.cleanCovers");
-    clearOnline.setComponentID ("musicSources.clearOnline");
+    clearCoverCache.setComponentID ("musicSources.clearOnline");
     cleanCovers.setTitle (cleanCovers.getButtonText());
-    clearOnline.setTitle (clearOnline.getButtonText());
+    clearCoverCache.setTitle (clearCoverCache.getButtonText());
     cleanCovers.setTooltip ("Keep covers used by your library, queue, playlists and saved sessions. Share identical PNG data.");
-    clearOnline.setTooltip ("Remove downloadable covers. The current cover, local artwork and offline recordings stay in place.");
+    clearCoverCache.setTooltip ("Remove cached covers, including the current cover and recoverable local album art. Keep custom playlist covers, original files and offline audio.");
     clear.setTitle (clear.getButtonText());
     clear.setTooltip ("Remove unused audio from the cache. Saved offline recordings stay available.");
     measure.setTooltip ("Refresh audio and cover storage");
     cleanCovers.onClick = [this] { inspectCovers (ArtworkStore::Action::cleanUnused); };
-    clearOnline.onClick = [this] { inspectCovers (ArtworkStore::Action::clearOnline); };
+    clearCoverCache.onClick = [this] { inspectCovers (ArtworkStore::Action::clearCache); };
     measure.onClick = [this] { sources.inspectAudioCache(); inspectCovers (ArtworkStore::Action::measure); };
     clear.onClick = [this] { sources.inspectAudioCache (true); };
     scroll.watchNestedViewports();
@@ -770,7 +770,7 @@ void MusicSourcesPanel::inspectCovers (ArtworkStore::Action action)
     if (readingCovers) return;
     readingCovers = true;
     cleanCovers.setEnabled (false);
-    clearOnline.setEnabled (false);
+    clearCoverCache.setEnabled (false);
     coverBudget.setEnabled (false);
     label (coverUsage, juce::String::fromUTF8 (action == ArtworkStore::Action::measure
         ? "Checking covers…" : "Cleaning covers…"));
@@ -781,7 +781,7 @@ void MusicSourcesPanel::inspectCovers (ArtworkStore::Action action)
         if (! safe) return;
         safe->readingCovers = false;
         if (action != ArtworkStore::Action::measure && safe->onArtworkCacheCleaned)
-            safe->onArtworkCacheCleaned();
+            safe->onArtworkCacheCleaned (action == ArtworkStore::Action::clearCache && result.error.isEmpty());
         const auto separator = juce::String::fromUTF8 (" · ");
         auto summary = juce::String (result.count) + (result.count == 1 ? " cover" : " covers")
             + separator + juce::File::descriptionOfSizeInBytes (result.bytes);
@@ -789,9 +789,10 @@ void MusicSourcesPanel::inspectCovers (ArtworkStore::Action action)
             summary += separator + juce::File::descriptionOfSizeInBytes (result.freed) + " freed";
         label (safe->coverUsage, summary);
         label (safe->coverDetail, result.error.isNotEmpty() ? result.error : juce::String (result.unused)
-            + " unused" + separator + juce::File::descriptionOfSizeInBytes (result.onlineBytes) + " online");
+            + " unused" + separator + juce::File::descriptionOfSizeInBytes (result.bytes - result.onlineBytes) + " local"
+            + separator + juce::File::descriptionOfSizeInBytes (result.onlineBytes) + " online");
         safe->cleanCovers.setEnabled (result.error.isEmpty() && result.count > 0);
-        safe->clearOnline.setEnabled (result.error.isEmpty() && result.online > 0);
+        safe->clearCoverCache.setEnabled (result.error.isEmpty() && result.clearable > 0);
         safe->coverBudget.setEnabled (! safe->sources.view().busy);
     });
 }
@@ -1191,7 +1192,7 @@ void MusicSourcesPanel::applyStyles()
         else if (c == &inspect || c == &inspectLink || c == &save || c == &accept || c == (isCache ? &open : &add))
             adapter.applySlotStyle (*c, *this, target, "action.primary", slot);
         else if (c == &guide || c == &chooseFile || c == &checkUpdate || c == &extensionDetails || c == &test || c == &list || c == &dismiss || c == &clear
-                 || c == &cleanCovers || c == &clearOnline || (isCache && c == &add))
+                 || c == &cleanCovers || c == &clearCoverCache || (isCache && c == &add))
             adapter.applySlotStyle (*c, *this, target, "action.secondary", slot);
         else if (std::any_of (navigation.begin(), navigation.end(), [c] (const auto& tab) { return c == &tab; }))
             adapter.applySlotStyle (*c, *this, target, "navigation", slot);
@@ -1471,7 +1472,7 @@ void MusicSourcesPanel::resized()
     {
         int cacheFocus = 20;
         for (auto* control : std::initializer_list<juce::Component*> {
-                 &cacheMode, &preloadCount, &measure, &cacheBudget, &clear, &coverBudget, &cleanCovers, &clearOnline })
+                 &cacheMode, &preloadCount, &measure, &cacheBudget, &clear, &coverBudget, &cleanCovers, &clearCoverCache })
             control->setExplicitFocusOrder (++cacheFocus);
         place (playbackHeading, line (22));
         pair (cacheModeLabel, cacheMode, preloadLabel, preloadCount);
@@ -1481,7 +1482,7 @@ void MusicSourcesPanel::resized()
         place (storageHeading, storage);
 
         const auto coverButtons = sourceActionWidth (adapter, cleanCovers, controlHeight) + gap
-                                + sourceActionWidth (adapter, clearOnline, controlHeight);
+                                + sourceActionWidth (adapter, clearCoverCache, controlHeight);
         const auto columnMinimum = length ("metrics.sources.cacheColumnWidth", 240, 200, 800);
         const bool columns = width >= 2 * juce::jmax (columnMinimum, coverButtons) + groupGap;
         const int columnWidth = columns ? (width - groupGap) / 2 : width;
@@ -1500,12 +1501,12 @@ void MusicSourcesPanel::resized()
         auto covers = cacheColumn (columns ? left + columnWidth + groupGap : left,
                                    coverBudgetLabel, coverBudget, coverUsage, coverDetail);
         if (columnWidth >= coverButtons)
-            actions (covers, { &cleanCovers, &clearOnline });
+            actions (covers, { &cleanCovers, &clearCoverCache });
         else
         {
             actions (covers, { &cleanCovers });
             auto onlineAction = line (controlHeight);
-            actions (onlineAction, { &clearOnline });
+            actions (onlineAction, { &clearCoverCache });
         }
         y += gap;
         auto offline = line (22);

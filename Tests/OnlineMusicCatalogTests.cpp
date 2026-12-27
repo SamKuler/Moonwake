@@ -1300,6 +1300,16 @@ moonwake.register({name:'Recording texts',providers:[{id:'recordings',name:'Reco
         expect (await ([&] { return coverDone; }));
         const auto libraryCover = player.resolveArtworkFile (key);
         expect (libraryCover.existsAsFile());
+        beginTest ("Explicit cover cleanup includes the selected online recording without editing the queue");
+        const auto playingId = player.getPlaylist().getSelectedTrack()->id;
+        bool cleared = false;
+        api.inspectArtworkCache (ArtworkStore::Action::clearCache, [&] (auto usage)
+        {
+            expect (usage.error.isEmpty(), usage.error);
+            cleared = true;
+        });
+        expect (await ([&] { return cleared; }));
+        expect (! libraryCover.existsAsFile() && player.getPlaylist().getSelectedTrack()->id == playingId);
         api.search (native, "performances", "field"); completed();
         TrackMetadataResult customCover;
         customCover.ok = true;

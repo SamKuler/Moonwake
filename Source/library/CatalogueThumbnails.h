@@ -17,11 +17,12 @@ public:
     enum class Size { row = 128, cover = 448 };
     [[nodiscard]] juce::Image get (const juce::String& url, Size = Size::row, const juce::File& previewFile = {});
     void prefetchPreview (const juce::String& url, const juce::File&);
-    [[nodiscard]] juce::Image getLocal (const juce::File&, const juce::String& fallbackUrl = {});
+    [[nodiscard]] juce::Image getLocal (const juce::File&, const juce::String& fallbackUrl = {}, Size = Size::row);
     // Read the best available thumbnail without starting a request.
     [[nodiscard]] juce::Image cached (const juce::String& pathOrUrl) const;
     void clear();
     std::function<void()> onChange;
+    std::function<void (const juce::File&)> onLocalMiss;
 
 private:
     juce::Image request (const juce::String&, Size, const juce::String& fallbackUrl = {}, const juce::File& previewFile = {});

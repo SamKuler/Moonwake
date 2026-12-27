@@ -3194,6 +3194,12 @@ juce::Result PlayerMusicSources::setArtworkCacheBudget (juce::int64 bytes)
 
 void PlayerMusicSources::inspectArtworkCache (ArtworkStore::Action action, std::function<void (ArtworkStore::Usage)> callback)
 {
+    if (action == ArtworkStore::Action::clearCache)
+    {
+        if (impl->artwork) impl->artwork->cancel();
+        impl->artworkBinding = {};
+        preloadArtwork ({}, {});
+    }
     impl->player.inspectArtworkCache (action, std::move (callback));
 }
 

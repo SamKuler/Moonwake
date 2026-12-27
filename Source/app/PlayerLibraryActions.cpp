@@ -149,11 +149,13 @@ void PlayerController::inspectArtworkCache (ArtworkStore::Action action,
         return;
     }
     refs.retained = savedArtworkReferences;
+    const bool keepPlaying = action == ArtworkStore::Action::trim || action == ArtworkStore::Action::cleanUnused;
+    std::unordered_map<std::string, juce::File> localSources;
     const auto playing = getLoadedTrackId();
     const auto* selected = playlist.getSelectedTrack();
     const auto retain = [&] (const TrackItem& track, bool active)
     {
-        if (active && track.source.kind == TrackSource::Kind::catalog)
+        if (keepPlaying && active && track.source.kind == TrackSource::Kind::catalog)
         {
             const auto identity = sourceActions->contentKey (track, "artwork");
             refs.pinned.insert (("source-" + identity).toStdString());
@@ -162,14 +164,22 @@ void PlayerController::inspectArtworkCache (ArtworkStore::Action action,
         if (track.artworkCacheKey.isEmpty()) return;
         const auto key = track.artworkCacheKey.toStdString();
         refs.retained.insert (key);
-        if (! track.artworkCacheKey.startsWith ("source-")) return;
+        if (! track.artworkCacheKey.startsWith ("source-"))
+        {
+            if (! keepPlaying && ! track.source.isRemote() && track.available && track.file != juce::File())
+            {
+                refs.refetchable.insert (key);
+                if (action == ArtworkStore::Action::clearCache) localSources.try_emplace (key, track.file);
+            }
+            return;
+        }
         if (track.source.kind == TrackSource::Kind::catalog
             && (track.artworkUrl.isNotEmpty()
                 ? SourceHttp::isHttpUrl (juce::URL::createWithoutParsing (track.artworkUrl))
                 : MusicSourceRuntime::available && OnlineMusicCatalog::contentSource (config, track.source.provider, "artwork") != nullptr))
             refs.refetchable.insert (key);
         else refs.pinned.insert (key);
-        if (active) refs.pinned.insert (key);
+        if (keepPlaying && active) refs.pinned.insert (key);
     };
     for (const auto& track : library.getTracks()) retain (track, false);
     for (const auto& track : playlist.getTracks()) retain (track, &track == selected || track.id == playing);
@@ -179,7 +189,7 @@ void PlayerController::inspectArtworkCache (ArtworkStore::Action action,
         if (saved.artworkCacheKey.isNotEmpty())
         {
             refs.retained.insert (saved.artworkCacheKey.toStdString());
-            if (saved.artworkCacheKey.startsWith ("source-")) refs.pinned.insert (saved.artworkCacheKey.toStdString());
+            refs.pinned.insert (saved.artworkCacheKey.toStdString());
         }
     for (const auto& source : config.importedSources)
         for (const auto& [provider, details] : source.providers)
@@ -194,9 +204,23 @@ void PlayerController::inspectArtworkCache (ArtworkStore::Action action,
             }
         }
     artworkJobs.addJob ([this, alive = lifetimeFlag, store = artworkStore, action, snapshot = std::move (refs),
-                         done = std::move (callback)]
+                         local = std::move (localSources), done = std::move (callback)] () mutable
     {
         if (! alive->load()) return;
+        // A missing device or removed sidecar can leave the cache as the only copy.
+        if (! local.empty())
+        {
+            TrackMetadataReader reader;
+            for (const auto& [key, file] : local)
+            {
+                if (! alive->load()) return;
+                if (snapshot.pinned.contains (key) || ! store.resolve (juce::String (key)).existsAsFile()) continue;
+                const auto metadata = reader.read (file, true);
+                juce::String error;
+                if (! metadata.ok || ArtworkStore::decodeImage (metadata.artworkData, std::numeric_limits<int>::max(), error).isNull())
+                    snapshot.refetchable.erase (key);
+            }
+        }
         auto result = store.inspect (action, snapshot);
         if (done || result.error.isNotEmpty())
             juce::MessageManager::callAsync ([this, alive, usage = std::move (result), done]

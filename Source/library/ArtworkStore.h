@@ -8,11 +8,11 @@
 class ArtworkStore
 {
 public:
-    enum class Action { measure, cleanUnused, clearOnline, trim };
+    enum class Action { measure, cleanUnused, clearCache, trim };
     struct Usage
     {
         juce::int64 bytes = 0, onlineBytes = 0, freed = 0;
-        int count = 0, unused = 0, online = 0;
+        int count = 0, unused = 0, clearable = 0;
         juce::String error;
     };
     struct References

@@ -17,7 +17,7 @@ public:
     ~OnlineMusicPanel() override;
     void refresh();
     [[nodiscard]] juce::Image cachedArtwork (const juce::String& url) const { return thumbnails.cached (url); }
-    void clearThumbnails() { thumbnails.clear(); }
+    void clearThumbnails() { thumbnails.clear(); albumGrid.clearArtwork(); }
     void focusSearch();
     juce::Component& toolbarComponent() { return toolbar; }
     void syncToolbar (bool sharedForward = false);

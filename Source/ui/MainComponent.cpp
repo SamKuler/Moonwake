@@ -1325,10 +1325,20 @@ MainComponent::MainComponent (std::unique_ptr<IAudioDeviceBackend> device, std::
     };
     addAndMakeVisible (musicSourcesPanel);
     musicSourcesPanel.onOpenExtensionGuide = [this] { showHelp (HelpTopics::Id::extensions); };
-    musicSourcesPanel.onArtworkCacheCleaned = [this]
+    musicSourcesPanel.onArtworkCacheCleaned = [this] (bool clearCache)
     {
         musicLibraryPanel.clearThumbnails();
         onlineMusicPanel.clearThumbnails();
+        if (clearCache)
+        {
+            currentArtwork.preload ({});
+            if (! controller.isLiveInputSelected() && ! currentCoverFile.existsAsFile())
+            {
+                currentCoverPreview = {};
+                currentCoverFile = juce::File {};
+                currentArtwork.setImage ({}, {}, {});
+            }
+        }
     };
     onlineMusicPanel.onManageSources = [this] (bool import)
     {

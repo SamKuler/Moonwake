@@ -16,7 +16,7 @@ public:
     void refresh();
     void importExtension();
     std::function<void()> onOpenExtensionGuide;
-    std::function<void()> onArtworkCacheCleaned;
+    std::function<void (bool)> onArtworkCacheCleaned;
     bool isInterestedInFileDrag (const juce::StringArray&) override;
     void filesDropped (const juce::StringArray&, int, int) override;
     void paint (juce::Graphics&) override;
@@ -63,7 +63,7 @@ private:
     juce::ComboBox area, connections, installed, provider, catalogue, playback, quality, lyrics, cacheBudget, cacheMode, preloadCount;
     juce::ComboBox coverBudget;
     juce::Label playbackHeading, storageHeading, offlineHeading, coverBudgetLabel, coverUsage, coverDetail;
-    juce::TextButton cleanCovers { "Clean unused covers" }, clearOnline { "Clear online covers" };
+    juce::TextButton cleanCovers { "Clean unused covers" }, clearCoverCache { "Clear cover cache" };
     bool readingCovers = false;
     juce::Label areaLabel, connectionLabel, extensionLabel, providerLabel, catalogueLabel, playbackLabel, qualityLabel, lyricsLabel,
         status, directory, usage, budgetLabel, assignments, candidate, cacheModeLabel, preloadLabel, preloadStatus;

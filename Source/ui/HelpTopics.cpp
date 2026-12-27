@@ -42,6 +42,8 @@ std::span<const Topic> guides()
               "Choose Browse, select a file or folder and click Import selection.\n\n"
               "Offline listening\nOpen a WebDAV track's menu in Library and choose Save offline. "
               "Use Cache to manage downloads or remove offline copies. Clear unused audio keeps your offline copies."
+              "\n\nCover storage\nClean unused covers keeps artwork in use. Clear cover cache removes downloadable and recoverable local artwork, "
+              "including the current cover. Original files, custom playlist covers and offline recordings stay in place."
              #if ! MOONWAKE_DISTRIBUTION_APPSTORE
               "\n\nExtensions\nChoose Import extension. Paste a trusted HTTPS JavaScript link and select Inspect link, or use Choose file. Review the provider, select Install, then Enable. "
               "Use Developer guide to save the API guide or an offline example. "
