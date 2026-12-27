@@ -1314,6 +1314,7 @@ target_compile_definitions(MoonwakeTests
 
 if (NOT MOONWAKE_IS_APPSTORE_BUILD)
     set(source_tests Tests/SkinCatalogueStyleTests.cpp Tests/SourceActionHierarchyTests.cpp Tests/MusicSourceRuntimeTests.cpp Tests/OnlineMusicCatalogTests.cpp
+        Tests/GlobalSearchTests.cpp
         Tests/MusicSourcePageTests.cpp Tests/OnlineCollectionBrowsingTests.cpp Tests/ExternalLyricsLookupTests.cpp)
     if (APPLE)
         list(APPEND source_tests Tests/AccountPlaylistTests.cpp Tests/AccountFeedsTests.cpp Tests/MusicAccountClientTests.cpp Tests/MusicAccountQRTests.mm

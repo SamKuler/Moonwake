@@ -354,6 +354,39 @@ public:
         expect (player.setPlaying (true));
         expect (! native.open);
         expect (player.isPlaying());
+
+        beginTest ("A mode change disables CUE playback in existing search results while preserving queue and save actions");
+        auto cue = TrackMetadataReader().read (file);
+        cue.track.title = "Excerpt";
+        cue.track.cueRange = AudioTrackRange { 48000, 144000, 48000 };
+        cue.track.durationSeconds = cue.track.cueRange->durationSeconds();
+        player.importPreparedTracks ({ cue }, "all");
+        auto& sources = player.musicSources();
+        sources.globalSearch ("Excerpt", false);
+        const auto& search = sources.globalSearchView();
+        expect (search.results.size() == 1);
+        if (search.results.size() != 1) return;
+        const auto hit = search.results.front();
+        expect (hit.track.available);
+        const auto original = player.getLoadedTrackId();
+        const auto size = player.getPlaylist().size();
+        expect (player.setSystemPlaybackEnabled (true));
+        expect (! search.results.front().track.available);
+        for (auto action : { CatalogTrackAction::play, CatalogTrackAction::enqueue, CatalogTrackAction::playNext })
+            expect (sources.useSearchResult (hit, action).failed());
+        expect (! player.playLibraryTracks ({ hit.track.libraryId }));
+        const auto destination = player.createSavedPlaylist ("CUE selections");
+        expect (sources.useSearchResult (hit, CatalogTrackAction::library, destination).wasOk());
+        expect (sources.useSearchResult (hit, CatalogTrackAction::favourite).wasOk());
+        expect (player.getLibrary().isFavourite (hit.track.libraryId));
+        const auto* list = player.getLibrary().getPlaylist (destination);
+        expect (list && list->entries.size() == 1 && list->entries.front().trackId == hit.track.libraryId);
+        expect (player.getPlaylist().size() == size && player.getLoadedTrackId() == original);
+        const auto disabled = search.results.front();
+        expect (player.setSystemPlaybackEnabled (false));
+        expect (search.results.front().track.available);
+        expect (sources.useSearchResult (disabled, CatalogTrackAction::play).wasOk());
+        expect (player.getPlaylist().size() == 1 && player.getPlaylist().getTrack (0)->cueRange == cue.track.cueRange);
     }
 };
 SystemPlaybackControllerTests systemPlaybackControllerTests;

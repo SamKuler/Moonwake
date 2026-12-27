@@ -69,6 +69,38 @@ struct MusicSourceView
 
 enum class CatalogTrackAction { library, play, playNext, enqueue, favourite };
 
+enum class SearchSurface { page, quick };
+
+struct GlobalSearchResult
+{
+    TrackItem track;
+    juce::String sourceId, provider, sourceName;
+    uint64_t generation = 0;
+
+private:
+    friend class PlayerMusicSources;
+    SearchSurface surface = SearchSurface::page;
+    // Keep the original extension metadata for actions, separate from display and availability.
+    std::shared_ptr<const CatalogPage> page;
+    int row = 0;
+    size_t sourceOrder = 0;
+};
+
+struct GlobalSearchSource
+{
+    juce::String sourceId, provider, sourceName, error;
+    bool loading = false;
+    int count = 0;
+};
+
+struct GlobalSearchView
+{
+    juce::String query;
+    std::vector<GlobalSearchResult> results;
+    std::vector<GlobalSearchSource> sources;
+    uint64_t revision = 0, generation = 0;
+};
+
 class PlayerMusicSources
 {
 public:
@@ -133,6 +165,11 @@ public:
    #endif
     [[nodiscard]] bool accountRequestPending() const;
     void search (juce::String sourceId, juce::String provider, juce::String query, int group = 1);
+    // Show indexed matches while typing. Submit the query to catalogues after the edit settles.
+    void globalSearch (juce::String query, bool includeOnline = true, SearchSurface = SearchSurface::page);
+    void cancelGlobalSearch (SearchSurface = SearchSurface::page);
+    [[nodiscard]] const GlobalSearchView& globalSearchView (SearchSurface = SearchSurface::page) const noexcept;
+    juce::Result useSearchResult (const GlobalSearchResult&, CatalogTrackAction, juce::String targetPlaylist = {});
     void playlist (juce::String sourceId, juce::String provider, juce::String input);
     void artist (juce::String sourceId, juce::String provider, juce::String artistId);
     void artistByName (juce::String artistName, juce::String trackId = {});
@@ -155,6 +192,7 @@ public:
     using PlaylistCompletion = std::function<void (const juce::String&, bool failed)>;
     void importPlaylist (juce::String updateSavedPlaylistId = {}, PlaylistCompletion = {});
     void refreshPlaylist (juce::String savedPlaylistId, PlaylistCompletion = {});
+    [[nodiscard]] juce::String sourceName (const TrackItem&) const;
     juce::String locationDescription (const TrackItem&) const;
     juce::String contentKey (const TrackItem&, const juce::String& action) const;
     // Use the resolved identity for an in-memory preview while the worker verifies the file.
@@ -169,6 +207,7 @@ public:
                              const juce::String& playerBundle = {});
 private:
     friend class PlayerController;
+    void refreshSearchPlaybackMode();
     void preloadArtwork (const std::vector<TrackItem>& upcoming, const juce::String& current);
     void prepareNextArtwork();
     ArtworkReference requestArtwork (TrackItem, std::function<void (juce::Result, juce::String)>, bool background);

@@ -1138,6 +1138,7 @@ bool PlayerController::setSystemPlaybackEnabled (bool enabled)
         return false;
     }
     ++stateRevision;
+    sourceActions->refreshSearchPlaybackMode();
     if (! live && id.isNotEmpty() && playlist.indexOfId (id) >= 0)
     {
         if (! loadTrackById (id, false, {}, nullptr, position)) return false;
