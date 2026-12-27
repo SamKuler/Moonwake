@@ -53,6 +53,7 @@ struct PlayerViewState
     double volume = 0.8;
 
     bool shuffleEnabled = false;
+    bool radioEnabled = false;
     RepeatMode repeatMode = RepeatMode::off;
     OutputLayout outputLayout = OutputLayout::stereo;
     MonitorMode monitorMode = MonitorMode::speakers;

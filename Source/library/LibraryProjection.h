@@ -21,6 +21,9 @@ struct LibraryCollection
     juce::int64 nowMs = juce::Time::currentTimeMillis(), const MusicSourceConfiguration* sources = nullptr,
     bool systemPlayback = false);
 [[nodiscard]] juce::String libraryAlbumId (const TrackItem&);
+[[nodiscard]] const TrackItem* libraryRadioTrack (
+    const MusicLibrary&, const PlaylistModel&, const MusicSourceConfiguration&,
+    const std::unordered_set<std::string>& excludedIds, bool systemPlayback);
 
 struct LibraryCollectionSummary
 {

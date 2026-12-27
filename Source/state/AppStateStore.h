@@ -40,6 +40,7 @@ struct AudioDevicePreferences
 struct PlayerAppState
 {
     PlaylistModel playlist;
+    bool radioEnabled = false;
     MusicLibrary library;
     std::vector<MusicDirectory> musicDirectories;
     juce::String libraryCollectionId = "all";

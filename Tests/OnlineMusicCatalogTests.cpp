@@ -1744,13 +1744,22 @@ moonwake.register({name:'Live sets',providers:[
         api.playlist (source, "sets", "preparation");
         if (! done()) return;
         api.playCollection (true, 1);
+        const auto beforeAppend = player.getPlaybackQueueVersion();
         api.appendPage();
         expect (await ([&] { return ! view.appending; }));
         expect (queue.size() == 3 && player.getViewState().loading);
+        expect (player.getPlaybackQueueVersion() != beforeAppend);
+        const auto beforeToggle = player.getPlaybackQueueVersion();
+        player.setShuffleEnabled (false);
+        expect (player.getPlaybackQueueVersion() != beforeToggle);
+        player.setShuffleEnabled (true);
+        const auto preview = player.getPlaybackQueue();
+        expect (preview.size() == 3 && preview.front().track.id == queue.getTrack (1)->id);
         preparing.hold = false;
         if (! playing()) return;
         expectEquals (queue.getSelectedIndex(), 1);
-        expectEquals (static_cast<int> (player.getPlaybackQueue().size()), 3);
+        const auto published = player.getPlaybackQueue();
+        expect (std::ranges::equal (preview, published, [] (const auto& a, const auto& b) { return a.track.id == b.track.id; }));
 
         beginTest ("Shuffle starts on available tracks and a pause defers the next album page");
         api.album (source, "sets", "concert");

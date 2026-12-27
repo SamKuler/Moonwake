@@ -210,6 +210,7 @@ void PlayerController::inspectArtworkCache (ArtworkStore::Action action,
 
 void PlayerController::refreshQueueMetadata()
 {
+    radioExhausted = false;
     const auto refresh = [&] (TrackItem& occurrence)
     {
         if (const auto* canonical = library.getTrack (occurrence.libraryId))
@@ -217,14 +218,17 @@ void PlayerController::refreshQueueMetadata()
     };
     auto tracks = playlist.getTracks();
     for (auto& occurrence : tracks) refresh (occurrence);
+    if (radioCandidate) refresh (*radioCandidate);
     playlist.replaceTracks (std::move (tracks));
     refreshNormalizationGains();
 }
 
 void PlayerController::setLibraryTrackAvailable (const juce::String& occurrenceId, bool available)
 {
-    const auto* occurrence = playlist.getTrack (playlist.indexOfId (occurrenceId));
+    auto* candidate = radioCandidate && radioCandidate->id == occurrenceId ? &*radioCandidate : nullptr;
+    const auto* occurrence = candidate ? candidate : playlist.getTrack (playlist.indexOfId (occurrenceId));
     if (occurrence == nullptr || (! available && occurrence->source.isRemote())) return;
+    if (candidate) candidate->available = available;
     const auto canonicalId = occurrence->libraryId;
     if (const auto* canonical = library.getTrack (canonicalId))
     {
@@ -679,6 +683,7 @@ bool PlayerController::setTrackFavourites (const std::vector<juce::String>& ids,
     if (changed)
     {
         invalidateCollectionUndo ("favourites");
+        radioExhausted = false;
         refreshNormalizationGains();
         ++stateRevision;
     }
@@ -756,6 +761,7 @@ bool PlayerController::playLibraryTracks (const std::vector<juce::String>& ids, 
     }
     const auto id = first.id;
     synchronizePlayback();
+    radioExclusions.clear();
     playlist.replaceTracks (std::move (occurrences));
     // Seed the new shuffle cycle at the requested occurrence before further pages can be appended.
     playlist.selectTrack (startIndex);
@@ -926,6 +932,16 @@ bool PlayerController::removeCollectionEntries (const juce::String& collection,
         changed = library.removeEntries (saved->id, ids);
     }
     if (! changed) { lastStatusMessage = "These entries cannot be removed from this collection."; return false; }
+    if (collection == "queue" && radioEnabled)
+    {
+        if (playlist.isEmpty()) radioExclusions.clear();
+        else
+        {
+            const std::set<juce::String> removed (ids.begin(), ids.end());
+            for (const auto& track : undo.queue)
+                if (removed.contains (track.id)) radioExclusions.insert (track.libraryId.toStdString());
+        }
+    }
     recordCollectionEdit (std::move (undo));
     ++stateRevision;
     if (collection == "queue" && ! finishQueueEdit()) return false;
@@ -1037,6 +1053,7 @@ bool PlayerController::undoCollectionEdit (const juce::String& collection)
         const auto current = library.getFavouriteTrackIds();
         for (const auto& id : current) library.setFavourite (id, false);
         for (const auto& id : edit.favourites) library.setFavourite (id, true);
+        radioExhausted = false;
     }
     else if (! library.replacePlaylistEntries (playlistId (collection), std::move (edit.entries))) return false;
     ++stateRevision;

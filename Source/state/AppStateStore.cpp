@@ -44,6 +44,7 @@ const juce::Identifier availableProperty { "available" };
 const juce::Identifier selectedIndexProperty { "selectedIndex" };
 const juce::Identifier selectedTrackIdProperty { "selectedTrackId" };
 const juce::Identifier shuffleProperty { "shuffle" };
+const juce::Identifier radioProperty { "radio" };
 const juce::Identifier repeatProperty { "repeat" };
 const juce::Identifier volumeProperty { "volume" };
 const juce::Identifier systemPlaybackProperty { "systemPlayback" };
@@ -737,6 +738,7 @@ juce::ValueTree AppStateStore::toValueTree (const PlayerAppState& state)
     if (const auto* selectedTrack = state.playlist.getSelectedTrack())
         playlistTree.setProperty (selectedTrackIdProperty, selectedTrack->id, nullptr);
     playlistTree.setProperty (shuffleProperty, state.playlist.isShuffleEnabled(), nullptr);
+    playlistTree.setProperty (radioProperty, state.radioEnabled, nullptr);
     playlistTree.setProperty (repeatProperty, toString (state.playlist.getRepeatMode()), nullptr);
 
     auto library = state.library;
@@ -1023,6 +1025,7 @@ std::optional<PlayerAppState> restoreSession (const juce::ValueTree& tree, Conso
             playlistTree.getProperty (repeatProperty, "off").toString()));
         state.playlist.setShuffleEnabled (static_cast<bool> (
             playlistTree.getProperty (shuffleProperty, false)));
+        state.radioEnabled = static_cast<bool> (playlistTree.getProperty (radioProperty, false));
     }
 
     if (! migratedIds.empty())

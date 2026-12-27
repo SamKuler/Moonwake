@@ -112,6 +112,64 @@ juce::String libraryAlbumId (const TrackItem& track)
     return "album:" + juce::String (artist.length()) + ":" + artist + track.album;
 }
 
+const TrackItem* libraryRadioTrack (const MusicLibrary& library, const PlaylistModel& queue,
+                                    const MusicSourceConfiguration& sources,
+                                    const std::unordered_set<std::string>& excludedIds, bool systemPlayback)
+{
+    const auto* seed = queue.getSelectedTrack();
+    if (! seed) return nullptr;
+    std::unordered_set<const TrackItem*> excluded, recent;
+    const auto exclude = [&] (const juce::String& id)
+    {
+        for (const auto* version : library.recordingVersions (id)) excluded.insert (version);
+    };
+    for (const auto& track : queue.getTracks()) exclude (track.libraryId);
+    for (const auto& id : excludedIds) exclude (id);
+
+    std::map<juce::String, int> affinity;
+    const auto learnArtist = [&] (const juce::String& id, int weight)
+    {
+        for (const auto& artist : library.getTrack (id)->artistNames())
+            affinity[artist.toLowerCase()] += weight;
+    };
+    for (const auto& id : library.getFavouriteTrackIds()) learnArtist (id, 2);
+    const auto& history = library.getPlayHistory();
+    for (size_t i = 0; i < history.size(); ++i)
+    {
+        learnArtist (history[i].trackId, 1);
+        if (i < 20)
+            for (const auto* version : library.recordingVersions (history[i].trackId)) recent.insert (version);
+    }
+
+    const auto artists = seed->artistNames();
+    const auto album = libraryAlbumId (*seed);
+    const auto tagged = ! artists.isEmpty() || seed->genre.isNotEmpty() || seed->album.isNotEmpty();
+    const TrackItem* best = nullptr;
+    std::tuple<int, int, int> bestRank;
+    juce::Random tieBreaker (seed->id.hashCode64());
+    for (const auto* item : recordings (library, false, &sources, systemPlayback))
+    {
+        if (excluded.contains (item)) continue;
+        bool sameArtist = false;
+        int familiarity = 0;
+        for (const auto& artist : item->artistNames())
+        {
+            sameArtist |= artists.contains (artist, true);
+            if (const auto it = affinity.find (artist.toLowerCase()); it != affinity.end())
+                familiarity = std::max (familiarity, it->second);
+        }
+        const auto sameAlbum = seed->album.isNotEmpty() && album.equalsIgnoreCase (libraryAlbumId (*item));
+        const auto sameGenre = seed->genre.isNotEmpty() && seed->genre.equalsIgnoreCase (item->genre);
+        const int similarity = (sameArtist ? 3 : 0) + (sameAlbum ? 2 : 0) + (sameGenre ? 2 : 0);
+        if (tagged && similarity == 0) continue;
+        const int preference = std::min (3, familiarity) + (library.isFavourite (item->id) ? 4 : 0);
+        if (! tagged && preference == 0) continue;
+        const auto rank = std::tuple { similarity - (recent.contains (item) ? 3 : 0), preference, tieBreaker.nextInt() };
+        if (! best || rank > bestRank) { best = item; bestRank = rank; }
+    }
+    return best;
+}
+
 std::vector<LibraryCollection> libraryCollections (const MusicLibrary& library)
 {
     std::vector<LibraryCollection> result {
