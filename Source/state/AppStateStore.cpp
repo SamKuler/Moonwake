@@ -693,6 +693,8 @@ juce::ValueTree AppStateStore::toValueTree (const PlayerAppState& state)
                         finiteNonNegative (state.audioDevice.sampleRate), nullptr);
     device.setProperty ("bufferSize", juce::jmax (0, state.audioDevice.bufferSize), nullptr);
     root.appendChild (device, nullptr);
+    for (const auto& [target, presetId] : state.listeningProfiles)
+        root.appendChild ({ "ListeningProfile", { { "target", target }, { "preset", presetId } } }, nullptr);
     root.setProperty (workspaceModeProperty, toString (state.workspaceMode), nullptr);
     root.setProperty ("preferredListeningView", juce::String (listeningViewName (state.preferredListeningView).data()), nullptr);
     root.setProperty ("darkAppearance", state.darkAppearance, nullptr);
@@ -914,6 +916,13 @@ std::optional<PlayerAppState> restoreSession (const juce::ValueTree& tree, Conso
             && OutputCalibrationSerialization::boolean (item["trackHead"], profile.trackHead))
             state.audioDevice.profiles.push_back (std::move (profile));
     }
+    for (const auto item : tree)
+        if (item.hasType ("ListeningProfile"))
+        {
+            auto profileTarget = item["target"].toString(), preset = item["preset"].toString();
+            if (profileTarget.isNotEmpty() && preset.isNotEmpty())
+                state.listeningProfiles.emplace (std::move (profileTarget), std::move (preset));
+        }
     state.darkAppearance = static_cast<bool> (tree.getProperty ("darkAppearance", false));
     state.compactCollection = static_cast<bool> (tree.getProperty ("compactCollection", false));
     const auto appearance = tree.getProperty ("appearanceMode", state.darkAppearance ? "dark" : "light").toString();

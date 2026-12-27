@@ -634,6 +634,7 @@ bool PlayerController::deleteSavedPlaylist (const juce::String& id)
     const auto* saved = library.getPlaylist (id);
     const auto previousArtwork = saved != nullptr ? saved->artworkCacheKey : juce::String {};
     if (! library.removePlaylist (id)) { lastStatusMessage = "Playlist no longer exists."; return false; }
+    listeningProfiles.erase ("playlist:" + id);
     artworkRequests.erase (id);
     discardUnreferencedArtwork ({ previousArtwork });
     invalidateCollectionUndo ("playlist:" + id);

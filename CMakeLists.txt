@@ -1184,6 +1184,7 @@ add_executable(MoonwakeTests
         Tests/OutputLayoutTests.cpp
         Tests/PlayerLibraryTests.cpp
         Tests/MusicLibraryPanelTests.cpp
+        Tests/ListeningProfileTests.cpp
         Tests/RadioPlaybackTests.cpp
         Tests/RecordingVersionsTests.cpp
         Tests/PluginIsolationTests.cpp

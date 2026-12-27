@@ -112,6 +112,15 @@ public:
     [[nodiscard]] bool isEffectPresetModified() const;
     [[nodiscard]] bool isListeningPresetModified() const;
     [[nodiscard]] bool isPresetApplyRunning() const noexcept { return restoringEffects; }
+    struct ListeningProfileTarget
+    {
+        enum class Kind { playlist, album, genre };
+        Kind kind;
+        juce::String key, name, presetId;
+    };
+    [[nodiscard]] std::vector<ListeningProfileTarget> listeningProfileTargets() const;
+    juce::Result setListeningProfile (const juce::String& target, const juce::String& presetId);
+    std::function<void()> beforeListeningProfileApply;
     juce::Result savePreset (PresetKind, const juce::String& name, const juce::String& overwriteId = {});
     juce::Result renamePreset (PresetKind, const juce::String& id, const juce::String& name);
     juce::Result duplicatePreset (PresetKind, const juce::String& id, const juce::String& name);
@@ -474,6 +483,9 @@ private:
     bool makeQueueOccurrences (const std::vector<juce::String>&, std::vector<TrackItem>&,
                                const juce::String& sourceCollection);
     ListeningPresetLibrary presetLibrary;
+    std::map<juce::String, juce::String> listeningProfiles;
+    juce::String lastProfileOccurrence;
+    void synchronizeListeningProfile();
     std::vector<SpatialPathPreset> spatialPathPresets;
     juce::String lastSpatialPathId;
     juce::File presetFile;
@@ -608,7 +620,7 @@ private:
     void installPolicy (OutputPolicy);
     std::optional<juce::String> selectDeviceProfile (const juce::String&, bool followDefault);
     juce::Result startPresetApply (PresetKind, const juce::String&, PluginInsertionCallback, std::function<void()>,
-                                   std::optional<DeviceProfile>, bool followDefault);
+                                   std::optional<DeviceProfile>, bool followDefault, juce::String automaticOccurrence = {});
     void rememberDeviceVolume();
     void resolveStartupProfile (PlayerAppState&);
     OutputLayout preferredOutputLayout = OutputLayout::stereo;

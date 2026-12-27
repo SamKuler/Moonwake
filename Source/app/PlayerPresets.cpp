@@ -1,6 +1,7 @@
 #include "PlayerController.h"
 #include "app/ProductPaths.h"
 #include "audio/HrtfProfile.h"
+#include "library/LibraryProjection.h"
 #include "plugins/PluginControlScope.h"
 #include "state/ConsoleSerialization.h"
 
@@ -10,6 +11,13 @@ namespace
 {
 const char* operationPending = "Wait for the effect chain operation to finish.";
 const char* pathMissing = "This saved path is no longer available.";
+
+juce::String playingOccurrence (const AudioPlaybackProgress& progress, uint64_t generation, const auto& tracks)
+{
+    if (progress.finished || progress.readError || progress.generation != generation) return {};
+    const auto track = tracks.find (progress.token);
+    return track != tracks.end() ? track->second.id : juce::String {};
+}
 
 juce::Result checkPathName (const std::vector<SpatialPathPreset>& paths, const juce::String& name,
                             const juce::String& exceptId)
@@ -119,6 +127,70 @@ bool PlayerController::isListeningPresetModified() const
             pluginStateRevision.load (std::memory_order_acquire), outputConfigurationRevision, audioEngine.getDeviceConfigurationRevision());
 }
 
+std::vector<PlayerController::ListeningProfileTarget> PlayerController::listeningProfileTargets() const
+{
+    using Kind = ListeningProfileTarget::Kind;
+    std::vector<ListeningProfileTarget> targets;
+    const auto* track = playlist.getSelectedTrack();
+    if (! track) return targets;
+    const auto add = [&] (Kind kind, juce::String key, juce::String name)
+    {
+        const auto binding = listeningProfiles.find (key);
+        targets.push_back ({ kind, std::move (key), std::move (name),
+                             binding != listeningProfiles.end() ? binding->second : juce::String {} });
+    };
+    // More specific playback context wins. A queue may mix several source playlists.
+    if (track->sourcePlaylistId.isNotEmpty())
+        if (const auto* saved = library.getPlaylist (track->sourcePlaylistId))
+            add (Kind::playlist, "playlist:" + saved->id, saved->name);
+    if (track->album.trim().isNotEmpty())
+        add (Kind::album, libraryAlbumId (*track), track->album);
+    if (const auto genre = track->genre.trim(); genre.isNotEmpty())
+        add (Kind::genre, "genre:" + genre.toLowerCase(), genre);
+    return targets;
+}
+
+juce::Result PlayerController::setListeningProfile (const juce::String& target, const juce::String& presetId)
+{
+    if (restoringEffects || publishingInserts) return juce::Result::fail (operationPending);
+    const auto targets = listeningProfileTargets();
+    const auto found = std::ranges::find (targets, target, &ListeningProfileTarget::key);
+    if (found == targets.end()) return juce::Result::fail ("This profile no longer matches the current song.");
+    if (presetId.isNotEmpty() && ! presetLibrary.findListening (presetId))
+        return juce::Result::fail ("The listening preset is unavailable.");
+    if (found->presetId == presetId) return juce::Result::ok();
+    if (presetId.isEmpty()) listeningProfiles.erase (target);
+    else listeningProfiles[target] = presetId;
+    ++stateRevision;
+    lastProfileOccurrence.clear();
+    synchronizeListeningProfile();
+    return juce::Result::ok();
+}
+
+void PlayerController::synchronizeListeningProfile()
+{
+    if (listeningProfiles.empty() || restoreGuard.safeMode() || restoringEffects || publishingInserts || layoutPreparation
+        || pendingDefaultTarget || pendingRemote || isLiveInputSelected() || isSystemPlaybackEnabled()) return;
+    const auto* track = playlist.getSelectedTrack();
+    if (! track || track->id == lastProfileOccurrence || track->id != getLoadedTrackId()
+        || ! isPlaying() || singleTrackDop().progress().carrierRate > 0
+        || track->id != playingOccurrence (audioEngine.getPlaybackProgress(), playbackGeneration, playbackTracks)) return;
+    lastProfileOccurrence = track->id;
+    for (const auto& target : listeningProfileTargets())
+    {
+        if (target.presetId.isEmpty()) continue;
+        if (target.presetId == activeListeningPresetId && ! isListeningPresetModified()) return;
+        const auto completed = [this, occurrence = track->id, name = target.name] (bool ok, const juce::String& message)
+        {
+            if (! ok && occurrence == playingOccurrence (audioEngine.getPlaybackProgress(), playbackGeneration, playbackTracks))
+                lastStatusMessage = pendingDefaultOutputError = "Listening profile for " + name + ": " + message;
+        };
+        const auto result = startPresetApply (PresetKind::listening, target.presetId, completed, {}, {}, false, track->id);
+        if (result.failed()) completed (false, result.getErrorMessage());
+        return;
+    }
+}
+
 ListeningOutputConfiguration PlayerController::captureListeningOutput() const
 {
     const auto device = audioEngine.getDeviceSettings();
@@ -136,6 +208,9 @@ PlayerController::PresetRevision PlayerController::capturePresetRevision() const
 void PlayerController::markPresetActive (PresetKind kind, const juce::String& id,
                                         const PresetRevision& revision)
 {
+    // The decoder can hand off while a manual choice is preparing, before the next UI poll.
+    lastProfileOccurrence = playingOccurrence (audioEngine.getPlaybackProgress(), playbackGeneration, playbackTracks);
+    if (lastProfileOccurrence.isEmpty()) lastProfileOccurrence = getSelectedTrackId();
     if (kind == PresetKind::effectChain)
     {
         activeEffectPresetId = id;
@@ -246,8 +321,13 @@ juce::Result PlayerController::deletePreset (PresetKind kind, const juce::String
     {
         auto& active = kind == PresetKind::effectChain ? activeEffectPresetId : activeListeningPresetId;
         if (active == id) active.clear();
-        if (kind == PresetKind::listening && std::erase_if (audioDevicePreferences.profiles,
-                [&] (const auto& profile) { return profile.presetId == id; })) ++stateRevision;
+        if (kind == PresetKind::listening)
+        {
+            const auto profiles = std::erase_if (audioDevicePreferences.profiles,
+                [&] (const auto& profile) { return profile.presetId == id; });
+            const auto bindings = std::erase_if (listeningProfiles, [&] (const auto& pair) { return pair.second == id; });
+            if (profiles || bindings) ++stateRevision;
+        }
     }
     return saved;
 }
@@ -297,6 +377,9 @@ struct PlayerController::PendingPresetApply
     std::optional<ListeningContext> context;
     std::optional<DeviceProfile> profile;
     bool followDefault = false;
+    bool keepOutput = false;
+    juce::String automaticOccurrence;
+    bool guardsPluginLoads() const { return profile.has_value() || automaticOccurrence.isNotEmpty(); }
     std::vector<juce::PluginDescription> descriptions;
     std::vector<AudioEngine::PreparedEffect> prepared;
     uint64_t generation = 0, effectRevision = 0, parameterRevision = 0, outputRevision = 0, deviceRevision = 0;
@@ -312,12 +395,13 @@ juce::Result PlayerController::applyPreset (PresetKind kind, const juce::String&
 
 juce::Result PlayerController::startPresetApply (PresetKind kind, const juce::String& id,
     PluginInsertionCallback completed, std::function<void()> beforeCommit, std::optional<DeviceProfile> profile,
-    bool followDefault)
+    bool followDefault, juce::String automaticOccurrence)
 {
     if (restoringEffects || publishingInserts) return juce::Result::fail (operationPending);
     auto pending = std::make_shared<PendingPresetApply>();
     pending->profile = std::move (profile);
     pending->followDefault = followDefault;
+    pending->automaticOccurrence = std::move (automaticOccurrence);
     pending->kind = kind;
     pending->id = id;
     if (kind == PresetKind::effectChain)
@@ -356,6 +440,10 @@ juce::Result PlayerController::startPresetApply (PresetKind kind, const juce::St
             if (pending->context->policy.mode != SampleRateMode::fixed)
                 pending->output->sampleRate = 0;
         }
+        pending->keepOutput = ! pending->profile && audioEngine.matchesListeningOutput (*pending->output);
+        if (pending->automaticOccurrence.isNotEmpty()
+            && (! pending->keepOutput || (pending->context && pending->context->policy != getOutputPolicy())))
+            return juce::Result::fail ("Choose " + preset->name + " manually to change the audio output.");
         anchorConsoleRoutes (pending->candidate, preset->output.layout);
     }
     const auto layout = toAudioChannelSet (pending->output ? pending->output->layout : audioEngine.getOutputLayout());
@@ -369,6 +457,9 @@ juce::Result PlayerController::startPresetApply (PresetKind kind, const juce::St
     for (const auto& request : pending->slots)
     {
         const auto& slot = request.slot;
+        if (pending->guardsPluginLoads()
+            && (restoreGuard.safeMode() || restoreGuard.interrupted (slot.pluginIdentifier)))
+            return juce::Result::fail (slot.pluginName + " is on hold for recovery.");
         if (request.channelId != "master" && ! slot.scope.empty())
             return juce::Result::fail ("Scoped inserts belong on the Master bus.");
         juce::String error;
@@ -382,7 +473,8 @@ juce::Result PlayerController::startPresetApply (PresetKind kind, const juce::St
         pending->descriptions.push_back (*description);
     }
     pending->completed = std::move (completed);
-    pending->beforeCommit = std::move (beforeCommit);
+    pending->beforeCommit = pending->guardsPluginLoads()
+        ? beforeListeningProfileApply : std::move (beforeCommit);
     pending->effectRevision = effectChainRevision;
     pending->parameterRevision = pluginStateRevision.load (std::memory_order_acquire);
     pending->outputRevision = outputConfigurationRevision;
@@ -419,6 +511,21 @@ void PlayerController::prepareNextPresetEffect (std::shared_ptr<PendingPresetApp
             finishPresetApply (pending, "The session changed before the preset was ready.");
             return false;
         }
+        if (pending->automaticOccurrence.isNotEmpty())
+        {
+            const auto targets = listeningProfileTargets();
+            const auto match = std::ranges::find_if (targets, [] (const auto& target) { return target.presetId.isNotEmpty(); });
+            if (pending->automaticOccurrence != getLoadedTrackId() || pending->automaticOccurrence != getSelectedTrackId()
+                || pending->automaticOccurrence != playingOccurrence (audioEngine.getPlaybackProgress(), playbackGeneration, playbackTracks)
+                || isSystemPlaybackEnabled() || isLiveInputSelected() || singleTrackDop().progress().carrierRate > 0
+                || match == targets.end() || match->presetId != pending->id)
+            {
+                // A handoff or an edited assignment can supersede preparation before the next poll.
+                restoringEffects = false;
+                lastProfileOccurrence.clear();
+                return false;
+            }
+        }
         if (pending->effectRevision != effectChainRevision
             || pending->parameterRevision != pluginStateRevision.load (std::memory_order_acquire)
             || pending->outputRevision != outputConfigurationRevision
@@ -439,12 +546,15 @@ void PlayerController::prepareNextPresetEffect (std::shared_ptr<PendingPresetApp
             try
             {
                 if (pending->beforeCommit) pending->beforeCommit();
+                std::optional<AudioPlaybackProgress> expected;
+                if (pending->automaticOccurrence.isNotEmpty()) expected = audioEngine.getPlaybackProgress();
                 if (! current()) return "The preset preparation was superseded.";
                 const juce::ScopedValueSetter<bool> publication (publishingInserts, true);
                 std::optional<AudioEngine::ScopedPlaybackEdit> effectEdit;
                 if (! pending->output) effectEdit.emplace (audioEngine);
                 failure = pending->output
-                    ? audioEngine.applyListeningConfiguration (*pending->output, std::move (pending->prepared), std::move (reader), &pending->candidate)
+                    ? audioEngine.applyListeningConfiguration (*pending->output, std::move (pending->prepared),
+                                                               std::move (reader), &pending->candidate, pending->keepOutput, expected)
                     : audioEngine.replaceChannelEffectPlugins (pending->selected, std::move (pending->prepared));
                 if (failure.isEmpty())
                 {
@@ -472,7 +582,8 @@ void PlayerController::prepareNextPresetEffect (std::shared_ptr<PendingPresetApp
                         }
                         if (pending->context)
                         {
-                            installPolicy (pending->context->policy);
+                            if (! pending->keepOutput || pending->context->policy != getOutputPolicy())
+                                installPolicy (pending->context->policy);
                             setSpatialSettings (pending->context->spatial);
                             setSourceEffects (pending->context->source);
                         }
@@ -484,6 +595,7 @@ void PlayerController::prepareNextPresetEffect (std::shared_ptr<PendingPresetApp
                     }
                     ++stateRevision;
                     markPresetActive (pending->kind, pending->id, capturePresetRevision());
+                    if (expected) lastProfileOccurrence = pending->automaticOccurrence;
                 }
             }
             catch (...)
@@ -493,7 +605,7 @@ void PlayerController::prepareNextPresetEffect (std::shared_ptr<PendingPresetApp
             finishPresetApply (pending, failure);
             return failure;
         };
-        if (pending->output)
+        if (pending->output && ! pending->keepOutput)
             prepareOutputChange (pending->output->layout, commit, [this, pending] (juce::String error)
             { finishPresetApply (pending, std::move (error)); });
         else
@@ -507,28 +619,43 @@ void PlayerController::prepareNextPresetEffect (std::shared_ptr<PendingPresetApp
         ? pending->output->sampleRate : currentRate > 0.0 ? currentRate : 44100.0;
     const auto size = pending->output && pending->output->bufferSize > 0
         ? pending->output->bufferSize : currentSize > 0 ? currentSize : 512;
-    pluginManager.createPluginInstanceAsync (pending->descriptions[index], rate, size,
-        [this, alive, pending, index] (std::unique_ptr<juce::AudioPluginInstance> plugin,
-                                                          const juce::String& creationError) mutable
+    const auto& slot = pending->slots[index].slot;
+    const auto guarded = pending->guardsPluginLoads();
+    if (guarded && ! restoreGuard.begin (slot.pluginIdentifier))
+        return finishPresetApply (pending, "Could not save plug-in recovery information for " + slot.pluginName + ".");
+    const auto loaded = [this, alive, pending, index, current, guarded] (std::unique_ptr<juce::AudioPluginInstance> plugin,
+                                                                       const juce::String& creationError)
+    {
+        const PluginControlScope controlScope;
+        // Session replacement and destruction already cleared the previous generation's recovery marker.
+        if (! alive->load() || pending->generation != effectRestoreGeneration) return;
+        if (! current())
         {
-            const PluginControlScope controlScope;
-            if (! alive->load()) return;
-            if (pending->generation != effectRestoreGeneration)
-            { finishPresetApply (pending, "The session changed before the preset was ready."); return; }
-            if (plugin == nullptr)
-            { finishPresetApply (pending, creationError.isNotEmpty() ? creationError : "A preset plug-in could not be created."); return; }
-            const auto& request = pending->slots[index];
-            const auto* slot = &request.slot;
+            if (guarded && ! restoreGuard.finish (false))
+                pendingDefaultOutputError = "Could not clear the plug-in recovery record.";
+            return;
+        }
+        const auto& request = pending->slots[index];
+        const auto& saved = request.slot;
+        juce::String failure;
+        if (plugin == nullptr)
+            failure = creationError.isNotEmpty() ? creationError : "A preset plug-in could not be created.";
+        else
             try
             {
-                if (slot->serializedState.getSize() > 0)
-                    plugin->setStateInformation (slot->serializedState.getData(), static_cast<int> (slot->serializedState.getSize()));
-                pending->prepared.push_back ({ slot->id, std::move (plugin), slot->scope, slot->bypassed, request.channelId });
+                if (saved.serializedState.getSize() > 0)
+                    plugin->setStateInformation (saved.serializedState.getData(), static_cast<int> (saved.serializedState.getSize()));
+                pending->prepared.push_back ({ saved.id, std::move (plugin), saved.scope, saved.bypassed, request.channelId });
             }
-            catch (...)
-            { finishPresetApply (pending, "A plug-in failed while restoring preset state."); return; }
-            prepareNextPresetEffect (std::move (pending), index + 1);
-        });
+            catch (...) { failure = "A plug-in failed while restoring preset state."; }
+        if (! alive->load() || pending->generation != effectRestoreGeneration) return;
+        if (guarded && ! restoreGuard.finish (failure.isEmpty()))
+            failure = "Could not clear the plug-in recovery record for " + saved.pluginName + ".";
+        if (failure.isNotEmpty()) return finishPresetApply (pending, failure);
+        prepareNextPresetEffect (pending, index + 1);
+    };
+    try { pluginManager.createPluginInstanceAsync (pending->descriptions[index], rate, size, loaded); }
+    catch (...) { loaded ({}, "A preset plug-in could not be created."); }
 }
 
 juce::Result PlayerController::setOutputCalibration (const OutputChannelCalibration& calibration)

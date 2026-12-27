@@ -808,6 +808,7 @@ bool PlayerController::synchronizePlayback (bool finishQueue, bool* preparationF
     }
     const auto changed = synchronizePlayback (audioEngine.getPlaybackProgress(), finishQueue, preparationFailed, true);
     const auto rateChanged = matchSourceRate();
+    synchronizeListeningProfile();
     if (changed || preloadPlanKey.isEmpty()) refreshRemotePreloads();
     if (sourceActions && ! pendingRemote) sourceActions->continuePlaybackQueue();
     if (upcomingPlaybackDirty) return refreshUpcomingPlayback() || changed || outputChanged || rateChanged;
@@ -3268,6 +3269,7 @@ bool PlayerController::captureStateSnapshot (PlayerAppState& state,
     state.headphoneEqualizers = audioEngine.getHeadphoneEqualizers();
     rememberDeviceVolume();
     state.audioDevice = audioDevicePreferences;
+    state.listeningProfiles = listeningProfiles;
     state.workspaceMode = workspaceMode;
     state.darkAppearance = darkAppearance;
     state.appearanceMode = appearanceMode;
@@ -3353,6 +3355,8 @@ bool PlayerController::restoreStateSnapshot (PlayerAppState state, juce::File re
     restoringEffects = false;
     activeEffectPresetId.clear();
     activeListeningPresetId.clear();
+    lastProfileOccurrence.clear();
+    listeningProfiles = std::move (state.listeningProfiles);
     stopCalibrationTestSignal();
     returnToMusicLibrary (false);
     console = makeDefaultConsoleState();

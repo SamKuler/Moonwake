@@ -1175,6 +1175,36 @@ public:
             expectEquals (block.getMagnitude (0, 0, 256), 0.0f);
         }
 
+        beginTest ("Listening profiles replace inserts on the live output and reject a stale route before publication");
+        for (const auto layout : { OutputLayout::stereo, OutputLayout::fiveOne, OutputLayout::fiveOneTwo, OutputLayout::sevenOneTwo })
+        {
+            auto backend = std::make_unique<OfflineAudioDeviceBackend>();
+            auto* device = backend.get();
+            AudioEngine engine (std::move (backend));
+            expect (engine.initialise().isEmpty());
+            expect (engine.setOutputLayout (layout).isEmpty());
+            const auto output = engine.getDeviceSettings();
+            ListeningOutputConfiguration configuration { output.currentDeviceIdentifier, output.currentDevice, layout,
+                output.currentSampleRate, output.currentBufferSize, output.outputRouting, {}, {}, output.followsSystemDefault };
+            juce::AudioBuffer<float> pcm (getChannelCount (layout), output.currentBufferSize);
+            device->setupFailuresRemaining = 1;
+            for (const auto level : { .02f, .04f })
+            {
+                std::vector<AudioEngine::PreparedEffect> inserts;
+                inserts.push_back ({ 1, std::make_unique<MixProbePlugin> (level), {}, false });
+                const auto error = engine.applyListeningConfiguration (configuration, std::move (inserts), {}, nullptr, true);
+                expect (error.isEmpty(), error);
+                for (int pass = 0; pass < 3; ++pass) device->render (pcm);
+                for (int c = 0; c < pcm.getNumChannels(); ++c)
+                    expectWithinAbsoluteError (pcm.getSample (c, 128), .8f * level * static_cast<float> (c + 1), .00001f);
+            }
+            auto* active = engine.getEffectPlugin (1);
+            std::swap (configuration.routing[0], configuration.routing[1]);
+            expect (engine.applyListeningConfiguration (configuration, {}, {}, nullptr, true).isNotEmpty());
+            expect (engine.getEffectPlugin (1) == active && engine.getDeviceSettings().outputRouting == output.outputRouting);
+            expectEquals (device->setupFailuresRemaining, 1);
+        }
+
         beginTest ("listening configuration commits actual routing calibration and chain together");
         {
             auto backend = std::make_unique<OfflineAudioDeviceBackend>();
