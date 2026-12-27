@@ -62,6 +62,11 @@ struct ImportedMusicSource
     std::map<juce::String, MusicSourceProvider> providers;
     juce::String updateLog, updateUrl;
     bool allowInsecureHttp = false;
+    // Only a user-supplied script link can be polled. updateUrl is the publisher's web page.
+    juce::String scriptUrl;
+    juce::int64 lastUpdateCheckMs = 0;
+    bool automaticUpdates = false, updateAvailable = false;
+    [[nodiscard]] static bool canRememberScriptUrl (const juce::String&);
 };
 
 struct MusicSourcePreference

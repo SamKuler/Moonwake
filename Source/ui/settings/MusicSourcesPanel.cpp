@@ -183,7 +183,8 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
         &playbackHeading, &storageHeading, &offlineHeading, &coverBudgetLabel, &coverBudget, &coverUsage, &coverDetail, &cleanCovers, &clearOnline }) addControl (*c);
     if constexpr (MusicSourceRuntime::available)
         for (auto* c : std::initializer_list<juce::Component*> { &extensionLabel, &installed, &enabled, &extensionActions,
-            &guide, &inspect, &accept, &dismiss, &providerLabel, &provider, &catalogueLabel, &catalogue, &playbackLabel,
+            &guide, &inspect, &importTitle, &scriptLabel, &trustHint, &scriptUrl, &inspectLink, &chooseFile, &closeImport,
+            &updateStatus, &checkUpdate, &accept, &dismiss, &providerLabel, &provider, &catalogueLabel, &catalogue, &playbackLabel,
             &playback, &qualityLabel, &quality, &lyricsLabel, &lyrics, &updateNotice, &homepage, &updateLink,
             &assignments, &candidate, &extensionSummary, &extensionDetails }) addControl (*c);
     label (assignments, "Online Sources");
@@ -306,8 +307,60 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
     guide.setTooltip ("Write a music source extension and save an offline example");
     guide.onClick = [this] { if (onOpenExtensionGuide) onOpenExtensionGuide(); };
     inspect.setTitle ("Import extension");
-    inspect.setTooltip ("Import a JavaScript file for search, playback or lyrics.");
-    inspect.onClick = [this] { chooseScript ({}); };
+    inspect.setTooltip ("Import an extension from an HTTPS link or a local JavaScript file.");
+    inspect.onClick = [this] { beginScriptImport ({}); };
+    label (scriptLabel, "Direct JavaScript link (HTTPS)");
+    label (trustHint, "Only inspect extensions you trust.");
+    scriptUrl.setTitle ("Extension URL");
+    scriptUrl.setMultiLine (false);
+    scriptUrl.setReturnKeyStartsNewLine (false);
+    scriptUrl.setTooltip ("Paste the HTTPS link to the raw JavaScript file, up to 2 MiB.");
+    scriptUrl.onTextChange = [this]
+    {
+        inspectLink.setEnabled (! sources.view().busy && scriptUrl.getText().trim().isNotEmpty());
+    };
+    inspectLink.setTitle ("Inspect extension link");
+    inspectLink.setTooltip ("Download and inspect this extension before installing.");
+    inspectLink.onClick = [this]
+    {
+        const auto url = scriptUrl.getText().trim();
+        if (sources.view().busy || url.isEmpty()) return;
+        sources.inspectUrl (url);
+        refresh();
+    };
+    scriptUrl.onReturnKey = inspectLink.onClick;
+    chooseFile.setButtonText (juce::String::fromUTF8 ("Choose file…"));
+    chooseFile.setTitle ("Choose local extension file");
+    chooseFile.setTooltip ("Inspect a local .js file");
+    chooseFile.onClick = [this] { chooseScript (replacementId); };
+    closeImport.setTitle ("Cancel extension import");
+    closeImport.setTooltip (closeImport.getTitle() + " (Esc)");
+    closeImport.onClick = [this]
+    {
+        if (sources.view().busy) return;
+        importingScript = false;
+        scriptUrl.clear();
+        replacementId.clear();
+        sources.discardInspected();
+        refresh();
+        if (inspect.isShowing()) inspect.grabKeyboardFocus();
+    };
+    scriptUrl.onEscapeKey = closeImport.onClick;
+    updateStatus.setTitle ("Extension update status");
+    checkUpdate.setTitle ("Check for extension updates");
+    checkUpdate.onClick = [this]
+    {
+        const auto* source = extension();
+        if (! source || sources.view().busy || sources.view().inspected) return;
+        if (source->scriptUrl.isEmpty()) return beginScriptImport (source->id);
+        if (source->updateAvailable)
+        {
+            replacementId = source->id;
+            sources.inspectUrl (source->scriptUrl);
+        }
+        else sources.checkSourceUpdate (source->id);
+        refresh();
+    };
     dismiss.setTitle ("Cancel extension review");
     dismiss.setTooltip ("Discard this package and return to installed extensions.");
     dismiss.onClick = [this]
@@ -429,6 +482,15 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
 }
 void MusicSourcesPanel::timerCallback()
 {
+    if constexpr (MusicSourceRuntime::available)
+    {
+        const auto now = juce::Time::getMillisecondCounterHiRes();
+        if (now >= nextUpdatePoll)
+        {
+            nextUpdatePoll = now + 15 * 60 * 1000;
+            sources.checkForSourceUpdates();
+        }
+    }
     if (! isShowing() || displayedArea != cache) return;
     const auto text = sources.audioPreloadStatus();
     if (preloadStatus.getText() != text)
@@ -545,6 +607,12 @@ void MusicSourcesPanel::switchArea()
     scroll.setViewPosition (0, 0);
     for (size_t i = 0; i < navigation.size(); ++i)
         navigation[i].setToggleState (area.getSelectedItemIndex() == static_cast<int> (i), juce::dontSendNotification);
+    if (area.getSelectedId() != extensions && importingScript && ! sources.view().busy)
+    {
+        importingScript = false;
+        scriptUrl.clear();
+        replacementId.clear();
+    }
     if (area.getSelectedId() != webDav && (tested || sources.isBrowsePending (pendingWebDavListing))) resetWebDavListing();
     completedBeforeCache.clear();
     cacheReadPending = area.getSelectedId() == cache;
@@ -560,8 +628,22 @@ void MusicSourcesPanel::importExtension()
 {
     if (! MusicSourceRuntime::available) return;
     area.setSelectedId (extensions, juce::sendNotificationSync);
-    chooseScript ({});
+    beginScriptImport ({});
 }
+
+void MusicSourcesPanel::beginScriptImport (juce::String replaceId)
+{
+    if (sources.view().busy || sources.view().inspected) return;
+    replacementId = std::move (replaceId);
+    importingScript = true;
+    scriptUrl.clear();
+    label (importTitle, replacementId.isEmpty() ? juce::String ("Import extension")
+        : "Replace " + extension()->name);
+    scroll.setViewPosition (0, 0);
+    refresh();
+    if (scriptUrl.isShowing()) scriptUrl.grabKeyboardFocus();
+}
+
 bool MusicSourcesPanel::isInterestedInFileDrag (const juce::StringArray& files)
 {
     return MusicSourceRuntime::available && ! sources.view().busy && files.size() == 1 && juce::File (files[0]).hasFileExtension ("js");
@@ -571,7 +653,7 @@ void MusicSourcesPanel::filesDropped (const juce::StringArray& files, int, int)
 {
     if (! isInterestedInFileDrag (files)) return;
     area.setSelectedId (extensions, juce::sendNotificationSync);
-    replacementId.clear();
+    if (! importingScript) replacementId.clear();
     sources.inspect (juce::File (files[0]));
     refresh();
 }
@@ -620,7 +702,17 @@ juce::PopupMenu MusicSourcesPanel::createExtensionActionsMenu()
             || safe->sources.view().busy || safe->sources.view().inspected) return;
         const auto* current = safe->extension();
         if (! current || current->digest != revision) return;
-        if (action == 1) safe->chooseScript (id);
+        if (action == 1) safe->beginScriptImport (id);
+        if (action == 5)
+        {
+            safe->sources.setAutomaticUpdates (id, ! current->automaticUpdates);
+            safe->refresh();
+        }
+        if (action == 6)
+        {
+            safe->sources.checkSourceUpdate (id);
+            safe->refresh();
+        }
         if (action == 2 && current->rollbackDigest.isNotEmpty()) safe->sources.rollback (id);
         if (action == 3) safe->confirmRemoval (false);
         if (action == 4)
@@ -629,15 +721,23 @@ juce::PopupMenu MusicSourcesPanel::createExtensionActionsMenu()
             safe->refresh();
         }
     };
-    menu.addItem (juce::PopupMenu::Item (juce::String::fromUTF8 ("Replace extension…")).setID (1)
+    if (selected->scriptUrl.isNotEmpty())
+    {
+        menu.addItem (SkinMenu::item ("reload", "Check for updates").setID (6)
+            .setEnabled (sources.view().checkingUpdateId.isEmpty()).setAction ([invoke] { invoke (6); }));
+        menu.addItem (juce::PopupMenu::Item ("Check automatically each day").setID (5)
+            .setTicked (selected->automaticUpdates).setAction ([invoke] { invoke (5); }));
+        menu.addSeparator();
+    }
+    menu.addItem (SkinMenu::item ("replace", juce::String::fromUTF8 ("Replace extension…")).setID (1)
         .setAction ([invoke] { invoke (1); }));
-    menu.addItem (juce::PopupMenu::Item ("Roll back extension").setID (2).setEnabled (selected->rollbackDigest.isNotEmpty())
+    menu.addItem (SkinMenu::item ("undo", "Roll back extension").setID (2).setEnabled (selected->rollbackDigest.isNotEmpty())
         .setAction ([invoke] { invoke (2); }));
     menu.addSeparator();
     menu.addItem (juce::PopupMenu::Item ("Allow HTTP").setID (4).setTicked (selected->allowInsecureHttp)
         .setAction ([invoke] { invoke (4); }));
     menu.addSeparator();
-    menu.addItem (juce::PopupMenu::Item (juce::String::fromUTF8 ("Remove extension…")).setID (3)
+    menu.addItem (SkinMenu::item ("remove", juce::String::fromUTF8 ("Remove extension…")).setID (3)
         .setAction ([invoke] { invoke (3); }));
     return menu;
 }
@@ -647,7 +747,7 @@ void MusicSourcesPanel::confirmRemoval (bool connection)
     juce::PopupMenu menu;
     menu.addSectionHeader (connection ? "Saved settings for this connection will be removed."
                                       : "Removing an extension also clears its sign-in data.");
-    menu.addItem (1, "Remove " + (connection ? connections.getText() : installed.getText()));
+    SkinMenu::add (menu, "remove", 1, "Remove " + (connection ? connections.getText() : installed.getText()));
     SkinMenu::show (std::move (menu), juce::PopupMenu::Options().withTargetComponent (connection ? &connectionActions : &extensionActions),
         [safe = juce::Component::SafePointer<MusicSourcesPanel> (this), id = connection ? connectionId : extensionId, connection] (int result)
         {
@@ -845,6 +945,41 @@ void MusicSourcesPanel::refreshContent()
     enabled.setTooltip (enabled.getToggleState() ? "Disable this extension" : "Enable this extension");
     enabled.setEnabled (source && ! v.busy);
     extensionActions.setEnabled (source && ! v.busy && ! v.inspected);
+    if (source)
+    {
+        const auto linked = source->scriptUrl.isNotEmpty();
+        const auto pending = v.checkingUpdateId == source->id;
+        const auto error = v.updateErrors.find (source->id);
+        const auto failed = error != v.updateErrors.end();
+        const auto changed = source->updateAvailable;
+        const auto mode = source->automaticUpdates ? "Daily checks" : "Manual checks";
+        auto message = ! linked ? juce::String ("Update from a link or file")
+            : pending ? juce::String::fromUTF8 ("Checking for updates…")
+            : failed ? juce::String ("Update check failed")
+            : changed ? juce::String ("Update available")
+            : source->lastUpdateCheckMs > 0 ? juce::String::fromUTF8 ("Up to date · ") + mode : juce::String (mode);
+        label (updateStatus, message);
+        updateStatus.setTooltip (failed ? error->second : linked
+            ? juce::URL::createWithoutParsing (source->scriptUrl).getDomain()
+                + (source->lastUpdateCheckMs > 0 ? "\nLast checked " + juce::Time (source->lastUpdateCheckMs).toString (true, true) : juce::String {})
+            : "Choose an HTTPS script link to enable automatic checks.");
+        checkUpdate.setButtonText (! linked ? juce::String::fromUTF8 ("Update…")
+            : changed ? "Review update" : "Check for updates");
+        checkUpdate.setTooltip (! linked ? "Replace from a file or link an HTTPS script for updates."
+            : changed ? "Download and inspect this update before replacing the installed extension."
+                      : "Check the extension link for changes now.");
+        checkUpdate.setEnabled (! v.busy && (changed || ! linked || v.checkingUpdateId.isEmpty()));
+    }
+    if (importingScript && v.inspected)
+    {
+        importingScript = false;
+        scriptUrl.clear();
+        scroll.setViewPosition (0, 0);
+    }
+    scriptUrl.setReadOnly (v.busy);
+    inspectLink.setEnabled (! v.busy && scriptUrl.getText().trim().isNotEmpty());
+    chooseFile.setEnabled (! v.busy);
+    closeImport.setEnabled (! v.busy);
     inspect.setEnabled (! v.busy);
     accept.setEnabled (v.inspected.has_value() && ! v.busy);
     dismiss.setEnabled (! v.busy);
@@ -865,8 +1000,15 @@ void MusicSourcesPanel::refreshContent()
         lines.insert (0, "Update signs you out of My playlists.");
    #endif
     if (MusicSourceRuntime::available && ! source && ! v.inspected && displayedArea == extensions)
-        lines = { "Import a trusted .js file to browse playlists, find lyrics or play music.",
+        lines = { "Import a trusted extension from a link or a local .js file.",
                   "Save an offline example from Developer guide to get started." };
+    if (detail && detail->scriptUrl.isNotEmpty())
+    {
+        const auto host = juce::URL::createWithoutParsing (detail->scriptUrl).getDomain();
+        const auto automatic = v.inspected ? ! source || source->id != replacementId || source->scriptUrl.isEmpty()
+                                            || source->automaticUpdates : detail->automaticUpdates;
+        lines.insert (0, (automatic ? "Daily checks on " : "Manual checks on ") + host);
+    }
     const auto log = detail ? detail->updateLog : juce::String {};
     if (updateNotice.getText() != log) updateNotice.setText (log, false);
     homepage.setTooltip (detail ? detail->homepage : juce::String {});
@@ -878,7 +1020,9 @@ void MusicSourcesPanel::refreshContent()
         label (*metadata[i], lines[i]);
     }
     candidate.setText (replacementId.isEmpty() ? "Review extension" : "Review replacement", juce::dontSendNotification);
-    accept.setButtonText (replacementId.isEmpty() ? "Install" : "Install replacement");
+    const bool linking = v.inspected && source && replacementId == source->id && v.inspected->digest == source->digest
+        && v.inspected->scriptUrl.isNotEmpty() && source->scriptUrl != v.inspected->scriptUrl;
+    accept.setButtonText (linking ? "Link for updates" : replacementId.isEmpty() ? "Install" : "Install replacement");
     updatePreferences();
     const bool isCache = displayedArea == cache;
     if (isCache)
@@ -1027,10 +1171,11 @@ void MusicSourcesPanel::applyStyles()
     for (auto* c : form.getChildren())
     {
         if (c == &folderContent) continue;
-        const char* slot = c == &usage || c == &coverUsage || c == &coverDetail ? "status" : dynamic_cast<juce::Label*> (c) ? "field.label"
+        const char* slot = c == &usage || c == &coverUsage || c == &coverDetail || c == &trustHint || c == &updateStatus ? "status" : dynamic_cast<juce::Label*> (c) ? "field.label"
             : dynamic_cast<juce::TextEditor*> (c) ? "field.editor" : dynamic_cast<juce::ComboBox*> (c) ? "selector"
             : c == &enabled ? "enabled" : c == &items ? "items" : "action";
-        const char* glyph = c == &up ? "parentFolder" : c == &measure ? "reload"
+        const char* glyph = c == &closeImport ? "close"
+            : c == &up ? "parentFolder" : c == &measure ? "reload"
             : c == &edit ? "edit" : c == &open && ! isCache ? "folderOpen"
             : c == &homepage ? "globe" : c == &updateLink ? "externalLink"
             : c == &extensionActions || c == &connectionActions ? "more" : nullptr;
@@ -1039,13 +1184,13 @@ void MusicSourcesPanel::applyStyles()
         else if (c == &preloadStatus) adapter.applySlotStyle (*c, *this, target, "cache.status", "status");
         else if (glyph) adapter.applyActionIcon (*static_cast<juce::TextButton*> (c), *this, target, "action.icon", "action", glyph);
         else if (c == &areaLabel) adapter.applySlotStyle (*c, *this, target, "heading", slot);
-        else if (c == &extensionLabel || c == &assignments || c == &candidate
+        else if (c == &extensionLabel || c == &assignments || c == &candidate || c == &importTitle
                  || c == &storageHeading || c == &offlineHeading || c == &playbackHeading || (c == &connectionLabel && connectionIds.size() == 1))
             adapter.applySlotStyle (*c, *this, target, "section", slot);
         else if (c == &updateNotice) adapter.applySlotStyle (*c, *this, target, "notice", slot);
-        else if (c == &inspect || c == &save || c == &accept || c == (isCache ? &open : &add))
+        else if (c == &inspect || c == &inspectLink || c == &save || c == &accept || c == (isCache ? &open : &add))
             adapter.applySlotStyle (*c, *this, target, "action.primary", slot);
-        else if (c == &guide || c == &extensionDetails || c == &test || c == &list || c == &dismiss || c == &clear
+        else if (c == &guide || c == &chooseFile || c == &checkUpdate || c == &extensionDetails || c == &test || c == &list || c == &dismiss || c == &clear
                  || c == &cleanCovers || c == &clearOnline || (isCache && c == &add))
             adapter.applySlotStyle (*c, *this, target, "action.secondary", slot);
         else if (std::any_of (navigation.begin(), navigation.end(), [c] (const auto& tab) { return c == &tab; }))
@@ -1086,7 +1231,7 @@ void MusicSourcesPanel::resized()
     const int progressSize = length ("metrics.sources.progressSize", 18, 12, 36);
     const int feedbackHeight = juce::jmax (controlHeight, progressSize + gap + 6,
                                            length ("metrics.sources.feedbackHeight", 32, 28, 72));
-    const int feedbackSpace = isFolders ? 0 : feedbackHeight + gap;
+    const int feedbackSpace = isFolders || (displayedArea == extensions && ! hasFeedback) ? 0 : feedbackHeight + gap;
     const int viewHeight = getHeight() - feedbackSpace;
     const int tableMinimum = items.getHeaderHeight() + items.getRowHeight() + 2 * items.getOutlineThickness();
     const int rowPitch = controlHeight + gap;
@@ -1216,6 +1361,25 @@ void MusicSourcesPanel::resized()
             y = items.getBottom();
         }
     }
+    else if (MusicSourceRuntime::available && displayedArea == extensions && importingScript)
+    {
+        auto heading = line (controlHeight);
+        actions (heading, { &closeImport }, true);
+        place (importTitle, heading.withTrimmedRight (gap));
+        field (line (fieldHeight), scriptLabel, scriptUrl);
+        place (trustHint, line (labelHeight));
+        y += gap;
+        auto controls = line (controlHeight);
+        if (sourceActionWidth (adapter, inspectLink, controlHeight) + gap
+            + sourceActionWidth (adapter, chooseFile, controlHeight) <= width)
+            actions (controls, { &inspectLink, &chooseFile });
+        else
+        {
+            actions (controls, { &inspectLink });
+            auto local = line (controlHeight);
+            actions (local, { &chooseFile });
+        }
+    }
     else if (MusicSourceRuntime::available && displayedArea == extensions)
     {
         const bool reviewing = sources.view().inspected.has_value();
@@ -1258,6 +1422,18 @@ void MusicSourcesPanel::resized()
                 place (extensionDetails, summary.removeFromRight (sourceActionWidth (adapter, extensionDetails, controlHeight) + 20));
                 summary.removeFromRight (gap);
                 place (extensionSummary, summary);
+                auto updates = line (controlHeight);
+                if (updates.getWidth() < 156 + gap + sourceActionWidth (adapter, checkUpdate, controlHeight))
+                {
+                    place (updateStatus, updates);
+                    auto check = line (controlHeight);
+                    actions (check, { &checkUpdate });
+                }
+                else
+                {
+                    actions (updates, { &checkUpdate }, true);
+                    place (updateStatus, updates.withTrimmedRight (gap));
+                }
             }
         }
         for (auto* detail : metadata) place (*detail, line (22));

@@ -37,6 +37,7 @@ private:
     void drill();
     void importSelection();
     bool canImportSelection() const;
+    void beginScriptImport (juce::String replaceId);
     void chooseScript (juce::String replaceId);
     void showExtensionActions();
     juce::PopupMenu createExtensionActionsMenu();
@@ -67,6 +68,13 @@ private:
     juce::Label areaLabel, connectionLabel, extensionLabel, providerLabel, catalogueLabel, playbackLabel, qualityLabel, lyricsLabel,
         status, directory, usage, budgetLabel, assignments, candidate, cacheModeLabel, preloadLabel, preloadStatus;
     juce::Label extensionSummary;
+    bool importingScript = false;
+    double nextUpdatePoll = 0;
+    juce::Label updateStatus;
+    juce::TextButton checkUpdate { "Check for updates" };
+    juce::Label importTitle, scriptLabel, trustHint;
+    juce::TextEditor scriptUrl;
+    juce::TextButton inspectLink { "Inspect link" }, chooseFile, closeImport { "Cancel" };
     juce::TextButton extensionDetails { "Details" };
     juce::TextEditor updateNotice;
     juce::OwnedArray<juce::Label> metadata;

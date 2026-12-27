@@ -4,6 +4,7 @@
 #include "library/ArtworkStore.h"
 #include "library/SearchHistory.h"
 #include "lyrics/LyricsService.h"
+#include "sources/SourceHttp.h"
 #include <atomic>
 
 class PlayerController;
@@ -40,6 +41,8 @@ struct MusicSourceView
 {
     MusicSourceConfiguration configuration;
     std::optional<ImportedMusicSource> inspected;
+    juce::String checkingUpdateId;
+    std::map<juce::String, juce::String> updateErrors;
     std::shared_ptr<const CatalogPage> page;
     std::shared_ptr<const CatalogCollectionPage> collections;
     std::optional<MusicAccountPrompt> accountPrompt;
@@ -137,6 +140,11 @@ public:
     juce::Result setAudioCachePolicy (bool cacheCurrentTrack, int preloadTracks);
     juce::String audioPreloadStatus() const;
     void inspect (juce::File script);
+    using ScriptTransport = std::function<SourceHttpResponse (const SourceHttpRequest&, const std::atomic_bool&)>;
+    void inspectUrl (juce::String httpsUrl, ScriptTransport = {});
+    void checkForSourceUpdates (ScriptTransport = {});
+    void checkSourceUpdate (const juce::String& id, ScriptTransport = {});
+    juce::Result setAutomaticUpdates (const juce::String& id, bool);
     void discardInspected();
     juce::Result acceptInspected (juce::String replaceId = {});
     juce::Result setEnabled (const juce::String& id, bool enabled);

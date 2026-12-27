@@ -6,6 +6,7 @@
 #include "library/WebDavLibraryImport.h"
 #include "lyrics/ExternalLyricsLookup.h"
 #include "sources/SourceScriptLimits.h"
+#include "platform/StrictUtf8.h"
 #include "sources/WebDavOfflineStore.h"
 #if JUCE_MAC && ! MOONWAKE_DISTRIBUTION_APPSTORE
  #include "sources/MusicAccountClient.h"
@@ -529,39 +530,72 @@ struct PublicInfoCache
     size_t bytes = 0;
 };
 
-Status copyPrivate (const juce::File& source, const juce::File& destination)
+#if JUCE_MAC
+template <typename Writer>
+Status writePrivate (const juce::File& destination, Writer writeBytes)
 {
-   #if JUCE_MAC
     const auto root = destination.getParentDirectory();
     if (auto created = root.createDirectory(); created.failed()) return created;
     if (::chmod (root.getFullPathName().toRawUTF8(), 0700)) return Status::fail ("Could not secure the imported scripts directory.");
+    const auto out = ::open (destination.getFullPathName().toRawUTF8(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+    if (out < 0) return Status::fail ("Could not create a private script copy.");
+    bool complete = false;
+    const juce::ScopeGuard closeOutput ([&] { ::close (out); if (! complete) destination.deleteFile(); });
+    if (auto written = writeBytes (out); written.failed()) return written;
+    if (fsync (out)) return Status::fail ("Could not save the private script copy.");
+    complete = true;
+    return Status::ok();
+}
+#endif
+
+Status copyPrivate (const juce::File& source, const juce::File& destination)
+{
+   #if JUCE_MAC
     const auto in = ::open (source.getFullPathName().toRawUTF8(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
     if (in < 0) return Status::fail ("Could not open the selected script.");
     const juce::ScopeGuard closeInput ([&] { ::close (in); });
     struct stat st {};
     if (fstat (in, &st) || ! S_ISREG (st.st_mode) || st.st_size <= 0 || st.st_size > static_cast<off_t> (sourceScriptLimits::script))
         return Status::fail ("Choose a regular script file up to 2 MiB.");
-    const auto out = ::open (destination.getFullPathName().toRawUTF8(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
-    if (out < 0) return Status::fail ("Could not create a private script copy.");
-    bool complete = false;
-    const juce::ScopeGuard closeOutput ([&] { ::close (out); if (! complete) destination.deleteFile(); });
-    std::array<char, 32768> buffer;
-    off_t total = 0;
-    while (total < st.st_size)
+    return writePrivate (destination, [&] (int out)
     {
-        const auto count = ::read (in, buffer.data(), buffer.size());
-        if (count < 0 && errno == EINTR) continue;
-        if (count <= 0 || count > st.st_size - total || ::write (out, buffer.data(), static_cast<size_t> (count)) != count)
-            return Status::fail ("Could not copy the complete source script.");
-        total += count;
-    }
-    if (::read (in, buffer.data(), 1) != 0 || fsync (out)) return Status::fail ("Source changed while copying.");
-    complete = true;
-    return Status::ok();
+        std::array<char, 32768> buffer;
+        off_t total = 0;
+        while (total < st.st_size)
+        {
+            const auto count = ::read (in, buffer.data(), buffer.size());
+            if (count < 0 && errno == EINTR) continue;
+            if (count <= 0 || count > st.st_size - total || ::write (out, buffer.data(), static_cast<size_t> (count)) != count)
+                return Status::fail ("Could not copy the complete source script.");
+            total += count;
+        }
+        return ::read (in, buffer.data(), 1) == 0 ? Status::ok() : Status::fail ("Source changed while copying.");
+    });
    #else
     juce::ignoreUnused (source, destination);
     return Status::fail ("Music source scripts require macOS.");
    #endif
+}
+
+Status downloadScript (const juce::String& address, juce::MemoryBlock& bytes, const std::atomic_bool& cancelled,
+                       const PlayerMusicSources::ScriptTransport& transport)
+{
+    SourceHttpRequest request;
+    request.url = juce::URL::createWithoutParsing (address);
+    if (! address.startsWithIgnoreCase ("https://") || ! SourceHttp::isHttpUrl (request.url))
+        return Status::fail ("Enter a direct HTTPS link to a JavaScript extension.");
+    request.maxResponseBytes = sourceScriptLimits::script;
+    auto response = transport ? transport (request, cancelled) : SourceHttp::request (request, &cancelled);
+    if (cancelled) return Status::fail ("Download cancelled.");
+    if (response.error.isNotEmpty()) return Status::fail ("Could not download the extension. Check the HTTPS link and 2 MiB limit.");
+    if (response.status != 200)
+        return Status::fail ("Could not download the extension (HTTP " + juce::String (response.status) + ").");
+    if (response.headers["Content-Type"].startsWithIgnoreCase ("text/html"))
+        return Status::fail ("This link opens a web page. Use the raw JavaScript file link.");
+    bytes = std::move (response.bytes);
+    if (bytes.isEmpty() || bytes.getSize() > sourceScriptLimits::script)
+        return Status::fail ("Choose a non-empty JavaScript extension up to 2 MiB.");
+    return Status::ok();
 }
 
 struct CandidateFile
@@ -727,7 +761,7 @@ struct PlayerMusicSources::Impl
             worker->stop();
             RemotePlaybackService::retireBackgroundWork ([owner = std::move (worker)] () mutable { owner.reset(); });
         };
-        for (auto* slot : { &foreground, &artwork, &artworkAhead, &offlineWorker, &queueWorker })
+        for (auto* slot : { &foreground, &artwork, &artworkAhead, &offlineWorker, &queueWorker, &updateWorker })
             retire (std::move (*slot));
         for (auto& search : searches)
             for (auto& worker : search.workers) retire (std::move (worker));
@@ -1534,6 +1568,16 @@ struct PlayerMusicSources::Impl
     std::optional<PlaybackContext> playbackBeforeCollection;
     bool accountPending = false;
     std::shared_ptr<CandidateFile> candidate;
+    void inspectScript (std::function<Status (const juce::File&, const std::atomic_bool&)> stage, juce::String link = {});
+    std::shared_ptr<SourceWorker> updateWorker;
+    void checkUpdates (juce::String requested, ScriptTransport);
+    void forgetUpdateCheck (const juce::String& id)
+    {
+        state.updateErrors.erase (id);
+        if (state.checkingUpdateId != id) return;
+        updateWorker->cancel();
+        state.checkingUpdateId.clear();
+    }
 };
 
 PlayerMusicSources::PlayerMusicSources (PlayerController& p, MusicSourceStore s, MusicSourceRuntime r, std::shared_ptr<SourceCredentials> c)
@@ -1670,23 +1714,55 @@ void PlayerMusicSources::playOffline (const juce::String& key)
 
 void PlayerMusicSources::inspect (juce::File file)
 {
+    impl->inspectScript ([input = std::move (file)] (const juce::File& destination, const std::atomic_bool&)
+        { return copyPrivate (input, destination); });
+}
+
+void PlayerMusicSources::inspectUrl (juce::String address, ScriptTransport transport)
+{
+   #if JUCE_MAC && ! MOONWAKE_DISTRIBUTION_APPSTORE
+    const auto url = address.trim();
+    impl->inspectScript ([url, fetch = std::move (transport)] (const juce::File& destination, const std::atomic_bool& cancelled)
+    {
+        juce::MemoryBlock bytes;
+        if (auto status = downloadScript (url, bytes, cancelled, fetch); status.failed()) return status;
+        return writePrivate (destination, [&] (int out)
+        {
+            return ::write (out, bytes.getData(), bytes.getSize()) == static_cast<ssize_t> (bytes.getSize())
+                ? Status::ok() : Status::fail ("Could not save the downloaded extension.");
+        });
+    }, ImportedMusicSource::canRememberScriptUrl (url) ? url : juce::String {});
+   #else
+    juce::ignoreUnused (address, transport);
+    impl->report (Status::fail ("This edition cannot import music source scripts."));
+   #endif
+}
+
+void PlayerMusicSources::Impl::inspectScript (std::function<Status (const juce::File&, const std::atomic_bool&)> stage,
+                                              juce::String link)
+{
     if constexpr (! MusicSourceRuntime::available)
     {
-        impl->report (Status::fail ("This edition cannot import music source scripts."));
+        report (Status::fail ("This edition cannot import music source scripts."));
         return;
     }
-    impl->candidate.reset();
-    impl->state.inspected.reset();
-    auto copy = std::make_shared<CandidateFile> (impl->store.scriptsDirectory().getChildFile (juce::Uuid().toString() + ".stage"));
-    impl->begin ([this, runtime = impl->runtime, file, copy] (const Flag& flag)
+    candidate.reset();
+    state.inspected.reset();
+    auto copy = std::make_shared<CandidateFile> (store.scriptsDirectory().getChildFile (juce::Uuid().toString() + ".stage"));
+    begin ([this, inspector = runtime, prepare = std::move (stage), copy, link] (const Flag& flag)
     {
         MusicSourceJobResult<ImportedMusicSource> inspected;
-        inspected.status = copyPrivate (file, copy->file);
-        if (inspected.status.wasOk()) inspected = runtime.inspect (copy->file, *flag);
+        inspected.status = prepare (copy->file, *flag);
+        if (*flag) return;
+        if (inspected.status.wasOk())
+        {
+            inspected = inspector.inspect (copy->file, *flag);
+            inspected.value.scriptUrl = link;
+        }
         post (flag, [this, copy, result = std::move (inspected)] () mutable
         {
-            if (result.status.wasOk()) { impl->candidate = copy; impl->state.inspected = std::move (result.value); }
-            impl->finish (result.status);
+            if (result.status.wasOk()) { candidate = copy; state.inspected = std::move (result.value); }
+            finish (result.status);
         });
     });
 }
@@ -1700,6 +1776,84 @@ void PlayerMusicSources::discardInspected()
     ++impl->state.revision;
 }
 
+void PlayerMusicSources::checkForSourceUpdates (ScriptTransport transport)
+{
+    impl->checkUpdates ({}, std::move (transport));
+}
+
+void PlayerMusicSources::checkSourceUpdate (const juce::String& id, ScriptTransport transport)
+{
+    if (id.isNotEmpty()) impl->checkUpdates (id, std::move (transport));
+}
+
+void PlayerMusicSources::Impl::checkUpdates (juce::String requested, ScriptTransport transport)
+{
+    const bool automatic = requested.isEmpty();
+    const auto& sources = state.configuration.importedSources;
+    if (automatic)
+    {
+        if (state.checkingUpdateId.isNotEmpty()) return;
+        const auto now = juce::Time::currentTimeMillis();
+        const auto due = std::find_if (sources.begin(), sources.end(), [now] (const auto& source)
+        {
+            const auto last = source.lastUpdateCheckMs;
+            return source.automaticUpdates && source.scriptUrl.isNotEmpty()
+                && (last <= 0 || last > now || now - last >= 24 * 60 * 60 * 1000);
+        });
+        if (due == sources.end()) return;
+        requested = due->id;
+    }
+    const auto source = byId (sources, requested);
+    if (source == sources.end() || state.checkingUpdateId == requested) return;
+    ++state.revision;
+    if (source->scriptUrl.isEmpty())
+    {
+        state.updateErrors[requested] = "Link a reusable HTTPS script URL to check for updates.";
+        return;
+    }
+
+    // A manual request takes priority over scheduled work without touching catalogue or audio jobs.
+    if (! updateWorker) updateWorker = std::make_shared<SourceWorker>();
+    state.checkingUpdateId = requested;
+    state.updateErrors.erase (requested);
+    updateWorker->start ([this, id = requested, url = source->scriptUrl, digest = source->digest, automatic,
+                          fetch = std::move (transport)] (const Flag& flag)
+    {
+        juce::MemoryBlock bytes;
+        auto status = downloadScript (url, bytes, *flag, fetch);
+        if (*flag) return;
+        if (status.wasOk() && ! moonwake::isStrictUtf8 ({ static_cast<const char*> (bytes.getData()), bytes.getSize() }))
+            status = Status::fail ("The download is not a UTF-8 extension.");
+        const bool changed = status.wasOk() && juce::SHA256 (bytes.getData(), bytes.getSize()).toHexString() != digest;
+        post (flag, [this, id, url, digest, automatic, fetch, status, changed]
+        {
+            state.checkingUpdateId.clear();
+            ++state.revision;
+            auto& installed = state.configuration.importedSources;
+            const auto current = byId (installed, id);
+            if (current != installed.end() && current->scriptUrl == url && current->digest == digest
+                && (! automatic || current->automaticUpdates))
+            {
+                current->lastUpdateCheckMs = juce::Time::currentTimeMillis();
+                if (status.wasOk()) current->updateAvailable = changed;
+                else state.updateErrors[id] = status.getErrorMessage();
+                if (store.save (state.configuration).failed()) state.updateErrors[id] = "Could not save the update status.";
+            }
+            if (automatic) checkUpdates ({}, fetch);
+        });
+    });
+}
+
+juce::Result PlayerMusicSources::setAutomaticUpdates (const juce::String& id, bool enabled)
+{
+    auto next = impl->state.configuration;
+    const auto source = byId (next.importedSources, id);
+    if (source == next.importedSources.end() || source->scriptUrl.isEmpty())
+        return impl->report (Status::fail ("Link a reusable HTTPS script URL first."));
+    source->automaticUpdates = enabled;
+    return impl->save (std::move (next), false);
+}
+
 juce::Result PlayerMusicSources::acceptInspected (juce::String replaceId)
 {
     if (! impl->state.inspected || ! impl->candidate) return impl->report (Status::fail ("Inspect a script first."));
@@ -1707,11 +1861,30 @@ juce::Result PlayerMusicSources::acceptInspected (juce::String replaceId)
     auto next = impl->state.configuration;
     auto old = byId (next.importedSources, replaceId);
     if (replaceId.isNotEmpty() && old == next.importedSources.end()) return impl->report (Status::fail ("Unknown source to update."));
+    if (source.scriptUrl.isNotEmpty())
+    {
+        source.automaticUpdates = old == next.importedSources.end() || old->scriptUrl.isEmpty() || old->automaticUpdates;
+        source.lastUpdateCheckMs = juce::Time::currentTimeMillis();
+    }
     juce::File obsolete, backup;
     bool createdBackup = false, createdRevision = false;
     if (old != next.importedSources.end())
     {
-        if (source.digest == old->digest) return impl->report (Status::fail ("This version is already installed."));
+        if (source.digest == old->digest)
+        {
+            if (source.scriptUrl.isEmpty()) return impl->report (Status::fail ("This version is already installed."));
+            old->scriptUrl = source.scriptUrl;
+            old->automaticUpdates = source.automaticUpdates;
+            old->lastUpdateCheckMs = source.lastUpdateCheckMs;
+            old->updateAvailable = false;
+            auto result = impl->save (std::move (next), false);
+            if (result.wasOk())
+            {
+                impl->forgetUpdateCheck (replaceId);
+                discardInspected();
+            }
+            return result;
+        }
         source.id = old->id;
         source.enabled = old->enabled;
         source.allowInsecureHttp = old->allowInsecureHttp;
@@ -1732,6 +1905,7 @@ juce::Result PlayerMusicSources::acceptInspected (juce::String replaceId)
     auto result = impl->save (std::move (next), source.enabled);
     if (result.wasOk())
     {
+        impl->forgetUpdateCheck (source.id);
         if (obsolete != juce::File {} && obsolete != source.scriptFile) obsolete.deleteFile();
         impl->state.inspected.reset(); impl->candidate.reset();
     }
@@ -1779,8 +1953,13 @@ void PlayerMusicSources::rollback (const juce::String& id)
             auto next = impl->state.configuration;
             result.value.id = current.id; result.value.enabled = current.enabled;
             result.value.allowInsecureHttp = current.allowInsecureHttp;
+            result.value.scriptUrl = current.scriptUrl;
+            result.value.automaticUpdates = current.automaticUpdates;
+            result.value.lastUpdateCheckMs = current.lastUpdateCheckMs;
+            result.value.updateAvailable = current.scriptUrl.isNotEmpty() && ! current.updateAvailable;
             *byId (next.importedSources, current.id) = std::move (result.value);
             const auto saved = impl->save (std::move (next), current.enabled);
+            if (saved.wasOk()) impl->forgetUpdateCheck (current.id);
             impl->finish (saved);
             if (saved.wasOk() && current.scriptFile == ownedFile (impl->store, current.id, current.digest)) current.scriptFile.deleteFile();
         });
@@ -1803,6 +1982,7 @@ juce::Result PlayerMusicSources::removeSource (const juce::String& id)
     auto saved = impl->save (std::move (next), source.enabled);
     if (saved.wasOk())
     {
+        impl->forgetUpdateCheck (source.id);
         if (source.scriptFile == ownedFile (impl->store, id, source.digest)) source.scriptFile.deleteFile();
         if (auto backup = ownedFile (impl->store, id, source.rollbackDigest); backup != juce::File {}) backup.deleteFile();
     }

@@ -320,6 +320,7 @@ static OnlineMusicCatalogTests onlineMusicCatalogTests;
 #include "fixtures/WavServer.h"
 #include <sys/stat.h>
 #include "fixtures/LoopbackHttp.h"
+#include "sources/SourceScriptLimits.h"
 
 namespace
 {
@@ -348,6 +349,175 @@ public:
     }
     mutable int calls = 0;
 };
+
+class MusicSourceUrlImportTests final : public juce::UnitTest
+{
+public:
+    MusicSourceUrlImportTests() : UnitTest ("Music source URL import", "Sources") {}
+    void runTest() override
+    {
+        beginTest ("A signed raw URL is inspected in the helper before a private, disabled installation");
+        const auto root = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile (juce::Uuid().toString());
+        expect (root.createDirectory().wasOk());
+        juce::ScopeGuard cleanup ([&] { root.deleteRecursively(); });
+        const MusicSourceStore store (root.getChildFile ("sources.xml"));
+        OfflineSourcePlayer player (std::make_unique<LibraryAudioBackend>(), {}, root.getChildFile ("covers"),
+            root.getChildFile ("cache"), store, MusicSourceRuntime (juce::File { MOONWAKE_RUNNER_PATH }));
+        auto& api = player.musicSources();
+        const auto& view = api.view();
+        const auto ready = [&] { return await ([&] { return ! view.busy; }); };
+        const juce::String address = "https://extensions.example/raw?a=a%2Bb&v=1&v=2";
+        const juce::String code = R"JS(moonwake.register({name:'Collection',version:'1',
+            providers:[{id:'fixture',name:'Fixture',actions:['search']}]},async()=>({items:[],nextCursor:null}));)JS";
+        const auto response = [] (const juce::String& body)
+        {
+            SourceHttpResponse result;
+            result.status = 200;
+            result.bytes.append (body.toRawUTF8(), body.getNumBytesAsUTF8());
+            return result;
+        };
+        std::atomic_int calls { 0 };
+        const auto download = [&] (const SourceHttpRequest& request, const std::atomic_bool&)
+        {
+            ++calls;
+            if (request.url.toString (true) != address || request.allowInsecureHttp
+                || request.maxResponseBytes != sourceScriptLimits::script || request.method != "GET")
+                return SourceHttpResponse {};
+            return response (code);
+        };
+        api.inspectUrl ("  " + address + "  ", download);
+        expect (ready() && view.inspected.has_value(), view.error);
+        if (! view.inspected) return;
+        const auto staged = view.inspected->scriptFile;
+        expect (view.configuration.importedSources.empty() && staged.loadFileAsString() == code);
+        api.discardInspected();
+        expect (! staged.exists() && ! view.inspected && view.configuration.importedSources.empty());
+        api.inspectUrl (address, download);
+        expect (ready() && view.inspected.has_value(), view.error);
+        expect (api.acceptInspected().wasOk(), view.error);
+        if (view.configuration.importedSources.size() != 1) return;
+        const auto first = view.configuration.importedSources.front();
+        expect (! first.enabled && ! first.allowInsecureHttp && first.scriptFile.loadFileAsString() == code);
+        MusicSourceConfiguration persisted;
+        expect (first.scriptUrl.isEmpty() && ! first.automaticUpdates);
+        expect (store.load (persisted).wasOk() && ! persisted.importedSources.empty()
+            && persisted.importedSources.front().scriptUrl.isEmpty());
+        struct stat info {};
+        expect (::stat (first.scriptFile.getFullPathName().toRawUTF8(), &info) == 0 && (info.st_mode & 077) == 0);
+
+        beginTest ("A replacement keeps the installed source until review and supports rollback");
+        const auto next = code.replace ("version:'1'", "version:'2'");
+        api.inspectUrl (address, [&] (const auto&, const auto&) { return response (next); });
+        expect (ready() && view.inspected && view.configuration.importedSources.front().digest == first.digest);
+        expect (api.acceptInspected (first.id).wasOk(), view.error);
+        const auto& installed = view.configuration.importedSources.front();
+        expect (installed.id == first.id && installed.rollbackDigest == first.digest && installed.scriptFile.loadFileAsString() == next);
+        api.rollback (first.id);
+        expect (ready() && view.configuration.importedSources.front().digest == first.digest, view.error);
+
+        beginTest ("Invalid addresses never reach the transport and unusable responses cannot be installed");
+        for (const auto* invalid : { "file:///local.js", "http://example.test/music.js", "https://name@example.test/raw" })
+        {
+            api.inspectUrl (invalid, download);
+            expect (ready() && ! view.inspected && view.error.isNotEmpty());
+        }
+        expectEquals (calls.load(), 2);
+        for (const auto kind : { 0, 1, 2, 3 })
+        {
+            api.inspectUrl (address, [&, kind] (const auto&, const auto&)
+            {
+                auto result = response (code);
+                if (kind == 0) result.status = 404;
+                if (kind == 1) result.headers.set ("Content-Type", "text/html; charset=utf-8");
+                if (kind == 2) result.bytes.setSize (sourceScriptLimits::script + 1, true);
+                if (kind == 3) result.bytes.reset();
+                return result;
+            });
+            expect (ready() && ! view.inspected && view.error.isNotEmpty() && api.acceptInspected().failed());
+        }
+
+        beginTest ("Cancelling an in-flight download leaves no candidate and a subsequent import succeeds");
+        juce::WaitableEvent started, release;
+        std::atomic_bool observed { false };
+        api.inspectUrl (address, [&] (const auto&, const std::atomic_bool& cancelled)
+        {
+            started.signal();
+            release.wait (3000);
+            observed = cancelled.load();
+            return response (next);
+        });
+        expect (started.wait (3000));
+        api.cancel();
+        release.signal();
+        expect (! view.busy && ! view.inspected);
+        api.inspectUrl (address, download);
+        expect (ready() && observed && view.inspected && view.inspected->digest == first.digest, view.error);
+        api.discardInspected();
+        expect (store.scriptsDirectory().findChildFiles (juce::File::findFiles, false, "*.stage").isEmpty());
+
+        beginTest ("An unchanged script can acquire a reusable link without replacing its installed file");
+        const juce::String link = "https://extensions.example/collection.js";
+        const auto original = [&] (const auto&, const auto&) { return response (code); };
+        const auto revised = [&] (const auto&, const auto&) { return response (next); };
+        api.inspectUrl (link, original);
+        expect (ready() && view.inspected && view.inspected->scriptUrl == link);
+        expect (api.acceptInspected (first.id).wasOk(), view.error);
+        const auto linked = view.configuration.importedSources.front();
+        expect (linked.automaticUpdates && linked.scriptUrl == link && linked.lastUpdateCheckMs > 0);
+        expect (linked.scriptFile == first.scriptFile && ! linked.updateAvailable);
+        api.checkForSourceUpdates (revised);
+        expect (view.checkingUpdateId.isEmpty());
+
+        beginTest ("Manual checks bypass the interval and opt-out without running or installing the downloaded script");
+        expect (api.setAutomaticUpdates (first.id, false).wasOk());
+        const auto checked = [&] { return await ([&] { return view.checkingUpdateId.isEmpty(); }); };
+        api.checkSourceUpdate (first.id, [&] (const auto&, const auto&) { return response ("throw new Error('do not execute')"); });
+        expect (! view.busy && ! view.inspected && view.checkingUpdateId == first.id);
+        expect (checked() && view.updateErrors.empty());
+        expect (view.configuration.importedSources.front().updateAvailable && ! view.inspected && first.scriptFile.loadFileAsString() == code);
+        expect (store.load (persisted).wasOk() && persisted.importedSources.front().updateAvailable
+            && ! persisted.importedSources.front().automaticUpdates);
+        api.checkSourceUpdate (first.id, original);
+        expect (checked() && ! view.configuration.importedSources.front().updateAvailable);
+        api.inspectUrl (link, revised);
+        expect (ready() && api.acceptInspected (first.id).wasOk(), view.error);
+        expect (! view.configuration.importedSources.front().automaticUpdates);
+        api.rollback (first.id);
+        expect (ready() && view.configuration.importedSources.front().scriptUrl == link
+            && ! view.configuration.importedSources.front().automaticUpdates);
+
+        beginTest ("A due background check uses only a linked script URL, and errors retain the previous notification");
+        expect (store.load (persisted).wasOk());
+        auto& saved = persisted.importedSources.front();
+        saved.lastUpdateCheckMs = juce::Time::currentTimeMillis() - 24 * 60 * 60 * 1000;
+        saved.updateUrl = "https://publisher.example/notes";
+        expect (store.save (persisted).wasOk());
+        OfflineSourcePlayer restarted (std::make_unique<LibraryAudioBackend>(), {}, root.getChildFile ("covers"),
+            root.getChildFile ("cache"), store, MusicSourceRuntime (juce::File { MOONWAKE_RUNNER_PATH }));
+        auto& checks = restarted.musicSources();
+        const auto& status = checks.view();
+        const auto finished = [&] { return await ([&] { return status.checkingUpdateId.isEmpty(); }); };
+        checks.checkForSourceUpdates (revised);
+        expect (status.checkingUpdateId.isEmpty());
+        expect (checks.setAutomaticUpdates (first.id, true).wasOk());
+        checks.checkForSourceUpdates ([&] (const SourceHttpRequest& request, const auto&)
+            { return request.url.toString (true) == link ? response (next) : SourceHttpResponse {}; });
+        expect (status.checkingUpdateId == first.id && ! status.busy);
+        expect (finished() && status.updateErrors.empty() && status.configuration.importedSources.front().updateAvailable);
+        checks.checkForSourceUpdates (original);
+        expect (status.checkingUpdateId.isEmpty());
+        checks.checkSourceUpdate (first.id, [] (const auto&, const auto&) { return SourceHttpResponse {}; });
+        expect (finished() && status.updateErrors.contains (first.id) && status.configuration.importedSources.front().updateAvailable);
+        expect (status.error.isEmpty() && ! status.busy);
+
+        beginTest ("Deleting an extension retires its in-flight update without recreating the source");
+        checks.checkSourceUpdate (first.id, original);
+        expect (checks.removeSource (first.id).wasOk());
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
+        expect (status.checkingUpdateId.isEmpty() && status.updateErrors.empty() && status.configuration.importedSources.empty());
+        expect (store.load (persisted).wasOk() && persisted.importedSources.empty());
+    }
+} musicSourceUrlImportTests;
 
 class SourceHttpSettingsTests final : public juce::UnitTest
 {

@@ -18,11 +18,18 @@ Library → Playlists → Play history 按时间倒序显示最近 500 次播放
 
 在 **Settings → Music Sources → Extensions**，或 macOS 的 **View → Music sources** 中管理扩展。初次安装时列表为空。打开 **Developer guide** 可保存适用于当前版本的接口说明和[离线示例](examples/MoonwakeLyrics.js)。同一个来源可以提供[歌单、推荐和歌词](music-source-api.md)。
 
-1. 将单个 `.js` 文件拖入面板，或选择 **Import extension**。
+1. 选择 **Import extension**，粘贴可信的 HTTPS 脚本直链，点击 **Inspect link**。也可用 **Choose file…** 选择本地 `.js` 文件，或将文件拖入面板。脚本大小上限为 2 MiB。代码托管网站请使用原始文件链接。
 2. 查看作者、版本、提供方和功能，选择 **Install** 安装或 **Cancel** 取消。
 3. 选中扩展，点击 **Enable** 启用；按钮变为 **Enabled** 后，再次点击可关闭。
 
-选中要更新的扩展，打开 **Actions → Replace extension…** 并确认安装。**Roll back extension** 可恢复上一版。替换脚本后需要重新登录个人目录。已保存到 Library 的歌单会保留。扩展详情中的 **Homepage** 和 **Update link** 可打开作者提供的页面。
+检查时，Moonwake 在独立进程中运行脚本的注册逻辑并读取扩展信息。仅检查你信任的来源。
+
+### 更新音源扩展
+
+- 通过可复用的 HTTPS 直链安装后，Moonwake 在运行期间每天检查一次。可在扩展旁的 **… → Check automatically each day** 开关自动检查。带查询参数的地址仅用于本次导入。
+- 点击 **Check for updates** 可立即检查。检查只下载脚本并比较文件内容，文件有变化时显示 **Review update**。即使版本号相同，内容变化也会提示。点击后重新下载并检查，确认 **Install replacement** 才会替换。
+- 本地安装的扩展可点击 **Update…** 选择新文件或粘贴脚本直链。文件内容相同时选择 **Link for updates** 关联地址。已关联的扩展可通过 **… → Replace extension…** 更换来源。
+- **Roll back extension** 可恢复上一版。替换已登录的目录扩展可能需要重新登录，已保存到 Library 的歌单会保留。**Homepage** 和 **Update link** 打开作者提供的网页，自动检查仅使用导入时关联的脚本直链。
 
 如果播放服务把 HTTPS 地址重定向到 HTTP，请在 **Extensions** 中选中对应的 **Playback source** 扩展，打开右侧“…”菜单并勾选 **Allow HTTP**，再重新播放。该开关默认关闭，适用于所选扩展发出的请求和它返回的音频地址。HTTP 会明文传输音频和地址中的查询参数，仅对可信扩展开启。
 

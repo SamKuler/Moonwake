@@ -763,6 +763,68 @@ public:
         expect (api.view().configuration.importedSources.front().allowInsecureHttp);
         expect (! api.view().configuration.importedSources.back().allowInsecureHttp);
 
+        beginTest ("Import and update show an inline link field and retain local file selection");
+        auto* url = extensionFlowControl<juce::TextEditor> (panel, "Extension URL");
+        auto* submit = extensionFlowControl<juce::TextButton> (panel, "Inspect extension link");
+        auto* pick = extensionFlowControl<juce::TextButton> (panel, "Choose local extension file");
+        auto* dismissImport = extensionFlowControl<juce::TextButton> (panel, "Cancel extension import");
+        auto* check = extensionFlowControl<juce::TextButton> (panel, "Check for extension updates");
+        expect (url && submit && pick && dismissImport && check);
+        if (! (url && submit && pick && dismissImport && check)) return;
+        panel.importExtension();
+        for (const auto width : { 300, 640 })
+        {
+            panel.setSize (width, 480);
+            expect (url->isShowing() && pick->isShowing() && submit->isShowing() && ! submit->isEnabled());
+            expect (! imported->isShowing() && ! install->isShowing());
+            expect (url->getBottom() < submit->getY() && ! pick->getBounds().intersects (submit->getBounds()));
+            capture ("import-url-" + juce::String (width));
+        }
+        url->setText ("http://example.test/source.js", false);
+        url->onReturnKey();
+        const auto waitForReview = [&]
+        {
+            const auto deadline = juce::Time::getMillisecondCounterHiRes() + 5000;
+            while ((api.view().busy || api.view().checkingUpdateId.isNotEmpty())
+                && juce::Time::getMillisecondCounterHiRes() < deadline)
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
+            panel.refresh();
+        };
+        waitForReview();
+        expect (api.view().error.isNotEmpty() && ! api.view().inspected && url->isShowing());
+        url->onEscapeKey();
+        expect (url->isEmpty() && ! url->isShowing() && check->isShowing() && imported->isShowing());
+
+        beginTest ("An existing local extension can link the same version and control scheduled checks");
+        const auto sourceId = api.view().configuration.importedSources.back().id;
+        check->onClick();
+        expect (url->isShowing());
+        const auto responseFor = [&] (const juce::String& text)
+        {
+            SourceHttpResponse response;
+            response.status = 200;
+            response.bytes.append (text.toRawUTF8(), text.getNumBytesAsUTF8());
+            return response;
+        };
+        const auto body = candidate.loadFileAsString();
+        api.inspectUrl ("https://extension.example/source.js", [&] (const auto&, const auto&) { return responseFor (body); });
+        waitForReview();
+        expect (install->isShowing() && ! url->isShowing() && url->isEmpty(), api.view().error);
+        if (! install->isShowing()) return;
+        capture ("link-review");
+        install->onClick();
+        expect (api.view().configuration.importedSources.size() == 2
+            && api.view().configuration.importedSources.back().automaticUpdates);
+        auto menu = MusicSourcesPanelTestAccess::extensionActions (panel);
+        for (juce::PopupMenu::MenuItemIterator item (menu); item.next();)
+            if (item.getItem().itemID == 5 && item.getItem().action) item.getItem().action();
+        expect (! api.view().configuration.importedSources.back().automaticUpdates);
+        api.checkSourceUpdate (sourceId, [&] (const auto&, const auto&) { return responseFor (body + "\n// revision"); });
+        waitForReview();
+        expect (api.view().configuration.importedSources.back().updateAvailable && check->isShowing()
+            && check->isEnabled() && ! install->isShowing() && ! api.view().inspected);
+        capture ("update-available");
+
         beginTest ("Removing every extension clears assignments and leaves import available");
         const auto lastId = api.view().configuration.importedSources.back().id;
         expect (api.removeSource (original.id).wasOk());
