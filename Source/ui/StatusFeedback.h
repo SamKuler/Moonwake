@@ -46,7 +46,10 @@ public:
         auto& slot = errors[static_cast<size_t> (source)];
         if (slot.details == message && bool (slot.format) == bool (format)
             && (source != ErrorSource::operation || (slot.sequence != 0 && ! format)))
+        {
+            if (format) slot.format = std::move (format);
             return false;
+        }
 
         // A formatter can supply a fallback for a failure with no detail.
         const auto failed = format != nullptr || message.isNotEmpty();

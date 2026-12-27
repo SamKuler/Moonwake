@@ -634,17 +634,18 @@ void MusicSourcesPanel::saveConnection()
     const auto result = sources.saveConnection (submitted);
     if (result.failed())
     {
-        connectionFeedback = result.getErrorMessage();
+        connectionFeedback = sources.feedbackFormatter();
         refresh();
         return;
     }
 
     const auto& v = sources.view();
+    const auto savedFeedback = sources.feedbackFormatter();
     showConnection (submitted.id.isEmpty() ? v.configuration.webDavConnections.back().id : submitted.id);
     if (v.error.isEmpty()) browse();
     else
     {
-        connectionFeedback = v.error;
+        connectionFeedback = savedFeedback;
         refresh();
     }
 }
@@ -653,7 +654,7 @@ void MusicSourcesPanel::resetWebDavListing()
     sources.cancelBrowse (pendingWebDavListing);
     pendingWebDavListing = {};
     browsing = tested = false;
-    connectionFeedback.clear();
+    connectionFeedback = {};
     const juce::ScopedValueSetter<bool> guard (updating, true);
     items.deselectAllRows();
 }
@@ -700,7 +701,7 @@ void MusicSourcesPanel::switchArea()
         replacementId.clear();
     }
     if (area.getSelectedId() != webDav && (tested || sources.isBrowsePending (pendingWebDavListing))) resetWebDavListing();
-    completedBeforeCache.clear();
+    completedBeforeCache = {};
     cacheReadPending = area.getSelectedId() == cache;
     if (cacheReadPending) inspectCovers (ArtworkStore::Action::measure);
     if (cacheReadPending && ! sources.view().busy)
@@ -855,9 +856,10 @@ MusicSourcesPanel::RemovalPrompt MusicSourcesPanel::makeRemovalPrompt (RemovalTa
             if (connection)
             {
                 if (! safe->removeConnection.isShowing() || safe->connectionId != id) return;
-                if (safe->sources.removeConnection (id).wasOk()) safe->showConnection ({});
-                const auto& view = safe->sources.view();
-                safe->connectionFeedback = view.error.isNotEmpty() ? view.error : view.message;
+                const auto removed = safe->sources.removeConnection (id).wasOk();
+                const auto removalFeedback = safe->sources.feedbackFormatter();
+                if (removed) safe->showConnection ({});
+                safe->connectionFeedback = removalFeedback;
             }
             else
             {
@@ -1034,7 +1036,7 @@ void MusicSourcesPanel::refreshContent (bool languageOnly)
     if (! languageOnly && cacheReadPending && ! v.busy)
     {
         cacheReadPending = false;
-        completedBeforeCache = v.error.isNotEmpty() ? v.error : v.message;
+        completedBeforeCache = sources.feedbackFormatter();
         sources.inspectAudioCache();
     }
     clear.setEnabled (! v.busy); measure.setEnabled (! v.busy);
@@ -1192,8 +1194,9 @@ void MusicSourcesPanel::refreshContent (bool languageOnly)
     removeConnection.setEnabled (! v.busy && connectionId.isNotEmpty());
     juce::StringArray statusParts;
     const bool isWebDav = displayedArea == webDav;
-    if (isCache && completedBeforeCache.isNotEmpty()) statusParts.add (I18n::mediaError (completedBeforeCache));
-    if (! isWebDav || (connectionFeedback.isEmpty() && (browsing || tested)))
+    if (isCache && completedBeforeCache)
+        if (const auto text = completedBeforeCache(); text.isNotEmpty()) statusParts.add (I18n::mediaError (text));
+    if (! isWebDav || (! connectionFeedback && (browsing || tested)))
     {
         if (v.message.isNotEmpty()) statusParts.add (I18n::mediaError (v.message));
         if (v.error.isNotEmpty()) statusParts.add (I18n::mediaError (v.error));
@@ -1203,7 +1206,10 @@ void MusicSourcesPanel::refreshContent (bool languageOnly)
             : (isCache && ! cacheReadPending ? I18n::tr ("library.updatingAudioCacheAction") : I18n::tr ("library.workingAction")));
     else if (isWebDav && ! v.busy)
     {
-        if (connectionFeedback.isNotEmpty()) statusParts.add (I18n::mediaError (connectionFeedback));
+        if (connectionFeedback)
+        {
+            if (const auto text = connectionFeedback(); text.isNotEmpty()) statusParts.add (I18n::mediaError (text));
+        }
         else if (v.error.isEmpty())
         {
             if (tested) statusParts.add (I18n::tr ("library.connectionSuccessfulMessage"));

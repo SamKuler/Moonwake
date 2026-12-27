@@ -131,6 +131,7 @@ public:
     // Both the initial progress notice and final summary may outlive a language switch.
     using OfflineMessage = std::function<juce::String()>;
     using DownloadCompletion = std::function<void (OfflineMessage, bool failed)>;
+    [[nodiscard]] OfflineMessage feedbackFormatter() const;
     bool canSaveOffline (const TrackItem&) const;
     juce::String savedOfflineKey (const TrackItem&) const;
     OfflineMessage saveOffline (const std::vector<TrackItem>&, DownloadCompletion = {});
@@ -180,7 +181,8 @@ public:
     void globalSearch (juce::String query, bool includeOnline = true, SearchSurface = SearchSurface::page);
     void cancelGlobalSearch (SearchSurface = SearchSurface::page);
     [[nodiscard]] const GlobalSearchView& globalSearchView (SearchSurface = SearchSurface::page) const noexcept;
-    juce::Result useSearchResult (const GlobalSearchResult&, CatalogTrackAction, juce::String targetPlaylist = {});
+    juce::Result useSearchResult (const GlobalSearchResult&, CatalogTrackAction, juce::String targetPlaylist = {},
+                                  OfflineMessage* describeError = nullptr);
     void playlist (juce::String sourceId, juce::String provider, juce::String input);
     void artist (juce::String sourceId, juce::String provider, juce::String artistId);
     void artistByName (juce::String artistName, juce::String trackId = {});

@@ -1703,6 +1703,82 @@ public:
         }
         expectEquals (audio->setupChanges, setups);
         expectEquals (audio->callbackAttachments, attachments);
+
+        beginTest ("Extension link validation and third-party inspection errors update or preserve text across language switches");
+        {
+            I18n::setLanguage (I18n::Language::english);
+            PagePlayer runtimePlayer (std::make_unique<LibraryAudioBackend>(), {},
+                                      root.getChildFile ("runtime-art"), root.getChildFile ("runtime-audio"),
+                                      MusicSourceStore (root.getChildFile ("runtime-sources.xml")),
+                                      MusicSourceRuntime (juce::File (MOONWAKE_RUNNER_PATH)));
+            MusicDirectoriesPanel runtimeFolders (adapter);
+            MusicSourcesPanel runtimePanel (runtimePlayer.musicSources(), adapter, runtimeFolders);
+            runtimePanel.getProperties().set (JuceSkinAdapter::styleProperty, "musicSources.listening");
+            host.addAndMakeVisible (runtimePanel);
+            runtimePanel.setSize (660, 440);
+
+            const auto waitIdle = [&]
+            {
+                const auto deadline = juce::Time::getMillisecondCounterHiRes() + 5000.0;
+                while (runtimePlayer.musicSources().view().busy && juce::Time::getMillisecondCounterHiRes() < deadline)
+                    juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
+                expect (! runtimePlayer.musicSources().view().busy);
+                runtimePanel.refresh();
+            };
+
+            runtimePanel.area.setSelectedId (MusicSourcesPanel::extensions, juce::sendNotificationSync);
+            runtimePanel.inspect.onClick();
+            runtimePanel.scriptUrl.setText ("bad-link", true);
+            runtimePanel.inspectLink.onClick();
+            waitIdle();
+            expectEquals (runtimePanel.scriptUrl.getText(), juce::String ("bad-link"));
+            expectEquals (runtimePanel.status.getText(), I18n::tr ("library.enterDirectScript"));
+
+            for (const auto& option : I18n::languageOptions)
+            {
+                if (option.id == I18n::Language::system) continue;
+                I18n::setLanguage (option.id);
+                expectEquals (runtimePanel.scriptUrl.getText(), juce::String ("bad-link"), option.code);
+                expectEquals (runtimePanel.status.getText(), I18n::tr ("library.enterDirectScript"), option.code);
+            }
+
+            I18n::setLanguage (I18n::Language::english);
+            runtimePlayer.musicSources().inspectUrl ("https://example.test/broken.js",
+                [] (const SourceHttpRequest&, const std::atomic_bool&)
+                {
+                    SourceHttpResponse response;
+                    response.status = 503;
+                    return response;
+                });
+            waitIdle();
+            expectEquals (runtimePanel.scriptUrl.getText(), juce::String ("bad-link"));
+            expectEquals (runtimePanel.status.getText(), I18n::tr ("library.scriptHttp") + "503).");
+            I18n::setLanguage (I18n::Language::simplifiedChinese);
+            expectEquals (runtimePanel.scriptUrl.getText(), juce::String ("bad-link"));
+            expectEquals (runtimePanel.status.getText(), I18n::tr ("library.scriptHttp") + "503).");
+
+            I18n::setLanguage (I18n::Language::english);
+            const juce::String vendorFailure = "ThirdPartyInitError: custom token {count}";
+            runtimePlayer.musicSources().inspectUrl ("https://example.test/third-party.js",
+                [&] (const SourceHttpRequest&, const std::atomic_bool&)
+                {
+                    SourceHttpResponse response;
+                    response.status = 200;
+                    response.headers.set ("Content-Type", "application/javascript");
+                    const auto script = "throw new Error(" + juce::JSON::toString (vendorFailure, true) + ");";
+                    response.bytes.append (script.toRawUTF8(), script.getNumBytesAsUTF8());
+                    return response;
+                });
+            waitIdle();
+            expect (runtimePanel.status.getText().contains (vendorFailure), runtimePanel.status.getText());
+            for (const auto& option : I18n::languageOptions)
+            {
+                if (option.id == I18n::Language::system) continue;
+                I18n::setLanguage (option.id);
+                expect (runtimePanel.status.getText().contains (vendorFailure), option.code);
+                expectEquals (runtimePanel.scriptUrl.getText(), juce::String ("bad-link"), option.code);
+            }
+        }
     }
 };
 static BilingualMusicSourcesTests bilingualMusicSourcesTests;

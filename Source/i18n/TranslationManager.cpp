@@ -219,6 +219,7 @@ bool isDiagnostic (const juce::String& id)
         || id == "library.chooseASupportedWebDAVAudioFileMessage" || id == "library.webDavCredentialRemovalError"
         || id == "library.chooseProviderPlayback" || id == "library.repeatedAlbumId" || id == "library.catalogueActionRequired"
         || id == "library.differentPlaylistReceived" || id == "library.musicSourceScriptsRequireMacOSMessage"
+        || id == "library.playlistRefreshHint" || id == "library.accountNameUnavailableMessage"
         || id == "status.restoringPlugIn" || id == "status.speakerIsDormant"
         || id == "status.plugInIsNotInstalledOrTheCache" || id == "status.couldNotRestoreThePlugInSBypass"
         || id == "status.thePlugInFailedWhileRestoringItsStateMessage" || id == "status.plugInCouldNotBeRestored"

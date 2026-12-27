@@ -1357,7 +1357,9 @@ void MusicLibraryPanel::showOnline()
 MusicLibraryPanel::NavigationLocation MusicLibraryPanel::currentLocation() const
 {
     const int scrollY = currentPage == Page::overview ? grid.scrollPosition() : table->getViewport()->getViewPositionY();
-    return { currentPage, collectionId, category, controller.getLibrarySearchQuery(), gridSearch.getText(), scrollY };
+    const auto collectionQuery = currentPage == Page::collection && collectionSearch != nullptr && collectionSearch->historyScope == "local"
+        ? collectionSearch->getText() : controller.getLibrarySearchQuery();
+    return { currentPage, collectionId, category, collectionQuery, gridSearch.getText(), scrollY };
 }
 
 void MusicLibraryPanel::navigate (Page next, juce::String item, const NavigationLocation* restore)
@@ -1401,9 +1403,14 @@ void MusicLibraryPanel::navigate (Page next, juce::String item, const Navigation
     if (next == Page::overview) refreshOverview();
     if (next == Page::collection)
     {
+        const auto currentQuery = collectionSearch != nullptr && collectionSearch->historyScope == "local"
+            ? collectionSearch->getText() : controller.getLibrarySearchQuery();
         const auto query = restore ? restore->collectionQuery
-            : item == controller.getLibraryCollectionId() ? controller.getLibrarySearchQuery() : juce::String {};
+            : item == controller.getLibraryCollectionId() ? currentQuery : juce::String {};
         controller.setLibraryBrowseState (item, query);
+        if (collectionSearch != nullptr && collectionSearch->historyScope == "local"
+            && collectionSearch->getText() != query)
+            collectionSearch->setText (query, false);
         refresh();
     }
     if (onPageChanged) onPageChanged();

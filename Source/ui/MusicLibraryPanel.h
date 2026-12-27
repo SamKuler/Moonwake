@@ -80,6 +80,7 @@ public:
 
 private:
     friend class ConsoleMixerTests;
+    friend class TranslationTests;
     class TrackTable;
     int getNumRows() override;
     void paintRowBackground (juce::Graphics&, int, int, int, bool) override;

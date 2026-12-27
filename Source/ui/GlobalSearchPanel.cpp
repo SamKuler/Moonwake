@@ -128,7 +128,6 @@ GlobalSearchPanel::GlobalSearchPanel (PlayerController& player, JuceSkinAdapter&
             heading.setText (I18n::tr ("library.recentSearches"), juce::dontSendNotification);
             results.setTitle (heading.getText());
         }
-        feedback.clear();
         results.updateContent();
         updateStatus();
         updateActions();
@@ -238,7 +237,7 @@ void GlobalSearchPanel::search (bool online)
     if (text != terms)
     {
         terms = text;
-        feedback.clear();
+        feedback = {};
         recordings.clear();
         hits.clear();
         rows.clear();
@@ -378,7 +377,7 @@ const GlobalSearchResult* GlobalSearchPanel::resultAt (int index) const
 
 void GlobalSearchPanel::selectedRowsChanged (int)
 {
-    feedback.clear();
+    feedback = {};
     updateActions();
 }
 
@@ -390,8 +389,8 @@ void GlobalSearchPanel::updateActions()
         button->setEnabled (playable);
     favourite.setEnabled (hit != nullptr);
     playlist.setEnabled (hit != nullptr);
-    auto message = sources.searchHistory().storageError();
-    if (message.isEmpty()) message = feedback;
+    auto message = I18n::diagnostic (sources.searchHistory().storageError());
+    if (message.isEmpty() && feedback) message = feedback();
     if (message.isEmpty() && hit && ! playable) message = I18n::tr ("library.noPlayback");
     if (message.isEmpty() && hit)
     {
@@ -414,10 +413,12 @@ void GlobalSearchPanel::perform (CatalogTrackAction action, const juce::String& 
 {
     const auto* hit = resultAt (results.getSelectedRow());
     if (! hit || query.getText().trim() != terms) return;
-    const auto result = sources.useSearchResult (*hit, action, playlistId);
+    PlayerMusicSources::OfflineMessage failure;
+    const auto result = sources.useSearchResult (*hit, action, playlistId, &failure);
     if (result.failed())
     {
-        feedback = result.getErrorMessage();
+        feedback = failure ? std::move (failure)
+                           : [raw = result.getErrorMessage()] { return I18n::diagnostic (raw); };
         updateActions();
         return;
     }
@@ -426,12 +427,17 @@ void GlobalSearchPanel::perform (CatalogTrackAction action, const juce::String& 
     switch (action)
     {
         case CatalogTrackAction::play: break;
-        case CatalogTrackAction::playNext: feedback = I18n::tr ("library.playingNext"); break;
-        case CatalogTrackAction::enqueue: feedback = I18n::tr ("library.addedToQueue"); break;
-        case CatalogTrackAction::favourite: feedback = I18n::tr ("library.addedToFavourites"); break;
+        case CatalogTrackAction::playNext: feedback = [] { return I18n::tr ("library.playingNext"); }; break;
+        case CatalogTrackAction::enqueue: feedback = [] { return I18n::tr ("library.addedToQueue"); }; break;
+        case CatalogTrackAction::favourite: feedback = [] { return I18n::tr ("library.addedToFavourites"); }; break;
         case CatalogTrackAction::library:
-            if (const auto* list = controller.getLibrary().getPlaylist (playlistId))
-                feedback = I18n::tr ("library.addedToPrefix") + list->name;
+            if (controller.getLibrary().getPlaylist (playlistId) != nullptr)
+                feedback = [this, playlistId]
+                {
+                    if (const auto* list = controller.getLibrary().getPlaylist (playlistId))
+                        return I18n::tr ("library.addedToPrefix") + list->name;
+                    return juce::String {};
+                };
             break;
     }
     updateActions();

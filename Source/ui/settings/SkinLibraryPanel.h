@@ -34,6 +34,7 @@ public:
     [[nodiscard]] juce::String errorDetails() const;
     [[nodiscard]] juce::String errorSummary() const;
     [[nodiscard]] bool hasError() const noexcept { return failure.has_value(); }
+    [[nodiscard]] uint64_t errorSequence() const noexcept { return failure ? failure->sequence : 0; }
     [[nodiscard]] juce::Component* inlineErrorControl() noexcept;
 
     [[nodiscard]] juce::Component& libraryControl() noexcept;

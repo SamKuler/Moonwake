@@ -657,6 +657,157 @@ public:
             const auto stored = DesktopPreferences::read (file);
             expect (stored && stored->language == choice);
         }
+
+        beginTest ("Dismissed remote playback errors stay hidden across language switches without re-requesting the source");
+        {
+            main.setInterfaceLanguage (Language::english);
+            std::atomic<int> requests { 0 };
+            player.setRemotePlaybackResolver ([&] (const TrackSource&, const std::atomic_bool&, ResolvedMusicResource&)
+            {
+                ++requests;
+                return juce::Result::fail ("The source request timed out.");
+            });
+            TrackMetadataResult remote;
+            remote.ok = true;
+            remote.track.id = "timeout-sonata";
+            remote.track.title = "Timeout Sonata";
+            remote.track.artist = "Remote Ensemble";
+            remote.track.source.kind = TrackSource::Kind::catalog;
+            remote.track.source.provider = "timeout-provider";
+            remote.track.source.itemId = "track-1";
+            static_cast<void> (player.importPreparedTracks ({ remote }, "all"));
+            const auto waitForRemoteFailure = [&] (int expectedRequests)
+            {
+                const auto deadline = juce::Time::getMillisecondCounterHiRes() + 5000.0;
+                while ((player.getViewState().loading || requests.load() < expectedRequests
+                        || player.getViewState().remotePlaybackError.isEmpty())
+                       && juce::Time::getMillisecondCounterHiRes() < deadline)
+                    juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
+                main.updateTransportState();
+            };
+            expect (player.playLibraryTracks ({ remote.track.id }));
+            waitForRemoteFailure (1);
+            expectEquals (requests.load(), 1);
+            expect (main.statusFeedback.error() != nullptr && main.statusShowing);
+            expectEquals (main.statusLabel.getText(), I18n::tr ("status.source.timedOut"));
+
+            // Undismissed playback error translates live without issuing another request.
+            main.setInterfaceLanguage (Language::simplifiedChinese);
+            expectEquals (requests.load(), 1);
+            expect (main.statusFeedback.error() != nullptr && main.statusShowing);
+            expectEquals (main.statusLabel.getText(), I18n::tr ("status.source.timedOut"));
+            main.setInterfaceLanguage (Language::english);
+            expectEquals (main.statusLabel.getText(), I18n::tr ("status.source.timedOut"));
+
+            // Dismissing the error keeps it hidden across subsequent language switches.
+            expect (main.statusFeedback.dismissCurrent());
+            main.updateStatus();
+            expect (main.statusFeedback.error() == nullptr && ! main.statusShowing);
+            for (const auto lang : { Language::simplifiedChinese, Language::japanese, Language::korean,
+                                     Language::spanish, Language::french })
+            {
+                main.setInterfaceLanguage (lang);
+                main.updateTransportState();
+                expect (main.statusFeedback.error() == nullptr && ! main.statusShowing, I18n::tag (lang));
+                expectEquals (requests.load(), 1);
+            }
+
+            // A fresh playback failure with the same diagnostic pops up again in the active language.
+            main.setInterfaceLanguage (Language::simplifiedChinese);
+            expect (player.playLibraryTracks ({ remote.track.id }));
+            waitForRemoteFailure (2);
+            expectEquals (requests.load(), 2);
+            expect (main.statusFeedback.error() != nullptr && main.statusShowing);
+            expectEquals (main.statusLabel.getText(), I18n::tr ("status.source.timedOut"));
+            expect (main.statusFeedback.dismissCurrent());
+            main.updateStatus();
+            player.setRemotePlaybackResolver ({});
+        }
+
+        beginTest ("Library collection filter preserves pending input typed in the same turn as a language switch");
+        {
+            main.setInterfaceLanguage (Language::english);
+            const auto riverFile = root.getChildFile ("River.wav");
+            const auto ridgeFile = root.getChildFile ("Ridge.wav");
+            expect (makeSilence (riverFile) && makeSilence (ridgeFile));
+            static_cast<void> (player.addFiles ({ riverFile, ridgeFile }));
+            main.closeDrawers();
+            main.musicLibraryPanel.selectCollection ("all");
+            main.applyWorkspaceVisuals();
+            main.resized();
+
+            main.librarySearchEditor.setText ("Ri", true);
+            const auto filterDeadline = juce::Time::getMillisecondCounterHiRes() + 2000.0;
+            while (player.getLibrarySearchQuery() != "Ri"
+                   && juce::Time::getMillisecondCounterHiRes() < filterDeadline)
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
+            expectEquals (player.getLibrarySearchQuery(), juce::String ("Ri"));
+            expectEquals (main.musicLibraryPanel.getNumRows(), 2);
+
+            bool switched = false;
+            juce::MessageManager::callAsync ([&]
+            {
+                main.setInterfaceLanguage (Language::simplifiedChinese);
+                switched = true;
+            });
+            main.librarySearchEditor.setCaretPosition (2);
+            main.librarySearchEditor.insertTextAtCaret ("v");
+            expectEquals (main.librarySearchEditor.getText(), juce::String ("Riv"));
+            expectEquals (player.getLibrarySearchQuery(), juce::String ("Ri"));
+
+            const auto switchDeadline = juce::Time::getMillisecondCounterHiRes() + 2000.0;
+            while ((! switched || player.getLibrarySearchQuery() != "Riv")
+                   && juce::Time::getMillisecondCounterHiRes() < switchDeadline)
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
+
+            expect (switched && I18n::currentLanguage() == Language::simplifiedChinese);
+            expectEquals (main.librarySearchEditor.getText(), juce::String ("Riv"));
+            expectEquals (player.getLibrarySearchQuery(), juce::String ("Riv"));
+            expectEquals (main.musicLibraryPanel.getNumRows(), 1);
+            if (const auto* matched = main.musicLibraryPanel.trackAtRow (0))
+                expect (matched->title.contains ("River"));
+            main.librarySearchEditor.setText ({}, true);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+        }
+
+        beginTest ("Global search action feedback translates in place across language switches until selection or query changes");
+        {
+            main.setInterfaceLanguage (Language::english);
+            main.closeDrawers();
+            main.musicLibraryPanel.showSearch();
+            main.applyWorkspaceVisuals();
+            main.resized();
+
+            main.globalSearch.query.setText ("Ri", false);
+            main.globalSearch.search (false);
+            expect (main.globalSearch.rows.size() >= 2);
+            expectEquals (main.globalSearch.results.getSelectedRow(), 0);
+            const auto beforeQueue = player.getViewState().playlistSize;
+            main.globalSearch.append.onClick();
+            expectEquals (player.getViewState().playlistSize, beforeQueue + 1);
+            expectEquals (main.globalSearch.hint.getText(), juce::String ("Added to queue"));
+
+            for (const auto lang : { Language::simplifiedChinese, Language::japanese, Language::korean,
+                                     Language::spanish, Language::french })
+            {
+                main.setInterfaceLanguage (lang);
+                expectEquals (main.globalSearch.query.getText(), juce::String ("Ri"));
+                expectEquals (main.globalSearch.results.getSelectedRow(), 0);
+                expectEquals (player.getViewState().playlistSize, beforeQueue + 1);
+                expectEquals (main.globalSearch.hint.getText(), I18n::tr ("library.addedToQueue"), I18n::tag (lang));
+            }
+
+            // Changing selection or query clears the action feedback back to the shortcut hint.
+            main.globalSearch.results.selectRow (1);
+            expectEquals (main.globalSearch.hint.getText(),
+                          I18n::tr ("library.selectKeys") + I18n::tr ("library.playKeys"));
+            main.globalSearch.append.onClick();
+            expectEquals (main.globalSearch.hint.getText(), I18n::tr ("library.addedToQueue"));
+            main.globalSearch.query.setText ("River", false);
+            main.globalSearch.search (false);
+            expectEquals (main.globalSearch.hint.getText(),
+                          I18n::tr ("library.selectKeys") + I18n::tr ("library.playKeys"));
+        }
     }
 };
 

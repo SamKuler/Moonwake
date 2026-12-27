@@ -916,10 +916,13 @@ MainComponent::MainComponent (std::unique_ptr<IAudioDeviceBackend> device, std::
 
     librarySearchEditor.onTextChange = [this]
     {
-        if (musicLibraryPanel.isActive())
+        if (hasLibraryPages())
         {
-            musicLibraryPanel.setQuery (librarySearchEditor.getText());
-            updateTransportState();
+            if (musicLibraryPanel.page() == MusicLibraryPanel::Page::collection)
+            {
+                musicLibraryPanel.setQuery (librarySearchEditor.getText());
+                updateTransportState();
+            }
             return;
         }
         libraryFilter.setQuery (librarySearchEditor.getText());
@@ -2160,10 +2163,9 @@ void MainComponent::resized()
     if (! settingsDrawerOpen && ! effectsDrawerOpen && (musicLibraryPanel.page() == MusicLibraryPanel::Page::online
         || musicLibraryPanel.page() == MusicLibraryPanel::Page::search))
         requestedEntry = SkinLayoutEntry::online;
-    if (requestedEntry == SkinLayoutEntry::collection)
-        librarySearchEditor.setText (controller.getLibrarySearchQuery(), false);
-    else if (! libraryPages)
-        librarySearchEditor.setText (libraryFilter.query(), false);
+    const juce::String searchScope = libraryPages ? "local" : "queue";
+    if (librarySearchEditor.historyScope != searchScope)
+        librarySearchEditor.setText (libraryPages ? controller.getLibrarySearchQuery() : libraryFilter.query(), false);
     if (playerPresentation == PlayerPresentation::immersive
         && (requestedEntry == SkinLayoutEntry::listening || requestedEntry == SkinLayoutEntry::studio))
         requestedEntry = SkinLayoutEntry::immersive;
@@ -2817,8 +2819,11 @@ void MainComponent::updateSkinLibraryFeedback (bool revealError)
     auto* inlineError = skinLibraryPanel.inlineErrorControl();
     const auto needsGlobalStatus = settingsDrawerOpen && skinLibraryPanel.libraryControl().isVisible()
                                 && inlineError == nullptr;
-    setStatusError (StatusFeedback::ErrorSource::skinLibrary,
-                    needsGlobalStatus ? skinLibraryPanel.errorSummary() : juce::String {});
+    const auto skinFailure = needsGlobalStatus && skinLibraryPanel.hasError()
+        ? juce::String (skinLibraryPanel.errorSequence()) : juce::String {};
+    setStatusError (StatusFeedback::ErrorSource::skinLibrary, skinFailure,
+                    skinFailure.isEmpty() ? StatusFeedback::Formatter {}
+                                          : [this] { return skinLibraryPanel.errorSummary(); });
     if (revealError && inlineError != nullptr && inlineError->isShowing())
         skinLayoutHost.revealComponent (*inlineError);
 }
@@ -2854,9 +2859,10 @@ void MainComponent::showStatus (const juce::String& message, bool isError)
     updateStatus();
 }
 
-void MainComponent::setStatusError (StatusFeedback::ErrorSource source, const juce::String& message)
+void MainComponent::setStatusError (StatusFeedback::ErrorSource source, const juce::String& message,
+                                    StatusFeedback::Formatter format)
 {
-    if (statusFeedback.setError (source, message))
+    if (statusFeedback.setError (source, message, StatusFeedback::currentTime(), std::move (format)))
         updateStatus();
 }
 
@@ -4500,7 +4506,10 @@ void MainComponent::updateTransportState()
         && (displayTrack == display.incoming || displayTrack->id != state.selectedTrackId);
     refreshSourceContent (displayTrack, sourcesChanged);
     setStatusError (StatusFeedback::ErrorSource::searchHistory, controller.musicSources().searchHistory().storageError());
-    setStatusError (StatusFeedback::ErrorSource::remotePlayback, I18n::mediaError (state.remotePlaybackError));
+    const auto remoteFailure = state.remotePlaybackError.isEmpty() ? juce::String {} : juce::String (state.remotePlaybackErrorId);
+    setStatusError (StatusFeedback::ErrorSource::remotePlayback, remoteFailure,
+                    remoteFailure.isEmpty() ? StatusFeedback::Formatter {}
+                                            : [this] { return controller.remotePlaybackErrorText(); });
     const auto systemAudioSelected = state.liveInputSelected
         && controller.getSelectedAudioInputId() == moonwake::live::systemAudioDeviceID;
     if (state.liveInputSelected) queuedTransportCommands.clear();

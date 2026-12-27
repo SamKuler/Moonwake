@@ -450,7 +450,8 @@ bool PlayerController::handlePlaybackReadError()
         audioEngine.unload();
         playbackCoordinator.loadFailed();
         upcomingPlaybackDirty = false;
-        remoteError = lastStatusMessage = playbackFailure;
+        lastStatusMessage = playbackFailure;
+        setRemoteError (playbackFailure);
         ++stateRevision;
         return true;
     }
@@ -895,7 +896,7 @@ bool PlayerController::synchronizePlayback (const AudioPlaybackProgress& progres
             // Only a failure of the active occurrence belongs to the transport's read error.
             if (failure.generation == progress.generation && failure.sequence == progress.sequence)
                 if (const auto* track = playlist.getTrack (playlist.indexOfId (found->second.id)); track && usesPreparedPlayback (*track))
-                    remoteError = failure.error;
+                    setRemoteError (failure.error);
             failures.addIfNotAlreadyThere (failure.error);
         }
         changed = true;
@@ -2925,6 +2926,21 @@ juce::String PlayerController::getLastStatusMessage() const
     return remoteError.describe && lastStatusMessage == remoteError.original ? remoteError.text() : lastStatusMessage;
 }
 
+juce::String PlayerController::remotePlaybackErrorText() const
+{
+    return I18n::mediaError (remoteError.text());
+}
+
+void PlayerController::setRemoteError (juce::String message, RemotePlaybackService::ErrorText render)
+{
+    if (message.isEmpty() && ! render)
+    {
+        remoteError = {};
+        return;
+    }
+    remoteError = { std::move (message), std::move (render), ++remoteErrorSequence };
+}
+
 AudioDeviceSettingsView PlayerController::getAudioDeviceSettings() const
 {
     return audioEngine.getDeviceSettings();
@@ -3001,6 +3017,7 @@ PlayerViewState PlayerController::getViewState() const
     state.loading = pendingRemote.has_value() || buffering || waitingForPage;
     state.loadingProgress = pendingRemote ? pendingRemote->fraction : -1;
     state.remotePlaybackError = remoteError.text();
+    state.remotePlaybackErrorId = remoteError.id;
     state.isPlaying = isPlaying();
     state.transportIntent = state.liveInputSelected
         ? (state.isPlaying ? TransportIntent::playing : TransportIntent::paused)
@@ -4137,7 +4154,7 @@ void PlayerController::prepareRemote (TrackItem track, double target, bool ratio
             audioEngine.unload();
             playbackCoordinator.loadFailed();
             lastStatusMessage = update.error;
-            remoteError = { update.error, std::move (update.describeError) };
+            setRemoteError (update.error, std::move (update.describeError));
             if (pending.retryNavigation)
             {
                 const auto candidates = pending.queueEdited ? playlist.navigationCandidates (*pending.retryNavigation)
@@ -4173,7 +4190,7 @@ void PlayerController::prepareRemote (TrackItem track, double target, bool ratio
             if (pending.presentationError)
             {
                 lastStatusMessage = pending.presentationError();
-                remoteError = { lastStatusMessage, std::move (pending.presentationError) };
+                setRemoteError (lastStatusMessage, std::move (pending.presentationError));
             }
         }
         ++stateRevision;

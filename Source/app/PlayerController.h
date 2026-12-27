@@ -441,6 +441,7 @@ public:
     }
     [[nodiscard]] double getLengthInSeconds() const;
     [[nodiscard]] juce::String getLastStatusMessage() const;
+    [[nodiscard]] juce::String remotePlaybackErrorText() const;
     [[nodiscard]] AudioDeviceSettingsView getAudioDeviceSettings() const;
     [[nodiscard]] uint64_t getAudioDeviceConfigurationRevision() const noexcept { return audioEngine.getDeviceConfigurationRevision(); }
     juce::String selectSystemDefaultOutput();
@@ -568,13 +569,16 @@ private:
     uint64_t remoteRequest = 0;
     struct RemoteError
     {
-        RemoteError (juce::String message = {}, RemotePlaybackService::ErrorText render = {})
-            : original (std::move (message)), describe (std::move (render)) {}
+        RemoteError (juce::String message = {}, RemotePlaybackService::ErrorText render = {}, uint64_t sequence = 0)
+            : original (std::move (message)), describe (std::move (render)), id (sequence) {}
         juce::String text() const { return describe ? describe() : original; }
         juce::String original;
         RemotePlaybackService::ErrorText describe;
+        uint64_t id = 0;
     };
+    uint64_t remoteErrorSequence = 0;
     RemoteError remoteError;
+    void setRemoteError (juce::String, RemotePlaybackService::ErrorText = {});
     double heldRemotePosition = 0;
     void cancelRemotePlayback (const TrackSource* preserveAddress = nullptr);
     void refreshRemoteSources (const std::function<bool (const TrackSource&)>& affected, bool representationChanged);

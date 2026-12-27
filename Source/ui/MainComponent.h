@@ -288,7 +288,7 @@ private:
     void updateSkinLibraryFeedback (bool revealError = false);
     void updateStatus();
     void updateStatusVisibility();
-    void setStatusError (StatusFeedback::ErrorSource, const juce::String&);
+    void setStatusError (StatusFeedback::ErrorSource, const juce::String&, StatusFeedback::Formatter = nullptr);
     void updateSkinPersistenceStateFromManager();
     void handleAutoSaveCompletion (uint64_t revision,
                                    bool saved,

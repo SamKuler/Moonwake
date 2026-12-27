@@ -26,6 +26,7 @@ public:
     void lookAndFeelChanged() override;
 private:
     friend class MusicSourcesPanelTestAccess;
+    friend class BilingualMusicSourcesTests;
     enum Area { webDav = 1, extensions, cache, folders };
     void refreshContent (bool languageOnly = false);
     void timerCallback() override;
@@ -107,7 +108,7 @@ private:
     juce::ScopedMessageBox removalDialog;
     bool browsing = false, tested = false, updating = false, cacheReadPending = false;
     PlayerMusicSources::BrowseRequest pendingWebDavListing;
-    juce::String connectionFeedback, completedBeforeCache;
+    PlayerMusicSources::OfflineMessage connectionFeedback, completedBeforeCache;
     Area displayedArea = folders;
     std::vector<WebDavEntry> displayedEntries;
     std::vector<OfflineRecording> displayedOffline;
