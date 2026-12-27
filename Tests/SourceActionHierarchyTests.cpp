@@ -446,6 +446,10 @@ class MusicSourcesPanelTestAccess
 {
 public:
     static juce::PopupMenu extensionActions (MusicSourcesPanel& panel) { return panel.createExtensionActionsMenu(); }
+    static auto extensionRemoval (MusicSourcesPanel& panel)
+    { return panel.makeRemovalPrompt (MusicSourcesPanel::RemovalTarget::extension); }
+    static auto connectionRemoval (MusicSourcesPanel& panel)
+    { return panel.makeRemovalPrompt (MusicSourcesPanel::RemovalTarget::webDavConnection); }
     static int detailRows (MusicSourcesPanel& panel) { return panel.metadata.size(); }
 };
 
@@ -459,6 +463,81 @@ template<class T> T* extensionFlowControl (juce::Component& root, const juce::St
     }
     return nullptr;
 }
+class SourceRemovalTests final : public juce::UnitTest
+{
+public:
+    SourceRemovalTests() : UnitTest ("Source removal confirmation", "ui") {}
+    void runTest() override
+    {
+        beginTest ("Cancelling or changing the selected extension preserves both installed sources");
+        const auto root = juce::File::getSpecialLocation (juce::File::tempDirectory)
+            .getChildFile ("moonwake-source-removal-" + juce::Uuid().toString());
+        expect (root.createDirectory().wasOk());
+        juce::ScopeGuard cleanup ([&] { root.deleteRecursively(); });
+        MusicSourceStore store (root.getChildFile ("sources.xml"));
+        MusicSourceConfiguration config;
+        for (const auto* id : { "first", "second" })
+        {
+            auto& source = config.importedSources.emplace_back();
+            source.id = source.name = source.digest = id;
+            source.scriptFile = root.getChildFile (source.id + ".js");
+            source.providers.emplace ("test", MusicSourceProvider { "Provider", { "resolve" }, { "128k" } });
+        }
+        config.webDavConnections.push_back ({ "server", "Archive", "https://example.invalid" });
+        expect (store.save (config).wasOk());
+        PlayerController player (std::make_unique<LibraryAudioBackend>(), {}, root.getChildFile ("art"), root.getChildFile ("audio"),
+            store, MusicSourceRuntime { juce::File (MOONWAKE_RUNNER_PATH) });
+        auto& api = player.musicSources();
+        SkinRenderer renderer;
+        JuceSkinAdapter adapter ([] (const juce::Component&, SkinRenderTarget, const juce::String&)
+            { return JuceSkinAdapter::RuntimeBinding {}; }, renderer);
+        MusicDirectoriesPanel folders (adapter);
+        MusicSourcesPanel panel (api, adapter, folders);
+        TestUiRoot host;
+        host.setSize (700, 700);
+        host.addToDesktop (0);
+        host.setVisible (true);
+        host.addAndMakeVisible (panel);
+        panel.setBounds (0, 0, 640, 600);
+        auto* area = extensionFlowControl<juce::ComboBox> (panel, "Music Sources");
+        auto* installed = extensionFlowControl<juce::ComboBox> (panel, "Installed extensions");
+        auto* connections = extensionFlowControl<juce::ComboBox> (panel, "Saved WebDAV connection");
+        if (! area || ! installed || ! connections) { expect (false); return; }
+        area->setSelectedId (2, juce::sendNotificationSync);
+        panel.refresh();
+        const auto& saved = api.view().configuration;
+        const auto cancelled = MusicSourcesPanelTestAccess::extensionRemoval (panel);
+        expect (cancelled.options.getAssociatedComponent() == &panel);
+        int cancelCode = -1, removeCode = -1;
+        for (const auto& button : cancelled.options.getButtons())
+        {
+            if (button.getRole() == juce::MessageBoxButtonRole::destroy)
+                removeCode = button.getCode();
+            if (button.getRole() == juce::MessageBoxButtonRole::cancel && button.isPreferredAction())
+                cancelCode = button.getCode();
+        }
+        expect (cancelCode >= 0 && removeCode >= 0 && cancelCode != removeCode, "Cancel is the default action");
+        cancelled.onResult (cancelCode);
+        expect (saved.importedSources.size() == 2);
+        auto stale = MusicSourcesPanelTestAccess::extensionRemoval (panel);
+        installed->setSelectedItemIndex (1, juce::sendNotificationSync);
+        stale.onResult (removeCode);
+        expect (saved.importedSources.size() == 2);
+        MusicSourcesPanelTestAccess::extensionRemoval (panel).onResult (removeCode);
+        expect (saved.importedSources.size() == 1 && saved.importedSources.front().id == "first");
+
+        beginTest ("WebDAV confirmation only removes the selected connection");
+        area->setSelectedId (1, juce::sendNotificationSync);
+        connections->setSelectedItemIndex (1, juce::sendNotificationSync);
+        MusicSourcesPanelTestAccess::connectionRemoval (panel).onResult (removeCode);
+        MusicSourceConfiguration persisted;
+        expect (store.load (persisted).wasOk());
+        expect (persisted.webDavConnections.empty() && persisted.importedSources.size() == 1);
+        host.removeFromDesktop();
+    }
+};
+SourceRemovalTests sourceRemovalTests;
+
 class ExtensionManagementFlowTests final : public juce::UnitTest
 {
 public:

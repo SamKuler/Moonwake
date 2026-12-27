@@ -156,7 +156,7 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
         tab.onClick = [this, i] { area.setSelectedItemIndex (static_cast<int> (i), juce::sendNotificationSync); };
         addControl (tab);
     }
-    addControl (connectionLabel); addControl (connections); addControl (connectionActions);
+    addControl (connectionLabel); addControl (connections); addControl (removeConnection);
     label (connectionLabel, "Connection"); connections.setTitle ("Saved WebDAV connection");
     const juce::StringArray names { "Name", "Server URL", "Root path", "User", "Password" };
     for (size_t i = 0; i < fields.size(); ++i)
@@ -260,7 +260,7 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
     test.onClick = [this] { browse ({}, false); };
     list.onClick = [this] { browse(); };
     save.onClick = [this] { saveConnection(); };
-    connectionActions.onClick = [this] { confirmRemoval (true); };
+    removeConnection.onClick = [this] { confirmRemoval (RemovalTarget::webDavConnection); };
     edit.onClick = [this] { resetWebDavListing(); refresh(); fields[0].grabKeyboardFocus(); };
     up.onClick = [this]
     {
@@ -375,7 +375,7 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
     extensionDetails.onClick = [this] { refresh(); };
     extensionActions.onClick = [this] { showExtensionActions(); };
     for (const auto& [button, name] : { std::pair { &extensionActions, "Extension actions" },
-         { &connectionActions, "Connection actions" }, { &up, "Parent folder" }, { &measure, "Refresh cache usage" },
+         { &removeConnection, "Remove WebDAV connection" }, { &up, "Parent folder" }, { &measure, "Refresh cache usage" },
          { &edit, "Edit connection" }, { &open, "Open folder" }, { &homepage, "Homepage" }, { &updateLink, "Update link" } })
     {
         button->setTitle (name);
@@ -714,7 +714,7 @@ juce::PopupMenu MusicSourcesPanel::createExtensionActionsMenu()
             safe->refresh();
         }
         if (action == 2 && current->rollbackDigest.isNotEmpty()) safe->sources.rollback (id);
-        if (action == 3) safe->confirmRemoval (false);
+        if (action == 3) safe->confirmRemoval (RemovalTarget::extension);
         if (action == 4)
         {
             safe->sources.setAllowInsecureHttp (id, allowHttp);
@@ -742,29 +742,56 @@ juce::PopupMenu MusicSourcesPanel::createExtensionActionsMenu()
     return menu;
 }
 
-void MusicSourcesPanel::confirmRemoval (bool connection)
+MusicSourcesPanel::RemovalPrompt MusicSourcesPanel::makeRemovalPrompt (RemovalTarget target)
 {
-    juce::PopupMenu menu;
-    menu.addSectionHeader (connection ? "Saved settings for this connection will be removed."
-                                      : "Removing an extension also clears its sign-in data.");
-    SkinMenu::add (menu, "remove", 1, "Remove " + (connection ? connections.getText() : installed.getText()));
-    SkinMenu::show (std::move (menu), juce::PopupMenu::Options().withTargetComponent (connection ? &connectionActions : &extensionActions),
-        [safe = juce::Component::SafePointer<MusicSourcesPanel> (this), id = connection ? connectionId : extensionId, connection] (int result)
+    const bool connection = target == RemovalTarget::webDavConnection;
+    const auto* source = connection ? nullptr : extension();
+    const auto name = connection ? connections.getText() : installed.getText();
+    const auto hasAccount = source && std::any_of (source->providers.begin(), source->providers.end(),
+        [source] (const auto& entry) { return entry.second.hasValidAccount (source->protocol); });
+    const auto detail = connection ? "Moonwake will forget this WebDAV connection. Files on the server will be preserved."
+                      : hasAccount ? "Any sign-in data saved for this extension will also be removed."
+                                   : "You can import this extension again later.";
+
+    using Role = juce::MessageBoxButtonRole;
+    constexpr int removeCode = 1;
+    auto options = juce::MessageBoxOptions()
+        .withAssociatedComponent (this)
+        .withIconType (juce::MessageBoxIconType::InfoIcon)
+        .withTitle (juce::String::fromUTF8 ("Remove “") + name + juce::String::fromUTF8 ("”?"))
+        .withMessage (detail)
+        .withButton (juce::MessageBoxButtonOptions ("Cancel", 0).setRole (Role::cancel).setPreferredAction())
+        .withButton (juce::MessageBoxButtonOptions ("Remove", removeCode).setRole (Role::destroy));
+
+    return { std::move (options),
+        [safe = juce::Component::SafePointer<MusicSourcesPanel> (this), connection,
+         id = connection ? connectionId : extensionId, revision = source ? source->digest : juce::String {}] (int result)
         {
-            if (! safe || result != 1 || safe->sources.view().busy
-                || ! (connection ? safe->connectionActions : safe->extensionActions).isShowing()
-                || id != (connection ? safe->connectionId : safe->extensionId)) return;
-            if (connection && safe->sources.removeConnection (id).wasOk())
-                safe->showConnection ({});
-            else if (! connection) safe->sources.removeSource (id);
+            if (result != removeCode || ! safe || safe->sources.view().busy) return;
             if (connection)
             {
+                if (! safe->removeConnection.isShowing() || safe->connectionId != id) return;
+                if (safe->sources.removeConnection (id).wasOk()) safe->showConnection ({});
                 const auto& view = safe->sources.view();
                 safe->connectionFeedback = view.error.isNotEmpty() ? view.error : view.message;
             }
+            else
+            {
+                const auto* current = safe->extension();
+                if (! safe->extensionActions.isShowing() || ! current || current->id != id
+                    || current->digest != revision || safe->sources.view().inspected) return;
+                safe->sources.removeSource (id);
+            }
             safe->refresh();
-        });
+        } };
 }
+
+void MusicSourcesPanel::confirmRemoval (RemovalTarget target)
+{
+    auto prompt = makeRemovalPrompt (target);
+    removalDialog = juce::NativeMessageBox::showScopedAsync (prompt.options, std::move (prompt.onResult));
+}
+
 void MusicSourcesPanel::inspectCovers (ArtworkStore::Action action)
 {
     if (readingCovers) return;
@@ -1059,7 +1086,7 @@ void MusicSourcesPanel::refreshContent()
         label (directory, fields[0].getText().trim() + "  /" + v.directory);
         updateDirectoryActions();
     }
-    connectionActions.setEnabled (! v.busy && connectionId.isNotEmpty());
+    removeConnection.setEnabled (! v.busy && connectionId.isNotEmpty());
     juce::StringArray statusParts;
     const bool isWebDav = displayedArea == webDav;
     if (isCache && completedBeforeCache.isNotEmpty()) statusParts.add (completedBeforeCache);
@@ -1179,7 +1206,7 @@ void MusicSourcesPanel::applyStyles()
             : c == &up ? "parentFolder" : c == &measure ? "reload"
             : c == &edit ? "edit" : c == &open && ! isCache ? "folderOpen"
             : c == &homepage ? "globe" : c == &updateLink ? "externalLink"
-            : c == &extensionActions || c == &connectionActions ? "more" : nullptr;
+            : c == &removeConnection ? "remove" : c == &extensionActions ? "more" : nullptr;
         if (c == &cacheMode) adapter.applySlotStyle (*c, *this, target, "cache.mode", "selector");
         else if (c == &preloadCount) adapter.applySlotStyle (*c, *this, target, "cache.preload", "selector");
         else if (c == &preloadStatus) adapter.applySlotStyle (*c, *this, target, "cache.status", "status");
@@ -1329,7 +1356,7 @@ void MusicSourcesPanel::resized()
             {
                 auto selector = line (fieldHeight);
                 place (connectionLabel, selector.removeFromTop (labelHeight)); selector.removeFromTop (gap);
-                if (connectionId.isNotEmpty()) { actions (selector, { &connectionActions }, true); selector.removeFromRight (gap); }
+                if (connectionId.isNotEmpty()) { actions (selector, { &removeConnection }, true); selector.removeFromRight (gap); }
                 place (connections, selector);
             }
             else place (connectionLabel, line (24));

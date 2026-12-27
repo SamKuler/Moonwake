@@ -41,7 +41,14 @@ private:
     void chooseScript (juce::String replaceId);
     void showExtensionActions();
     juce::PopupMenu createExtensionActionsMenu();
-    void confirmRemoval (bool connection);
+    enum class RemovalTarget { extension, webDavConnection };
+    struct RemovalPrompt
+    {
+        juce::MessageBoxOptions options;
+        std::function<void (int)> onResult;
+    };
+    RemovalPrompt makeRemovalPrompt (RemovalTarget);
+    void confirmRemoval (RemovalTarget);
     void inspectCovers (ArtworkStore::Action);
     void preferencesChanged();
     void updatePreferences();
@@ -80,7 +87,7 @@ private:
     juce::OwnedArray<juce::Label> metadata;
     std::array<juce::Label, 5> fieldLabels;
     std::array<juce::TextEditor, 5> fields;
-    juce::TextButton test { "Test" }, save { "Save" }, list { "Browse" }, connectionActions { "Actions" },
+    juce::TextButton test { "Test" }, save { "Save" }, list { "Browse" }, removeConnection { "Remove" },
         edit { "Edit connection" }, up { "Up" }, open { "Open folder" }, add { "Import selection" }, cancel { "Cancel" },
         guide { "Developer guide" }, inspect { "Import extension" }, accept { "Install" }, dismiss { "Cancel" }, extensionActions { "Actions" }, homepage { "Homepage" }, updateLink { "Update link" }, clear { "Clear unused audio" }, measure { "Refresh usage" };
     juce::ToggleButton enabled { "Enable" };
@@ -91,6 +98,7 @@ private:
     std::map<juce::String, WebDavDraft> connectionDrafts;
     juce::StringArray connectionIds, extensionIds, providerIds, catalogIds, playbackIds, lyricsIds;
     std::unique_ptr<juce::FileChooser> chooser;
+    juce::ScopedMessageBox removalDialog;
     bool browsing = false, tested = false, updating = false, cacheReadPending = false;
     PlayerMusicSources::BrowseRequest pendingWebDavListing;
     juce::String connectionFeedback, completedBeforeCache;
