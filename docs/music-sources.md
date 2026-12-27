@@ -189,7 +189,7 @@ Options 也可切换模式和配色。配色包括 Theme、Monochrome、Ice、Em
 - 波形总览可查看 1、5、15、30 或 60 秒的信号。Detection method 可选 Peak 或 RMS。Sample scope 显示毫秒级连续采样。Channel arrangement → Overlay channels 叠加两路波形，Separate channels 将两路分行显示。
 - 声像使用选中的原始声道对，显示 −1 到 +1 的相关系数。Vectorscope（M/S）使用菱形点云，同相信号竖直、反相信号水平。Polar Sample 将点迹折叠到上半圆。XY（L/R）以第一路为横轴、第二路为纵轴，Scale → Auto 按观察窗内两路共同峰值缩放 XY，Absolute 使用满量程。三维时间轨迹增加时间轴，分段保留较早的峰谷和相邻采样。两种三维图均支持拖动旋转和滚轮缩放。
 - M/S 与 Polar Sample 默认使用 Scale → Auto，按近期声道峰值缩放。选择 Absolute 可读取绝对幅度。两种模式分别保存标尺。Persistence (half-life) 调整余辉半衰期。边界红点表示至少一路采样超过 0 dBFS。Clear 清除历史轨迹和过载标记。
-- Polar Level 的亮线表示当前声像，填充表示历史。Detection method 可选 Peak、RMS 或 Envelope。Radius scale → Relative 突出持续出现的方向，以半径百分比显示，信号移开后逐渐回落。Linear (dBFS) 用于读取绝对幅度。外圈的过载标记保持 0.5 秒。
+- Polar Level 的亮线保留各方向的峰值轮廓，填充跟踪近期声像。Detection method 可选 Peak、RMS 或 Envelope。Radius scale → Relative 用百分比显示声像半径。各方向共用近期电平作为参考，较弱的信号也能形成清晰的轮廓。同样强度的声音紧随强信号时，半径会先偏小再展开。信号移开后填充先回落，外轮廓缓慢收缩。Linear (dBFS) 用于读取绝对幅度。查看过载采样可切换到 Polar Sample 或 M/S。
 - XY 和 Relative level fan 用 Observation window 设置图表和相关系数的观察时长。其他声像模式用 Correlation window 调整相关系数。默认 80 ms。
 - Relative level fan 可选 Energy、Peak 或 RMS。Energy 用面积表示相对能量，Peak 和 RMS 用半径表示相对幅度，最强方向为 100%。两侧 Anti 各显示同一反相扇区的一半。
 

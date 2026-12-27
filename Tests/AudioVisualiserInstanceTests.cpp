@@ -314,7 +314,13 @@ public:
             expectWithinAbsoluteError (first.correlation(), -1.f, 1.e-7f);
             expect (first.history().empty() && largest (first.spectrum()) == 0.f && largest (first.peakSpectrum()) == 0.f);
             expect (second.raw().size() > first.raw().size());
-            expect (largest (first.polarHistory().levels()) > 0.24f);
+            // Complete the first 10 ms window with silence after the short burst.
+            juce::AudioBuffer<float> tail (2, 480 - 128);
+            tail.clear();
+            source.push (tail, 0, tail.getNumSamples(), source.beginBlock());
+            waitForSamples (source, fftSamples * 2 + 480);
+            feed.poll();
+            expect (first.polarHistory().levels().front() > 0.24f);
         }
 
         beginTest ("Visible instances own activity and release subscriptions on destruction");

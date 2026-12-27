@@ -43,9 +43,9 @@ public:
         trace.clear();
         referencePeak = 0;
         ++traceEpoch;
-        lastWindow = window = {};
-        accumulated = current = previous = {};
-        overloads.fill (0);
+        window = {};
+        outerContour = innerContour = {};
+        referencePower = initialPower;
         lastSample.reset();
         skipBacklog = false;
         ++generation;
@@ -98,59 +98,43 @@ public:
         if (first > end) return;
         if (lastSample && first != *lastSample + 1)
         {
-            accumulated = current;
-            lastWindow = window = {};
+            window = {};
             envelope.reset();
             referencePeak = 0;
+            referencePower = initialPower;
         }
 
         // Integrate channels together before assigning a direction. Window boundaries
         // follow the audio stream even if the UI delivers several windows at once.
         const auto length = detector == PolarDetection::rms ? interval : std::max (1, juce::roundToInt (rate * 0.010));
-        const auto weight = static_cast<float> (-std::expm1 (-static_cast<double> (length) / (integrationSeconds * rate)));
-        previous = current;
+        const auto weight = -std::expm1 (-static_cast<double> (length) / (referenceSeconds * rate));
         for (auto sample = first; sample <= end; ++sample)
         {
             const auto [left, right] = rawSamples[static_cast<size_t> (sample - beginning)];
             const auto age = static_cast<double> (end - sample) / rate;
             addSample (left, right, age);
+            // A partial window can change direction when the other channel peaks.
             if (window.count == length)
             {
-                window.record (accumulated, detector, rate, age, weight);
-                if (end - sample >= interval) previous = accumulated;
-                lastWindow = window;
+                window.record (outerContour, innerContour, detector, rate, age, referencePower, weight);
                 window = {};
             }
-        }
-        current = accumulated;
-        // Incomplete windows borrow the preceding measurements for a stable direction
-        // at zero crossings. Only complete windows enter the persistent contour.
-        if (window.count > 0)
-        {
-            auto preview = window;
-            preview.prepend (lastWindow);
-            const auto fraction = lastWindow.count == 0 ? 1.f : static_cast<float> (window.count) / static_cast<float> (length);
-            preview.record (current, detector, rate, 0, weight * fraction);
         }
         lastSample = end;
     }
 
     std::span<const TracePoint> sampleTrace() const { return trace; }
     uint64_t sampleTraceEpoch() const { return traceEpoch; }
-    const Levels& levels() const { return current.linear; }
-    const Levels& previousLevels() const { return previous.linear; }
-    Levels levels (PolarScale scale) const { return current.radii (scale); }
-    Levels previousLevels (PolarScale scale) const { return previous.radii (scale); }
-    const Levels& clipMarkers() const { return overloads; }
+    const Levels& levels() const { return outerContour.linear; }
+    const Levels& levels (PolarScale scale) const { return outerContour.radii (scale); }
+    const Levels& fillLevels (PolarScale scale) const { return innerContour.radii (scale); }
     uint64_t revision() const { return generation; }
 
 private:
     static constexpr double peakReleaseSeconds = 0.8;
-    static constexpr double clipHoldSeconds = 0.5;
-    static constexpr double integrationSeconds = 2.0, radiusHalfLife = 10.0;
-    static constexpr float compression = 0.4f;
-    static constexpr double activityHalfLife = radiusHalfLife * compression;
-    static constexpr float referenceLevel = 0.075f;
+    static constexpr double fillReleaseRatio = 2.0;
+    static constexpr double outlineHalfLife = 12.0, fillHalfLife = 3.0;
+    static constexpr double referenceSeconds = 0.72, initialPower = 1.e-6; // -60 dBFS
 
     static float release (double seconds)
     {
@@ -166,21 +150,17 @@ private:
     {
         Levels linear {}, activity {};
 
-        void decay (double elapsed)
+        void decay (double elapsed, double activityHalfLife, double releaseRatio)
         {
-            const auto gain = release (elapsed);
+            const auto gain = release (elapsed * releaseRatio);
             const auto fade = static_cast<float> (std::exp2 (-elapsed / activityHalfLife));
             for (auto& value : linear) value *= gain;
             for (auto& value : activity) value *= fade;
         }
 
-        Levels radii (PolarScale scale) const
+        const Levels& radii (PolarScale scale) const
         {
-            if (scale == PolarScale::linear) return linear;
-            Levels result;
-            for (size_t i = 0; i < bands; ++i)
-                result[i] = std::pow (std::min (1.f, activity[i] / referenceLevel), compression);
-            return result;
+            return scale == PolarScale::linear ? linear : activity;
         }
     };
 
@@ -191,42 +171,55 @@ private:
         float peakLeft = 0, peakRight = 0;
         int peakSample = 0;
 
-        void prepend (const Window& prefix)
-        {
-            cross += prefix.cross;
-            squareLeft += prefix.squareLeft;
-            squareRight += prefix.squareRight;
-            count += prefix.count;
-            peakSample = std::max (peakLeft, peakRight) >= std::max (prefix.peakLeft, prefix.peakRight)
-                ? prefix.count + peakSample : prefix.peakSample;
-            peakLeft = std::max (peakLeft, prefix.peakLeft);
-            peakRight = std::max (peakRight, prefix.peakRight);
-        }
-
-        void record (Contour& contour, PolarDetection method, double sampleRate, double age, float weight) const
+        void record (Contour& outline, Contour& fill, PolarDetection method, double sampleRate, double age,
+                     double& sharedPower, double weight) const
         {
             const bool rms = method == PolarDetection::rms;
             const auto left = rms ? static_cast<float> (std::sqrt (squareLeft / count)) : peakLeft;
             const auto right = rms ? static_cast<float> (std::sqrt (squareRight / count)) : peakRight;
             const auto point = project (left, cross < 0 ? -right : right);
-            if (juce::exactlyEqual (point.radius, 0.f)) return;
+            // All angles share one power estimate. Advance it once per audio
+            // window, including silence, independently of display refresh rate.
+            const auto power = static_cast<double> (point.radius) * point.radius;
+            if (juce::exactlyEqual (point.radius, 0.f))
+            {
+                sharedPower += weight * (initialPower - sharedPower);
+                return;
+            }
+            sharedPower += weight * (power - sharedPower);
             const auto position = direction (point);
             const auto i = static_cast<size_t> (std::lround (position));
             const auto delay = rms ? 0.0 : (count - peakSample) / sampleRate;
-            contour.linear[i] = std::max (contour.linear[i], point.radius * release (age + delay));
-            if (i == 0 || i == bands - 1) contour.linear[bands - 1 - i] = contour.linear[i];
+            const auto peak = point.radius * release (age + delay);
+            outline.linear[i] = std::max (outline.linear[i], peak);
+            fill.linear[i] = std::max (fill.linear[i], point.radius * release ((age + delay) * fillReleaseRatio));
+            if (i == 0 || i == bands - 1)
+            {
+                outline.linear[bands - 1 - i] = outline.linear[i];
+                fill.linear[bands - 1 - i] = fill.linear[i];
+            }
 
-            // A raised cosine spans neighbouring directions and wraps across the Anti axis.
-            const auto amplitude = point.radius * static_cast<float> (std::exp2 (-age / activityHalfLife));
+            // The steady radius changes by a factor of 10^0.1 per 20 dB.
+            // A change in level also changes the contrast against recent audio.
+            const auto steady = 0.9 * std::pow (point.radius / 0.08, 0.1);
+            const auto contrast = std::pow (power / sharedPower, 0.225);
+            const auto radius = static_cast<float> (std::min (1.0, steady * contrast));
+            const auto outer = radius * static_cast<float> (std::exp2 (-age / outlineHalfLife));
+            const auto inner = radius * static_cast<float> (std::exp2 (-age / fillHalfLife));
+
+            // Interpolate neighbouring directions and wrap across the Anti axis.
             const auto first = static_cast<int> (position) - 1;
             for (int j = first; j < first + 4; ++j)
             {
                 const auto offset = position - static_cast<float> (j);
                 const auto gain = 0.5f + 0.5f * std::cos (offset * juce::MathConstants<float>::halfPi);
-                auto& activity = contour.activity[static_cast<size_t> ((j + bands - 1) % (bands - 1))];
-                activity += weight * std::max (0.f, amplitude * gain * gain - activity);
+                const auto bin = static_cast<size_t> ((j + bands - 1) % (bands - 1));
+                const auto spread = gain * std::sqrt (gain);
+                outline.activity[bin] = std::max (outline.activity[bin], outer * spread);
+                fill.activity[bin] = std::max (fill.activity[bin], inner * spread);
             }
-            contour.activity.back() = contour.activity.front();
+            outline.activity.back() = outline.activity.front();
+            fill.activity.back() = fill.activity.front();
         }
     };
 
@@ -245,8 +238,6 @@ private:
             trace.push_back ({ side / scale, mid / scale, static_cast<float> (std::exp2 (-age / halfLife)),
                                static_cast<float> (referencePeak), fold, level > 1.f });
         }
-        if (level > 1.f && age < clipHoldSeconds)
-            overloads[static_cast<size_t> (std::lround (direction (project (left, right))))] = static_cast<float> (clipHoldSeconds - age);
 
         ++window.count;
         window.cross += static_cast<double> (left) * right;
@@ -280,20 +271,18 @@ private:
         }
         trace.erase (next, trace.end());
         halfLife = newHalfLife;
-        for (auto& value : overloads) value = std::max (0.f, value - static_cast<float> (elapsed));
-        accumulated.decay (elapsed);
-        current.decay (elapsed);
-        previous.decay (elapsed);
+        outerContour.decay (elapsed, outlineHalfLife, 1.0);
+        innerContour.decay (elapsed, fillHalfLife, fillReleaseRatio);
     }
 
-    Window lastWindow, window;
-    Contour accumulated, current, previous;
-    Levels overloads {};
+    Window window;
+    Contour outerContour, innerContour;
     std::vector<TracePoint> trace;
     PolarDetection detector = PolarDetection::peak;
     juce::dsp::BallisticsFilter<float> envelope;
     std::optional<int64_t> lastSample;
     double lastUpdate = 0, rate = 0, halfLife = 0.45;
+    double referencePower = initialPower;
     double referencePeak = 0, peakRelease = 0;
     uint64_t epoch = 0, dropped = 0, generation = 0, traceEpoch = 0;
     bool skipBacklog = false;
