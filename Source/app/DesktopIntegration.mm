@@ -7,9 +7,50 @@
 
 @interface MWDesktopTarget : NSObject
 @property (copy) void (^action)(NSInteger);
+@property (nonatomic, readonly) NSStatusItem* item;
+@property (nonatomic, readonly) NSMenu* menu;
+- (instancetype)initWithItem:(NSStatusItem*)item;
 - (void)invoke:(id)sender;
 @end
 @implementation MWDesktopTarget
+- (instancetype)initWithItem:(NSStatusItem*)item
+{
+    if ((self = [super init]))
+    {
+        _item = item;
+        _menu = [NSMenu new];
+        [self listenForPress];
+    }
+    return self;
+}
+
+- (void)listenForPress
+{
+    NSStatusBarButton* button = _item.button;
+    button.target = self;
+    button.action = @selector(press:);
+    [button sendActionOn:NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown];
+}
+
+- (void)press:(NSStatusBarButton*)sender
+{
+    // AppKit can deliver the press before moving the status item to the clicked display.
+    // Let that event finish, then use native menu tracking with the updated anchor.
+    __weak MWDesktopTarget* target = self;
+    dispatch_async (dispatch_get_main_queue(), ^{ [target openMenu]; });
+}
+
+- (void)openMenu
+{
+    NSStatusBarButton* button = _item.button;
+    button.action = nil;
+    button.target = nil;
+    _item.menu = _menu;
+    [button performClick:nil];
+    _item.menu = nil;
+    [self listenForPress];
+}
+
 - (void)invoke:(id)sender { if (_action) _action ([sender tag]); }
 @end
 
@@ -80,8 +121,6 @@ class MacDesktop final : public DesktopBackend
 public:
     explicit MacDesktop (DesktopIntegration& d) : service (d)
     {
-        target = [MWDesktopTarget new];
-        target.action = ^(NSInteger tag) { invoke (tag); };
         motionObserver = [NSWorkspace.sharedWorkspace.notificationCenter
             addObserverForName:NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification
             object:nil queue:nil usingBlock:^(NSNotification*) { refresh(); }];
@@ -91,9 +130,8 @@ public:
     ~MacDesktop() override
     {
         endCapture();
-        target.action = nil;
         [NSWorkspace.sharedWorkspace.notificationCenter removeObserver:motionObserver];
-        if (item) [[NSStatusBar systemStatusBar] removeStatusItem:item];
+        removeItem();
         if (handler) RemoveEventHandler (handler);
     }
     bool install (int i, DesktopShortcut k) override
@@ -117,14 +155,9 @@ public:
     void refresh() override
     {
         const auto& prefs = service.preferences();
-        if (prefs.menuBar && ! item) createItem();
-        if (! prefs.menuBar && item)
-        {
-            [[NSStatusBar systemStatusBar] removeStatusItem:item];
-            item = nil;
-            caption = nil;
-        }
-        if (item)
+        if (prefs.menuBar && ! target) createItem();
+        if (! prefs.menuBar) removeItem();
+        if (auto* item = target.item)
         {
             const auto& s = service.snapshot();
             const auto showLyric = prefs.caption == DesktopPreferences::Caption::lyric && s.lyric.isNotEmpty();
@@ -138,7 +171,7 @@ public:
             [caption applyAppearance:service.menuBarAppearance()];
             [caption updateText:text reduceMotion:NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion
                   lyricProgress:progress ? @(*progress) : nil atTime:CACurrentMediaTime()];
-            auto menu = item.menu;
+            auto menu = target.menu;
             auto playback = [menu itemWithTag:0];
             NSString* title = s.playing ? @"Pause" : @"Play";
             if (! [playback.title isEqualToString:title])
@@ -213,11 +246,21 @@ private:
         }
         return noErr;
     }
+    void removeItem()
+    {
+        if (! target) return;
+        target.action = nil;
+        [[NSStatusBar systemStatusBar] removeStatusItem:target.item];
+        target = nil;
+        caption = nil;
+    }
     void createItem()
     {
-        item = [[NSStatusBar systemStatusBar] statusItemWithLength:NSVariableStatusItemLength];
+        auto* item = [[NSStatusBar systemStatusBar] statusItemWithLength:NSVariableStatusItemLength];
+        target = [[MWDesktopTarget alloc] initWithItem:item];
+        target.action = ^(NSInteger tag) { invoke (tag); };
         caption = [[MWMenuBarCaption alloc] initWithButton:item.button];
-        NSMenu* menu = [NSMenu new];
+        NSMenu* menu = target.menu;
         menu.autoenablesItems = NO;
         NSArray<NSString*>* symbols = @[@"playpause.fill", @"backward.end.fill", @"forward.end.fill", @"macwindow",
                                          @"text.quote", @"lock.open", @"gearshape", @"arrow.triangle.2.circlepath"];
@@ -231,7 +274,6 @@ private:
             if (@available(macOS 11.0, *))
                 entry.image = [NSImage imageWithSystemSymbolName:symbols[static_cast<NSUInteger> (i)] accessibilityDescription:nil];
         }
-        item.menu = menu;
     }
     void invoke (NSInteger tag)
     {
@@ -241,7 +283,6 @@ private:
     EventHandlerRef handler{};
     EventHotKeyRef keys[5]{};
     MWDesktopTarget* target = nil;
-    NSStatusItem* item = nil;
     MWMenuBarCaption* caption = nil;
     id monitor = nil, resignObserver = nil, motionObserver = nil;
 };
