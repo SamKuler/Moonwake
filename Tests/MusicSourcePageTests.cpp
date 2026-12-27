@@ -2,6 +2,8 @@
 
 #if JUCE_MAC
 #include "fixtures/LibraryAudioBackend.h"
+#include "i18n/TranslationManager.h"
+#include "library/LibraryProjection.h"
 #include "fixtures/NativeTestWindow.h"
 #include "fixtures/SkinTestControl.h"
 #include "app/PlayerController.h"
@@ -1264,6 +1266,18 @@ public:
         expect (covers->isEnabled() && clean->isEnabled() && online->isEnabled());
         expectEquals (mode->getSelectedId(), 2);
         expectEquals (count->getSelectedId(), 3);
+        if (auto* usage = named<juce::Label> (panel, "Cover storage"))
+        {
+            const auto original = usage->getText();
+            const auto revision = service.view().revision;
+            I18n::setLanguage (I18n::Language::simplifiedChinese);
+            expect (usage->getText().contains (juce::String::fromUTF8 ("张封面")));
+            expect (mode->getSelectedId() == 2 && count->getSelectedId() == 3);
+            I18n::setLanguage (I18n::Language::english);
+            expectEquals (usage->getText(), original);
+            expect (service.view().revision == revision && ! service.view().busy);
+        }
+        else expect (false, "The cover usage summary is available");
         const auto folder = juce::SystemStats::getEnvironmentVariable ("MOONWAKE_CACHE_CAPTURES", {});
         for (const bool dark : { false, true })
         {
@@ -1403,4 +1417,134 @@ public:
 static MusicSourceCacheSettingsTests musicSourceCacheSettingsTests;
 static MusicSourcePageTests musicSourcePageTests;
 }
+
+class BilingualMusicSourcesTests final : public juce::UnitTest
+{
+public:
+    BilingualMusicSourcesTests() : UnitTest ("Bilingual music sources and library", "ui") {}
+
+    void runTest() override
+    {
+        beginTest ("Existing controls change language in place and retain their selections and input");
+        const auto initial = I18n::currentLanguage();
+        juce::ScopeGuard restoreLanguage { [initial] { I18n::setLanguage (initial); } };
+        I18n::setLanguage (I18n::Language::english);
+        const auto root = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile (juce::Uuid().toString());
+        juce::ScopeGuard cleanup { [root] { root.deleteRecursively(); } };
+        expect (root.createDirectory().wasOk());
+        auto backend = std::make_unique<LibraryAudioBackend>();
+        const auto* audio = backend.get();
+        PagePlayer player (std::move (backend), {}, root.getChildFile ("art"), root.getChildFile ("audio"),
+                           MusicSourceStore (root.getChildFile ("sources.xml")));
+        const auto saved = player.createSavedPlaylist ("Daily Mix");
+        expect (saved.isNotEmpty());
+        SkinManager manager;
+        SkinValidationReport report;
+        expect (manager.initialise (root.getChildFile ("skins"), report), report.toText());
+        const auto session = manager.activeSession();
+        if (! session) return;
+        session->animations().setReduceMotionEnabled (true);
+        SkinRenderer renderer;
+        JuceSkinAdapter adapter ([&] (const juce::Component&, SkinRenderTarget target, const juce::String& style)
+        {
+            return JuceSkinAdapter::RuntimeBinding { session->compiledSkin()->resolveStyle (target, style),
+                &session->animations(), session.get(), false, session.get() };
+        }, renderer);
+
+        // No desktop peer, network service, imported script or audio device is needed.
+        juce::Component host;
+        host.setLookAndFeel (&adapter);
+        MusicDirectoriesPanel folders (adapter);
+        MusicSourcesPanel panel (player.musicSources(), adapter, folders);
+        panel.getProperties().set (JuceSkinAdapter::styleProperty, "musicSources.listening");
+        host.addAndMakeVisible (panel);
+        panel.setSize (660, 440);
+        juce::ScopeGuard detach { [&] { host.setLookAndFeel (nullptr); } };
+        auto* areas = named<juce::ComboBox> (panel, "Music Sources");
+        auto* inspect = named<juce::TextButton> (panel, "Import extension");
+        auto* playback = named<juce::ComboBox> (panel, "Playback source");
+        auto* draft = named<juce::TextEditor> (panel, "Name");
+        expect (areas && inspect && playback && draft);
+        if (! areas || ! inspect || ! playback || ! draft) return;
+
+        areas->setSelectedId (1, juce::sendNotificationSync);
+        draft->setText ("Music Sources", false);
+        const auto setups = audio->setupChanges;
+        const auto attachments = audio->callbackAttachments;
+        I18n::setLanguage (I18n::Language::simplifiedChinese);
+        expectEquals (draft->getText(), juce::String ("Music Sources"));
+        expectEquals (areas->getSelectedId(), 1);
+        areas->setSelectedId (2, juce::sendNotificationSync);
+        expectEquals (areas->getText(), juce::String::fromUTF8 ("扩展管理"));
+        expectEquals (inspect->getButtonText(), juce::String::fromUTF8 ("导入扩展"));
+        expectEquals (playback->getTitle(), juce::String::fromUTF8 ("播放音源"));
+        expectEquals (playback->getTextWhenNothingSelected(), juce::String::fromUTF8 ("暂无播放扩展"));
+        expectEquals (libraryCollectionSummary (player.getLibrary(), player.getPlaylist(), "daily").name,
+                      juce::String::fromUTF8 ("每日歌单"));
+        expectEquals (libraryCollectionSummary (player.getLibrary(), player.getPlaylist(), "playlist:" + saved).name,
+                      juce::String ("Daily Mix"));
+
+        I18n::setLanguage (I18n::Language::english);
+        expectEquals (areas->getSelectedId(), 2);
+        expectEquals (areas->getText(), juce::String ("Extensions"));
+        expectEquals (inspect->getButtonText(), juce::String ("Import extension"));
+        expectEquals (playback->getTitle(), juce::String ("Playback source"));
+        expectEquals (playback->getTextWhenNothingSelected(), juce::String ("No playback extension"));
+        expectEquals (draft->getText(), juce::String ("Music Sources"));
+
+        beginTest ("A custom category matching a translated heading keeps its own identity, selection and query");
+        OnlineMusicPanel online (player, adapter);
+        auto directory = std::make_shared<CatalogCollectionPage>();
+        const auto suppliedCategory = juce::String::fromUTF8 ("榜单");
+        directory->items = { { "chart", "Weekly", "chart", {}, {}, {} },
+                             { "mw.account.liked", "Daily Mix", "playlist", {}, {}, suppliedCategory } };
+        online.displayedCollections = directory;
+        online.updateCollectionChoices (false, 3);
+        online.updateCollectionRows();
+        online.selectCollectionRow ("mw.account.liked");
+        online.query.setText ("type:unknown Daily Mix", false);
+        online.search.onClick();
+        const auto playlistId = "playlist:" + saved;
+        player.setLibraryBrowseState (playlistId, "artist:Daily Mix");
+        MusicLibraryPanel library (player, adapter);
+        const auto selection = library.collectionsControl().getSelectedId();
+        expect (selection > 0);
+        const auto revision = player.getStateRevision();
+        const auto sourceRevision = player.musicSources().view().revision;
+        SmartPlaylistRules rules;
+        rules.rules.emplace_back();
+        for (const auto& option : I18n::languageOptions)
+        {
+            if (option.id == I18n::Language::system) continue;
+            I18n::setLanguage (option.id);
+            expectEquals (areas->getText(), I18n::tr ("library.extensions"));
+            expectEquals (inspect->getButtonText(), I18n::tr ("library.importExtension"));
+            expectEquals (playback->getTitle(), I18n::tr ("library.playbackSource"));
+            expectEquals (playback->getTextWhenNothingSelected(), I18n::tr ("library.noPlaybackExtension"));
+            expectEquals (draft->getText(), juce::String ("Music Sources"));
+            expectEquals (libraryCollectionSummary (player.getLibrary(), player.getPlaylist(), "daily").name,
+                          I18n::tr ("library.dailyMix"));
+            expectEquals (online.collectionKind.getNumItems(), 3);
+            expectEquals (online.collectionKind.getSelectedId(), 3);
+            expectEquals (online.collectionKind.getText(), suppliedCategory);
+            expect (online.collectionKind.getItemText (1) != suppliedCategory);
+            expectEquals (online.collectionList.getNumRowsInTree(), 1);
+            const auto* item = online.collectionList.getSelectedItem (0);
+            expect (item != nullptr && online.collectionList.getItemOnRow (0) == item);
+            if (auto* row = online.collectionList.getItemOnRow (0))
+                expectEquals (row->getAccessibilityName(), juce::String ("Daily Mix"));
+            expectEquals (online.query.getText(), juce::String ("type:unknown Daily Mix"));
+            expectEquals (online.status.getText(), I18n::tr ("library.searchTypeError"));
+            expectEquals (library.collectionsControl().getSelectedId(), selection);
+            expectEquals (library.collectionsControl().getText(), juce::String ("Daily Mix"));
+            expectEquals (player.getLibraryCollectionId(), playlistId);
+            expectEquals (player.getLibrarySearchQuery(), juce::String ("artist:Daily Mix"));
+            expect (player.getStateRevision() == revision && player.musicSources().view().revision == sourceRevision);
+            expectEquals (validateSmartPlaylistRules (rules).getErrorMessage(), I18n::tr ("library.ruleTextRequired"));
+        }
+        expectEquals (audio->setupChanges, setups);
+        expectEquals (audio->callbackAttachments, attachments);
+    }
+};
+static BilingualMusicSourcesTests bilingualMusicSourcesTests;
 #endif

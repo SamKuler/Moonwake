@@ -375,7 +375,7 @@
                                   "id": "room-effects-29-audition-controls-preset",
                                   "type": "column",
                                   "style": "surface.effectsPresetLight",
-                                  "width": 42,
+                                  "width": 66,
                                   "height": 28,
                                   "shrink": 0,
                                   "children": []
@@ -409,7 +409,7 @@
                                   "component": "effects.compare.status",
                                   "height": 28,
                                   "style": "label.consoleToolbarLight",
-                                  "width": 158,
+                                  "width": 134,
                                   "grow": 1
                                 },
                                 {
@@ -1438,7 +1438,7 @@
                                       "id": "system-live-branch-00--room-effects-120-audition-controls-preset",
                                       "type": "column",
                                       "style": "surface.effectsPresetLight",
-                                      "width": 42,
+                                      "width": 66,
                                       "height": 28,
                                       "shrink": 0,
                                       "children": []
@@ -1472,7 +1472,7 @@
                                       "component": "effects.compare.status",
                                       "height": 28,
                                       "style": "label.consoleToolbarLight",
-                                      "width": 158,
+                                      "width": 134,
                                       "grow": 1
                                     },
                                     {
@@ -2514,7 +2514,7 @@
                                       "id": "live-branch-00--room-effects-120-audition-controls-preset",
                                       "type": "column",
                                       "style": "surface.effectsPresetLight",
-                                      "width": 42,
+                                      "width": 66,
                                       "height": 28,
                                       "shrink": 0,
                                       "children": []
@@ -2548,7 +2548,7 @@
                                       "component": "effects.compare.status",
                                       "height": 28,
                                       "style": "label.consoleToolbarLight",
-                                      "width": 158,
+                                      "width": 134,
                                       "grow": 1
                                     },
                                     {
@@ -3445,7 +3445,7 @@
                                       "id": "room-effects-120-audition-controls-preset",
                                       "type": "column",
                                       "style": "surface.effectsPresetLight",
-                                      "width": 42,
+                                      "width": 66,
                                       "height": 28,
                                       "shrink": 0,
                                       "children": []
@@ -3479,7 +3479,7 @@
                                       "component": "effects.compare.status",
                                       "height": 28,
                                       "style": "label.consoleToolbarLight",
-                                      "width": 158,
+                                      "width": 134,
                                       "grow": 1
                                     },
                                     {
@@ -4515,7 +4515,7 @@
                                       "id": "system-live-branch-02--room-effects-120-dark-audition-controls-preset",
                                       "type": "column",
                                       "style": "surface.effectsPresetDark",
-                                      "width": 42,
+                                      "width": 66,
                                       "height": 28,
                                       "shrink": 0,
                                       "children": []
@@ -4549,7 +4549,7 @@
                                       "component": "effects.compare.status",
                                       "height": 28,
                                       "style": "label.consoleToolbarDark",
-                                      "width": 158,
+                                      "width": 134,
                                       "grow": 1
                                     },
                                     {
@@ -5591,7 +5591,7 @@
                                       "id": "live-branch-02--room-effects-120-dark-audition-controls-preset",
                                       "type": "column",
                                       "style": "surface.effectsPresetDark",
-                                      "width": 42,
+                                      "width": 66,
                                       "height": 28,
                                       "shrink": 0,
                                       "children": []
@@ -5625,7 +5625,7 @@
                                       "component": "effects.compare.status",
                                       "height": 28,
                                       "style": "label.consoleToolbarDark",
-                                      "width": 158,
+                                      "width": 134,
                                       "grow": 1
                                     },
                                     {
@@ -6522,7 +6522,7 @@
                                       "id": "room-effects-120-dark-audition-controls-preset",
                                       "type": "column",
                                       "style": "surface.effectsPresetDark",
-                                      "width": 42,
+                                      "width": 66,
                                       "height": 28,
                                       "shrink": 0,
                                       "children": []
@@ -6556,7 +6556,7 @@
                                       "component": "effects.compare.status",
                                       "height": 28,
                                       "style": "label.consoleToolbarDark",
-                                      "width": 158,
+                                      "width": 134,
                                       "grow": 1
                                     },
                                     {
@@ -7591,7 +7591,7 @@
                                       "id": "system-live-branch-04--room-effects-29-dark-audition-controls-preset",
                                       "type": "column",
                                       "style": "surface.effectsPresetDark",
-                                      "width": 42,
+                                      "width": 66,
                                       "height": 28,
                                       "shrink": 0,
                                       "children": []
@@ -7625,7 +7625,7 @@
                                       "component": "effects.compare.status",
                                       "height": 28,
                                       "style": "label.consoleToolbarDark",
-                                      "width": 158,
+                                      "width": 134,
                                       "grow": 1
                                     },
                                     {
@@ -8666,7 +8666,7 @@
                                       "id": "live-branch-04--room-effects-29-dark-audition-controls-preset",
                                       "type": "column",
                                       "style": "surface.effectsPresetDark",
-                                      "width": 42,
+                                      "width": 66,
                                       "height": 28,
                                       "shrink": 0,
                                       "children": []
@@ -8700,7 +8700,7 @@
                                       "component": "effects.compare.status",
                                       "height": 28,
                                       "style": "label.consoleToolbarDark",
-                                      "width": 158,
+                                      "width": 134,
                                       "grow": 1
                                     },
                                     {
@@ -9596,7 +9596,7 @@
                                       "id": "room-effects-29-dark-audition-controls-preset",
                                       "type": "column",
                                       "style": "surface.effectsPresetDark",
-                                      "width": 42,
+                                      "width": 66,
                                       "height": 28,
                                       "shrink": 0,
                                       "children": []
@@ -9630,7 +9630,7 @@
                                       "component": "effects.compare.status",
                                       "height": 28,
                                       "style": "label.consoleToolbarDark",
-                                      "width": 158,
+                                      "width": 134,
                                       "grow": 1
                                     },
                                     {
@@ -10665,7 +10665,7 @@
                                       "id": "system-live-branch-06--room-effects-29-audition-controls-preset",
                                       "type": "column",
                                       "style": "surface.effectsPresetLight",
-                                      "width": 42,
+                                      "width": 66,
                                       "height": 28,
                                       "shrink": 0,
                                       "children": []
@@ -10699,7 +10699,7 @@
                                       "component": "effects.compare.status",
                                       "height": 28,
                                       "style": "label.consoleToolbarLight",
-                                      "width": 158,
+                                      "width": 134,
                                       "grow": 1
                                     },
                                     {
@@ -11733,7 +11733,7 @@
                                       "id": "live-branch-06--room-effects-29-audition-controls-preset",
                                       "type": "column",
                                       "style": "surface.effectsPresetLight",
-                                      "width": 42,
+                                      "width": 66,
                                       "height": 28,
                                       "shrink": 0,
                                       "children": []
@@ -11767,7 +11767,7 @@
                                       "component": "effects.compare.status",
                                       "height": 28,
                                       "style": "label.consoleToolbarLight",
-                                      "width": 158,
+                                      "width": 134,
                                       "grow": 1
                                     },
                                     {

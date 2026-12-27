@@ -1,10 +1,11 @@
 #include "LyricsFontPicker.h"
+#include "i18n/TranslationManager.h"
 
 namespace
 {
 juce::String fontLabel (const juce::String& family)
 {
-    return family.isEmpty() ? juce::String ("Follow Skin") : family;
+    return family.isEmpty() ? I18n::tr ("help.lyrics.skin") : family;
 }
 }
 
@@ -14,10 +15,15 @@ class LyricsFontPicker::FontList final : public juce::TableListBox,
 public:
     explicit FontList (JuceSkinAdapter& a) : adapter (a)
     {
-        setName ("System fonts");
-        setTitle ("Lyrics font");
-        setDescription ("Use the arrow keys to browse fonts. Press Enter to choose.");
-        getHeader().addColumn ("Font family", 1, 240);
+        getHeader().addColumn (I18n::tr ("help.font.family"), 1, 240);
+        I18n::bind (*this, [this]
+        {
+            setName (I18n::tr ("help.font.system"));
+            setTitle (I18n::tr ("help.lyrics.fontName"));
+            setDescription (I18n::tr ("help.font.instructions"));
+            getHeader().setColumnName (1, I18n::tr ("help.font.family"));
+            repaint();
+        });
         setHeaderHeight (0);
         setModel (this);
         setMultipleSelectionEnabled (false);
@@ -82,7 +88,7 @@ public:
             SkinRenderContext context;
             context.bounds = getLocalBounds().toFloat().reduced (12.0f);
             context.contentBounds = context.bounds;
-            context.primaryText = "No matching fonts";
+            context.primaryText = I18n::tr ("help.font.none");
             context.textAlignment = "center";
             adapter.drawCustomSlot (graphics, *this, SkinRenderTarget::table,
                                     "cell.title", SkinRenderTarget::label, context);
@@ -118,7 +124,7 @@ class LyricsFontPicker::FontPopup final : public juce::Component
 public:
     explicit FontPopup (LyricsFontPicker& p) : owner (p)
     {
-        setTitle ("Choose lyrics font");
+        I18n::bind (*this, [this] { setTitle (I18n::tr ("help.font.choose")); });
         setFocusContainerType (FocusContainerType::keyboardFocusContainer);
         addAndMakeVisible (owner.search);
         addAndMakeVisible (*owner.list);
@@ -162,8 +168,6 @@ private:
 LyricsFontPicker::LyricsFontPicker (JuceSkinAdapter& skin)
     : adapter (skin), list (std::make_unique<FontList> (skin))
 {
-    search.setTitle ("Search system fonts");
-    search.setTextToShowWhenEmpty ("Search system fonts", {});
     search.addKeyListener (this);
     search.onTextChange = [this] { filter(); };
     list->addKeyListener (this);
@@ -173,7 +177,14 @@ LyricsFontPicker::LyricsFontPicker (JuceSkinAdapter& skin)
         if (onFamilyChosen) onFamilyChosen (family);
     };
     addItem (fontLabel ({}), 1);
-    setSelectedId (1, juce::dontSendNotification);
+    I18n::bind (*this, [this]
+    {
+        search.setTitle (I18n::tr ("help.font.search"));
+        search.setTextToShowWhenEmpty (search.getTitle(), {});
+        changeItemText (1, fontLabel (selectedFamily));
+        setSelectedId (1, juce::dontSendNotification);
+        if (popup && popup->isVisible()) filter();
+    });
 }
 
 LyricsFontPicker::~LyricsFontPicker()

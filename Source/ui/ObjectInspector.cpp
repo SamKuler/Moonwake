@@ -1,4 +1,5 @@
 #include "ObjectInspector.h"
+#include "i18n/TranslationManager.h"
 #include "ConsoleActions.h"
 #include "ConsoleMixerComponent.h"
 #include "JuceSkinAdapter.h"
@@ -9,7 +10,7 @@
 
 juce::String ObjectInspector::Item::label() const
 {
-    return "Object " + juce::String (ordinal + 1);
+    return I18n::tr ("studio.objectPrefix") + juce::String (ordinal + 1);
 }
 
 class ObjectInspector::RowControls final : public juce::Component
@@ -33,7 +34,21 @@ public:
         mute.onClick = [this] { state.muted = mute.getToggleState(); publish(); };
         solo.onClick = [this] { state.solo = solo.getToggleState(); publish(); };
         trim.onChange = [this] (double value) { state.gainDb = static_cast<float> (value); publish(); };
+        I18n::bind (*this, [this]
+        {
+            if (ordinal) updateTitles (I18n::tr ("studio.objectPrefix") + juce::String (*ordinal + 1));
+        });
         applySkin();
+    }
+
+    void updateTitles (const juce::String& name)
+    {
+        setTitle (name);
+        mute.setTitle (I18n::tr ("studio.mute") + name);
+        mute.setTooltip (mute.getTitle());
+        solo.setTitle (I18n::tr ("studio.solo") + name);
+        solo.setTooltip (solo.getTitle());
+        trim.setTitle (name + I18n::tr ("studio.trimInDb"));
     }
 
     void applySkin()
@@ -57,12 +72,7 @@ public:
             ordinal = item.ordinal;
             const auto name = item.label();
             setComponentID ("spatial.object.row." + juce::String (state.id));
-            setTitle (name);
-            mute.setTitle ("Mute " + name);
-            mute.setTooltip (mute.getTitle());
-            solo.setTitle ("Solo " + name);
-            solo.setTooltip (solo.getTitle());
-            trim.setTitle (name + " trim in dB");
+            updateTitles (name);
         }
         mute.setToggleState (state.muted, juce::dontSendNotification);
         solo.setToggleState (state.solo, juce::dontSendNotification);
@@ -89,7 +99,7 @@ private:
     ObjectAudio::ObjectEdit state;
     std::optional<uint32_t> ordinal;
     juce::ToggleButton mute { "M" }, solo { "S" };
-    ConsoleKnob trim { "Trim", -60, 12, 0, ConsoleKnob::Scale::bipolar, "dB", 1 };
+    ConsoleKnob trim { "studio.trim", -60, 12, 0, ConsoleKnob::Scale::bipolar, "dB", 1 };
 };
 
 juce::Component* ObjectInspector::refreshComponentForRow (int row, bool, juce::Component* existing)
@@ -108,7 +118,18 @@ juce::Component* ObjectInspector::refreshComponentForRow (int row, bool, juce::C
 ObjectInspector::ObjectInspector (const SpatialRoom::Style& roomStyle) : style (roomStyle)
 {
     setComponentID ("spatial.object");
-    setTitle ("Object inspector");
+    I18n::bind (*this, [this]
+    {
+        follow.setButtonText (I18n::tr ("studio.followSource"));
+        fixed.setButtonText (I18n::tr ("studio.fixed"));
+        reset.setButtonText (I18n::tr ("studio.resetObject"));
+        resetAll.setButtonText (I18n::tr ("studio.resetAll"));
+        list.setName (I18n::tr ("studio.sourceObjects"));
+        setTitle (I18n::tr ("studio.objectInspector"));
+        list.setDescription (I18n::tr ("studio.selectAnObjectToViewItsCoordinates"));
+        for (auto* axis : { &x, &y, &z }) axis->setHelp (I18n::tr ("studio.adjustToFixThePositionFollowSource"));
+        repaint();
+    });
     setFocusContainerType (FocusContainerType::focusContainer);
     int order = 1;
     const auto add = [&] (juce::Component& child, const char* id)
@@ -117,22 +138,24 @@ ObjectInspector::ObjectInspector (const SpatialRoom::Style& roomStyle) : style (
         child.setExplicitFocusOrder (order++);
         addAndMakeVisible (child);
     };
-    const auto button = [&] (juce::Button& key, const char* id, const char* tip)
+    const auto button = [&] (juce::Button& key, const char* id, const char* tipId)
     {
         add (key, id);
-        key.setTitle (tip);
-        key.setTooltip (tip);
+        I18n::bind (key, [&key, tipId]
+        {
+            key.setTitle (I18n::tr (tipId));
+            key.setTooltip (key.getTitle());
+        });
     };
     add (list, "list");
     list.setRowHeight (style.panel.objectRowHeight);
     list.setMultipleSelectionEnabled (false);
     list.setWantsKeyboardFocus (true);
-    list.addMouseListener (this, true);
     list.getViewport()->setScrollBarThickness (7);
     list.setColour (juce::ListBox::backgroundColourId, juce::Colours::transparentBlack);
-    list.setDescription ("Select an object to view its coordinates. Meters show signal before object edits.");
-    button (follow, "follow", "Follow the recorded trajectory");
-    button (fixed, "fixed", "Hold the object at its current position");
+    list.addMouseListener (this, true);
+    button (follow, "follow", "studio.followTheRecordedTrajectory");
+    button (fixed, "fixed", "studio.holdTheObjectAtItsCurrentPosition");
     follow.setRadioGroupId (1);
     fixed.setRadioGroupId (1);
     follow.onClick = [this]
@@ -150,7 +173,6 @@ ObjectInspector::ObjectInspector (const SpatialRoom::Style& roomStyle) : style (
     const auto axis = [&] (ConsoleKnob& knob, const char* id, float ObjectAudio::Position::* coordinate)
     {
         add (knob, id);
-        knob.setHelp ("Adjust to fix the position. Follow source restores the recorded path.");
         knob.onChange = [this, coordinate] (double value)
         {
             auto point = edit.position.value_or (source);
@@ -162,8 +184,8 @@ ObjectInspector::ObjectInspector (const SpatialRoom::Style& roomStyle) : style (
     axis (x, "x", &ObjectAudio::Position::x);
     axis (y, "y", &ObjectAudio::Position::y);
     axis (z, "z", &ObjectAudio::Position::z);
-    button (reset, "reset", "Restore the original mix and trajectory for this object");
-    button (resetAll, "resetAll", "Restore every object in this track");
+    button (reset, "reset", "studio.restoreTheOriginalMixAndTrajectoryFor");
+    button (resetAll, "resetAll", "studio.restoreEveryObjectInThisTrack");
     reset.onClick = [this] { edit = { .id = edit.id }; publish(); };
     resetAll.onClick = [this] { if (onResetAll) onResetAll(); };
     sync ({}, {}, {}, false);
@@ -369,8 +391,8 @@ juce::String ObjectInspector::getNameForRow (int row)
 {
     if (! juce::isPositiveAndBelow (row, getNumRows())) return {};
     const auto& item = items[static_cast<size_t> (row)];
-    return item.label() + (item.state.muted ? ", muted" : "") + (item.state.solo ? ", solo" : "")
-                        + (item.state.position ? ", fixed" : "");
+    return item.label() + (item.state.muted ? I18n::tr ("studio.mutedSuffix") : "") + (item.state.solo ? I18n::tr ("studio.soloSuffix") : "")
+                        + (item.state.position ? I18n::tr ("studio.fixedSuffix") : "");
 }
 
 juce::String ObjectInspector::getTooltipForRow (int row)
@@ -379,8 +401,8 @@ juce::String ObjectInspector::getTooltipForRow (int row)
     const auto& item = items[static_cast<size_t> (row)];
     auto text = getNameForRow (row) + juce::String::fromUTF8 ("  ·  ID ") + juce::String (item.state.id);
     if (item.peak >= 0)
-        text += item.peak > 0 ? "\nSource peak " + juce::String (juce::Decibels::gainToDecibels (item.peak), 1) + " dBFS"
-                              : "\nSilent source";
+        text += item.peak > 0 ? I18n::tr ("studio.sourcePeakBreak") + juce::String (juce::Decibels::gainToDecibels (item.peak), 1) + " dBFS"
+                              : I18n::tr ("studio.silentSource");
     return text;
 }
 
@@ -412,7 +434,7 @@ void ObjectInspector::paintListBoxItem (int row, juce::Graphics& g, int width, i
     if (item.state.position)
     {
         g.setFont (style.font);
-        g.drawText ("Fixed", label.removeFromRight (35), juce::Justification::centredRight);
+        g.drawText (I18n::tr ("studio.fixed"), label.removeFromRight (35), juce::Justification::centredRight);
     }
     g.setFont (selected ? style.heading : style.font);
     g.drawText (item.label(), label, juce::Justification::centredLeft);
@@ -467,25 +489,25 @@ void ObjectInspector::paint (juce::Graphics& g)
 {
     g.setFont (style.title);
     g.setColour (style.ink);
-    g.drawText ("Objects (" + juce::String (getNumRows()) + ")", heading, juce::Justification::centredLeft);
+    g.drawText (I18n::tr ("studio.objectsWithCount") + juce::String (getNumRows()) + ")", heading, juce::Justification::centredLeft);
     g.setFont (style.font);
     g.setColour (style.muted);
     if (! isEnabled())
-        g.drawText (juce::String::fromUTF8 ("Seeking…"), heading, juce::Justification::centredRight);
+        g.drawText (I18n::tr ("studio.seeking"), heading, juce::Justification::centredRight);
     else if (showMix)
     {
         const auto trim = heading.withWidth (list.getVisibleRowWidth()).withTrimmedRight (6).removeFromRight (RowControls::trimWidth);
-        g.drawText ("Trim", trim, juce::Justification::centred);
+        g.drawText (I18n::tr ("studio.trim"), trim, juce::Justification::centred);
     }
     else if (! items.empty())
-        g.drawText ("Read-only", heading, juce::Justification::centredRight);
+        g.drawText (I18n::tr ("studio.readOnlyLabel"), heading, juce::Justification::centredRight);
     g.setColour (style.frame.objectList.value_or (style.well.withMultipliedAlpha (.65f)));
     g.fillRoundedRectangle (list.getBounds().toFloat(), 5.f);
     if (current < 0 || ! hasPosition)
     {
         g.setColour (style.muted);
-        g.drawFittedText (items.empty() ? "No objects at this position." : current < 0
-                            ? "Select an object in the list or on the map." : "This object has no position at this time.",
+        g.drawFittedText (items.empty() ? I18n::tr ("studio.noObjectsAtThisPosition") : current < 0
+                            ? I18n::tr ("studio.selectAnObjectInTheListOr") : I18n::tr ("studio.thisObjectHasNoPositionAtThis"),
                           position.getUnion (fixed.getBounds()), juce::Justification::centred, 2);
         return;
     }

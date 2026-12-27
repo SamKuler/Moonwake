@@ -1,3 +1,4 @@
+#include "i18n/TranslationManager.h"
 #include "PlayerController.h"
 
 #include "playlist/TrackFileIdentity.h"
@@ -9,21 +10,21 @@ juce::String PlayerController::addMusicDirectory (const juce::File& folder)
 {
     if (! folder.isDirectory())
     {
-        lastStatusMessage = "Choose an available music folder.";
+        lastStatusMessage = I18n::tr ("status.chooseAnAvailableMusicFolder");
         return {};
     }
     const auto identity = trackFileIdentity (folder);
     for (const auto& directory : musicDirectories)
         if (directory.folder == folder || trackFileIdentity (directory.folder) == identity)
         {
-            lastStatusMessage = "This music folder is already managed.";
+            lastStatusMessage = I18n::tr ("status.thisMusicFolderIsAlreadyManaged");
             return directory.id;
         }
     MusicDirectory directory;
     directory.folder = folder;
     musicDirectories.push_back (directory);
     ++stateRevision;
-    lastStatusMessage = "Music folder added.";
+    lastStatusMessage = I18n::tr ("status.musicFolderAdded");
     return directory.id;
 }
 
@@ -32,7 +33,7 @@ bool PlayerController::removeMusicDirectory (const juce::String& id)
     const auto removed = std::erase_if (musicDirectories, [&] (const auto& directory) { return directory.id == id; });
     if (removed == 0) return false;
     ++stateRevision;
-    lastStatusMessage = "Folder monitoring stopped. Songs and playlists are kept.";
+    lastStatusMessage = I18n::tr ("status.folderMonitoringStoppedSongsAndPlaylistsAreKept");
     return true;
 }
 
@@ -46,7 +47,7 @@ bool PlayerController::setMusicDirectoryAutomatic (const juce::String& id, bool 
                 directory.automatic = enabled;
                 ++stateRevision;
             }
-            lastStatusMessage = enabled ? "Automatic scanning enabled." : "Automatic scanning paused.";
+            lastStatusMessage = enabled ? I18n::tr ("status.automaticScanningEnabled") : I18n::tr ("status.automaticScanningPaused");
             return true;
         }
     return false;
@@ -65,7 +66,7 @@ bool PlayerController::setMusicDirectoryExclusions (const juce::String& id, juce
                 directory.exclusions = std::move (rules);
                 ++stateRevision;
             }
-            lastStatusMessage = "Folder exclusions saved.";
+            lastStatusMessage = I18n::tr ("status.folderExclusionsSaved");
             return true;
         }
     return false;
@@ -76,7 +77,7 @@ bool PlayerController::applyMusicDirectoryScan (MusicDirectoryScanResult result)
     if (result.cancelled)
     {
         MusicDirectoryScanService::discardPreparedArtwork (result, artworkStore.root());
-        lastStatusMessage = "Music folder scan cancelled.";
+        lastStatusMessage = I18n::tr ("status.musicFolderScanCancelled");
         return false;
     }
     synchronizePlayback();
@@ -114,7 +115,7 @@ bool PlayerController::applyMusicDirectoryScan (MusicDirectoryScanResult result)
     if (changed && ! library.restore (std::move (nextTracks), library.getPlaylists(), library.getFavouriteTrackIds(), library.getPlayHistory()))
     {
         discardUnreferencedArtwork (artworkCandidates);
-        lastStatusMessage = "The scanned music could not be applied to the library.";
+        lastStatusMessage = I18n::tr ("status.theScannedMusicCouldNotBeAppliedTo");
         return false;
     }
     juce::StringArray warnings = result.artworkWarnings;
@@ -138,13 +139,13 @@ bool PlayerController::applyMusicDirectoryScan (MusicDirectoryScanResult result)
     discardUnreferencedArtwork (artworkCandidates);
     const bool incomplete = std::any_of (result.roots.begin(), result.roots.end(), [] (const auto& root)
         { return root.status != MusicDirectoryScanRootReport::Status::complete; });
-    lastStatusMessage = incomplete ? "Scan incomplete: " : "Scan complete: ";
-    lastStatusMessage += juce::String (addedCount) + " added, "
-        + juce::String (updatedCount) + " updated, " + juce::String (missingCount) + " missing, "
-        + juce::String (result.unchangedFiles) + " unchanged, " + juce::String (result.excludedEntries)
-        + " excluded entries, " + juce::String (result.failedFiles) + " failed.";
+    lastStatusMessage = incomplete ? I18n::tr ("status.scanIncomplete") : I18n::tr ("status.scanComplete");
+    lastStatusMessage += I18n::format ("status.scanSummary",
+        {{ "added", juce::String (addedCount) }, { "updated", juce::String (updatedCount) },
+         { "missing", juce::String (missingCount) }, { "unchanged", juce::String (result.unchangedFiles) },
+         { "excluded", juce::String (result.excludedEntries) }, { "failed", juce::String (result.failedFiles) }});
     if (! result.excludedExamples.isEmpty())
-        lastStatusMessage += " Excluded: " + result.excludedExamples.joinIntoString (", ") + ".";
+        lastStatusMessage += I18n::tr ("status.excluded") + result.excludedExamples.joinIntoString (", ") + ".";
     warnings.addArray (result.errors);
     if (playbackWarning.isNotEmpty()) warnings.add (playbackWarning);
     if (! warnings.isEmpty()) lastStatusMessage += " " + warnings.joinIntoString (" ");

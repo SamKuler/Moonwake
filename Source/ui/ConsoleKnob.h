@@ -1,14 +1,17 @@
 #pragma once
 
+#include "i18n/TranslationManager.h"
 #include "skin/SkinRenderDefinition.h"
 #include <juce_gui_basics/juce_gui_basics.h>
 
 class ConsoleKnob final : public juce::Component
 {
 public:
+    enum class NameMode { automatic, literal };
     enum class Scale { linear, bipolar, logarithmic };
     ConsoleKnob (const juce::String& name, double low, double high, double home, Scale,
-                 const juce::String& unit, int decimalPlaces, bool withReadout = true);
+                 const juce::String& unit, int decimalPlaces, bool withReadout = true,
+                 NameMode = NameMode::automatic);
     ~ConsoleKnob() override;
     void setValue (double, bool replaceDraft = false);
     [[nodiscard]] static std::optional<double> parseValue (juce::String, const juce::String& unit,
@@ -18,7 +21,7 @@ public:
     void setHelp (const juce::String& text)
     {
         setDescription (text);
-        dial.setTooltip (text + " Double-click to reset.");
+        dial.setTooltip (text + I18n::tr ("studio.doubleClickToResetLabel"));
         readout.setTooltip (text);
     }
     void useInlineReadout();

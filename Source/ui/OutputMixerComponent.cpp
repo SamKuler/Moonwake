@@ -1,4 +1,5 @@
 #include "OutputMixerComponent.h"
+#include "i18n/TranslationManager.h"
 #include "JuceSkinAdapter.h"
 #include "SkinFader.h"
 #include "skin/PlayerComponentCatalog.h"
@@ -100,7 +101,6 @@ public:
           solo (*this, "row.solo", "S"), edit (*this)
     {
         name = juce::AudioChannelSet::getAbbreviatedChannelTypeName (speaker);
-        setTitle (name + " output channel");
         gain.setRange (floorDb, 6.0, 0.1);
         gain.textFromValueFunction = [] (double value)
         {
@@ -112,11 +112,15 @@ public:
         gain.setScrollWheelEnabled (false);
         gain.setViewportIgnoreDragFlag (true);
         gain.setWantsKeyboardFocus (true);
-        gain.setTitle (name + " gain"); gain.setTooltip ("Channel gain; double-click to reset to 0 dB");
-        mute.setTitle ("Mute " + name); mute.setTooltip ("Mute " + name);
-        solo.setTitle ("Solo " + name); solo.setTooltip ("Solo " + name + "; multiple channels may be soloed");
-        edit.setTitle ("Edit " + name + " channel strip");
-        edit.setTooltip ("Edit EQ, trim and delay for " + name);
+        I18n::bind (*this, [this]
+        {
+            setTitle (name + I18n::tr ("studio.outputChannelSuffix"));
+            gain.setTitle (name + I18n::tr ("studio.gainSuffix")); gain.setTooltip (I18n::tr ("studio.channelGainDoubleClickToResetTo"));
+            mute.setTitle (I18n::tr ("studio.mute") + name); mute.setTooltip (I18n::tr ("studio.mute") + name);
+            solo.setTitle (I18n::tr ("studio.solo") + name); solo.setTooltip (I18n::tr ("studio.solo") + name + I18n::tr ("studio.multipleChannelsMayBeSoloed"));
+            edit.setTitle (I18n::format ("studio.editStripFor", {{ "name", name }}));
+            edit.setTooltip (I18n::format ("studio.editEqFor", {{ "name", name }}));
+        });
         gain.setExplicitFocusOrder (index * 4 + 1);
         mute.setExplicitFocusOrder (index * 4 + 2);
         solo.setExplicitFocusOrder (index * 4 + 3);
@@ -290,7 +294,13 @@ private:
 
 OutputMixerComponent::OutputMixerComponent()
 {
-    setTitle ("Output channel mixer");
+    I18n::bind (*this, [this]
+    {
+        setTitle (I18n::tr ("studio.outputChannelMixer"));
+        closeStrip.setTitle (I18n::tr ("studio.closeChannelStripEditor"));
+        if (isStripEditorShowing())
+            closeStrip.setButtonText (viewport.isVisible() ? I18n::tr ("studio.close") : I18n::tr ("studio.back"));
+    });
     viewport.setViewedComponent (&content, false);
     viewport.setScrollBarsShown (true, false);
     viewport.setExplicitFocusOrder (1);
@@ -300,7 +310,6 @@ OutputMixerComponent::OutputMixerComponent()
     addChildComponent (closeStrip);
     addChildComponent (stripEditor);
 
-    closeStrip.setTitle ("Close channel strip editor");
     closeStrip.onClick = [this]
     {
         const auto speaker = activeSpeaker;
@@ -456,7 +465,7 @@ void OutputMixerComponent::resized()
         if (docked) viewportBounds.removeFromRight (inspectorGap);
         const auto headerHeight = pixels ("stripHeaderHeight", 28, button.minimumHeight);
         auto header = inspectorBounds.removeFromTop (juce::jmin (headerHeight, inspectorBounds.getHeight() / 2));
-        closeStrip.setButtonText (docked ? "Close" : "Back");
+        closeStrip.setButtonText (docked ? I18n::tr ("studio.close") : I18n::tr ("studio.back"));
         closeStrip.setBounds (header.removeFromRight (pixels ("closeStripWidth", 80, button.minimumWidth)));
         header.removeFromRight (pixels ("stripHeaderGap", 8));
         stripHeading = header;
@@ -537,7 +546,7 @@ void OutputMixerComponent::paint (juce::Graphics& graphics)
         {
             SkinRenderContext heading;
             heading.bounds = heading.contentBounds = stripHeading.toFloat();
-            heading.primaryText = juce::String::fromUTF8 ("Channel Strip \xc2\xb7 ")
+            heading.primaryText = I18n::tr ("studio.channelStripPrefix")
                 + juce::AudioChannelSet::getAbbreviatedChannelTypeName (activeSpeaker);
             heading.state.enabled = isEnabled();
             const auto* slot = adapter->hasSlotStyle (*this, mixerTarget, "panel.heading") ? "panel.heading" : "row.source";

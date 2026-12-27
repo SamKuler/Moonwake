@@ -1,3 +1,4 @@
+#include "i18n/TranslationManager.h"
 #include "ui/NowPlayingFormatDisplay.h"
 
 #include "audio/AudioFormatName.h"
@@ -63,20 +64,20 @@ NowPlayingTechnicalPresentation buildTrackTechnicalPresentation (const TrackItem
     if (sampleRate > 0.0)
         details.add (juce::String (sampleRate / 1000.0, 1) + " kHz");
     if (channels > 0)
-        details.add (juce::String (channels) + (kbps > 0 ? " ch" : channels == 1 ? " channel" : " channels"));
+        details.add (juce::String (channels) + (kbps > 0 ? I18n::tr ("studio.channelAbbr") : channels == 1 ? I18n::tr ("player.channelSuffix") : I18n::tr ("player.channelsSuffix")));
 
     const auto text = details.joinIntoString (separator);
     if (text.isEmpty())
         return {};
 
-    auto tooltip = "Source audio: " + text;
+    auto tooltip = I18n::tr ("player.sourceAudio") + text;
     if (approximate)
-        tooltip += "\nAverage bitrate estimated from source size and duration.";
+        tooltip += "\n" + I18n::tr ("player.estimateBitrate");
     if (format == "E-AC-3 JOC")
-        tooltip += "\nObject-based spatial audio (base channel layout shown)";
+        tooltip += I18n::tr ("player.objectBasedSpatialAudioBaseChannelLayout");
 
     if (format == "TrueHD")
-        tooltip += "\nLossless channel playback. Atmos objects are unavailable.";
+        tooltip += I18n::tr ("player.losslessChannelPlaybackAtmosObjectsAreUnavailable");
 
     return { text, tooltip };
 }
@@ -84,13 +85,13 @@ NowPlayingTechnicalPresentation buildTrackTechnicalPresentation (const TrackItem
 NowPlayingTechnicalPresentation buildLiveInputTechnicalPresentation (const LiveInputStatus& input,
                                                                      const SystemNowPlayingSnapshot* systemMedia)
 {
-    const auto channelLabel = input.channels == 1 ? " channel" : " channels";
+    const auto channelLabel = input.channels == 1 ? I18n::tr ("player.channelSuffix") : I18n::tr ("player.channelsSuffix");
     const auto text = input.active
         ? juce::String (input.sampleRate / 1000.0, 1) + " kHz / " + juce::String (input.channels) + channelLabel
-        : (input.error.isNotEmpty() ? input.error : juce::String ("Ready to listen"));
+        : (input.error.isNotEmpty() ? input.error : I18n::tr ("player.readyToListen"));
 
     const auto hasSystemMedia = systemMedia != nullptr && systemMedia->hasMedia();
-    auto tooltip = (hasSystemMedia ? juce::String ("Source player stream: ") : juce::String ("Live input: ")) + text;
+    auto tooltip = (hasSystemMedia ? I18n::tr ("player.sourcePlayerStream") : I18n::tr ("player.liveInputLabel")) + text;
     if (systemMedia != nullptr && systemMedia->error.isNotEmpty())
         tooltip += "\n" + systemMedia->error;
 

@@ -229,6 +229,13 @@ juce_add_binary_data(MoonwakeSkinResources
         "${MOONWAKE_SKIN_RESOURCE_INDEX_FILE}"
         ${MOONWAKE_SKIN_RESOURCE_FILES}
 )
+file(GLOB MOONWAKE_LANGUAGE_FILES CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/Resources/Languages/*.*.json")
+juce_add_binary_data(MoonwakeLanguages
+    HEADER_NAME MoonwakeLanguages.h
+    NAMESPACE MoonwakeLanguages
+    SOURCES ${MOONWAKE_LANGUAGE_FILES})
+
 juce_add_binary_data(MoonwakeArtworkResources
     NAMESPACE MoonwakeArtworkData
     HEADER_NAME MoonwakeArtworkResources.h
@@ -406,6 +413,7 @@ target_link_libraries(MoonwakeHostingFixture
 
 set(MOONWAKE_SOURCES
     ${MOONWAKE_DESKTOP_PLATFORM_SOURCES}
+    Source/i18n/TranslationManager.cpp
     Source/app/DesktopIntegration.cpp
     Source/app/UpdateService.cpp
     Source/app/VideoAssociations.cpp
@@ -769,6 +777,7 @@ target_link_libraries(Moonwake
         juce::juce_animation
         MoonwakeSkinResources
         MoonwakeArtworkResources
+        MoonwakeLanguages
         MoonwakeEbur128
     PUBLIC
         juce::juce_recommended_config_flags
@@ -943,6 +952,7 @@ endif()
 
 add_executable(MoonwakeTests
         ${MOONWAKE_DESKTOP_PLATFORM_SOURCES}
+        Source/i18n/TranslationManager.cpp
         Source/app/DesktopIntegration.cpp
         Source/app/UpdateService.cpp
         Source/app/VideoAssociations.cpp
@@ -1124,6 +1134,7 @@ add_executable(MoonwakeTests
         Source/ui/OutputStageComponent.cpp
         Source/ui/SkinFallbackDiagnostic.cpp
         Tests/TestMain.cpp
+        Tests/TranslationTests.cpp
         Tests/LyricsDocumentTests.cpp
         Tests/LyricsEmbeddedTests.cpp
         Tests/LyricsServiceTests.cpp
@@ -1363,6 +1374,7 @@ target_link_libraries(MoonwakeTests
         juce::juce_animation
         MoonwakeSkinResources
         MoonwakeArtworkResources
+        MoonwakeLanguages
         MoonwakeEbur128
     PUBLIC
         juce::juce_recommended_config_flags
@@ -1408,6 +1420,14 @@ if (APPLE)
 endif()
 
 add_test(NAME MoonwakeTests COMMAND MoonwakeTests)
+# Preserve the existing CTest entry point for consumers of the original bilingual build.
+add_test(NAME MoonwakeBilingual COMMAND MoonwakeTests
+    --background-filter Bilingual --background-filter HelpTopics --background-filter SmartPlaylistEditor)
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if (Python3_Interpreter_FOUND)
+    add_test(NAME MoonwakeLanguageCatalogues
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/check-translations.py")
+endif()
 if (APPLE AND NOT MOONWAKE_OBJECT_AUDIO)
     add_test(NAME MoonwakeLocalAudioContracts COMMAND MoonwakeTests --object-audio)
 endif()

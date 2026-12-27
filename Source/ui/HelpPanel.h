@@ -40,7 +40,9 @@ private:
         std::vector<Run> runs;
     };
     bool keyPressed (const juce::KeyPress&, juce::Component*) override;
-    void filter (std::optional<HelpTopics::Id>);
+    void refreshLanguage (const juce::File&);
+    void applyNavigationStyles();
+    void filter (std::optional<HelpTopics::Id>, const juce::String& licenceName = {});
     void layoutNavigation();
     void select (int);
     void layoutArticle();

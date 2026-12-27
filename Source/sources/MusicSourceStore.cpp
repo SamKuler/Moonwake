@@ -1,4 +1,5 @@
 #include "MusicSourceStore.h"
+#include "i18n/TranslationManager.h"
 #include "SourceHttp.h"
 #include "TrackSource.h"
 #include "app/ProductPaths.h"
@@ -136,10 +137,10 @@ bool validDeclaration (const MusicSourceProvider& provider, MusicSourceProtocol 
 
 juce::Result validate (const MusicSourceConfiguration& configuration)
 {
-    if (configuration.audioCacheBudget <= 0) return juce::Result::fail ("Choose a positive audio cache budget.");
-    if (configuration.artworkCacheBudget < 0) return juce::Result::fail ("Choose a valid online cover limit.");
+    if (configuration.audioCacheBudget <= 0) return juce::Result::fail (I18n::tr ("library.configBudget"));
+    if (configuration.artworkCacheBudget < 0) return juce::Result::fail (I18n::tr ("library.configCover"));
     if (configuration.preloadTracks < 0 || configuration.preloadTracks > 5 || configuration.preloadTracks == 4)
-        return juce::Result::fail ("Choose 0, 1, 2, 3 or 5 tracks to preload.");
+        return juce::Result::fail (I18n::tr ("library.configPreload"));
     std::unordered_set<std::string> ids;
     for (const auto& connection : configuration.webDavConnections)
     {
@@ -148,7 +149,7 @@ juce::Result validate (const MusicSourceConfiguration& configuration)
             || connection.username.containsChar (':')
             || (connection.credentialId.isNotEmpty() && ! TrackSource::isValidIdentifier (connection.credentialId))
             || (connection.username.isEmpty() != connection.credentialId.isEmpty()))
-            return juce::Result::fail ("Invalid or duplicate WebDAV connection.");
+            return juce::Result::fail (I18n::tr ("library.configDav"));
     }
 
     ids.clear();
@@ -156,14 +157,14 @@ juce::Result validate (const MusicSourceConfiguration& configuration)
     {
         if (source.id.isEmpty() || ! ids.insert (source.id.toStdString()).second
             || source.name.trim().isEmpty() || source.scriptFile == juce::File {} || source.digest.isEmpty())
-            return juce::Result::fail ("Invalid or duplicate imported music source.");
+            return juce::Result::fail (I18n::tr ("library.configSource"));
         for (const auto& [provider, descriptor] : source.providers)
         {
             if (! TrackSource::isValidIdentifier (provider) || descriptor.name.trim().isEmpty()
                 || descriptor.actions.isEmpty() || descriptor.actions.contains ({}) || descriptor.qualities.contains ({}))
-                return juce::Result::fail ("Invalid imported music source capabilities.");
+                return juce::Result::fail (I18n::tr ("library.configCapabilities"));
             if (descriptor.account != MusicSourceAccount {} && ! validDeclaration (descriptor, source.protocol))
-                return juce::Result::fail ("Invalid music source account configuration.");
+                return juce::Result::fail (I18n::tr ("library.configAccount"));
         }
     }
     return juce::Result::ok();
@@ -195,12 +196,12 @@ juce::Result MusicSourceStore::load (MusicSourceConfiguration& configuration) co
         return juce::Result::ok();
     }
     if (! file.existsAsFile() || file.getSize() > maxConfigBytes)
-        return juce::Result::fail ("Could not read music source configuration.");
+        return juce::Result::fail (I18n::tr ("library.configRead"));
     const auto content = file.loadFileAsString();
     const auto root = content.contains ("<!DOCTYPE") ? nullptr : juce::XmlDocument::parse (content);
     if (root == nullptr || ! root->hasTagName ("MusicSources")
         || (root->getIntAttribute ("version") < 1 || root->getIntAttribute ("version") > websitePanelSchemaVersion))
-        return juce::Result::fail ("Unsupported music source configuration.");
+        return juce::Result::fail (I18n::tr ("library.configUnsupported"));
 
     MusicSourceConfiguration restored;
     if (root->hasAttribute ("audioCacheBytes")) restored.audioCacheBudget = root->getStringAttribute ("audioCacheBytes").getLargeIntValue();
@@ -215,7 +216,7 @@ juce::Result MusicSourceStore::load (MusicSourceConfiguration& configuration) co
             if (! TrackSource::isValidIdentifier (provider) || ! restored.preferences.emplace (provider,
                     MusicSourcePreference { entry->getStringAttribute ("catalog"), entry->getStringAttribute ("playback"),
                                             entry->getStringAttribute ("quality"), entry->getStringAttribute ("lyrics") }).second)
-                return juce::Result::fail ("Invalid source preference.");
+                return juce::Result::fail (I18n::tr ("library.configPreference"));
         }
         else if (entry->hasTagName ("WebDav"))
         {
@@ -229,7 +230,7 @@ juce::Result MusicSourceStore::load (MusicSourceConfiguration& configuration) co
         {
             const auto scriptPath = entry->getStringAttribute ("scriptPath");
             if (! juce::File::isAbsolutePath (scriptPath))
-                return juce::Result::fail ("Invalid imported source script path.");
+                return juce::Result::fail (I18n::tr ("library.configPath"));
             ImportedMusicSource source;
             source.id = entry->getStringAttribute ("id");
             source.name = entry->getStringAttribute ("name");
@@ -243,7 +244,7 @@ juce::Result MusicSourceStore::load (MusicSourceConfiguration& configuration) co
             const bool legacy = root->getIntAttribute ("version") == 1;
             const auto protocol = entry->getStringAttribute ("protocol");
             if (! legacy && protocol != "moonwake1" && protocol != "lxDesktop")
-                return juce::Result::fail ("Unsupported music source protocol.");
+                return juce::Result::fail (I18n::tr ("library.configProtocol"));
             source.protocol = legacy || protocol == "lxDesktop" ? MusicSourceProtocol::lxDesktop : MusicSourceProtocol::moonwake1;
             source.homepage = entry->getStringAttribute ("homepage");
             source.updateLog = entry->getStringAttribute ("updateLog").substring (0, 1024);
@@ -253,7 +254,7 @@ juce::Result MusicSourceStore::load (MusicSourceConfiguration& configuration) co
             {
                 auto [position, inserted] = source.providers.try_emplace (provider->getStringAttribute ("id"));
                 if (! provider->hasTagName ("Provider") || ! inserted)
-                    return juce::Result::fail ("Invalid imported music source provider.");
+                    return juce::Result::fail (I18n::tr ("library.configProvider"));
                 auto& descriptor = position->second;
                 descriptor.name = legacy ? position->first : provider->getStringAttribute ("name");
                 if (legacy) descriptor.actions.add ("resolve");
@@ -283,7 +284,7 @@ juce::Result MusicSourceStore::load (MusicSourceConfiguration& configuration) co
                             || field->getNumAttributes() != 4 + int (field->hasAttribute ("listClass")) + extra + panels + int (declared)
                             || field->getStringAttribute ("serviceUrl").isEmpty() || field->getStringAttribute ("page").isEmpty()
                             || ! field->hasAttribute ("idPrefix") || ! field->hasAttribute ("routes"))
-                            return juce::Result::fail ("Invalid playlist website.");
+                            return juce::Result::fail (I18n::tr ("library.configWebsite"));
                         descriptor.account.serviceUrl = field->getStringAttribute ("serviceUrl");
                         auto& web = descriptor.account.website;
                         web.page = field->getStringAttribute ("page");
@@ -307,7 +308,7 @@ juce::Result MusicSourceStore::load (MusicSourceConfiguration& configuration) co
                         {
                             const auto attributes = extended ? optionalAttributes (*row, { "category", "tracks" }) : 0;
                             if (! row->hasTagName ("Playlist") || row->getNumAttributes() != 2 + attributes || row->getFirstChildElement())
-                                return juce::Result::fail ("Invalid website playlist.");
+                                return juce::Result::fail (I18n::tr ("library.configPlaylist"));
                             web.saved.push_back ({ row->getStringAttribute ("id"), row->getStringAttribute ("name"),
                                                    juce::StringArray::fromTokens (row->getStringAttribute ("tracks"), "|", {}),
                                                    row->getStringAttribute ("category") });
@@ -320,17 +321,17 @@ juce::Result MusicSourceStore::load (MusicSourceConfiguration& configuration) co
                         if (descriptor.account.serviceUrl.isNotEmpty() || field->getFirstChildElement() != nullptr
                             || field->getNumAttributes() != (field->hasAttribute ("scope") ? 3 : 2) + int (adapted) + int (declared)
                             || field->getStringAttribute ("serviceUrl").isEmpty() || ! field->hasAttribute ("clientId"))
-                            return juce::Result::fail ("Invalid music source account declaration.");
+                            return juce::Result::fail (I18n::tr ("library.configDeclaration"));
                         descriptor.account = { field->getStringAttribute ("serviceUrl"), field->getStringAttribute ("clientId"),
                                                field->getStringAttribute ("scope"), adapted };
                     }
                     else
-                        return juce::Result::fail ("Invalid imported music source provider field.");
+                        return juce::Result::fail (I18n::tr ("library.configField"));
                     if (declared)
                     {
                         descriptor.account.capabilities = juce::StringArray::fromTokens (field->getStringAttribute ("capabilities"), "|", {});
                         if (descriptor.account.capabilities.isEmpty())
-                            return juce::Result::fail ("Invalid account capabilities.");
+                            return juce::Result::fail (I18n::tr ("library.configAccountFeatures"));
                     }
                 }
             }
@@ -338,7 +339,7 @@ juce::Result MusicSourceStore::load (MusicSourceConfiguration& configuration) co
         }
         else
         {
-            return juce::Result::fail ("Unsupported music source configuration entry.");
+            return juce::Result::fail (I18n::tr ("library.configEntry"));
         }
     }
     if (const auto valid = validate (restored); valid.failed()) return valid;
@@ -353,7 +354,7 @@ juce::Result MusicSourceStore::save (const MusicSourceConfiguration& configurati
     {
         MusicSourceConfiguration previous;
         if (const auto current = load (previous); current.failed())
-            return juce::Result::fail ("Existing music source configuration was preserved. " + current.getErrorMessage());
+            return juce::Result::fail (I18n::format ("library.configKept", {{ "reason", current.getErrorMessage() }}));
     }
 
     juce::XmlElement root ("MusicSources");
@@ -462,18 +463,18 @@ juce::Result MusicSourceStore::save (const MusicSourceConfiguration& configurati
     juce::TemporaryFile temporary (file);
    #if JUCE_MAC
     const auto descriptor = ::open (temporary.getFile().getFullPathName().toRawUTF8(), O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, 0600);
-    if (descriptor < 0) return juce::Result::fail ("Could not create a private source configuration file.");
+    if (descriptor < 0) return juce::Result::fail (I18n::tr ("library.configPrivate"));
     ::close (descriptor);
    #endif
     {
         juce::FileOutputStream stream (temporary.getFile());
-        if (! stream.openedOk()) return juce::Result::fail ("Could not open the source configuration.");
+        if (! stream.openedOk()) return juce::Result::fail (I18n::tr ("library.configOpen"));
         root.writeTo (stream);
         stream.flush();
         if (stream.getStatus().failed() || stream.getPosition() > maxConfigBytes)
-            return juce::Result::fail ("Could not write music source configuration.");
+            return juce::Result::fail (I18n::tr ("library.configWrite"));
     }
     if (! temporary.overwriteTargetFileWithTemporary())
-        return juce::Result::fail ("Could not write music source configuration.");
+        return juce::Result::fail (I18n::tr ("library.configWrite"));
     return juce::Result::ok();
 }

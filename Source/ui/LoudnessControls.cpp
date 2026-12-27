@@ -1,31 +1,47 @@
 #include "ui/LoudnessControls.h"
+#include "i18n/TranslationManager.h"
 #include <cmath>
 
 LoudnessControls::LoudnessControls (PlayerController& player) : controller (player)
 {
-    heading.setText ("Loudness", juce::dontSendNotification);
-    modeLabel.setText ("Normalization", juce::dontSendNotification);
-    targetLabel.setText ("Target", juce::dontSendNotification);
-    mode.setTitle ("Loudness normalization");
-    mode.addItemList ({ "Off", "Track", "Album" }, 1);
-    mode.setTooltip ("Album mode preserves level differences within an album; track data is used when album data is unavailable.");
-    target.setTitle ("Target loudness");
     for (int lufs : { -23, -18, -16, -14 }) target.addItem (juce::String (lufs) + " LUFS", -lufs);
-    preventClipping.setTooltip ("Uses source peaks to limit normalization gain with 1 dB of headroom. Unknown peaks are never boosted; routing and effects may add gain.");
     mode.onChange = target.onChange = preventClipping.onClick = [this] { applySettings(); };
     analyse.onClick = [this] { controller.startLoudnessScan(); refresh(); };
     cancel.onClick = [this] { controller.cancelLoudnessScan(); refresh(); };
     for (auto* button : { &original, &processed, &match }) button->setClickingTogglesState (true);
-    original.setTitle ("Compare original audio"); processed.setTitle ("Compare effects output");
-    original.setTooltip ("Listen to the latency-aligned original while effects continue processing.");
-    processed.setTooltip ("Listen through the current effect chain.");
     original.onClick = [this] { controller.setAllEffectsBypassed (true); refresh(); };
     processed.onClick = [this] { controller.setAllEffectsBypassed (false); refresh(); };
-    match.setButtonText ("Match levels");
     match.onClick = [this] { controller.setLoudnessComparisonEnabled (match.getToggleState()); refresh(); };
-    match.setTooltip ("Measures original and effects together during playback, then holds compensation by attenuating the louder path. Plugin edits start a new measurement.");
     remeasure.onClick = [this] { controller.resetLoudnessComparison(); refresh(); };
-    analysisStatus.setTitle ("Loudness analysis status"); comparisonStatus.setTitle ("Loudness comparison status");
+    I18n::bind (heading, [this]
+    {
+        preventClipping.setButtonText (I18n::tr ("studio.preventGainClipping"));
+        analyse.setButtonText (I18n::tr ("studio.analyzeLibrary"));
+        cancel.setButtonText (I18n::tr ("studio.cancel"));
+        original.setButtonText (I18n::tr ("studio.original"));
+        processed.setButtonText (I18n::tr ("studio.effects"));
+        match.setButtonText (I18n::tr ("studio.matchLevels"));
+        remeasure.setButtonText (I18n::tr ("studio.reMeasure"));
+        heading.setText (I18n::tr ("studio.loudness"), juce::dontSendNotification);
+        modeLabel.setText (I18n::tr ("studio.normalization"), juce::dontSendNotification);
+        targetLabel.setText (I18n::tr ("studio.target"), juce::dontSendNotification);
+        mode.setTitle (I18n::tr ("studio.loudnessNormalization"));
+        const int selectedMode = mode.getSelectedId();
+        mode.clear (juce::dontSendNotification);
+        mode.addItemList ({ I18n::tr ("studio.off"), I18n::tr ("studio.track"), I18n::tr ("studio.album") }, 1);
+        mode.setSelectedId (selectedMode, juce::dontSendNotification);
+        mode.setTooltip (I18n::tr ("studio.albumModePreservesLevelDifferencesWithinAn"));
+        target.setTitle (I18n::tr ("studio.targetLoudness"));
+        preventClipping.setTooltip (I18n::tr ("studio.usesSourcePeaksToLimitNormalizationGain"));
+        original.setTitle (I18n::tr ("studio.compareOriginalAudio")); processed.setTitle (I18n::tr ("studio.compareEffectsOutput"));
+        original.setTooltip (I18n::tr ("studio.listenToTheLatencyAlignedOriginalWhile"));
+        processed.setTooltip (I18n::tr ("studio.listenThroughTheCurrentEffectChain"));
+        match.setTooltip (I18n::tr ("studio.measuresOriginalAndEffectsTogetherDuringPlayback"));
+        analysisStatus.setTitle (I18n::tr ("studio.loudnessAnalysisStatus")); comparisonStatus.setTitle (I18n::tr ("studio.loudnessComparisonStatus"));
+        // A hidden effects panel may be shown before the next transport tick.
+        // Redraw its last reading without polling or resetting the audio engine.
+        refreshComparisonText (controller.isSystemPlaybackActive());
+    });
 }
 
 void LoudnessControls::addTo (juce::Component& parent)
@@ -76,19 +92,19 @@ void LoudnessControls::refresh (bool ready)
     mode.setEnabled (processingReady);
     target.setEnabled (processingReady && prefs.mode != LoudnessMode::off);
     preventClipping.setEnabled (processingReady && prefs.mode != LoudnessMode::off);
-    heading.setText (juce::String::fromUTF8 (systemPlayback ? "Loudness · Normalization bypassed" : "Loudness"), juce::dontSendNotification);
+    heading.setText ((systemPlayback ? I18n::tr ("studio.loudnessNormalizationBypassed") : I18n::tr ("studio.loudness")), juce::dontSendNotification);
     juce::String text;
-    if (scan.running) text = "Analyzing " + juce::String (scan.completed) + " / " + juce::String (scan.total) + juce::String::fromUTF8 (" · ") + scan.currentFile;
+    if (scan.running) text = I18n::tr ("studio.analysing") + juce::String (scan.completed) + " / " + juce::String (scan.total) + juce::String::fromUTF8 (" · ") + scan.currentFile;
     else
     {
         text = juce::String (controller.getMeasuredTrackCount()) + " / "
-            + juce::String (savedTracks) + " tracks ready";
-        if (scan.cancelled) text += juce::String::fromUTF8 (" · Canceled; completed results kept");
-        if (scan.failed > 0) text += juce::String::fromUTF8 (" · ") + juce::String (scan.failed) + " could not be measured";
+            + juce::String (savedTracks) + I18n::tr ("studio.tracksReady");
+        if (scan.cancelled) text += I18n::tr ("studio.canceledCompletedResultsKept");
+        if (scan.failed > 0) text += juce::String::fromUTF8 (" · ") + juce::String (scan.failed) + I18n::tr ("studio.couldNotBeMeasured");
     }
     analysisStatus.setText (text, juce::dontSendNotification);
     analysisStatus.setTooltip (scan.error.isNotEmpty() ? scan.error
-        : "Tracks without loudness data keep their original level. Analysis updates Moonwake's cache and leaves audio files unchanged.");
+        : I18n::tr ("studio.tracksWithoutLoudnessDataKeepTheirOriginal"));
     const auto effects = controller.hasActiveConsoleInserts();
     const auto bypassed = controller.areAllEffectsBypassed();
     original.setToggleState (bypassed, juce::dontSendNotification);
@@ -96,22 +112,28 @@ void LoudnessControls::refresh (bool ready)
     original.setEnabled (processingReady && (effects || bypassed));
     processed.setEnabled (processingReady && (effects || bypassed));
     if (! match.isVisible() && ! remeasure.isVisible() && ! comparisonStatus.isVisible()) return;
-    const auto comparison = controller.getLoudnessComparisonStatus();
+    comparison = controller.getLoudnessComparisonStatus();
     match.setEnabled (processingReady && (effects || comparison.enabled));
     match.setToggleState (comparison.enabled, juce::dontSendNotification);
     remeasure.setEnabled (processingReady && comparison.enabled);
-    if (systemPlayback) text = "Loudness comparison is bypassed during system playback.";
+    refreshComparisonText (systemPlayback);
+}
+
+void LoudnessControls::refreshComparisonText (bool systemPlayback)
+{
+    juce::String text;
+    if (systemPlayback) text = I18n::tr ("studio.loudnessComparisonIsBypassedDuringSystemPlayback");
     else if (! comparison.enabled)
     {
         const auto count = controller.getEffectChain().size();
-        text = count == 0 ? juce::String ("No inserts") : juce::String (count) + (count == 1 ? " insert" : " inserts");
+        text = count == 0 ? I18n::tr ("studio.noInserts") : juce::String (count) + (count == 1 ? I18n::tr ("studio.insertUnit") : I18n::tr ("studio.insertsUnit"));
     }
-    else if (comparison.interrupted) text = juce::String::fromUTF8 ("Measurement interrupted · Re-measure");
-    else if (comparison.matched) text = juce::String::fromUTF8 ("Matched · ") + juce::String (comparison.dryGainDb < comparison.wetGainDb ? "Original " : "Effects ")
+    else if (comparison.interrupted) text = I18n::tr ("studio.measurementInterruptedReMeasure");
+    else if (comparison.matched) text = I18n::tr ("studio.matchedPrefix") + juce::String (comparison.dryGainDb < comparison.wetGainDb ? I18n::tr ("studio.originalPrefix") : I18n::tr ("studio.effectsPrefix"))
                                         + juce::String (juce::jmin (comparison.dryGainDb, comparison.wetGainDb), 1) + " dB";
-    else if (! comparison.capturing) text = juce::String::fromUTF8 ("Finalizing level match…");
-    else if (comparison.measuredSeconds >= 3.0) text = "Waiting for measurable audio";
-    else text = comparison.measuredSeconds < 0.1 ? "Play audio to measure" : juce::String::fromUTF8 ("Measuring… ") + juce::String (comparison.measuredSeconds, 1) + " s";
+    else if (! comparison.capturing) text = I18n::tr ("studio.finalizingLevelMatch");
+    else if (comparison.measuredSeconds >= 3.0) text = I18n::tr ("studio.waitingForMeasurableAudio");
+    else text = comparison.measuredSeconds < 0.1 ? I18n::tr ("studio.playAudioToMeasure") : I18n::tr ("studio.measuring") + juce::String (comparison.measuredSeconds, 1) + " s";
     comparisonStatus.setText (text, juce::dontSendNotification);
     comparisonStatus.setTooltip (text);
 }

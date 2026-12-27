@@ -1,5 +1,6 @@
 #pragma once
 
+#include "i18n/TranslationManager.h"
 #include "library/SearchHistory.h"
 #include "ui/SkinMenu.h"
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -13,7 +14,7 @@ public:
     std::function<void (const juce::Result&)> onHistoryEdited;
     std::function<juce::String (const SearchHistoryEntry&)> describe;
 
-    [[nodiscard]] juce::String recentSearchesTitle() const { return "Recent " + scopeName() + " searches"; }
+    [[nodiscard]] juce::String recentSearchesTitle() const { return I18n::format ("library.recentSearchesForScope", {{ "scope", scopeName() }}); }
 
     void record (SearchHistoryEntry entry)
     {
@@ -45,15 +46,15 @@ public:
         {
             juce::PopupMenu submenu;
             populate (submenu);
-            menu.addSubMenu ("Recent searches", submenu);
+            menu.addSubMenu (I18n::tr ("library.recentSearches"), submenu);
         }
     }
 private:
     [[nodiscard]] juce::String scopeName() const
     {
-        if (historyScope == "online") return "online";
-        if (historyScope == "queue") return "queue";
-        return "library";
+        if (historyScope == "online") return I18n::tr ("library.scopeOnline");
+        if (historyScope == "queue") return I18n::tr ("library.scopeQueue");
+        return I18n::tr ("library.scopeLibrary");
     }
 
     void report (const juce::Result& result)
@@ -75,20 +76,20 @@ private:
             menu.addItem (name, [safe, entry]
                 { if (safe && safe->restore && safe->historyScope == entry.scope) safe->restore (entry); });
         }
-        if (! hasEntries) menu.addItem (1, history->enabled() ? "No searches yet" : "Recording is paused", false);
+        if (! hasEntries) menu.addItem (1, history->enabled() ? I18n::tr ("library.noSearchesYet") : I18n::tr ("library.recordingIsPaused"), false);
         menu.addSeparator();
         if (hasEntries)
         {
-            menu.addItem ("Clear " + scopeName() + " searches", [safe, scope = historyScope]
+            menu.addItem (I18n::format ("library.clearSearchesForScope", {{ "scope", scopeName() }}), [safe, scope = historyScope]
                 { if (safe) safe->report (safe->history->clear (scope)); });
         }
         if (history->needsRepair())
-            menu.addItem ("Repair search history", [safe]
+            menu.addItem (I18n::tr ("library.repairSearchHistory"), [safe]
                 { if (safe) safe->report (safe->history->setEnabled (safe->history->enabled())); });
         else
         {
             const auto enabled = history->enabled();
-            menu.addItem (enabled ? "Pause recording in all views" : "Resume recording in all views", [safe, enabled]
+            menu.addItem (enabled ? I18n::tr ("library.pauseRecordingInAllViews") : I18n::tr ("library.resumeRecordingInAllViews"), [safe, enabled]
                 { if (safe) safe->report (safe->history->setEnabled (! enabled)); });
         }
     }

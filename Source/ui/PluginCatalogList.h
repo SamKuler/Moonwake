@@ -1,6 +1,7 @@
 #pragma once
 
 #include "SkinListBox.h"
+#include "i18n/TranslationManager.h"
 #include "plugins/PluginFormatPreferences.h"
 #include "settings/SettingsSkinContext.h"
 
@@ -11,11 +12,16 @@ class PluginCatalogList final : public SkinListBox,
                                 private juce::ListBoxModel
 {
 public:
-    explicit PluginCatalogList (JuceSkinAdapter* adapterToUse, juce::String title = "Known audio plug-ins")
+    explicit PluginCatalogList (JuceSkinAdapter* adapterToUse, juce::String title = {})
         : SkinListBox (title, adapterToUse, SkinRenderTarget::pluginList)
     {
-        setName (title);
-        setTitle (title);
+        I18n::bind (*this, [this, title]
+        {
+            const auto name = title.isEmpty() ? I18n::tr ("studio.knownAudioPlugIns") : title;
+            setName (name);
+            setTitle (name);
+            repaint();
+        });
         setWantsKeyboardFocus (true);
         setModel (this);
         setOutlineThickness (0);
@@ -36,9 +42,7 @@ public:
     {
         const juce::ScopedValueSetter<bool> guard (suppressSelection, true);
         preferences = preferencesToUse;
-        emptyMessage = filtered ? "No matching plug-ins.\nChange the filters or search."
-            : preferences.vst3 || preferences.audioUnit ? "No known plug-ins. Scan to find effects."
-            : "Enable a plug-in format to scan for effects.";
+        filterActive = filtered;
         plugins = std::move (pluginsToUse);
         setWantsKeyboardFocus (! plugins.isEmpty());
         const auto selectable = static_cast<bool> (onSelectionChanged);
@@ -109,7 +113,9 @@ public:
         if (plugins.isEmpty())
             if (const auto layout = rowLayout (getWidth()))
                 drawSlot (graphics, *layout, "empty.message",
-                    emptyMessage, "empty");
+                    filterActive ? I18n::tr ("studio.noMatchingPlugInsChangeTheFilters")
+                        : preferences.vst3 || preferences.audioUnit ? I18n::tr ("studio.noKnownPlugInsScanToFind")
+                        : I18n::tr ("studio.enableAPlugInFormatToScan"), "empty");
     }
 
     bool keyPressed (const juce::KeyPress& key) override
@@ -147,7 +153,7 @@ private:
         void paint (juce::Graphics& graphics) override
         {
             if (const auto layout = owner.rowLayout (owner.getViewport()->getMaximumVisibleWidth()))
-                owner.drawSlot (graphics, *layout, "header.label", "Known plug-ins", "heading");
+                owner.drawSlot (graphics, *layout, "header.label", I18n::tr ("studio.knownPlugIns"), "heading");
         }
 
         std::unique_ptr<juce::AccessibilityHandler>
@@ -168,9 +174,9 @@ private:
             return {};
         const auto& plugin = plugins.getReference (row);
         const auto manufacturer = plugin.manufacturerName.isNotEmpty()
-                                    ? plugin.manufacturerName : "Unknown";
+                                    ? plugin.manufacturerName : I18n::tr ("studio.unknown");
         return plugin.name + ", " + manufacturer + ", "
-             + plugin.pluginFormatName + (preferences.allows (plugin.pluginFormatName) ? "" : ", format disabled");
+             + plugin.pluginFormatName + (preferences.allows (plugin.pluginFormatName) ? "" : I18n::tr ("studio.formatDisabled"));
     }
 
     void paintListBoxItem (int rowNumber, juce::Graphics& graphics,
@@ -183,7 +189,7 @@ private:
         const auto& plugin = plugins.getReference (rowNumber);
         const auto manufacturer = plugin.manufacturerName.isNotEmpty()
                                     ? plugin.manufacturerName
-                                    : juce::String ("Unknown");
+                                    : I18n::tr ("studio.unknown");
         SkinRenderContext rowContext;
         rowContext.bounds = { 0.0f, 0.0f, static_cast<float> (width), static_cast<float> (height) };
         rowContext.contentBounds = rowContext.bounds;
@@ -204,10 +210,10 @@ private:
         drawSlot (graphics, *layout, "row.name", plugin.name, rowKey, &rowContext);
         drawSlot (graphics, *layout, "row.manufacturer", manufacturer, rowKey, &rowContext);
         const auto statusDrawn = drawSlot (graphics, *layout, "row.status",
-                                           formatEnabled ? "Enabled" : "Disabled", rowKey, &rowContext);
+                                           formatEnabled ? I18n::tr ("library.enabled") : I18n::tr ("studio.disabledState"), rowKey, &rowContext);
         const auto format = plugin.pluginFormatName == "AudioUnit" ? "AU" : plugin.pluginFormatName;
         drawSlot (graphics, *layout, "row.format",
-                  format + (formatEnabled || statusDrawn ? "" : " (off)"), rowKey, &rowContext);
+                  format + (formatEnabled || statusDrawn ? "" : I18n::tr ("studio.offLabel")), rowKey, &rowContext);
     }
 
     void selectedRowsChanged (int row) override
@@ -271,7 +277,7 @@ private:
     }
 
     PluginFormatPreferences preferences;
-    juce::String emptyMessage;
+    bool filterActive = false;
     juce::Array<juce::PluginDescription> plugins;
     int firstVisibleRow = 0;
     bool suppressSelection = false;

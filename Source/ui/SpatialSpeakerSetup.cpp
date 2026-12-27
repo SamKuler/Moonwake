@@ -1,4 +1,6 @@
 #include "SpatialSpeakerSetup.h"
+#include "i18n/TranslationManager.h"
+#include "OutputLayoutMenu.h"
 #include "ConsoleActions.h"
 #include "ui/SkinMenu.h"
 #include "SpatialRoomView.h"
@@ -18,17 +20,17 @@ juce::String shortName (Channel::ChannelType channel)
 juce::String channelLabel (Channel::ChannelType channel)
 {
     const auto abbreviation = shortName (channel);
-    const auto name = Channel::getChannelTypeName (channel);
+    const auto name = localisedSpeakerName (channel);
     return abbreviation == name ? name : abbreviation + "   " + name;
 }
 
 juce::String portName (const AudioDeviceSettingsView& state, int port)
 {
-    if (port < 0) return "Disconnected";
-    if (static_cast<size_t> (port) >= state.outputChannels.size()) return "Port unavailable";
+    if (port < 0) return I18n::tr ("studio.disconnected");
+    if (static_cast<size_t> (port) >= state.outputChannels.size()) return I18n::tr ("studio.portUnavailable");
     const auto number = juce::String (port + 1);
     const auto name = state.outputChannels[static_cast<size_t> (port)].name;
-    return number == name || "Output " + number == name ? "Output " + number : number + "   " + name;
+    return number == name || "Output " + number == name ? I18n::tr ("studio.outputPrefix") + number : number + "   " + name;
 }
 }
 
@@ -36,7 +38,6 @@ SpatialSpeakerSetup::SpatialSpeakerSetup (ConsoleMixerComponent& owner, PlayerCo
     : mixer (owner), style (roomStyle), controller (player)
 {
     setComponentID ("spatial.setup");
-    setTitle ("Speaker placement and channel mapping");
     setFocusContainerType (FocusContainerType::focusContainer);
     int order = 1;
     const auto add = [&] (juce::Component& part, const juce::String& id)
@@ -49,15 +50,12 @@ SpatialSpeakerSetup::SpatialSpeakerSetup (ConsoleMixerComponent& owner, PlayerCo
     add (ports, "ports");
     for (auto* page : { &ports, &angles })
     {
-        page->setTitle (page->getButtonText());
         page->setRadioGroupId (2);
         page->onClick = [this, page]
         {
             if (onPageChange) onPageChange (page == &angles ? Page::positions : Page::ports);
         };
     }
-    ports.setTooltip ("Assign each Master channel to a hardware output");
-    angles.setTooltip ("Match the physical speaker angles to the listening position");
     for (size_t i = 0; i < buttons.size(); ++i)
     {
         auto& button = buttons[i];
@@ -75,13 +73,10 @@ SpatialSpeakerSetup::SpatialSpeakerSetup (ConsoleMixerComponent& owner, PlayerCo
     add (reset, "reset");
     add (defaults, "defaults");
     routeButton.setVisible (true);
-    routeButton.setTitle ("Channel mapping");
     JuceSkinAdapter::setButtonMark (routeButton, JuceSkinAdapter::ButtonMark::menu);
     routeButton.onClick = [this] { chooseRoute(); };
     azimuth.onChange = [this] (double value) { turn (true, value); };
     elevation.onChange = [this] (double value) { turn (false, value); };
-    reset.setTitle (reset.getButtonText());
-    reset.setTooltip ("Restore this speaker's standard angles");
     reset.onClick = [this]
     {
         auto state = controller.getSpatialSettings();
@@ -97,6 +92,25 @@ SpatialSpeakerSetup::SpatialSpeakerSetup (ConsoleMixerComponent& owner, PlayerCo
         state.map (layout, ears) = {};
         publish (state);
     };
+    I18n::bind (*this, [this]
+    {
+        ports.setButtonText (I18n::tr ("studio.outputPorts"));
+        angles.setButtonText (I18n::tr ("studio.positions"));
+        reset.setButtonText (I18n::tr ("studio.resetPosition"));
+        ports.setTitle (ports.getButtonText());
+        angles.setTitle (angles.getButtonText());
+        setTitle (I18n::tr ("studio.speakerPlacementAndChannelMapping"));
+        ports.setTooltip (I18n::tr ("studio.assignEachMasterChannelToAHardware"));
+        angles.setTooltip (I18n::tr ("studio.matchThePhysicalSpeakerAnglesToThe"));
+        routeButton.setTitle (I18n::tr ("studio.channelMapping"));
+        reset.setTitle (reset.getButtonText());
+        reset.setTooltip (I18n::tr ("studio.restoreThisSpeakerSStandardAngles"));
+        if (! channels.isEmpty())
+        {
+            refreshLabels();
+            update();
+        }
+    });
 }
 
 void SpatialSpeakerSetup::sync (OutputLayout target, bool headphones, bool fixedPair, bool panning, Page page, bool opening)
@@ -125,22 +139,23 @@ void SpatialSpeakerSetup::sync (OutputLayout target, bool headphones, bool fixed
     {
         auto& button = buttons[static_cast<size_t> (i)];
         button.setVisible (i < channels.size());
-        if (button.isVisible())
-        {
-            button.setButtonText (shortName (channels[i]));
-            button.setTitle (Channel::getChannelTypeName (channels[i]));
-            button.setTooltip (button.getTitle());
-        }
     }
-    defaults.setTooltip (ears ? "Restore the standard angles and input assignments for this layout"
-                              : "Restore the standard angles and keep device port assignments");
-    defaults.setButtonText (ears ? "Reset layout" : "Reset all angles");
-    defaults.setTitle (defaults.getButtonText());
-    routeButton.setTooltip (masterFeed ? "Choose the Master channel feeding this virtual speaker"
-                          : ears ? "Choose the input channel feeding this virtual speaker"
-                                : "Choose the hardware port for this speaker");
+    refreshLabels();
     selected = 0;
     showPage (page);
+}
+
+void SpatialSpeakerSetup::refreshLabels()
+{
+    for (int i = 0; i < channels.size(); ++i)
+        buttons[static_cast<size_t> (i)].setTitle (localisedSpeakerName (channels[i]));
+    defaults.setTooltip (ears ? I18n::tr ("studio.restoreTheStandardAnglesAndInputAssignments")
+                              : I18n::tr ("studio.restoreTheStandardAnglesAndKeepDevice"));
+    defaults.setButtonText (ears ? I18n::tr ("studio.resetLayout") : I18n::tr ("studio.resetAllAngles"));
+    defaults.setTitle (defaults.getButtonText());
+    routeButton.setTooltip (masterFeed ? I18n::tr ("studio.chooseTheMasterChannelFeedingThisVirtual")
+                          : ears ? I18n::tr ("studio.chooseTheInputChannelFeedingThisVirtual")
+                                : I18n::tr ("studio.chooseTheHardwarePortForThisSpeaker"));
 }
 
 void SpatialSpeakerSetup::showPage (Page page)
@@ -219,7 +234,7 @@ void SpatialSpeakerSetup::update()
     if (ears)
     {
         const int input = state.map (layout, true).slots[static_cast<size_t> (selected)].input (selected);
-        label = input < 0 ? "Muted" : channelLabel (channels[input]);
+        label = input < 0 ? I18n::tr ("studio.muted") : channelLabel (channels[input]);
     }
     else if (patching)
     {
@@ -230,16 +245,16 @@ void SpatialSpeakerSetup::update()
         {
             const auto index = static_cast<size_t> (i);
             auto& button = buttons[index];
-            const auto port = available ? portName (current, current.outputRouting[index]) : juce::String ("Unavailable");
+            const auto port = available ? portName (current, current.outputRouting[index]) : I18n::tr ("studio.unavailableLabel");
             button.setButtonText (port);
             button.setTooltip (button.getTitle() + juce::String::fromUTF8 (" → ") + port);
             button.setEnabled (available);
         }
     }
     routeButton.setEnabled (label.isNotEmpty());
-    routeButton.setTitle (shortName (channels[selected]) + (masterFeed ? " Master channel" : ears ? " input channel" : " output port"));
+    routeButton.setTitle (shortName (channels[selected]) + (masterFeed ? I18n::tr ("studio.masterChannel") : ears ? I18n::tr ("studio.inputChannel") : I18n::tr ("studio.outputPort")));
     routeButton.setDescription (label);
-    routeButton.setButtonText (label.isEmpty() ? juce::String ("Output unavailable") : label);
+    routeButton.setButtonText (label.isEmpty() ? I18n::tr ("studio.outputUnavailable") : label);
     repaint();
 }
 
@@ -267,7 +282,7 @@ void SpatialSpeakerSetup::chooseRoute()
     {
         const auto state = controller.getSpatialSettings();
         const auto current = state.map (layout, true).slots[static_cast<size_t> (selected)].input (selected);
-        menu.addItem (1, "Mute speaker", true, current < 0);
+        menu.addItem (1, I18n::tr ("studio.muteSpeaker"), true, current < 0);
         for (int i = 0; i < channels.size(); ++i)
             if ((channels[i] == Channel::LFE) == (channels[selected] == Channel::LFE))
                 menu.addItem (i + 2, channelLabel (channels[i]), true, current == i);
@@ -278,7 +293,7 @@ void SpatialSpeakerSetup::chooseRoute()
         if (current.currentDeviceIdentifier != device || current.outputRouting.size() != static_cast<size_t> (channels.size()))
             return update();
         const int port = current.outputRouting[static_cast<size_t> (selected)];
-        menu.addItem (1, "Disconnect", true, port < 0);
+        menu.addItem (1, I18n::tr ("studio.disconnect"), true, port < 0);
         for (int i = 0; i < current.availableOutputChannels; ++i)
             menu.addItem (i + 2, portName (current, i), true, port == i);
     }
@@ -306,7 +321,7 @@ void SpatialSpeakerSetup::route (int input)
     auto& assignments = current.outputRouting;
     if (current.currentDeviceIdentifier != device || current.outputRouting.size() != static_cast<size_t> (channels.size())
         || deviceRevision != controller.getAudioDeviceConfigurationRevision())
-        error = "Output changed. Select the port again.";
+        error = I18n::tr ("studio.outputChangedSelectThePortAgain");
     else
     {
         auto& before = assignments[static_cast<size_t> (selected)];
@@ -419,10 +434,10 @@ void SpatialSpeakerSetup::paint (juce::Graphics& g)
     if (channels.isEmpty()) return;
     g.setColour (style.ink);
     g.setFont (style.title);
-    g.drawText (ears ? "Virtual speakers" : "Physical speakers", heading, juce::Justification::centredLeft);
+    g.drawText (ears ? I18n::tr ("studio.virtualSpeakers") : I18n::tr ("studio.physicalSpeakers"), heading, juce::Justification::centredLeft);
     g.setFont (style.font);
     g.setColour (style.muted);
-    g.drawText (outputLayoutDisplayName (layout), heading, juce::Justification::centredRight);
+    g.drawText (localisedOutputLayoutName (layout), heading, juce::Justification::centredRight);
     g.setColour (style.ink);
     g.setFont (style.heading);
     if (ports.getToggleState())
@@ -437,7 +452,7 @@ void SpatialSpeakerSetup::paint (juce::Graphics& g)
         }
         g.setFont (style.font);
         g.setColour (error.isEmpty() ? style.muted : style.clip);
-        g.drawFittedText (error.isNotEmpty() ? error : "Occupied ports swap channels.",
+        g.drawFittedText (error.isNotEmpty() ? error : I18n::tr ("studio.occupiedPortsSwapChannels"),
                           footer, juce::Justification::centredLeft, 2, 1.0f);
         return;
     }
@@ -445,17 +460,17 @@ void SpatialSpeakerSetup::paint (juce::Graphics& g)
     if (! azimuth.isVisible())
     {
         g.setColour (style.muted);
-        g.drawFittedText ("LFE is non-directional.", speakerArea, juce::Justification::centred, 2);
+        g.drawFittedText (I18n::tr ("studio.lfeIsNonDirectional"), speakerArea, juce::Justification::centred, 2);
     }
     g.setColour (style.ink);
     const auto channel = shortName (channels[selected]);
     if (ears)
-        g.drawText ((masterFeed ? "Master channel for " : "Input channel for ") + channel,
+        g.drawText ((masterFeed ? I18n::tr ("studio.masterChannelFor") : I18n::tr ("studio.inputChannelFor")) + channel,
                     routeHeading, juce::Justification::centredLeft);
     g.setFont (style.font);
     g.setColour (error.isEmpty() ? style.muted : style.clip);
-    g.drawFittedText (ears ? "Headphone rendering only"
-                    : physicalPan ? "Match the angles to your physical speakers."
-                                  : "Angles affect panning only. Ports stay fixed.",
+    g.drawFittedText (ears ? I18n::tr ("studio.headphoneRenderingOnly")
+                    : physicalPan ? I18n::tr ("studio.matchTheAnglesToYourPhysicalSpeakers")
+                                  : I18n::tr ("studio.anglesAffectPanningOnlyPortsStayFixed"),
                       footer, juce::Justification::centredLeft, 2, 1.0f);
 }

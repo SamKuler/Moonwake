@@ -1,4 +1,5 @@
 #include "ConsoleKnob.h"
+#include "i18n/TranslationManager.h"
 #include "JuceSkinAdapter.h"
 #include "ConsolePalette.h"
 
@@ -6,12 +7,21 @@
 #include <cstdlib>
 
 ConsoleKnob::ConsoleKnob (const juce::String& name, double low, double high, double home, Scale scale,
-                          const juce::String& unit, int decimalPlaces, bool withReadout)
+                          const juce::String& unit, int decimalPlaces, bool withReadout, NameMode nameMode)
     : suffix (unit), decimals (decimalPlaces), readoutVisible (withReadout)
 {
-    setTitle (name);
-    dial.setTitle (name);
-    dial.setTooltip (name + ". Double-click to reset.");
+    I18n::bind (*this, [this, name, nameMode]
+    {
+        const auto title = nameMode == NameMode::automatic && name.startsWith ("studio.") ? I18n::tr (name) : name;
+        setTitle (title);
+        dial.setTitle (title);
+        if (getDescription().isEmpty()) dial.setTooltip (title + I18n::tr ("studio.doubleClickToReset"));
+        if (readoutVisible)
+        {
+            caption.setText (title, juce::dontSendNotification);
+            readout.setTitle (title + I18n::tr ("studio.value"));
+        }
+    });
     dial.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
     dial.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
     dial.setRotaryParameters (juce::MathConstants<float>::pi * 1.25f, juce::MathConstants<float>::pi * 2.75f, true);
@@ -29,10 +39,8 @@ ConsoleKnob::ConsoleKnob (const juce::String& name, double low, double high, dou
     addAndMakeVisible (dial);
     if (readoutVisible)
     {
-        caption.setText (name, juce::dontSendNotification);
         caption.setJustificationType (juce::Justification::centred);
         caption.setInterceptsMouseClicks (false, false);
-        readout.setTitle (name + " value");
         readout.setExplicitFocusOrder (2);
         readout.setJustification (juce::Justification::centred);
         readout.setSelectAllWhenFocused (true);

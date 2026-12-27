@@ -1,6 +1,7 @@
 #pragma once
 
 #include "audio/ConsoleState.h"
+#include "i18n/AudioLabels.h"
 #include "skin/SkinTokenStore.h"
 #include "JuceSkinAdapter.h"
 #include <juce_graphics/juce_graphics.h>
@@ -11,9 +12,10 @@ inline constexpr std::array busFormats { ConsoleBusFormat::mono, ConsoleBusForma
 
 inline juce::String busFormatName (ConsoleBusFormat format, OutputLayout layout)
 {
-    if (format == ConsoleBusFormat::mono) return "Mono (1 ch, fixed)";
-    if (format == ConsoleBusFormat::stereo) return "Stereo (2 ch, fixed)";
-    return "Match Layout (" + outputLayoutDisplayName (layout) + ", " + juce::String (getChannelCount (layout)) + " ch)";
+    if (format == ConsoleBusFormat::mono) return I18n::tr ("studio.consoleMonoFixed");
+    if (format == ConsoleBusFormat::stereo) return I18n::tr ("studio.consoleStereoFixed");
+    return I18n::format ("studio.consoleMatchLayout", {{ "layout", localisedOutputLayoutName (layout) },
+                                                        { "count", juce::String (getChannelCount (layout)) }});
 }
 
 constexpr int tabWidth = 288;

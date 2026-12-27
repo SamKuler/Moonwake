@@ -35,8 +35,8 @@ private:
     std::vector<juce::Component*> controls();
     std::unique_ptr<DirectoryList> directories;
     juce::Label heading, status;
-    juce::TextButton add { "Add folder" }, scan { "Scan now" }, cancel { "Cancel scan" }, remove { "Stop managing" };
+    juce::TextButton add, scan, cancel, remove;
     juce::String editingDirectory;
     juce::TextEditor exclusions;
-    juce::ToggleButton automatic { "Automatic scanning" };
+    juce::ToggleButton automatic;
 };

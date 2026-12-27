@@ -1411,6 +1411,8 @@ Settings 布局可声明 `settingsSections` 数组，至少包含 audio、plugin
 | settings.section.music | textButton | 音乐目录 |
 | settings.section.plugins | textButton | 插件发现与扫描 |
 | settings.section.appearance | textButton | 皮肤安装、预览与应用 |
+| settings.appearance.languageLabel | label | 可选。界面语言标题，最小 80 × 16，0.14.0 起 |
+| settings.appearance.language | comboBox | 可选。跟随系统或选择界面语言，语言名称由应用提供，最小 128 × 28，焦点顺序位于曲库布局之后。切换时保留播放器状态，0.14.0 起 |
 | settings.appearance.accentLabel | label | 主题色标题 |
 | settings.appearance.accent | comboBox | 中性灰、蓝、青绿、紫、玫红、琥珀和自定义主题色 |
 | settings.appearance.accentCustom | textButton | 打开颜色选择器，支持十六进制 RGB 输入 |

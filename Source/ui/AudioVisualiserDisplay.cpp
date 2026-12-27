@@ -1,4 +1,5 @@
 #include "AudioVisualiserDisplay.h"
+#include "i18n/TranslationManager.h"
 
 AudioVisualiserDisplay::AudioVisualiserDisplay (AudioVisualiserFeed& source)
     : feed (source)
@@ -225,7 +226,7 @@ juce::String AudioVisualiserDisplay::signalLabel (int channel) const
 juce::String AudioVisualiserDisplay::channelLabel (int channel) const
 {
     const auto label = frame->channelLabels[channel];
-    return label.isNotEmpty() ? label : "Channel " + juce::String (channel + 1);
+    return label.isNotEmpty() ? label : I18n::tr ("studio.channel") + juce::String (channel + 1);
 }
 
 juce::String AudioVisualiserDisplay::pairCaption() const

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "i18n/TranslationManager.h"
 #include "AudioVisualiserComponent.h"
 #include "AudioVisualiserToolbar.h"
 #include "SkinScrollViewport.h"
@@ -70,9 +71,9 @@ private:
     JuceSkinAdapter& adapter;
     std::unique_ptr<AudioVisualiserToolbar> localTools;
     AudioVisualiserToolbar* navigationTools;
-    SkinScrollViewport viewport { "Analysis panels" };
+    SkinScrollViewport viewport { I18n::tr ("studio.analysisPanels") };
     juce::Component content;
-    juce::TextButton emptyAdd { "Add panel" };
+    juce::TextButton emptyAdd;
     std::vector<VisualiserPanelState> state;
     std::vector<std::unique_ptr<Tile>> tiles;
     std::optional<VisualiserLayoutNode> splitLayout;

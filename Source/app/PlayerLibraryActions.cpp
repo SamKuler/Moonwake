@@ -1,4 +1,5 @@
 #include "PlayerController.h"
+#include "i18n/TranslationManager.h"
 #include "library/CueSheet.h"
 #include "sources/SourceHttp.h"
 
@@ -134,7 +135,7 @@ void PlayerController::inspectArtworkCache (ArtworkStore::Action action,
     if (! artworkReferencesKnown)
     {
         ArtworkStore::Usage usage;
-        usage.error = "Save the session before cleaning covers. Recovery references are unavailable.";
+        usage.error = I18n::tr ("library.saveBeforeCleaningCovers");
         if (callback) callback (std::move (usage));
         return;
     }
@@ -250,14 +251,14 @@ juce::String PlayerController::addPreparedTracks (std::vector<TrackMetadataResul
         artworkCandidates.add (metadata.track.artworkCacheKey);
         if (! metadata.ok || ! metadata.track.available)
         {
-            skipped.add (file.getFileName() + " (" + (metadata.error.isNotEmpty() ? metadata.error : "unreadable") + ")");
+            skipped.add (file.getFileName() + " (" + (metadata.error.isNotEmpty() ? metadata.error : I18n::tr ("library.unreadable")) + ")");
             continue;
         }
         const auto* existing = library.findTrackByFile (file, metadata.track.cueRange);
         if (playlist.containsFile (file, metadata.track.cueRange)
             || (existing != nullptr && insertedIds.contains (existing->id.toStdString())))
         {
-            skipped.add (file.getFileName() + " (already in queue)");
+            skipped.add (file.getFileName() + I18n::tr ("library.alreadyInQueueSuffix"));
             continue;
         }
         const auto id = storePreparedLibraryTrack (metadata, warnings, artworkCandidates);
@@ -285,9 +286,9 @@ juce::String PlayerController::addPreparedTracks (std::vector<TrackMetadataResul
         refreshUpcomingPlayback();
     }
     discardUnreferencedArtwork (artworkCandidates);
-    lastStatusMessage = "Added " + juce::String (count) + (count == 1 ? " track." : " tracks.");
-    if (! skipped.isEmpty()) lastStatusMessage += " Skipped: " + skipped.joinIntoString (", ");
-    if (! warnings.isEmpty()) lastStatusMessage += " Artwork warnings: " + warnings.joinIntoString (", ");
+    lastStatusMessage = I18n::format (count == 1 ? "library.addedTrack" : "library.addedTracks", {{ "count", juce::String (count) }});
+    if (! skipped.isEmpty()) lastStatusMessage += I18n::tr ("library.skippedPrefix") + skipped.joinIntoString (", ");
+    if (! warnings.isEmpty()) lastStatusMessage += I18n::tr ("library.artworkWarningsPrefix") + warnings.joinIntoString (", ");
     return lastStatusMessage;
 }
 
@@ -304,7 +305,7 @@ juce::String PlayerController::importPreparedTracks (std::vector<TrackMetadataRe
         if (! metadata.ok || ! metadata.track.available)
         {
             skipped.add (metadata.track.file.getFileName() + " ("
-                         + (metadata.error.isNotEmpty() ? metadata.error : "unreadable") + ")");
+                         + (metadata.error.isNotEmpty() ? metadata.error : I18n::tr ("library.unreadable")) + ")");
             continue;
         }
         ids.push_back (storePreparedLibraryTrack (metadata, warnings, artworkCandidates));
@@ -324,17 +325,17 @@ juce::String PlayerController::importPreparedTracks (std::vector<TrackMetadataRe
             const auto* destination = library.getPlaylist (playlistId (target));
             if ((destination == nullptr || ! destination->smartRules)
                 && ! addTracksToSavedPlaylist (playlistId (target), ids))
-                destinationWarning = " The destination playlist no longer exists; tracks were retained in the library.";
+                destinationWarning = I18n::tr ("library.importDestinationGone");
         }
         else if (target != "all")
-            destinationWarning = " Tracks were retained in the library; this collection is not an import destination.";
+            destinationWarning = I18n::tr ("library.importDestinationUnsupported");
         if (target != "queue" && ! refreshUpcomingPlayback()) destinationWarning += " " + lastStatusMessage;
     }
     discardUnreferencedArtwork (artworkCandidates);
-    if (! skipped.isEmpty()) destinationWarning += " Skipped: " + skipped.joinIntoString (", ");
-    if (! warnings.isEmpty()) destinationWarning += " Artwork warnings: " + warnings.joinIntoString (", ");
+    if (! skipped.isEmpty()) destinationWarning += I18n::tr ("library.skippedPrefix") + skipped.joinIntoString (", ");
+    if (! warnings.isEmpty()) destinationWarning += I18n::tr ("library.artworkWarningsPrefix") + warnings.joinIntoString (", ");
     if (warningMessage != nullptr) *warningMessage = destinationWarning.trim();
-    lastStatusMessage = "Imported " + juce::String (static_cast<int> (ids.size())) + " tracks." + destinationWarning;
+    lastStatusMessage = I18n::format ("library.importedTracks", {{ "count", juce::String (ids.size()) }}) + destinationWarning;
     return lastStatusMessage;
 }
 
@@ -378,7 +379,7 @@ juce::String PlayerController::importPreparedPlaylists (std::vector<PreparedPlay
         for (const auto& item : playlists)
             for (const auto& metadata : item.tracks) artworkCandidates.add (metadata.track.artworkCacheKey);
         discardUnreferencedArtwork (artworkCandidates);
-        lastStatusMessage = "Enter a playlist name.";
+        lastStatusMessage = I18n::tr ("library.enterAPlaylistNameMessage");
         return {};
     }
 
@@ -400,10 +401,12 @@ juce::String PlayerController::importPreparedPlaylists (std::vector<PreparedPlay
     ++stateRevision;
     discardUnreferencedArtwork (artworkCandidates);
     auto playbackWarning = refreshUpcomingPlayback() ? juce::String {} : " " + lastStatusMessage;
-    if (! warnings.isEmpty()) playbackWarning += " Artwork warnings: " + warnings.joinIntoString (", ");
+    if (! warnings.isEmpty()) playbackWarning += I18n::tr ("library.artworkWarningsPrefix") + warnings.joinIntoString (", ");
     if (warningMessage != nullptr) *warningMessage = playbackWarning.trim();
-    const auto destination = playlists.size() == 1 ? juce::String ("playlist") : juce::String (playlists.size()) + " playlists";
-    lastStatusMessage = "Imported " + destination + " with " + juce::String (entryCount) + " entries." + playbackWarning;
+    lastStatusMessage = (playlists.size() == 1
+        ? I18n::format ("library.importedPlaylist", {{ "count", juce::String (entryCount) }})
+        : I18n::format ("library.importedPlaylists",
+            { { "playlists", juce::String (playlists.size()) }, { "count", juce::String (entryCount) } })) + playbackWarning;
     return firstId;
 }
 
@@ -411,7 +414,7 @@ juce::String PlayerController::createSavedPlaylist (juce::String name)
 {
     const auto id = library.createPlaylist (std::move (name));
     if (id.isNotEmpty()) ++stateRevision;
-    lastStatusMessage = id.isNotEmpty() ? "Playlist created." : "Enter a playlist name.";
+    lastStatusMessage = id.isNotEmpty() ? I18n::tr ("library.playlistCreatedMessage") : I18n::tr ("library.enterAPlaylistNameMessage");
     return id;
 }
 
@@ -421,7 +424,7 @@ juce::String PlayerController::createSmartPlaylist (juce::String name, const Sma
     if (validation.failed()) { lastStatusMessage = validation.getErrorMessage(); return {}; }
     const auto id = library.createSmartPlaylist (std::move (name), rules);
     if (id.isNotEmpty()) ++stateRevision;
-    lastStatusMessage = id.isNotEmpty() ? "Smart playlist created." : "Enter a playlist name.";
+    lastStatusMessage = id.isNotEmpty() ? I18n::tr ("library.smartPlaylistCreatedMessage") : I18n::tr ("library.enterAPlaylistNameMessage");
     return id;
 }
 
@@ -432,8 +435,8 @@ bool PlayerController::updateSmartPlaylist (const juce::String& id, juce::String
     const auto validation = validateSmartPlaylistRules (rules);
     const auto* saved = library.getPlaylist (id);
     if (saved == nullptr || ! saved->smartRules)
-    { lastStatusMessage = "The smart playlist no longer exists."; return false; }
-    if (name.isEmpty()) { lastStatusMessage = "Enter a playlist name."; return false; }
+    { lastStatusMessage = I18n::tr ("library.theSmartPlaylistNoLongerExistsMessage"); return false; }
+    if (name.isEmpty()) { lastStatusMessage = I18n::tr ("library.enterAPlaylistNameMessage"); return false; }
     if (validation.failed()) { lastStatusMessage = validation.getErrorMessage(); return false; }
     if (saved->name != name || *saved->smartRules != rules)
     {
@@ -442,16 +445,16 @@ bool PlayerController::updateSmartPlaylist (const juce::String& id, juce::String
         invalidateCollectionUndo ("playlist:" + id);
         ++stateRevision;
     }
-    lastStatusMessage = "Smart playlist updated.";
+    lastStatusMessage = I18n::tr ("library.smartPlaylistUpdatedMessage");
     return true;
 }
 
 juce::String PlayerController::materializeSmartPlaylist (const juce::String& id)
 {
     const auto* saved = library.getPlaylist (id);
-    const auto created = saved != nullptr ? library.materializeSmartPlaylist (id, saved->name + " copy") : juce::String {};
+    const auto created = saved != nullptr ? library.materializeSmartPlaylist (id, saved->name + I18n::tr ("library.copySuffix")) : juce::String {};
     if (created.isNotEmpty()) ++stateRevision;
-    lastStatusMessage = created.isNotEmpty() ? "Saved a regular playlist." : "Choose a smart playlist to copy.";
+    lastStatusMessage = created.isNotEmpty() ? I18n::tr ("library.savedARegularPlaylistMessage") : I18n::tr ("library.chooseASmartPlaylistToCopyMessage");
     return created;
 }
 
@@ -460,7 +463,7 @@ void PlayerController::choosePlaylistArtwork (const juce::String& id, juce::File
 {
     if (library.getPlaylist (id) == nullptr)
     {
-        if (callback) callback (false, "Playlist no longer exists.");
+        if (callback) callback (false, I18n::tr ("library.playlistNoLongerExistsMessage"));
         return;
     }
     const auto request = ++nextArtworkRequest;
@@ -476,7 +479,7 @@ void PlayerController::choosePlaylistArtwork (const juce::String& id, juce::File
             stream->readIntoMemoryBlock (bytes, maxBytes + 1);
             key = store.store (juce::Uuid().toString(), bytes, error);
         }
-        else error = "Could not read the cover image.";
+        else error = I18n::tr ("library.couldNotReadTheCoverImageMessage");
         juce::MessageManager::callAsync ([this, alive, store, id, request, key, error, completion]
         {
             if (! alive->load()) { if (key.isNotEmpty()) static_cast<void> (store.remove (key)); return; }
@@ -492,8 +495,8 @@ void PlayerController::choosePlaylistArtwork (const juce::String& id, juce::File
             const auto changed = key.isNotEmpty() && library.setPlaylistArtwork (id, key);
             discardUnreferencedArtwork ({ previous, key });
             if (changed) ++stateRevision;
-            lastStatusMessage = changed ? "Playlist cover updated." : saved == nullptr ? "Playlist no longer exists."
-                : error.isNotEmpty() ? error : "Choose a nonempty PNG or JPEG image.";
+            lastStatusMessage = changed ? I18n::tr ("library.playlistCoverUpdatedMessage") : saved == nullptr ? I18n::tr ("library.playlistNoLongerExistsMessage")
+                : error.isNotEmpty() ? error : I18n::tr ("library.chooseANonemptyPNGOrJPEGImageMessage");
             if (completion) completion (changed, lastStatusMessage);
         });
     });
@@ -540,7 +543,7 @@ void PlayerController::repairArtworkCache (const juce::File& file,
             else if (metadata.track.fileIdentity != track.fileIdentity
                      || metadata.track.fileSizeBytes != track.fileSizeBytes
                      || metadata.track.fileModifiedAtMs != track.fileModifiedAtMs)
-                repair.error = "Audio file changed while repairing artwork.";
+                repair.error = I18n::tr ("library.artworkRepairFileChanged");
             else
             {
                 repair.absent = metadata.track.artworkAbsent;
@@ -580,7 +583,7 @@ void PlayerController::repairArtworkCache (const juce::File& file,
             }
             if (changed) { refreshQueueMetadata(); ++stateRevision; }
             discardUnreferencedArtwork (candidates);
-            if (firstError.isNotEmpty()) lastStatusMessage = "Could not restore artwork: " + firstError;
+            if (firstError.isNotEmpty()) lastStatusMessage = I18n::tr ("library.restoreArtworkError") + firstError;
             if (callback) callback (changed, firstError.isEmpty() ? juce::String{} : lastStatusMessage);
         });
     });
@@ -595,7 +598,7 @@ bool PlayerController::resetPlaylistArtwork (const juce::String& id)
     const auto changed = library.setPlaylistArtwork (id, {});
     discardUnreferencedArtwork ({ previous });
     if (changed) ++stateRevision;
-    lastStatusMessage = "Playlist cover reset.";
+    lastStatusMessage = I18n::tr ("library.playlistCoverResetMessage");
     return changed;
 }
 
@@ -603,21 +606,21 @@ bool PlayerController::renameSavedPlaylist (const juce::String& id, juce::String
 {
     if (! library.renamePlaylist (id, std::move (name)))
     {
-        lastStatusMessage = "Choose an existing playlist and a different, nonempty name.";
+        lastStatusMessage = I18n::tr ("library.playlistRenameRequirements");
         return false;
     }
     ++stateRevision;
-    lastStatusMessage = "Playlist renamed.";
+    lastStatusMessage = I18n::tr ("library.playlistRenamedMessage");
     return true;
 }
 
 juce::String PlayerController::duplicateSavedPlaylist (const juce::String& id)
 {
     const auto* source = library.getPlaylist (id);
-    if (source == nullptr) { lastStatusMessage = "Playlist no longer exists."; return {}; }
-    const auto copy = library.duplicatePlaylist (id, source->name + " copy");
+    if (source == nullptr) { lastStatusMessage = I18n::tr ("library.playlistNoLongerExistsMessage"); return {}; }
+    const auto copy = library.duplicatePlaylist (id, source->name + I18n::tr ("library.copySuffix"));
     ++stateRevision;
-    lastStatusMessage = "Playlist duplicated.";
+    lastStatusMessage = I18n::tr ("library.playlistDuplicatedMessage");
     return copy;
 }
 
@@ -625,13 +628,13 @@ bool PlayerController::deleteSavedPlaylist (const juce::String& id)
 {
     const auto* saved = library.getPlaylist (id);
     const auto previousArtwork = saved != nullptr ? saved->artworkCacheKey : juce::String {};
-    if (! library.removePlaylist (id)) { lastStatusMessage = "Playlist no longer exists."; return false; }
+    if (! library.removePlaylist (id)) { lastStatusMessage = I18n::tr ("library.playlistNoLongerExistsMessage"); return false; }
     artworkRequests.erase (id);
     discardUnreferencedArtwork ({ previousArtwork });
     invalidateCollectionUndo ("playlist:" + id);
     if (libraryCollectionId == "playlist:" + id) libraryCollectionId = "all";
     ++stateRevision;
-    lastStatusMessage = "Playlist deleted.";
+    lastStatusMessage = I18n::tr ("library.playlistDeletedMessage");
     return true;
 }
 
@@ -639,7 +642,7 @@ bool PlayerController::moveSavedPlaylist (const juce::String& id, int toIndex)
 {
     if (! library.movePlaylist (id, toIndex)) return false;
     ++stateRevision;
-    lastStatusMessage = "Playlists reordered.";
+    lastStatusMessage = I18n::tr ("library.playlistsReorderedMessage");
     return true;
 }
 
@@ -648,18 +651,18 @@ bool PlayerController::addTracksToSavedPlaylist (const juce::String& id,
 {
     if (const auto* saved = library.getPlaylist (id); saved != nullptr && saved->smartRules)
     {
-        lastStatusMessage = "Smart playlists select songs using their rules.";
+        lastStatusMessage = I18n::tr ("library.smartPlaylistUsesRules");
         return false;
     }
     if (ids.empty() || library.addToPlaylist (id, ids).empty())
     {
-        lastStatusMessage = "Choose tracks and an existing playlist.";
+        lastStatusMessage = I18n::tr ("library.playlistDestinationRequired");
         return false;
     }
     invalidateCollectionUndo ("playlist:" + id);
     refreshNormalizationGains();
     ++stateRevision;
-    lastStatusMessage = "Tracks added to playlist.";
+    lastStatusMessage = I18n::tr ("library.tracksAddedToPlaylistMessage");
     return true;
 }
 
@@ -667,7 +670,7 @@ bool PlayerController::setTrackFavourites (const std::vector<juce::String>& ids,
 {
     if (ids.empty() || std::any_of (ids.begin(), ids.end(), [&] (const auto& id) { return library.getTrack (id) == nullptr; }))
     {
-        lastStatusMessage = "Choose tracks from the library.";
+        lastStatusMessage = I18n::tr ("library.chooseTracksFromTheLibraryMessage");
         return false;
     }
     bool changed = false;
@@ -678,18 +681,18 @@ bool PlayerController::setTrackFavourites (const std::vector<juce::String>& ids,
         refreshNormalizationGains();
         ++stateRevision;
     }
-    lastStatusMessage = favourite ? "Tracks added to favourites." : "Tracks removed from favourites.";
+    lastStatusMessage = favourite ? I18n::tr ("library.tracksAddedToFavouritesMessage") : I18n::tr ("library.tracksRemovedFromFavouritesMessage");
     return true;
 }
 
 bool PlayerController::makeQueueOccurrences (const std::vector<juce::String>& ids,
                                              std::vector<TrackItem>& occurrences)
 {
-    if (ids.empty()) { lastStatusMessage = "Choose tracks from the library."; return false; }
+    if (ids.empty()) { lastStatusMessage = I18n::tr ("library.chooseTracksFromTheLibraryMessage"); return false; }
     for (const auto& id : ids)
     {
         const auto* track = library.getTrack (id);
-        if (track == nullptr) { lastStatusMessage = "A selected track no longer exists."; return false; }
+        if (track == nullptr) { lastStatusMessage = I18n::tr ("library.aSelectedTrackNoLongerExistsMessage"); return false; }
         auto occurrence = *track;
         occurrence.id = juce::Uuid().toString();
         occurrence.libraryId = id;
@@ -704,7 +707,7 @@ bool PlayerController::playLibraryTracks (const std::vector<juce::String>& ids, 
     if (! makeQueueOccurrences (ids, occurrences)) return false;
     if (startIndex < 0 || startIndex >= static_cast<int> (occurrences.size()))
     {
-        lastStatusMessage = "Choose a track to play.";
+        lastStatusMessage = I18n::tr ("library.chooseATrackToPlayMessage");
         return false;
     }
     const auto id = occurrences[static_cast<size_t> (startIndex)].id;
@@ -732,21 +735,21 @@ bool PlayerController::enqueueLibraryTracks (const std::vector<juce::String>& id
     invalidateCollectionUndo ("queue");
     ++stateRevision;
     const auto prepared = refreshUpcomingPlayback();
-    if (prepared) lastStatusMessage = playNext ? "Tracks added to play next." : "Tracks appended to queue.";
+    if (prepared) lastStatusMessage = playNext ? I18n::tr ("library.tracksAddedToPlayNextMessage") : I18n::tr ("library.tracksAppendedToQueueMessage");
     return prepared;
 }
 
 juce::String PlayerController::saveQueueAsPlaylist (juce::String name)
 {
-    if (playlist.isEmpty()) { lastStatusMessage = "The queue is empty."; return {}; }
-    if (name.trim().isEmpty()) { lastStatusMessage = "Enter a playlist name."; return {}; }
+    if (playlist.isEmpty()) { lastStatusMessage = I18n::tr ("library.theQueueIsEmptyMessage"); return {}; }
+    if (name.trim().isEmpty()) { lastStatusMessage = I18n::tr ("library.enterAPlaylistNameMessage"); return {}; }
     const auto id = library.createPlaylist (std::move (name));
     std::vector<juce::String> ids;
     for (const auto& track : playlist.getTracks()) ids.push_back (track.libraryId);
     library.addToPlaylist (id, ids);
     refreshNormalizationGains();
     ++stateRevision;
-    lastStatusMessage = "Queue saved as a playlist.";
+    lastStatusMessage = I18n::tr ("library.queueSavedAsAPlaylistMessage");
     return id;
 }
 
@@ -800,7 +803,7 @@ bool PlayerController::removeUpcomingQueueEntries (const std::vector<juce::Strin
     synchronizePlayback();
     auto removable = ids;
     std::erase (removable, playbackCoordinator.getLoadedTrackId());
-    if (removable.empty()) { lastStatusMessage = "The current track stays in the play queue."; return false; }
+    if (removable.empty()) { lastStatusMessage = I18n::tr ("library.retainCurrentTrack"); return false; }
     return removeCollectionEntries ("queue", removable);
 }
 
@@ -834,7 +837,7 @@ bool PlayerController::moveUpcomingQueueEntry (const juce::String& id, int direc
 bool PlayerController::removeCollectionEntries (const juce::String& collection,
                                                 const std::vector<juce::String>& ids)
 {
-    if (ids.empty()) { lastStatusMessage = "Choose entries to remove."; return false; }
+    if (ids.empty()) { lastStatusMessage = I18n::tr ("library.chooseEntriesToRemoveMessage"); return false; }
     if (collection == "queue") synchronizePlayback();
     auto undo = captureCollectionEdit (collection);
     bool changed = false;
@@ -862,38 +865,38 @@ bool PlayerController::removeCollectionEntries (const juce::String& collection,
         if (! containsEveryEntry (saved->entries, ids)) return false;
         changed = library.removeEntries (saved->id, ids);
     }
-    if (! changed) { lastStatusMessage = "These entries cannot be removed from this collection."; return false; }
+    if (! changed) { lastStatusMessage = I18n::tr ("library.cannotRemoveEntries"); return false; }
     recordCollectionEdit (std::move (undo));
     ++stateRevision;
     if (collection == "queue" && ! finishQueueEdit()) return false;
     // The fade can cross a track boundary. Only a surviving occurrence retains play intent.
     if (pausedForRemoval && playbackCoordinator.getIntent() == TransportIntent::playing)
         audioEngine.play();
-    lastStatusMessage = "Entries removed.";
+    lastStatusMessage = I18n::tr ("library.entriesRemovedMessage");
     return true;
 }
 
 bool PlayerController::moveCollectionEntries (const juce::String& collection,
                                               const std::vector<juce::String>& ids, int beforeIndex)
 {
-    if (ids.empty()) { lastStatusMessage = "Choose entries to move."; return false; }
+    if (ids.empty()) { lastStatusMessage = I18n::tr ("library.chooseEntriesToMoveMessage"); return false; }
     const auto* saved = library.getPlaylist (playlistId (collection));
     const auto valid = collection == "queue"
         ? beforeIndex >= 0 && beforeIndex <= playlist.size() && containsEveryEntry (playlist.getTracks(), ids)
         : saved != nullptr && beforeIndex >= 0 && beforeIndex <= static_cast<int> (saved->entries.size())
             && containsEveryEntry (saved->entries, ids);
-    if (! valid) { lastStatusMessage = "Choose existing entries and a valid destination in a playlist or queue."; return false; }
+    if (! valid) { lastStatusMessage = I18n::tr ("library.moveDestinationRequired"); return false; }
     if (collection == "queue") synchronizePlayback();
     auto undo = captureCollectionEdit (collection);
     bool changed = false;
     if (collection == "queue")
         changed = playlist.moveTracks (ids, beforeIndex) && ! sameOrder (undo.queue, playlist.getTracks());
     else changed = library.moveEntries (saved->id, ids, beforeIndex);
-    if (! changed) { lastStatusMessage = "Collection order unchanged."; return true; }
+    if (! changed) { lastStatusMessage = I18n::tr ("library.collectionOrderUnchangedMessage"); return true; }
     recordCollectionEdit (std::move (undo));
     ++stateRevision;
     if (collection == "queue" && ! finishQueueEdit()) return false;
-    lastStatusMessage = "Entries reordered.";
+    lastStatusMessage = I18n::tr ("library.entriesReorderedMessage");
     return true;
 }
 
@@ -902,18 +905,18 @@ bool PlayerController::sortCollectionEntries (const juce::String& collection,
 {
     if (key != "title" && key != "artist" && key != "album" && key != "duration")
     {
-        lastStatusMessage = "Choose title, artist, album, or duration to sort.";
+        lastStatusMessage = I18n::tr ("library.sortKeyRequired");
         return false;
     }
     const auto* saved = library.getPlaylist (playlistId (collection));
     if (saved != nullptr && saved->smartRules)
     {
-        lastStatusMessage = "Smart playlist entries are selected by their rules.";
+        lastStatusMessage = I18n::tr ("library.smartEntriesFollowRules");
         return false;
     }
     if (collection != "queue" && saved == nullptr)
     {
-        lastStatusMessage = "Choose an existing playlist or queue to sort.";
+        lastStatusMessage = I18n::tr ("library.sortDestinationRequired");
         return false;
     }
     const auto less = [&] (const TrackItem& a, const TrackItem& b)
@@ -939,11 +942,11 @@ bool PlayerController::sortCollectionEntries (const juce::String& collection,
             { return less (*library.getTrack (a.trackId), *library.getTrack (b.trackId)); });
         changed = library.replacePlaylistEntries (saved->id, std::move (sorted));
     }
-    if (! changed) { lastStatusMessage = "Collection order unchanged."; return true; }
+    if (! changed) { lastStatusMessage = I18n::tr ("library.collectionOrderUnchangedMessage"); return true; }
     recordCollectionEdit (std::move (undo));
     ++stateRevision;
     if (collection == "queue" && ! finishQueueEdit()) return false;
-    lastStatusMessage = "Entries sorted.";
+    lastStatusMessage = I18n::tr ("library.entriesSortedMessage");
     return true;
 }
 
@@ -957,7 +960,7 @@ bool PlayerController::undoCollectionEdit (const juce::String& collection)
 {
     const auto found = std::find_if (collectionUndo.rbegin(), collectionUndo.rend(),
                                    [&] (const auto& edit) { return edit.collectionId == collection; });
-    if (found == collectionUndo.rend()) { lastStatusMessage = "No collection edit to undo."; return false; }
+    if (found == collectionUndo.rend()) { lastStatusMessage = I18n::tr ("library.noCollectionEditToUndoMessage"); return false; }
     auto edit = *found;
     collectionUndo.erase (std::next (found).base());
     if (collection == "queue")
@@ -983,7 +986,7 @@ bool PlayerController::undoCollectionEdit (const juce::String& collection)
     else if (! library.replacePlaylistEntries (playlistId (collection), std::move (edit.entries))) return false;
     ++stateRevision;
     if (collection == "queue" && ! finishQueueEdit()) return false;
-    lastStatusMessage = "Collection edit undone.";
+    lastStatusMessage = I18n::tr ("library.collectionEditUndoneMessage");
     return true;
 }
 
@@ -995,14 +998,14 @@ bool PlayerController::relocateLibraryTrack (const juce::String& id, TrackMetada
     if (existing != nullptr) artworkCandidates.add (existing->artworkCacheKey);
     if (existing == nullptr || ! replacement.ok || ! replacement.track.available)
     {
-        lastStatusMessage = replacement.error.isNotEmpty() ? replacement.error : "Choose a readable audio file for this track.";
+        lastStatusMessage = replacement.error.isNotEmpty() ? replacement.error : I18n::tr ("library.relocateReadableFile");
         discardUnreferencedArtwork (artworkCandidates);
         return false;
     }
     if (const auto* collision = library.findTrackByFile (replacement.track.file, replacement.track.cueRange);
         collision != nullptr && collision->id != id)
     {
-        lastStatusMessage = "That file already belongs to another library track.";
+        lastStatusMessage = I18n::tr ("library.fileAlreadyInLibrary");
         discardUnreferencedArtwork (artworkCandidates);
         return false;
     }
@@ -1023,8 +1026,8 @@ bool PlayerController::relocateLibraryTrack (const juce::String& id, TrackMetada
     discardUnreferencedArtwork (artworkCandidates);
     ++stateRevision;
     if (! refreshUpcomingPlayback()) return false;
-    lastStatusMessage = "Track location updated.";
-    if (! warnings.isEmpty()) lastStatusMessage += " Artwork warnings: " + warnings.joinIntoString (", ");
+    lastStatusMessage = I18n::tr ("library.trackLocationUpdatedMessage");
+    if (! warnings.isEmpty()) lastStatusMessage += I18n::tr ("library.artworkWarningsPrefix") + warnings.joinIntoString (", ");
     return true;
 }
 
@@ -1038,7 +1041,7 @@ bool PlayerController::editLibraryMetadata (const std::vector<juce::String>& ids
     }
     refreshQueueMetadata();
     ++stateRevision;
-    lastStatusMessage = "Library details saved.";
+    lastStatusMessage = I18n::tr ("library.libraryDetailsSavedMessage");
     return true;
 }
 
@@ -1046,12 +1049,12 @@ bool PlayerController::applyLibraryRelocations (const LibraryRelocationScan& sca
 {
     if (scan.cancelled || scan.error.isNotEmpty())
     {
-        lastStatusMessage = scan.cancelled ? juce::String ("Search cancelled.") : scan.error;
+        lastStatusMessage = scan.cancelled ? I18n::tr ("library.searchCancelledMessage") : scan.error;
         return false;
     }
     if (scan.missing == 0)
     {
-        lastStatusMessage = "All local songs are available.";
+        lastStatusMessage = I18n::tr ("library.allLocalSongsAreAvailableMessage");
         return true;
     }
     int updated = 0;
@@ -1066,11 +1069,12 @@ bool PlayerController::applyLibraryRelocations (const LibraryRelocationScan& sca
         ++stateRevision;
         if (! refreshUpcomingPlayback()) playbackWarning = lastStatusMessage;
     }
-    lastStatusMessage = "Located " + juce::String (updated) + " of " + juce::String (scan.missing) + " missing songs.";
+    lastStatusMessage = I18n::format ("library.locatedMissingSongs",
+        { { "updated", juce::String (updated) }, { "missing", juce::String (scan.missing) } });
     const auto conflicts = static_cast<int> (scan.matches.size()) - updated;
-    if (scan.ambiguous > 0) lastStatusMessage += " Ambiguous: " + juce::String (scan.ambiguous) + ".";
-    if (scan.failed > 0) lastStatusMessage += " Unverified: " + juce::String (scan.failed) + ".";
-    if (conflicts > 0) lastStatusMessage += " Changed or already in use: " + juce::String (conflicts) + ".";
+    if (scan.ambiguous > 0) lastStatusMessage += I18n::format ("library.ambiguousSongs", {{ "count", juce::String (scan.ambiguous) }});
+    if (scan.failed > 0) lastStatusMessage += I18n::format ("library.unverifiedSongs", {{ "count", juce::String (scan.failed) }});
+    if (conflicts > 0) lastStatusMessage += I18n::format ("library.changedSongs", {{ "count", juce::String (conflicts) }});
     if (playbackWarning.isNotEmpty()) lastStatusMessage += " " + playbackWarning;
     return updated == scan.missing && playbackWarning.isEmpty();
 }

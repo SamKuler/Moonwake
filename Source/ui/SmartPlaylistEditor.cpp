@@ -1,4 +1,5 @@
 #include "SmartPlaylistEditor.h"
+#include "i18n/TranslationManager.h"
 #include "UiMotionImage.h"
 
 #include "skin/SkinComponentBindings.h"
@@ -14,25 +15,25 @@ namespace
 {
 using Field = SmartPlaylistField;
 using Operator = SmartPlaylistOperator;
-const std::array<std::pair<Field, const char*>, 12> fields {{
-    { Field::title, "Title" }, { Field::artist, "Artist" }, { Field::album, "Album" },
-    { Field::albumArtist, "Album artist" }, { Field::genre, "Genre" }, { Field::format, "Format" },
-    { Field::year, "Year" }, { Field::channelCount, "Channels" }, { Field::sampleRate, "Sample rate (Hz)" },
-    { Field::addedWithinDays, "Added recently" }, { Field::favourite, "Favourite" }, { Field::available, "Available" }
+constexpr std::array<std::pair<Field, const char*>, 12> fields {{
+    { Field::title, "library.title" }, { Field::artist, "library.artist" }, { Field::album, "library.album" },
+    { Field::albumArtist, "library.albumArtist" }, { Field::genre, "library.genre" }, { Field::format, "library.format" },
+    { Field::year, "library.year" }, { Field::channelCount, "library.channels" }, { Field::sampleRate, "library.sampleRateHz" },
+    { Field::addedWithinDays, "library.addedRecently" }, { Field::favourite, "library.favourite" }, { Field::available, "library.available" }
 }};
-const char* operatorLabel (Operator comparison)
+juce::String operatorLabel (Operator comparison)
 {
     switch (comparison)
     {
-        case Operator::contains: return "contains";
-        case Operator::notContains: return "does not contain";
-        case Operator::equals: return "is";
-        case Operator::notEquals: return "is not";
-        case Operator::lessThan: return "is less than";
-        case Operator::lessOrEqual: return "is at most";
-        case Operator::greaterThan: return "is greater than";
-        case Operator::greaterOrEqual: return "is at least";
-        case Operator::withinLastDays: return "within last (days)";
+        case Operator::contains: return I18n::tr ("library.contains");
+        case Operator::notContains: return I18n::tr ("library.doesNotContain");
+        case Operator::equals: return I18n::tr ("library.is");
+        case Operator::notEquals: return I18n::tr ("library.isNot");
+        case Operator::lessThan: return I18n::tr ("library.isLessThan");
+        case Operator::lessOrEqual: return I18n::tr ("library.isAtMost");
+        case Operator::greaterThan: return I18n::tr ("library.isGreaterThan");
+        case Operator::greaterOrEqual: return I18n::tr ("library.isAtLeast");
+        case Operator::withinLastDays: return I18n::tr ("library.withinLastDays");
     }
     return "";
 }
@@ -49,7 +50,6 @@ public:
     explicit RuleList (SmartPlaylistEditor& editor) : owner (editor)
     {
         getProperties().set (SkinComponentBindings::componentIdProperty, "library.smartPlaylistRules");
-        setName ("Smart playlist rules");
         setFocusContainerType (juce::Component::FocusContainerType::focusContainer);
         addAndMakeVisible (viewport);
         viewport.setViewedComponent (&content, false);
@@ -131,15 +131,36 @@ private:
     public:
         Row (RuleList& ownerList, size_t ruleIndex) : list (ownerList), index (ruleIndex)
         {
-            for (const auto& [fieldValue, label] : fields) field.addItem (label, static_cast<int> (fieldValue) + 1);
+            I18n::bind (*this, [this]
+            {
+                // Updating the labels must not reconfigure the rule or replace
+                // a partially entered number with its parsed representation.
+                const auto currentField = field.getSelectedId();
+                const auto currentComparison = comparison.getSelectedId();
+                const auto currentBoolean = boolean.getSelectedId();
+                field.clear (juce::dontSendNotification);
+                for (const auto& [fieldValue, labelKey] : fields)
+                    field.addItem (I18n::tr (labelKey), static_cast<int> (fieldValue) + 1);
+                field.setSelectedId (currentField, juce::dontSendNotification);
+                field.setName (I18n::format ("library.ruleFieldIndex", {{ "index", juce::String (static_cast<int> (index + 1)) }}));
+                comparison.setName (I18n::tr ("library.ruleComparison"));
+                for (int i = 0; i < comparison.getNumItems(); ++i)
+                {
+                    const auto id = comparison.getItemId (i);
+                    comparison.changeItemText (id, operatorLabel (static_cast<Operator> (id - 1)));
+                }
+                comparison.setSelectedId (currentComparison, juce::dontSendNotification);
+                value.setName (I18n::tr ("library.ruleValue"));
+                boolean.setName (I18n::tr ("library.ruleValue"));
+                boolean.clear (juce::dontSendNotification);
+                boolean.addItem (I18n::tr ("library.yes"), 1);
+                boolean.addItem (I18n::tr ("library.no"), 2);
+                boolean.setSelectedId (currentBoolean, juce::dontSendNotification);
+                remove.setButtonText (I18n::tr ("library.remove"));
+                remove.setName (remove.getButtonText());
+                remove.setTooltip (I18n::tr ("library.removeThisRule"));
+            });
             field.setSelectedId (static_cast<int> (rule().field) + 1, juce::dontSendNotification);
-            field.setName ("Rule " + juce::String (static_cast<int> (index + 1)) + " field");
-            comparison.setName ("Rule comparison");
-            value.setName ("Rule value");
-            boolean.setName ("Rule value");
-            boolean.addItem ("Yes", 1);
-            boolean.addItem ("No", 2);
-            remove.setTooltip ("Remove this rule");
             int order = 1;
             for (auto* control : std::array<juce::Component*, 5> { &field, &comparison, &value, &boolean, &remove })
             {
@@ -219,7 +240,7 @@ private:
         size_t index;
         FocusControl<juce::ComboBox> field { *this }, comparison { *this }, boolean { *this };
         FocusControl<juce::TextEditor> value { *this };
-        FocusControl<juce::TextButton> remove { *this, "Remove" };
+        FocusControl<juce::TextButton> remove { *this };
     };
     SmartPlaylistEditor& owner;
     juce::Viewport viewport;
@@ -230,17 +251,28 @@ private:
 SmartPlaylistEditor::SmartPlaylistEditor (JuceSkinAdapter& skin, std::function<int(bool)> duration)
     : adapter (skin), transitionDuration (std::move (duration)), rules (std::make_unique<RuleList> (*this))
 {
-    setName ("Smart playlist editor");
     getProperties().set (SkinComponentBindings::componentIdProperty, "library.smartPlaylistEditor");
     setLookAndFeel (&adapter);
     setFocusContainerType (juce::Component::FocusContainerType::keyboardFocusContainer);
-    heading.setText ("Smart playlist", juce::dontSendNotification);
-    nameLabel.setText ("Name", juce::dontSendNotification);
-    name.setName ("Playlist name");
-    preview.setName ("Matching tracks and rule validation");
-    match.setName ("Match rules");
-    match.addItem ("Match all rules", 1);
-    match.addItem ("Match any rule", 2);
+    I18n::bind (*this, [this]
+    {
+        setName (I18n::tr ("library.smartPlaylistEditor"));
+        rules->setName (I18n::tr ("library.smartPlaylistRules"));
+        add.setButtonText (I18n::tr ("library.addRule"));
+        save.setButtonText (I18n::tr ("library.savePlaylist"));
+        cancel.setButtonText (I18n::tr ("library.cancel"));
+        heading.setText (I18n::tr ("library.smartPlaylist"), juce::dontSendNotification);
+        nameLabel.setText (I18n::tr ("library.name"), juce::dontSendNotification);
+        name.setName (I18n::tr ("library.playlistName"));
+        preview.setName (I18n::tr ("library.matchingTracksAndRuleValidation"));
+        match.setName (I18n::tr ("library.matchRules"));
+        const auto selected = match.getSelectedId();
+        match.clear (juce::dontSendNotification);
+        match.addItem (I18n::tr ("library.matchAllRules"), 1);
+        match.addItem (I18n::tr ("library.matchAnyRule"), 2);
+        match.setSelectedId (selected, juce::dontSendNotification);
+        if (isVisible() && ! closing && ! showingSaveError) updatePreview (false);
+    });
     int order = 1;
     for (auto* component : std::array<juce::Component*, 9> { &heading, &nameLabel, &name, &match, rules.get(), &add, &preview, &save, &cancel })
     {
@@ -368,7 +400,9 @@ void SmartPlaylistEditor::componentMovedOrResized (juce::Component& component, b
 }
 void SmartPlaylistEditor::refreshPreview()
 {
-    if (isVisible()) triggerAsyncUpdate();
+    // During the fade-out the editor is still visible, but close() has
+    // cancelled pending work and the draft must no longer be evaluated.
+    if (isVisible() && ! closing) triggerAsyncUpdate();
 }
 void SmartPlaylistEditor::handleAsyncUpdate()
 {
@@ -385,15 +419,17 @@ bool SmartPlaylistEditor::keyPressed (const juce::KeyPress& key)
     if (key == juce::KeyPress::escapeKey) { close(); return true; }
     return false;
 }
-void SmartPlaylistEditor::updatePreview()
+void SmartPlaylistEditor::updatePreview (bool recount)
 {
+    showingSaveError = false;
     const auto validation = validateSmartPlaylistRules (draft);
     const auto named = name.getText().trim().isNotEmpty();
     save.setEnabled (named && validation.wasOk());
     add.setEnabled (draft.rules.size() < SmartPlaylistRules::maximumRules);
-    auto text = ! named ? juce::String ("Enter a playlist name.")
+    if (recount && named && validation.wasOk()) matchingTracks = previewCount ? previewCount (draft) : 0;
+    auto text = ! named ? I18n::tr ("library.enterAPlaylistNameMessage")
         : validation.failed() ? validation.getErrorMessage()
-        : juce::String (previewCount ? previewCount (draft) : 0) + " matching tracks";
+        : I18n::format ("library.matchingTrackCount", {{ "count", juce::String (matchingTracks) }});
     preview.setText (text, juce::dontSendNotification);
     preview.setTooltip (text);
 }
@@ -405,6 +441,7 @@ void SmartPlaylistEditor::saveDraft()
     const auto result = saveCallback (name.getText().trim(), draft);
     if (result.failed())
     {
+        showingSaveError = true;
         preview.setText (result.getErrorMessage(), juce::dontSendNotification);
         preview.setTooltip (result.getErrorMessage());
         return;

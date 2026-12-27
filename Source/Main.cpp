@@ -1,3 +1,4 @@
+#include "i18n/TranslationManager.h"
 #include <juce_gui_extra/juce_gui_extra.h>
 
 #include "app/ProductIdentity.h"
@@ -28,32 +29,30 @@ public:
        #endif
        #if JUCE_MAC
         const auto restored = SessionBackup::installPending (ProductPaths::applicationDataRoot());
+       #endif
+        const auto profile = ProductPaths::applicationDataRoot();
+        auto preferences = DesktopPreferences::read (profile.getChildFile ("DesktopPreferences.xml"));
+        if (! preferences) preferences = DesktopPreferences::read (profile.getChildFile ("DesktopPreferences.xml.bak"));
+        I18n::setLanguage (preferences ? preferences->language : I18n::Language::system);
+       #if JUCE_MAC
         if (! restored.canOpenSession)
         {
             juce::NativeMessageBox::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon,
-                "Restore Interrupted", restored.message, nullptr,
+                I18n::tr ("player.restoreInterrupted"), restored.message, nullptr,
                 juce::ModalCallbackFunction::create ([] (int) { juce::JUCEApplicationBase::quit(); }));
             return;
         }
         commands.registerAllCommandsForTarget (this);
         commands.setFirstCommandTarget (this);
-        applicationMenu.addItem (30, "About Moonwake");
-        applicationMenu.addCommandItem (&commands, settingsCommand);
-        applicationMenu.addSeparator();
-        applicationMenu.addItem (33, juce::String::fromUTF8 ("Export Workspace…"));
-        applicationMenu.addItem (34, juce::String::fromUTF8 ("Import Workspace…"));
-        applicationMenu.addSeparator();
-        applicationMenu.addItem (31, juce::String::fromUTF8 ("Export Encrypted Backup…"));
-        applicationMenu.addItem (32, juce::String::fromUTF8 ("Restore from Backup…"));
-        applicationMenu.addSeparator();
-        juce::MenuBarModel::setMacMainMenu (this, &applicationMenu);
        #endif
-        const auto profile = ProductPaths::applicationDataRoot();
         const bool firstLaunch = commandLine.trim().isEmpty()
             && ! profile.getChildFile ("state.xml").exists()
             && ! profile.getChildFile ("state.xml.bak").exists()
             && ! profile.getChildFile ("DesktopPreferences.xml").exists();
         mainWindow = std::make_unique<PlayerWindow> (getApplicationName());
+       #if JUCE_MAC
+        I18n::bind (*mainWindow, [this] { rebuildMenu(); });
+       #endif
         mainWindow->importCommandLine (commandLine);
         if (firstLaunch) mainWindow->showHelp (HelpTopics::Id::gettingStarted, true);
        #if JUCE_MAC
@@ -121,7 +120,7 @@ private:
     void getCommandInfo (juce::CommandID id, juce::ApplicationCommandInfo& info) override
     {
         if (id != settingsCommand) { juce::JUCEApplication::getCommandInfo (id, info); return; }
-        info.setInfo ("Settings...", "Open Moonwake settings", "Application", 0);
+        info.setInfo (I18n::tr ("player.settings"), I18n::tr ("player.openMoonwakeSettings"), I18n::tr ("player.application"), 0);
         info.addDefaultKeypress (',', juce::ModifierKeys::commandModifier);
     }
     bool perform (const juce::ApplicationCommandTarget::InvocationInfo& info) override
@@ -130,58 +129,82 @@ private:
         if (mainWindow) mainWindow->showSettings();
         return true;
     }
+    void rebuildMenu()
+    {
+        // JUCE caches a copy of the application menu for native file dialogs.
+        // Reinstall the model so closing a dialog restores the new language.
+        if (juce::MenuBarModel::getMacMainMenu() == this)
+            juce::MenuBarModel::setMacMainMenu (nullptr);
+        applicationMenu.clear();
+        applicationMenu.addItem (30, I18n::tr ("player.aboutMoonwake"));
+        applicationMenu.addCommandItem (&commands, settingsCommand, I18n::tr ("player.settings"));
+        applicationMenu.addSeparator();
+        applicationMenu.addItem (33, I18n::tr ("player.exportWorkspace"));
+        applicationMenu.addItem (34, I18n::tr ("player.importWorkspace"));
+        applicationMenu.addSeparator();
+        applicationMenu.addItem (31, I18n::tr ("player.exportEncryptedBackup"));
+        applicationMenu.addItem (32, I18n::tr ("player.restoreFromBackup"));
+        applicationMenu.addSeparator();
+        juce::MenuBarModel::setMacMainMenu (this, &applicationMenu);
+    }
     juce::PopupMenu applicationMenu;
-    juce::StringArray getMenuBarNames() override { return { "Playback", "View", "Help" }; }
+    juce::StringArray getMenuBarNames() override { return { I18n::tr ("player.playback"), I18n::tr ("player.view"), I18n::tr ("player.help") }; }
     juce::PopupMenu getMenuForIndex (int index, const juce::String&) override
     {
         juce::PopupMenu menu;
         if (index == 0)
         {
-            menu.addItem (40, "Play / Pause", mainWindow && mainWindow->isPlaybackActionEnabled (DesktopAction::playPause));
-            menu.addItem (41, "Previous", mainWindow && mainWindow->isPlaybackActionEnabled (DesktopAction::previous));
-            menu.addItem (42, "Next", mainWindow && mainWindow->isPlaybackActionEnabled (DesktopAction::next));
+            menu.addItem (40, I18n::tr ("player.playPause"), mainWindow && mainWindow->isPlaybackActionEnabled (DesktopAction::playPause));
+            menu.addItem (41, I18n::tr ("player.previous"), mainWindow && mainWindow->isPlaybackActionEnabled (DesktopAction::previous));
+            menu.addItem (42, I18n::tr ("player.next"), mainWindow && mainWindow->isPlaybackActionEnabled (DesktopAction::next));
             menu.addSeparator();
             juce::PopupMenu players;
             const auto selected = mainWindow ? mainWindow->selectedSystemPlayer() : juce::String{};
-            players.addItem (60, "Automatic", true, selected.isEmpty());
+            players.addItem (60, I18n::tr ("player.automatic"), true, selected.isEmpty());
             players.addSeparator();
             int item = 61;
             for (const auto& target : SystemPlayers::targets())
                 players.addItem (item++, target.name, true, selected == target.id);
-            menu.addSubMenu ("System player", players, mainWindow != nullptr);
-            menu.addItem (24, juce::String::fromUTF8 ("Video for Current Song…"));
+            menu.addSubMenu (I18n::tr ("player.systemPlayer"), players, mainWindow != nullptr);
+            menu.addItem (24, I18n::tr ("player.videoForCurrentSong"));
         }
         else if (index == 1)
         {
+            const auto selected = mainWindow ? mainWindow->interfaceLanguage() : I18n::Language::system;
+            juce::PopupMenu languages;
+            for (const auto& option : I18n::languageOptions)
+                languages.addItem (1000 + static_cast<int> (option.id), option.label(), true, selected == option.id);
+            menu.addSubMenu (I18n::tr ("player.language"), languages);
+            menu.addSeparator();
             if (MusicSourceRuntime::available)
             {
-                menu.addItem (2, "Online Catalogue");
+                menu.addItem (2, I18n::tr ("player.onlineCatalogue"));
                 menu.addSeparator();
             }
-            menu.addItem (20, "Show / Hide Desktop Lyrics");
-            menu.addItem (21, "Unlock Desktop Lyrics");
+            menu.addItem (20, I18n::tr ("player.showHideDesktopLyrics"));
+            menu.addItem (21, I18n::tr ("player.unlockDesktopLyrics"));
             menu.addSeparator();
-            menu.addItem (1, "Visualizer");
+            menu.addItem (1, I18n::tr ("player.visualizer"));
             juce::PopupMenu plots;
             for (const auto plot : visualiserPlots)
-                plots.addItem (4 + static_cast<int> (plot), "New " + juce::String (visualiserPlotTitles[static_cast<size_t> (plot)]) + " Window",
+                plots.addItem (4 + static_cast<int> (plot), I18n::format ("player.newPlotWindow", {{ "plot", visualiserPlotTitle (plot) }}),
                                mainWindow != nullptr);
-            menu.addSubMenu ("Analysis Windows", plots);
+            menu.addSubMenu (I18n::tr ("player.analysisWindows"), plots);
         }
         else if (index == 2)
         {
-            menu.addItem (50, "Moonwake Help");
-            menu.addItem (51, "Keyboard Shortcuts");
+            menu.addItem (50, I18n::tr ("player.moonwakeHelp"));
+            menu.addItem (51, I18n::tr ("player.keyboardShortcuts"));
             menu.addSeparator();
-            menu.addItem (52, "Check Signal Path");
-            menu.addItem (53, juce::String::fromUTF8 ("Send Feedback…"));
-            menu.addItem (54, juce::String::fromUTF8 ("Export Diagnostics…"));
-            menu.addItem (25, "Copy Audio Diagnostics", mainWindow != nullptr);
+            menu.addItem (52, I18n::tr ("player.checkSignalPath"));
+            menu.addItem (53, I18n::tr ("player.sendFeedback"));
+            menu.addItem (54, I18n::tr ("player.exportDiagnostics"));
+            menu.addItem (25, I18n::tr ("player.copyAudioDiagnostics"), mainWindow != nullptr);
             menu.addSeparator();
-            menu.addItem (55, "Privacy Policy");
-            menu.addItem (56, "Third-Party Licences");
+            menu.addItem (55, I18n::tr ("player.privacyPolicy"));
+            menu.addItem (56, I18n::tr ("player.thirdPartyLicences"));
             if (! UpdateService::managedByStore)
-                menu.addItem (23, juce::String::fromUTF8 ("Check for Updates…"));
+                menu.addItem (23, I18n::tr ("player.checkForUpdates"));
         }
         return menu;
     }
@@ -208,6 +231,12 @@ private:
         if (item == 55) mainWindow->showHelp (HelpTopics::Id::privacy);
         if (item == 56) mainWindow->showHelp (HelpTopics::Id::licences);
         if (item == 60) mainWindow->chooseSystemPlayer ({});
+        for (const auto& option : I18n::languageOptions)
+            if (item == 1000 + static_cast<int> (option.id))
+            {
+                mainWindow->setInterfaceLanguage (option.id);
+                return;
+            }
         if (item > 60)
         {
             const auto targets = SystemPlayers::targets();

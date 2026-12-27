@@ -30,6 +30,8 @@ public:
 private:
     bool selectChannel();
     void updateCalibrationMode();
+    void refreshCalibrationTitles();
+    void refreshGainLabels (bool slope);
     void refreshChannel();
     bool commitCalibration();
     void selectEqBand();
@@ -47,22 +49,25 @@ private:
     void toggleTest();
     bool sendTest (CalibrationTestSignal);
     void refreshTest();
-    void showError (juce::String);
+    void refreshTestLabels();
+    void showError (juce::String, const char* validationId = nullptr);
     void escapeEditing();
     [[nodiscard]] juce::AudioChannelSet::ChannelType selectedChannel() const;
 
     SkinScrollViewport viewport { "Calibration" };
     juce::Component content;
     InteractiveEqDisplay eqResponse;
-    ConsoleKnob trimDial { "Acoustic trim", -24, 12, 0, ConsoleKnob::Scale::bipolar, "dB", 1, false };
-    ConsoleKnob delayDial { "Acoustic delay", 0, 200, 0, ConsoleKnob::Scale::linear, "ms", 2, false };
-    ConsoleKnob freqDial { "Band frequency", 20, 20000, 1000, ConsoleKnob::Scale::logarithmic, "Hz", 1, false };
-    ConsoleKnob gainDial { "Band gain", -18, 18, 0, ConsoleKnob::Scale::bipolar, "dB", 2, false };
-    ConsoleKnob qDial { "Band Q", 0.1, 10, 0.707, ConsoleKnob::Scale::logarithmic, {}, 3, false };
+    ConsoleKnob trimDial { "studio.acousticTrim", -24, 12, 0, ConsoleKnob::Scale::bipolar, "dB", 1, false };
+    ConsoleKnob delayDial { "studio.acousticDelay", 0, 200, 0, ConsoleKnob::Scale::linear, "ms", 2, false };
+    ConsoleKnob freqDial { "studio.bandFrequency", 20, 20000, 1000, ConsoleKnob::Scale::logarithmic, "Hz", 1, false };
+    ConsoleKnob gainDial { "studio.bandGain", -18, 18, 0, ConsoleKnob::Scale::bipolar, "dB", 2, false };
+    ConsoleKnob qDial { "studio.bandQ", 0.1, 10, 0.707, ConsoleKnob::Scale::logarithmic, {}, 3, false };
     juce::ComboBox channel, eqBand, signalKind;
     juce::TextEditor trim, delay, level, frequency, eqFrequency, eqGain, eqQ;
     juce::TextButton polarity, eqBypass, eqType, eqBandBypass, startStop;
     juce::Label channelLabel, trimLabel, delayLabel, signalLabel, levelLabel, frequencyLabel, status;
+    const char* validationErrorId = nullptr;
+    juce::String backendError;
     juce::Label eqBandLabel, eqFrequencyLabel, eqGainLabel, eqQLabel;
     int selectedEqBand = 2;
     double sampleRate = 48000.0;

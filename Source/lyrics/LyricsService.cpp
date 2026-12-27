@@ -1,4 +1,5 @@
 #include "LyricsService.h"
+#include "i18n/TranslationManager.h"
 #include "LyricsRecordingMatch.h"
 #include "app/ProductIdentity.h"
 #include "library/TrackTagReader.h"
@@ -37,14 +38,14 @@ bool hasText (const LyricsBundle& bundle)
 juce::Result readText (const juce::File& file, juce::String& text, int maximumBytes)
 {
     juce::FileInputStream input (file);
-    if (! input.openedOk()) return juce::Result::fail ("Could not read " + file.getFileName() + ".");
-    if (input.getTotalLength() > maximumBytes) return juce::Result::fail ("Lyrics file exceeds the size limit.");
+    if (! input.openedOk()) return juce::Result::fail (I18n::format ("help.provider.file", {{"file", file.getFileName()}}));
+    if (input.getTotalLength() > maximumBytes) return juce::Result::fail (I18n::tr ("help.provider.fileSize"));
     juce::MemoryBlock bytes;
     input.readIntoMemoryBlock (bytes, maximumBytes + 1);
     if (input.getStatus().failed() || bytes.getSize() != static_cast<size_t> (input.getTotalLength()))
-        return juce::Result::fail ("The lyrics file could not be read completely.");
+        return juce::Result::fail (I18n::tr ("help.provider.fileRead"));
     if (bytes.getSize() > static_cast<size_t> (maximumBytes))
-        return juce::Result::fail ("Lyrics file exceeds the size limit.");
+        return juce::Result::fail (I18n::tr ("help.provider.fileSize"));
     const auto* data = static_cast<const char*> (bytes.getData());
     const auto count = static_cast<int> (bytes.getSize());
     // UTF-16 with a BOM is accepted by JUCE's text decoder; other input must be UTF-8.
@@ -52,7 +53,7 @@ juce::Result readText (const juce::File& file, juce::String& text, int maximumBy
     const bool utf16 = count >= 2 && ((unsignedData[0] == 0xff && unsignedData[1] == 0xfe)
                                     || (unsignedData[0] == 0xfe && unsignedData[1] == 0xff));
     if ((utf16 && count % 2 != 0) || (! utf16 && ! juce::CharPointer_UTF8::isValidString (data, count)))
-        return juce::Result::fail ("Lyrics must use UTF-8 or UTF-16 text encoding.");
+        return juce::Result::fail (I18n::tr ("help.provider.encoding"));
     text = juce::String::createStringFromData (data, count);
     return juce::Result::ok();
 }
@@ -66,12 +67,12 @@ juce::Result writeJson (const juce::File& file, const juce::var& value)
         juce::FileOutputStream output (temporary.getFile());
         const auto text = juce::JSON::toString (value);
         if (! output.openedOk() || ! output.write (text.toRawUTF8(), text.getNumBytesAsUTF8()))
-            return juce::Result::fail ("Could not save lyrics: " + output.getStatus().getErrorMessage());
+            return juce::Result::fail (I18n::format ("help.provider.save", {{"error", output.getStatus().getErrorMessage()}}));
         output.flush();
         if (output.getStatus().failed()) return output.getStatus();
     } // Close the file before replacing it; Windows does not allow renaming this open handle.
     if (! temporary.overwriteTargetFileWithTemporary())
-        return juce::Result::fail ("Could not replace the saved lyrics file.");
+        return juce::Result::fail (I18n::tr ("help.provider.replace"));
     return juce::Result::ok();
 }
 
@@ -104,20 +105,20 @@ juce::Result parseRecord (const juce::var& json, LyricsSearchResult& result)
 {
     if (! json.isObject() || ! json["trackName"].isString() || ! json["artistName"].isString()
         || ! (json["duration"].isDouble() || json["duration"].isInt() || json["duration"].isInt64()))
-        return juce::Result::fail ("The lyrics provider returned an invalid record.");
+        return juce::Result::fail (I18n::tr ("help.provider.record"));
     result.id = static_cast<juce::int64> (json["id"]);
     result.title = json["trackName"].toString();
     result.artist = json["artistName"].toString();
     result.album = json["albumName"].toString();
     result.durationSeconds = static_cast<double> (json["duration"]);
     if (! std::isfinite (result.durationSeconds) || result.durationSeconds < 0.0)
-        return juce::Result::fail ("The lyrics provider returned an invalid duration.");
+        return juce::Result::fail (I18n::tr ("help.provider.duration"));
     result.document.instrumental = static_cast<bool> (json["instrumental"]);
     result.document.sourceLabel = "LRCLIB";
     if (result.document.instrumental) return juce::Result::ok();
     for (const auto* field : { "syncedLyrics", "plainLyrics" })
         if (! json[field].isVoid() && ! json[field].isString())
-            return juce::Result::fail ("The lyrics provider returned an invalid lyrics field.");
+            return juce::Result::fail (I18n::tr ("help.provider.field"));
     if (json["syncedLyrics"].toString().trim().isEmpty() && json["plainLyrics"].toString().trim().isEmpty())
         return juce::Result::ok();
     result.rawText = json["syncedLyrics"].toString();
@@ -143,7 +144,7 @@ std::optional<LyricsSearchResult> selectAutomaticResult (const juce::var& respon
     const auto* records = response.getArray();
     if (! records)
     {
-        error = "The lyrics provider returned an invalid search response.";
+        error = I18n::tr ("help.provider.searchResponse");
         return {};
     }
     std::optional<LyricsSearchResult> match;
@@ -217,11 +218,11 @@ juce::Result readDocument (const juce::File& file, LyricsDocument& document,
     result = juce::JSON::parse (text, json);
     const auto version = static_cast<int> (json["version"]);
     if (result.failed() || ! json.isObject() || version < 1 || version > 2)
-        return juce::Result::fail ("The saved lyrics file is invalid.");
+        return juce::Result::fail (I18n::tr ("help.provider.savedFile"));
     if (expectedIdentity.isNotEmpty() && json["lookupIdentity"].toString() != expectedIdentity)
-        return juce::Result::fail ("The downloaded lyrics do not match the current track metadata.");
+        return juce::Result::fail (I18n::tr ("help.provider.metadata"));
     if (requiredOverride && json["overrideSource"].toString() != requiredOverride)
-        return juce::Result::fail ("The saved lyrics belong to another source.");
+        return juce::Result::fail (I18n::tr ("help.provider.source"));
     if (static_cast<bool> (json["instrumental"])) document.instrumental = true;
     else if ((result = parseLyricsBundle ({ json["text"].toString(), json["tlyric"].toString(),
                                             json["rlyric"].toString(), json["lxlyric"].toString() }, document)).failed()) return result;
@@ -406,7 +407,7 @@ struct LyricsService::Impl final : private juce::Timer
         if (read.failed() || (! saved.isDouble() && ! saved.isInt() && ! saved.isInt64())
             || ! std::isfinite (value) || value < -60.0 || value > 60.0)
         {
-            if (error != nullptr) *error = "The saved lyric timing offset is invalid.";
+            if (error != nullptr) *error = I18n::tr ("help.provider.offset");
             return 0.0;
         }
         return value;
@@ -439,7 +440,7 @@ struct LyricsService::Impl final : private juce::Timer
         {
             auto response = http (url, isCancelled);
             if (response.body.getNumBytesAsUTF8() > maximumResponseBytes)
-                return { 0, {}, "The lyrics response exceeds the size limit." };
+                return { 0, {}, I18n::tr ("help.provider.responseSize") };
             return response;
         }
         auto stream = std::make_shared<juce::WebInputStream> (url, false);
@@ -463,12 +464,12 @@ struct LyricsService::Impl final : private juce::Timer
             double expires;
         } listener (isCancelled, expires);
         HttpResponse response;
-        if (isCancelled() || ! stream->connect (&listener)) response.error = "Could not connect to the lyrics provider.";
+        if (isCancelled() || ! stream->connect (&listener)) response.error = I18n::tr ("help.provider.connect");
         else
         {
             response.statusCode = stream->getStatusCode();
             if (stream->getTotalLength() > maximumResponseBytes)
-                response.error = "The lyrics response exceeds the size limit.";
+                response.error = I18n::tr ("help.provider.responseSize");
             else
             {
                 juce::MemoryOutputStream body;
@@ -480,18 +481,18 @@ struct LyricsService::Impl final : private juce::Timer
                     if (count <= 0) break;
                     if (body.getDataSize() + static_cast<size_t> (count) > maximumResponseBytes)
                     {
-                        response.error = "The lyrics response exceeds the size limit.";
+                        response.error = I18n::tr ("help.provider.responseSize");
                         break;
                     }
                     body.write (bytes.data(), static_cast<size_t> (count));
                 }
                 if (stream->isError() || juce::Time::getMillisecondCounterHiRes() >= expires)
-                    response.error = "The lyrics request timed out or the connection was interrupted.";
+                    response.error = I18n::tr ("help.provider.timeout");
                 if (response.error.isEmpty() && ! isCancelled())
                 {
                     const auto* data = static_cast<const char*> (body.getData());
                     const auto size = static_cast<int> (body.getDataSize());
-                    if (! juce::CharPointer_UTF8::isValidString (data, size)) response.error = "The lyrics response is not valid UTF-8.";
+                    if (! juce::CharPointer_UTF8::isValidString (data, size)) response.error = I18n::tr ("help.provider.utf8");
                     else response.body = juce::String::fromUTF8 (data, size);
                 }
             }
@@ -578,7 +579,7 @@ struct LyricsService::Impl final : private juce::Timer
             if (isCancelled()) return best;
             if (! systemLookup)
             {
-                best.error = "System player lyrics are unavailable for this source.";
+                best.error = I18n::tr ("help.provider.systemUnavailable");
                 return best;
             }
             LyricsBundle bundle;
@@ -586,7 +587,7 @@ struct LyricsService::Impl final : private juce::Timer
             if (isCancelled()) return best;
             if (status.wasOk() && ! hasText (bundle))
             {
-                if (best.error.isEmpty()) best.error = "The current player has no lyrics available for this song.";
+                if (best.error.isEmpty()) best.error = I18n::tr ("help.provider.systemNoLyrics");
                 return best;
             }
             if (status.wasOk()) status = parseLyricsBundle (bundle, result.document);
@@ -693,7 +694,7 @@ struct LyricsService::Impl final : private juce::Timer
             {
                 result.state = State::networkError;
                 result.error = response.error.isNotEmpty() ? response.error
-                    : "The lyrics provider returned HTTP " + juce::String (response.statusCode) + ".";
+                    : I18n::format ("help.provider.http", {{"code", juce::String (response.statusCode)}});
             }
             else if (response.statusCode == 200)
             {
@@ -715,7 +716,7 @@ struct LyricsService::Impl final : private juce::Timer
                 {
                     result.state = State::networkError;
                     result.error = response.error.isNotEmpty() ? response.error
-                        : "The lyrics provider returned HTTP " + juce::String (response.statusCode) + ".";
+                        : I18n::format ("help.provider.http", {{"code", juce::String (response.statusCode)}});
                 }
                 else
                 {
@@ -867,7 +868,7 @@ void LyricsService::search (TrackItem trackToUse, juce::String queryToUse, Searc
     if (kind == Lookup::externalMedia && getSystemSource() == SystemSource::system)
     {
         impl->publish (generation, false, std::move (callbackToUse),
-                       LyricsSearchResponse { {}, "Choose LRCLIB in Lyrics to search online." });
+                       LyricsSearchResponse { {}, I18n::tr ("help.provider.chooseLrclib") });
         return;
     }
     impl->enqueue (false, [state = impl.get(), generation, track = std::move (trackToUse), query = std::move (queryToUse), callback = std::move (callbackToUse)] () mutable
@@ -888,7 +889,7 @@ void LyricsService::search (TrackItem trackToUse, juce::String queryToUse, Searc
             const auto response = state->request (url, cancelled);
             if (cancelled()) return;
             if (response.error.isNotEmpty()) result.error = response.error;
-            else if (response.statusCode != 200) result.error = "Lyrics search failed (HTTP " + juce::String (response.statusCode) + ").";
+            else if (response.statusCode != 200) result.error = I18n::format ("help.provider.httpSearch", {{"code", juce::String (response.statusCode)}});
             else
             {
                 const auto json = juce::JSON::parse (response.body);
@@ -901,7 +902,7 @@ void LyricsService::search (TrackItem trackToUse, juce::String queryToUse, Searc
                             result.results.push_back (std::move (candidate));
                     }
                 }
-                else result.error = "The lyrics provider returned an invalid search response.";
+                else result.error = I18n::tr ("help.provider.searchResponse");
             }
             if (result.error.isNotEmpty() || ! result.results.empty()) break;
         }
@@ -935,7 +936,7 @@ void LyricsService::reset (TrackItem trackToUse, LoadCallback callbackToUse, Loo
         for (const auto suffix : { ".override.json", ".cache.json", ".lrclib.json", ".source.cache.json" })
         {
             for (const auto& file : { state->file (track, suffix), state->previousQueueFile (track, suffix) })
-                if (file.existsAsFile() && ! file.deleteFile()) error = "Could not remove the saved lyrics file.";
+                if (file.existsAsFile() && ! file.deleteFile()) error = I18n::tr ("help.provider.remove");
         }
         LyricsLoadResult result;
         if (kind == Lookup::externalMedia)
@@ -954,7 +955,7 @@ void LyricsService::setTimingOffset (TrackItem trackToUse, double seconds, SaveC
 {
     impl->enqueue (true, [state = impl.get(), track = std::move (trackToUse), seconds, callback = std::move (callbackToUse)] () mutable
     {
-        auto result = juce::Result::fail ("Timing offset must be between -60 and 60 seconds.");
+        auto result = juce::Result::fail (I18n::tr ("help.provider.offsetRange"));
         if (std::isfinite (seconds) && seconds >= -60.0 && seconds <= 60.0)
         {
             auto* value = new juce::DynamicObject();

@@ -865,6 +865,7 @@ std::shared_ptr<const CompiledSkin> SkinCompiler::compile (
 
         for (auto& [name, renderer] : localRenderers)
         {
+            renderer.renderer.localiseCaptions = manifest->id == "builtin.default" || manifest->id == "builtin.foundation";
             const auto tiled = [] (const SkinRenderPropertyBinding& binding)
             {
                 const auto* value = std::get_if<SkinCompiledRenderValue> (&binding.value);

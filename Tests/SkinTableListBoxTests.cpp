@@ -147,6 +147,20 @@ public:
             table.setLookAndFeel (nullptr);
         }
 
+        beginTest ("changing language in a skinned list also updates the restored heading");
+        {
+            QueueRows rows;
+            SkinTableListBox table;
+            configureQueue (table, rows);
+            table.setLookAndFeel (&adapter);
+            setQueuePresentation (table, "list");
+            table.setMetadataHeading ("Artist / Album (updated)");
+            setQueuePresentation (table, "table");
+            table.resetPresentation();
+            expectEquals (table.getHeader().getColumnName (2), juce::String ("Artist / Album (updated)"));
+            table.setLookAndFeel (nullptr);
+        }
+
         beginTest ("explicit narrow duration width survives zero bounds and list transitions");
         {
             QueueRows rows;

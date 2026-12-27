@@ -18,6 +18,8 @@ public:
     void showVisualizer() { if (content) content->showVisualizer(); }
     void toggleDesktopLyrics() { if (content) content->toggleDesktopLyrics(); }
     void unlockDesktopLyrics() { if (content) content->unlockDesktopLyrics(); }
+    void setInterfaceLanguage (I18n::Language language) { if (content) content->setInterfaceLanguage (language); }
+    I18n::Language interfaceLanguage() const { return content ? content->interfaceLanguage() : I18n::Language::system; }
     void showSettings (SettingsSection section = SettingsSection::audio) { if (content) content->showSettings (section); }
     bool isPlaybackActionEnabled (DesktopAction action) const { return content && content->isPlaybackActionEnabled (action); }
     void performPlaybackAction (DesktopAction action) { if (content) content->performPlaybackAction (action); }

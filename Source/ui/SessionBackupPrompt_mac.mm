@@ -1,4 +1,5 @@
 #include "MainComponent.h"
+#include "i18n/TranslationManager.h"
 #import <AppKit/AppKit.h>
 
 void MainComponent::promptForBackupPassword (bool importing, const juce::File& file, SessionBackup::Scope scope)
@@ -8,33 +9,34 @@ void MainComponent::promptForBackupPassword (bool importing, const juce::File& f
     if (window == nil) { backupBusy = false; return; }
 
     auto* alert = [NSAlert new];
+    const auto ns = [] (const juce::String& text) -> NSString* _Nonnull
+    {
+        if (auto* value = [NSString stringWithUTF8String:text.toRawUTF8()]) return value;
+        return @"";
+    };
     const bool workspace = scope == SessionBackup::Scope::workspace;
-    alert.messageText = workspace ? (importing ? @"Import this workspace?" : @"Protect your workspace")
-                                  : importing ? @"Restore from this backup?" : @"Protect your backup";
+    alert.messageText = workspace ? (importing ? ns (I18n::tr ("help.password.importWorkspace")) : ns (I18n::tr ("help.password.protectWorkspace")))
+                                  : importing ? ns (I18n::tr ("help.password.restoreBackup")) : ns (I18n::tr ("help.password.protectBackup"));
     alert.informativeText = workspace
         ? (importing
-            ? @"Only import a workspace you trust. The next launch applies its mixer, plug-in state, appearance and shortcuts. Your library, queue and output device stay on this Mac."
-            : @"Includes the mixer, plug-in state, appearance and shortcuts. Keep this password to import the workspace. Install required plug-ins and skins separately.")
+            ? ns (I18n::tr ("help.password.importHint"))
+            : ns (I18n::tr ("help.password.exportHint")))
         : importing
-        ? @"Only restore a backup you trust. On the next launch, Moonwake will replace settings, presets, "
-          @"the library and playlists, keeping the previous session on this Mac. Reconnect music sources "
-          @"and reinstall plug-ins, skins and personal SOFA files separately."
-        : @"Includes settings, presets, plug-in state, library paths, playlists and listening history. "
-          @"Music files, source accounts and credentials stay on this Mac. "
-          @"Keep this password safe. You need it to restore the backup.";
-    [alert addButtonWithTitle:importing ? (workspace ? @"Import on Next Launch" : @"Restore on Next Launch") : @"Export"];
-    [alert addButtonWithTitle:@"Cancel"];
+        ? ns (I18n::tr ("help.password.restoreHint"))
+        : ns (I18n::tr ("help.password.backupHint"));
+    [alert addButtonWithTitle:importing ? (workspace ? ns (I18n::tr ("help.password.import")) : ns (I18n::tr ("help.password.restore"))) : ns (I18n::tr ("help.password.export"))];
+    [alert addButtonWithTitle:ns (I18n::tr ("help.password.cancel"))];
 
     auto* fields = [[NSView alloc] initWithFrame:NSMakeRect (0, 0, 310, importing ? 28 : 62)];
     auto* password = [[NSSecureTextField alloc] initWithFrame:NSMakeRect (0, importing ? 0 : 34, 310, 26)];
-    password.placeholderString = importing ? @"Backup password" : @"Password (at least 8 characters)";
-    [password setAccessibilityLabel:@"Backup password"];
+    password.placeholderString = importing ? ns (I18n::tr ("help.password.password")) : ns (I18n::tr ("help.password.newPassword"));
+    [password setAccessibilityLabel:ns (I18n::tr ("help.password.password"))];
     [fields addSubview:password];
     auto* confirmation = [[NSSecureTextField alloc] initWithFrame:NSMakeRect (0, 0, 310, 26)];
     if (! importing)
     {
-        confirmation.placeholderString = @"Confirm password";
-        [confirmation setAccessibilityLabel:@"Confirm password"];
+        confirmation.placeholderString = ns (I18n::tr ("help.password.confirm"));
+        [confirmation setAccessibilityLabel:ns (I18n::tr ("help.password.confirm"))];
         [fields addSubview:confirmation];
         password.nextKeyView = confirmation;
     }
@@ -50,7 +52,7 @@ void MainComponent::promptForBackupPassword (bool importing, const juce::File& f
         if (! importing && (secret.length() < 8 || ! [password.stringValue isEqualToString:confirmation.stringValue]))
         {
             safe->backupBusy = false;
-            safe->showStatus ("Enter the same password of at least eight characters in both fields.", true);
+            safe->showStatus (I18n::tr ("help.password.mismatch"), true);
             return;
         }
         safe->runSessionBackup (importing, chosenFile, secret, scope);

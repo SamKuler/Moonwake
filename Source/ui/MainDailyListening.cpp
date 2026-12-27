@@ -1,3 +1,4 @@
+#include "i18n/TranslationManager.h"
 #include "MainComponent.h"
 #include "ui/SkinMenu.h"
 #include "app/ProductIdentity.h"
@@ -139,7 +140,7 @@ void MainComponent::copyAudioDiagnostics()
     }
    #endif
     copyStatusText (report);
-    showStatus ("Audio diagnostics copied", false);
+    showStatus (I18n::tr ("player.audioDiagnosticsCopied"), false);
 }
 
 void MainComponent::checkForUpdates()
@@ -189,7 +190,7 @@ void MainComponent::performDesktopAction (DesktopAction action)
             : action == DesktopAction::previous ? SystemMediaCommand::previous : SystemMediaCommand::next;
         if (! media->supports (command)) return;
         if (! systemNowPlayingService.sendCommand (command))
-            showStatus ("The source player could not accept this command.", true);
+            showStatus (I18n::tr ("player.theSourcePlayerCouldNotAcceptThis"), true);
         return;
     }
     handleRemoteTransportCommand ({ action == DesktopAction::playPause ? RemoteTransportCommandType::togglePlayPause
@@ -313,7 +314,7 @@ void MainComponent::performVideoAction (const juce::String& key, ConsoleMixerCom
     if (! videoAssociations || key != currentVideoKey()) return;
     if (action == Action::associate)
     {
-        videoChooser = std::make_unique<juce::FileChooser> ("Associate a video", juce::File {}, "*.mp4;*.m4v;*.mov");
+        videoChooser = std::make_unique<juce::FileChooser> (I18n::tr ("player.associateAVideo"), juce::File {}, "*.mp4;*.m4v;*.mov");
         videoChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
             [safe = juce::Component::SafePointer<MainComponent> (this), key] (const juce::FileChooser& chooser)
             {
@@ -362,27 +363,27 @@ void MainComponent::showVideoOptions()
     const auto association = currentVideoAssociation (key);
     const bool visible = associatedVideo && associatedVideo->isVisible();
     juce::PopupMenu menu;
-    const auto add = [&] (Action action, const char* text, bool enabled = true)
+    const auto add = [&] (Action action, const juce::String& text, bool enabled = true)
     {
         menu.addItem (text, enabled, false, [safe = juce::Component::SafePointer<MainComponent> (this), key, action]
         {
             if (safe) safe->performVideoAction (key, action);
         });
     };
-    add (Action::associate, "Associate a local video...", key.isNotEmpty());
-    add (Action::show, "Show video", association.has_value());
-    add (Action::hide, "Hide video", visible);
-    add (Action::fullScreen, visible && associatedVideo->isFullScreen() ? "Exit full screen" : "Full screen",
+    add (Action::associate, I18n::tr ("player.associateALocalVideo"), key.isNotEmpty());
+    add (Action::show, I18n::tr ("player.showVideo"), association.has_value());
+    add (Action::hide, I18n::tr ("player.hideVideo"), visible);
+    add (Action::fullScreen, visible && associatedVideo->isFullScreen() ? I18n::tr ("player.exitFullScreen") : I18n::tr ("player.fullScreen"),
          association.has_value());
     menu.addSeparator();
-    menu.addItem (90, "Video audio is muted. Music uses the Moonwake audio chain.", false);
+    menu.addItem (90, I18n::tr ("player.videoAudioIsMutedMusicUsesThe"), false);
     if (association)
     {
-        menu.addItem (91, "Video offset: " + juce::String (association->offsetSeconds, 2) + " s", false);
-        add (Action::earlier, "Video earlier (+0.25 s)");
-        add (Action::later, "Video later (-0.25 s)");
-        add (Action::reset, "Reset video timing");
-        if (! association->embedded) add (Action::remove, "Remove association");
+        menu.addItem (91, I18n::tr ("player.videoOffset") + juce::String (association->offsetSeconds, 2) + I18n::tr ("player.s"), false);
+        add (Action::earlier, I18n::tr ("player.videoEarlier025S"));
+        add (Action::later, I18n::tr ("player.videoLater025S"));
+        add (Action::reset, I18n::tr ("player.resetVideoTiming"));
+        if (! association->embedded) add (Action::remove, I18n::tr ("player.removeAssociation"));
     }
     SkinMenu::show (std::move (menu), juce::PopupMenu::Options().withTargetComponent (this));
    #endif

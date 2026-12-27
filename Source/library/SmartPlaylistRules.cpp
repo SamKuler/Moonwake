@@ -1,4 +1,5 @@
 #include "SmartPlaylistRules.h"
+#include "i18n/TranslationManager.h"
 
 #include <algorithm>
 #include <cmath>
@@ -127,30 +128,30 @@ std::vector<SmartPlaylistOperator> smartPlaylistOperatorsForField (SmartPlaylist
 juce::Result validateSmartPlaylistRules (const SmartPlaylistRules& rules)
 {
     if (rules.match != SmartPlaylistMatch::all && rules.match != SmartPlaylistMatch::any)
-        return juce::Result::fail ("Choose whether to match all or any rules.");
+        return juce::Result::fail (I18n::tr ("library.ruleMatchRequired"));
     if (rules.rules.empty() || rules.rules.size() > SmartPlaylistRules::maximumRules)
-        return juce::Result::fail ("Use between 1 and 16 rules.");
+        return juce::Result::fail (I18n::tr ("library.ruleCountRequired"));
     for (const auto& rule : rules.rules)
     {
         if (! allows (rule.field, rule.comparison))
-            return juce::Result::fail ("The comparison is not supported for this field.");
+            return juce::Result::fail (I18n::tr ("library.ruleUnsupportedComparison"));
         const auto kind = smartPlaylistValueKind (rule.field);
         if (kind == SmartPlaylistValueKind::text && rule.textValue.trim().isEmpty())
-            return juce::Result::fail ("Enter text for each text rule.");
+            return juce::Result::fail (I18n::tr ("library.ruleTextRequired"));
         if (kind == SmartPlaylistValueKind::number)
         {
             if (! std::isfinite (rule.numberValue) || rule.numberValue < 0.0)
-                return juce::Result::fail ("Enter a non-negative number.");
+                return juce::Result::fail (I18n::tr ("library.ruleNumberRequired"));
             if (rule.field == SmartPlaylistField::addedWithinDays)
             {
                 if (rule.numberValue < 1.0 || std::floor (rule.numberValue) != rule.numberValue
                     || rule.numberValue > static_cast<double> (std::numeric_limits<juce::int64>::max() / 86400000))
-                    return juce::Result::fail ("Enter a positive whole number of days.");
+                    return juce::Result::fail (I18n::tr ("library.ruleDayCountRequired"));
             }
             else if (rule.field != SmartPlaylistField::sampleRate
                      && (std::floor (rule.numberValue) != rule.numberValue
                          || rule.numberValue > std::numeric_limits<int>::max()))
-                return juce::Result::fail ("Enter a non-negative whole number.");
+                return juce::Result::fail (I18n::tr ("library.ruleWholeNumberRequired"));
         }
     }
     return juce::Result::ok();

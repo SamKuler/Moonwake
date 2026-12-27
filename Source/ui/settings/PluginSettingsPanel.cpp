@@ -1,4 +1,5 @@
 #include "PluginSettingsPanel.h"
+#include "i18n/TranslationManager.h"
 
 #include "SettingsSkinContext.h"
 
@@ -10,62 +11,22 @@ PluginSettingsPanel::PluginSettingsPanel (PlayerController& controllerToUse,
     : controller (controllerToUse),
       knownList (std::make_unique<PluginCatalogList> (adapter))
 {
-    formatsLabel.setName ("Plug-in formats");
-    formatsLabel.setTitle ("Plug-in settings");
-    formatsLabel.setJustificationType (juce::Justification::centredLeft);
-    scanHeading.setText ("Scanning", juce::dontSendNotification);
-    inventoryHeading.setText ("Installed Plug-ins", juce::dontSendNotification);
-    reconfigurationTransitionLabel.setText ("Plug-in reconfiguration", juce::dontSendNotification);
-    reconfigurationTransitionLabel.setJustificationType (juce::Justification::centredLeft);
-    reconfigurationTransition.setTitle ("Audio during plug-in reconfiguration");
-    reconfigurationTransition.setTooltip (
-        "Choose what plays while Moonwake coordinates a VST3 plug-in's channel or processing-mode change. "
-        "Effects return when ready. Changes apply to the next reconfiguration.");
-    reconfigurationTransition.addItem ("Fade to silence", 1);
-    reconfigurationTransition.addItem ("Play unprocessed audio", 2);
     reconfigurationTransition.onChange = [this]
     {
         controller.setPluginReconfigurationMode (reconfigurationTransition.getSelectedId() == 2
             ? PluginReconfigurationMode::temporaryDry : PluginReconfigurationMode::fadeToSilence);
     };
-    vst3Enabled.setTitle ("Enable VST3 scanning and new effects");
-    auEnabled.setTitle ("Enable Audio Unit scanning and new effects");
     for (auto* control : { &vst3Enabled, &auEnabled })
     {
-        control->setTooltip ("Scan and add this plug-in format. Existing effects remain available.");
         control->onClick = [this] { changeFormats(); };
     }
     filters.onChange = [this] { refreshFilteredPlugins(); };
-    scanAllButton.setButtonText ("Scan plug-ins");
-    scanFolderButton.setButtonText ("Add folder");
-    cancelButton.setButtonText ("Cancel scan");
-    scanFolderButton.setTitle ("Add a custom VST3 scan folder");
-    cancelButton.setTitle ("Cancel the active plug-in scan");
-    const auto supportsAu = controller.getRegisteredPluginFormats().contains ("AudioUnit");
-    scanFolderButton.setTooltip (supportsAu
-        ? "Save a custom VST3 location for future scans. Audio Units use system registration."
-        : "Save a custom VST3 location for future scans.");
-    if (! supportsAu)
-        auEnabled.setTooltip ("Audio Units are available on macOS only.");
-    cancelButton.setTooltip ("Cancel the active plug-in scan");
-    scanScope.setTitle ("Formats for this scan");
-    scanScope.setTooltip ("Choose which enabled formats to scan. This does not change the display filter.");
-    scanScope.addItem ("Enabled formats", 1);
-    scanScope.addItem ("VST3 only", 2);
-    if (supportsAu) scanScope.addItem ("AU only", 3);
-    scanScope.setSelectedId (1, juce::dontSendNotification);
     scanScope.onChange = [this] { refreshScanState(); };
-    defaultLocations.setTitle ("Default plug-in scan locations");
-    defaultLocations.setJustificationType (juce::Justification::centredLeft);
-    customDirectories.setTitle ("Custom VST3 scan folders");
-    customDirectories.setTextWhenNothingSelected ("No custom VST3 folders");
     customDirectories.onChange = [this]
     {
         customDirectories.setTooltip (customDirectories.getText());
         refreshScanState();
     };
-    removeDirectory.setTitle ("Remove the selected custom VST3 scan folder");
-    removeDirectory.setTooltip ("Stop scanning this custom folder. Known plug-ins and loaded effects are kept.");
     removeDirectory.onClick = [this]
     {
         const auto index = customDirectories.getSelectedId() - 1;
@@ -94,9 +55,63 @@ PluginSettingsPanel::PluginSettingsPanel (PlayerController& controllerToUse,
         controller.cancelPluginScan();
         refreshScanState();
     };
-    refreshReconfigurationMode();
+    I18n::bind (formatsLabel, [this]
+    {
+        removeDirectory.setButtonText (I18n::tr ("studio.removeFolder"));
+        const auto scope = scanScope.getSelectedId();
+        const auto transition = reconfigurationTransition.getSelectedId();
+        scanScope.clear (juce::dontSendNotification);
+        reconfigurationTransition.clear (juce::dontSendNotification);
+        for (auto* control : { &vst3Enabled, &auEnabled })
+            control->setTooltip (I18n::tr ("studio.scanAndAddThisPlugInFormat"));
+        formatsLabel.setName (I18n::tr ("studio.plugInFormats"));
+        formatsLabel.setTitle (I18n::tr ("studio.plugInSettings"));
+        formatsLabel.setJustificationType (juce::Justification::centredLeft);
+        scanHeading.setText (I18n::tr ("studio.scanning"), juce::dontSendNotification);
+        inventoryHeading.setText (I18n::tr ("studio.installedPlugIns"), juce::dontSendNotification);
+        reconfigurationTransitionLabel.setText (I18n::tr ("studio.plugInReconfiguration"), juce::dontSendNotification);
+        reconfigurationTransitionLabel.setJustificationType (juce::Justification::centredLeft);
+        reconfigurationTransition.setTitle (I18n::tr ("studio.audioDuringPlugInReconfiguration"));
+        reconfigurationTransition.setTooltip (
+            I18n::tr ("studio.chooseWhatPlaysWhileMoonwakeCoordinatesA") +
+            I18n::tr ("studio.effectsReturnWhenReadyChangesApplyTo"));
+        reconfigurationTransition.addItem (I18n::tr ("studio.fadeToSilence"), 1);
+        reconfigurationTransition.addItem (I18n::tr ("studio.playUnprocessedAudio"), 2);
+        vst3Enabled.setTitle (I18n::tr ("studio.enableVst3ScanningAndNewEffects"));
+        auEnabled.setTitle (I18n::tr ("studio.enableAudioUnitScanningAndNewEffects"));
+        scanAllButton.setButtonText (I18n::tr ("studio.scanPlugInsLabel"));
+        scanFolderButton.setButtonText (I18n::tr ("studio.addFolder"));
+        cancelButton.setButtonText (I18n::tr ("studio.cancelScan"));
+        scanFolderButton.setTitle (I18n::tr ("studio.addACustomVst3ScanFolder"));
+        cancelButton.setTitle (I18n::tr ("studio.cancelTheActivePlugInScan"));
+        const auto supportsAu = controller.getRegisteredPluginFormats().contains ("AudioUnit");
+        scanFolderButton.setTooltip (supportsAu
+            ? I18n::tr ("studio.saveACustomVst3LocationForFuture")
+            : I18n::tr ("studio.saveACustomVst3LocationForFutureLabel"));
+        if (! supportsAu)
+            auEnabled.setTooltip (I18n::tr ("studio.audioUnitsAreAvailableOnMacosOnly"));
+        cancelButton.setTooltip (I18n::tr ("studio.cancelTheActivePlugInScan"));
+        scanScope.setTitle (I18n::tr ("studio.formatsForThisScan"));
+        scanScope.setTooltip (I18n::tr ("studio.chooseWhichEnabledFormatsToScanThis"));
+        scanScope.addItem (I18n::tr ("studio.enabledFormats"), 1);
+        scanScope.addItem (I18n::tr ("studio.vst3Only"), 2);
+        if (supportsAu) scanScope.addItem (I18n::tr ("studio.auOnly"), 3);
+        defaultLocations.setTitle (I18n::tr ("studio.defaultPlugInScanLocations"));
+        defaultLocations.setJustificationType (juce::Justification::centredLeft);
+        customDirectories.setTitle (I18n::tr ("studio.customVst3ScanFolders"));
+        customDirectories.setTextWhenNothingSelected (I18n::tr ("studio.noCustomVst3Folders"));
+        removeDirectory.setTitle (I18n::tr ("studio.removeTheSelectedCustomVst3ScanFolder"));
+        removeDirectory.setTooltip (I18n::tr ("studio.stopScanningThisCustomFolderKnownPlug"));
+        scanScope.setSelectedId (scope > 0 ? scope : 1, juce::dontSendNotification);
+        formatsLabel.setText (I18n::tr ("studio.plugIns"), juce::dontSendNotification);
+        if (transition > 0)
+            reconfigurationTransition.setSelectedId (transition, juce::dontSendNotification);
+        else
+            refreshReconfigurationMode();
+        refreshDirectories();
+        refreshScanState();
+    });
     refreshInventory();
-    refreshScanState();
 }
 
 PluginSettingsPanel::~PluginSettingsPanel() = default;
@@ -165,7 +180,7 @@ void PluginSettingsPanel::setVisible (bool shouldBeVisible)
 
 void PluginSettingsPanel::refreshInventory()
 {
-    formatsLabel.setText ("Plug-ins", juce::dontSendNotification);
+    formatsLabel.setText (I18n::tr ("studio.plugIns"), juce::dontSendNotification);
     const auto preferences = controller.getPluginFormatPreferences();
     vst3Enabled.setToggleState (preferences.vst3, juce::dontSendNotification);
     auEnabled.setToggleState (preferences.audioUnit, juce::dontSendNotification);
@@ -192,7 +207,7 @@ void PluginSettingsPanel::refreshDirectories()
     for (int index = 0; index < customDirectoryPaths.size(); ++index)
     {
         const auto& path = customDirectoryPaths[index];
-        customDirectories.addItem (path + (juce::File (path).isDirectory() ? "" : " (unavailable)"), index + 1);
+        customDirectories.addItem (path + (juce::File (path).isDirectory() ? "" : I18n::tr ("studio.unavailable")), index + 1);
     }
     const auto selected = customDirectoryPaths.indexOf (previous);
     customDirectories.setSelectedId (selected >= 0 ? selected + 1 : customDirectories.getItemId (0),
@@ -200,10 +215,10 @@ void PluginSettingsPanel::refreshDirectories()
     customDirectories.setTooltip (customDirectories.getText());
     const auto paths = controller.getDefaultVst3Directories();
     const auto supportsAu = controller.getRegisteredPluginFormats().contains ("AudioUnit");
-    const auto text = "VST3 defaults: " + paths.joinIntoString ("; ")
-                   + (supportsAu ? "\nAU: system-registered Audio Units" : "");
-    defaultLocations.setText (supportsAu ? "Default VST3 locations / System Audio Units"
-                                        : "Default VST3 locations", juce::dontSendNotification);
+    const auto text = I18n::tr ("studio.vst3Defaults") + paths.joinIntoString ("; ")
+                   + (supportsAu ? I18n::tr ("studio.auSystemRegisteredAudioUnits") : "");
+    defaultLocations.setText (supportsAu ? I18n::tr ("studio.defaultVst3LocationsSystemAudioUnits")
+                                        : I18n::tr ("studio.defaultVst3Locations"), juce::dontSendNotification);
     defaultLocations.setTooltip (text);
 }
 
@@ -256,12 +271,12 @@ void PluginSettingsPanel::refreshScanState()
     scanScope.setEnabled (! state.scanning);
     scanScope.setItemEnabled (2, formats.contains ("VST3"));
     scanScope.setItemEnabled (3, formats.contains ("AudioUnit"));
-    scanAllButton.setButtonText ("Scan");
-    scanAllButton.setTitle (scope == PluginScanScope::vst3 ? "Scan VST3"
-        : scope == PluginScanScope::audioUnit ? "Scan Audio Units" : "Scan enabled plug-in formats");
-    scanAllButton.setTooltip (scanVst3 && scanAu ? "Scan VST3 defaults, custom folders and system-registered Audio Units."
-        : scanVst3 ? "Scan VST3 defaults and custom folders."
-        : scanAu ? "Scan system-registered Audio Units." : "Enable the selected plug-in format before scanning.");
+    scanAllButton.setButtonText (I18n::tr ("studio.scan"));
+    scanAllButton.setTitle (scope == PluginScanScope::vst3 ? I18n::tr ("studio.scanVst3")
+        : scope == PluginScanScope::audioUnit ? I18n::tr ("studio.scanAudioUnits") : I18n::tr ("studio.scanEnabledPlugInFormats"));
+    scanAllButton.setTooltip (scanVst3 && scanAu ? I18n::tr ("studio.scanVst3DefaultsCustomFoldersAndSystem")
+        : scanVst3 ? I18n::tr ("studio.scanVst3DefaultsAndCustomFolders")
+        : scanAu ? I18n::tr ("studio.scanSystemRegisteredAudioUnits") : I18n::tr ("studio.enableTheSelectedPlugInFormatBefore"));
     scanFolderButton.setEnabled (! state.scanning);
     customDirectories.setEnabled (! state.scanning && ! customDirectoryPaths.isEmpty());
     removeDirectory.setEnabled (! state.scanning && customDirectories.getSelectedId() > 0);

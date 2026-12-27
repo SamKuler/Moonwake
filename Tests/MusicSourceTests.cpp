@@ -1,3 +1,4 @@
+#include "i18n/TranslationManager.h"
 #include "library/LibraryRestore.h"
 #include "state/AppStateStore.h"
 #include "sources/MusicSourceStore.h"
@@ -344,6 +345,59 @@ public:
                 expect (store.load (restored).failed());
             }
             expect (restored.importedSources.size() == 1 && restored.importedSources.front().providers == source.providers);
+        }
+
+        beginTest ("Website controls round-trip in v9 and newer unsupported versions leave the configuration intact");
+        {
+            juce::TemporaryFile file (".xml");
+            const MusicSourceStore store (file.getFile());
+            MusicSourceConfiguration configured, restored;
+            auto& source = configured.importedSources.emplace_back();
+            source.id = "catalogue";
+            source.name = "Catalogue";
+            source.digest = "fixture";
+            source.scriptFile = file.getFile().withFileExtension ("js");
+            auto& website = source.providers["website"];
+            website = { "Website", { "collections", "playlist" }, {}, { "https://example.test", {}, {} } };
+            website.account.capabilities = { "login", "playlists", "logout" };
+            auto& panel = website.account.website;
+            panel.page = "/";
+            panel.listClass = "library";
+            expect (store.save (configured).wasOk());
+            auto xml = juce::XmlDocument::parse (file.getFile());
+            expect (xml && xml->getIntAttribute ("version") == 8);
+            expect (store.load (restored).wasOk());
+
+            panel.loginButtonClass = "login-button";
+            panel.scanButtonClass = "scan-button";
+            panel.loginPanelClass = "login-panel";
+            panel.libraryLinkClass = "library-link";
+            panel.paginationClass = "pagination";
+            expect (store.save (configured).wasOk());
+            xml = juce::XmlDocument::parse (file.getFile());
+            if (! xml) { expect (false); return; }
+            expectEquals (xml->getIntAttribute ("version"), 9);
+            expect (store.load (restored).wasOk());
+            expect (restored.importedSources.size() == 1 && restored.importedSources.front().providers == source.providers);
+
+            xml->setAttribute ("version", 10);
+            expect (xml->writeTo (file.getFile()));
+            const auto original = file.getFile().loadFileAsString();
+            const auto initial = I18n::currentLanguage();
+            juce::ScopeGuard restore { [initial] { I18n::setLanguage (initial); } };
+            for (const auto& option : I18n::languageOptions)
+            {
+                if (option.id == I18n::Language::system) continue;
+                I18n::setLanguage (option.id);
+                const auto result = store.load (restored);
+                expect (result.failed());
+                expectEquals (result.getErrorMessage(), I18n::tr ("library.configUnsupported"));
+                const auto write = store.save (configured);
+                expect (write.failed());
+                expectEquals (write.getErrorMessage(), I18n::format ("library.configKept", {{ "reason", result.getErrorMessage() }}));
+                expect (restored.importedSources.size() == 1 && restored.importedSources.front().providers == source.providers);
+                expectEquals (file.getFile().loadFileAsString(), original);
+            }
         }
 
         beginTest ("Website libraries upgrade numeric playlists and retain ordered tracks and local profiles");

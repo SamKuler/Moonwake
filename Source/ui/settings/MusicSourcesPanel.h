@@ -1,11 +1,13 @@
 #pragma once
 
+#include "i18n/TranslationManager.h"
 #include "app/PlayerMusicSources.h"
 #include "ui/SourceItemTable.h"
 #include "ui/settings/MusicDirectoriesPanel.h"
 #include "ui/SkinScrollViewport.h"
 #include "ui/UiContentTransition.h"
 #include <map>
+#include <optional>
 
 class MusicSourcesPanel final : public juce::Component, public juce::FileDragAndDropTarget, private juce::Timer
 {
@@ -42,6 +44,7 @@ private:
     juce::PopupMenu createExtensionActionsMenu();
     void confirmRemoval (bool connection);
     void inspectCovers (ArtworkStore::Action);
+    void refreshCoverLabels();
     void preferencesChanged();
     void updatePreferences();
     void updateDirectoryActions();
@@ -56,26 +59,28 @@ private:
     JuceSkinAdapter& adapter;
     MusicDirectoriesPanel& localFolders;
     OpenLink openLink;
-    SkinScrollViewport scroll { "Music source settings" };
+    SkinScrollViewport scroll { I18n::tr ("library.musicSourceSettings") };
     juce::Component form, feedback, folderContent;
     std::array<juce::TextButton, MusicSourceRuntime::available ? 4 : 3> navigation;
     juce::ComboBox area, connections, installed, provider, catalogue, playback, quality, lyrics, cacheBudget, cacheMode, preloadCount;
     juce::ComboBox coverBudget;
     juce::Label playbackHeading, storageHeading, offlineHeading, coverBudgetLabel, coverUsage, coverDetail;
-    juce::TextButton cleanCovers { "Clean unused covers" }, clearOnline { "Clear online covers" };
+    juce::TextButton cleanCovers, clearOnline;
     bool readingCovers = false;
+    ArtworkStore::Action coverAction = ArtworkStore::Action::measure;
+    std::optional<ArtworkStore::Usage> coverStats;
     juce::Label areaLabel, connectionLabel, extensionLabel, providerLabel, catalogueLabel, playbackLabel, qualityLabel, lyricsLabel,
         status, directory, usage, budgetLabel, assignments, candidate, cacheModeLabel, preloadLabel, preloadStatus;
     juce::Label extensionSummary;
-    juce::TextButton extensionDetails { "Details" };
+    juce::TextButton extensionDetails;
     juce::TextEditor updateNotice;
     juce::OwnedArray<juce::Label> metadata;
     std::array<juce::Label, 5> fieldLabels;
     std::array<juce::TextEditor, 5> fields;
-    juce::TextButton test { "Test" }, save { "Save" }, list { "Browse" }, connectionActions { "Actions" },
-        edit { "Edit connection" }, up { "Up" }, open { "Open folder" }, add { "Import selection" }, cancel { "Cancel" },
-        guide { "Developer guide" }, inspect { "Import extension" }, accept { "Install" }, dismiss { "Cancel" }, extensionActions { "Actions" }, homepage { "Homepage" }, updateLink { "Update link" }, clear { "Clear unused audio" }, measure { "Refresh usage" };
-    juce::ToggleButton enabled { "Enable" };
+    juce::TextButton test, save, list, connectionActions,
+        edit, up, open, add, cancel,
+        guide, inspect, accept, dismiss, extensionActions, homepage, updateLink, clear, measure;
+    juce::ToggleButton enabled;
     SourceItemTable items;
     double progressValue = -1;
     juce::ProgressBar progress { progressValue };

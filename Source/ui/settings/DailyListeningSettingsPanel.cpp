@@ -1,4 +1,5 @@
 #include "DailyListeningSettingsPanel.h"
+#include "i18n/TranslationManager.h"
 #if defined(MOONWAKE_USE_SPARKLE)
  #include "app/MacUpdater.h"
 #endif
@@ -19,177 +20,68 @@ DailyListeningSettingsPanel::DailyListeningSettingsPanel (PlayerController& c, D
     : controller (c), desktop (d), lyrics (l), lyricsAppearance (adapter, LyricsAppearancePanel::Location::desktop)
 {
     controls.push_back ({ "settings.playback.heading", &playbackHeading });
-    playbackHeading.setText ("Playback", juce::dontSendNotification);
-    playbackHeading.setTitle ("Playback");
     controls.push_back ({ "settings.lyrics.heading", &lyricsHeading });
-    lyricsHeading.setText ("Lyrics", juce::dontSendNotification);
-    lyricsHeading.setTitle ("Lyrics");
     controls.push_back ({ "settings.shortcuts.heading", &shortcutsHeading });
-    shortcutsHeading.setText ("Shortcuts", juce::dontSendNotification);
-    shortcutsHeading.setTitle ("Shortcuts");
     controls.push_back ({ "settings.about.heading", &aboutHeading });
-    aboutHeading.setText ("About Moonwake", juce::dontSendNotification);
-    aboutHeading.setTitle ("About Moonwake");
     controls.push_back ({ "settings.playback.modeLabel", &playbackModeLabel });
-    playbackModeLabel.setText ("Song transition", juce::dontSendNotification);
-    playbackModeLabel.setTitle ("Song transition");
     controls.push_back ({ "settings.playback.mode", &playbackMode });
-    playbackMode.setTitle ("Song transition");
     controls.push_back ({ "settings.playback.overlapLabel", &playbackOverlapLabel });
-    playbackOverlapLabel.setText ("Overlap", juce::dontSendNotification);
-    playbackOverlapLabel.setTitle ("Overlap");
     controls.push_back ({ "settings.playback.overlap", &playbackOverlap });
     controls.push_back ({ "settings.playback.overlapValue", &playbackOverlapValue });
-    playbackOverlap.setTitle ("Overlap");
-    playbackOverlapValue.setTitle ("Overlap value");
     controls.push_back ({ "settings.playback.tempoLabel", &playbackTempoLabel });
-    playbackTempoLabel.setText ("Maximum tempo adjustment", juce::dontSendNotification);
-    playbackTempoLabel.setTitle ("Maximum tempo adjustment");
     controls.push_back ({ "settings.playback.tempo", &playbackTempo });
     controls.push_back ({ "settings.playback.tempoValue", &playbackTempoValue });
-    playbackTempo.setTitle ("Maximum tempo adjustment");
-    playbackTempoValue.setTitle ("Maximum tempo adjustment value");
     controls.push_back ({ "settings.playback.status", &playbackStatus });
     controls.push_back ({ "settings.desktop.visible", &desktopVisible });
-    desktopVisible.setButtonText ("Show desktop lyrics");
-    desktopVisible.setTitle ("Show desktop lyrics");
     controls.push_back ({ "settings.desktop.pinned", &desktopPinned });
-    desktopPinned.setButtonText ("Keep above other windows");
-    desktopPinned.setTitle ("Keep above other windows");
     controls.push_back ({ "settings.desktop.locked", &desktopLocked });
-    desktopLocked.setButtonText ("Lock position and size");
-    desktopLocked.setTitle ("Lock position and size");
     controls.push_back ({ "settings.desktop.clickThrough", &desktopClickThrough });
-    desktopClickThrough.setButtonText ("Pass clicks through to other windows");
-    desktopClickThrough.setTitle ("Pass clicks through to other windows");
     controls.push_back ({ "settings.desktop.opacityLabel", &desktopOpacityLabel });
-    desktopOpacityLabel.setText ("Opacity", juce::dontSendNotification);
-    desktopOpacityLabel.setTitle ("Opacity");
     controls.push_back ({ "settings.desktop.opacity", &desktopOpacity });
     controls.push_back ({ "settings.desktop.opacityValue", &desktopOpacityValue });
-    desktopOpacity.setTitle ("Opacity");
-    desktopOpacityValue.setTitle ("Opacity value");
     controls.push_back ({ "settings.desktop.linesLabel", &desktopLinesLabel });
-    desktopLinesLabel.setText ("Visible lines", juce::dontSendNotification);
-    desktopLinesLabel.setTitle ("Visible lines");
     controls.push_back ({ "settings.desktop.lines", &desktopLines });
-    desktopLines.setTitle ("Visible lines");
     controls.push_back ({ "settings.menuBar.heading", &menuBarHeading });
-    menuBarHeading.setText ("Menu Bar", juce::dontSendNotification);
-    menuBarHeading.setTitle ("Menu Bar");
     controls.push_back ({ "settings.menuBar.enabled", &desktopMenuEnabled });
-    desktopMenuEnabled.setButtonText ("Show Moonwake in the menu bar");
-    desktopMenuEnabled.setTitle ("Show Moonwake in the menu bar");
     controls.push_back ({ "settings.menuBar.captionLabel", &desktopCaptionLabel });
-    desktopCaptionLabel.setText ("Caption", juce::dontSendNotification);
-    desktopCaptionLabel.setTitle ("Caption");
     controls.push_back ({ "settings.menuBar.caption", &desktopCaption });
-    desktopCaption.setTitle ("Caption");
     controls.push_back ({ "settings.menuBar.widthLabel", &desktopWidthLabel });
-    desktopWidthLabel.setText ("Caption width", juce::dontSendNotification);
-    desktopWidthLabel.setTitle ("Caption width");
     controls.push_back ({ "settings.menuBar.width", &desktopWidth });
     controls.push_back ({ "settings.menuBar.widthValue", &desktopWidthValue });
-    desktopWidth.setTitle ("Caption width");
-    desktopWidthValue.setTitle ("Caption width value");
     controls.push_back ({ "settings.menuBar.status", &desktopStatus });
     controls.push_back ({ "settings.shortcuts.playPauseLabel", &shortcutsPlayPauseLabel });
-    shortcutsPlayPauseLabel.setText ("Play / pause", juce::dontSendNotification);
-    shortcutsPlayPauseLabel.setTitle ("Play / pause");
     controls.push_back ({ "settings.shortcuts.playPause", &shortcutsPlayPause });
     controls.push_back ({ "settings.shortcuts.playPauseValue", &shortcutsPlayPauseValue });
-    shortcutsPlayPauseValue.setTitle ("Play / pause shortcut");
-    shortcutsPlayPause.setButtonText ("Record shortcut");
-    shortcutsPlayPause.setTitle ("Record shortcut for Play / pause");
-    shortcutsPlayPause.setTooltip (shortcutsPlayPause.getTitle());
     controls.push_back ({ "settings.shortcuts.playPauseClear", &shortcutsPlayPauseClear });
-    shortcutsPlayPauseClear.setButtonText ("Clear");
-    shortcutsPlayPauseClear.setTitle ("Clear Play / pause shortcut");
-    shortcutsPlayPauseClear.setTooltip (shortcutsPlayPauseClear.getTitle());
     controls.push_back ({ "settings.shortcuts.previousLabel", &shortcutsPreviousLabel });
-    shortcutsPreviousLabel.setText ("Previous track", juce::dontSendNotification);
-    shortcutsPreviousLabel.setTitle ("Previous track");
     controls.push_back ({ "settings.shortcuts.previous", &shortcutsPrevious });
     controls.push_back ({ "settings.shortcuts.previousValue", &shortcutsPreviousValue });
-    shortcutsPreviousValue.setTitle ("Previous track shortcut");
-    shortcutsPrevious.setButtonText ("Record shortcut");
-    shortcutsPrevious.setTitle ("Record shortcut for Previous track");
-    shortcutsPrevious.setTooltip (shortcutsPrevious.getTitle());
     controls.push_back ({ "settings.shortcuts.previousClear", &shortcutsPreviousClear });
-    shortcutsPreviousClear.setButtonText ("Clear");
-    shortcutsPreviousClear.setTitle ("Clear Previous track shortcut");
-    shortcutsPreviousClear.setTooltip (shortcutsPreviousClear.getTitle());
     controls.push_back ({ "settings.shortcuts.nextLabel", &shortcutsNextLabel });
-    shortcutsNextLabel.setText ("Next track", juce::dontSendNotification);
-    shortcutsNextLabel.setTitle ("Next track");
     controls.push_back ({ "settings.shortcuts.next", &shortcutsNext });
     controls.push_back ({ "settings.shortcuts.nextValue", &shortcutsNextValue });
-    shortcutsNextValue.setTitle ("Next track shortcut");
-    shortcutsNext.setButtonText ("Record shortcut");
-    shortcutsNext.setTitle ("Record shortcut for Next track");
-    shortcutsNext.setTooltip (shortcutsNext.getTitle());
     controls.push_back ({ "settings.shortcuts.nextClear", &shortcutsNextClear });
-    shortcutsNextClear.setButtonText ("Clear");
-    shortcutsNextClear.setTitle ("Clear Next track shortcut");
-    shortcutsNextClear.setTooltip (shortcutsNextClear.getTitle());
     controls.push_back ({ "settings.shortcuts.mainLabel", &shortcutsMainLabel });
-    shortcutsMainLabel.setText ("Show Moonwake", juce::dontSendNotification);
-    shortcutsMainLabel.setTitle ("Show Moonwake");
     controls.push_back ({ "settings.shortcuts.main", &shortcutsMain });
     controls.push_back ({ "settings.shortcuts.mainValue", &shortcutsMainValue });
-    shortcutsMainValue.setTitle ("Show Moonwake shortcut");
-    shortcutsMain.setButtonText ("Record shortcut");
-    shortcutsMain.setTitle ("Record shortcut for Show Moonwake");
-    shortcutsMain.setTooltip (shortcutsMain.getTitle());
     controls.push_back ({ "settings.shortcuts.mainClear", &shortcutsMainClear });
-    shortcutsMainClear.setButtonText ("Clear");
-    shortcutsMainClear.setTitle ("Clear Show Moonwake shortcut");
-    shortcutsMainClear.setTooltip (shortcutsMainClear.getTitle());
     controls.push_back ({ "settings.shortcuts.lyricsLabel", &shortcutsLyricsLabel });
-    shortcutsLyricsLabel.setText ("Show / hide desktop lyrics", juce::dontSendNotification);
-    shortcutsLyricsLabel.setTitle ("Show / hide desktop lyrics");
     controls.push_back ({ "settings.shortcuts.lyrics", &shortcutsLyrics });
     controls.push_back ({ "settings.shortcuts.lyricsValue", &shortcutsLyricsValue });
-    shortcutsLyricsValue.setTitle ("Show / hide desktop lyrics shortcut");
-    shortcutsLyrics.setButtonText ("Record shortcut");
-    shortcutsLyrics.setTitle ("Record shortcut for Show / hide desktop lyrics");
-    shortcutsLyrics.setTooltip (shortcutsLyrics.getTitle());
     controls.push_back ({ "settings.shortcuts.lyricsClear", &shortcutsLyricsClear });
-    shortcutsLyricsClear.setButtonText ("Clear");
-    shortcutsLyricsClear.setTitle ("Clear Show / hide desktop lyrics shortcut");
-    shortcutsLyricsClear.setTooltip (shortcutsLyricsClear.getTitle());
     controls.push_back ({ "settings.shortcuts.defaults", &shortcutsDefaults });
-    shortcutsDefaults.setButtonText ("Restore defaults");
-    shortcutsDefaults.setTitle ("Restore defaults");
-    shortcutsDefaults.setTooltip ("Restore default global shortcuts");
     controls.push_back ({ "settings.shortcuts.status", &shortcutsStatus });
     controls.push_back ({ "settings.about.version", &aboutVersion });
     controls.push_back ({ "settings.about.weekly", &aboutWeekly });
-    aboutWeekly.setButtonText ("Check for updates weekly");
-    aboutWeekly.setTitle ("Check for updates weekly");
     controls.push_back ({ "settings.about.check", &aboutCheck });
-    aboutCheck.setButtonText ("Check now");
-    aboutCheck.setTitle ("Check now");
-    aboutCheck.setTooltip ("Check for Moonwake updates now");
     controls.push_back ({ "settings.about.status", &aboutStatus });
     controls.push_back ({ "settings.about.notes", &aboutNotes });
-    aboutNotes.setTitle ("Release notes");
     controls.push_back ({ "settings.about.privacy", &aboutPrivacy });
-    aboutPrivacy.setTitle ("Privacy Policy");
-    aboutPrivacy.setTooltip ("Read how Moonwake uses your data");
     aboutPrivacy.onClick = [this] { if (onOpenPrivacy) onOpenPrivacy(); };
     controls.push_back ({ "settings.about.licences", &aboutLicences });
-    aboutLicences.setTitle ("Third-party licences");
-    aboutLicences.setTooltip ("View component licences and acknowledgements");
     aboutLicences.onClick = [this] { if (onOpenLicences) onOpenLicences(); };
     controls.push_back ({ "settings.about.release", &aboutRelease });
-    aboutRelease.setButtonText ("Official releases");
-    aboutRelease.setTitle ("Official releases");
-    aboutRelease.setTooltip ("Open official Moonwake releases");
     controls.push_back ({ "settings.about.download", &aboutDownload });
-    aboutDownload.setButtonText ("Download update");
-    aboutDownload.setTitle ("Download update");
-    aboutDownload.setTooltip ("Download the available macOS update");
     for (const auto& control : controls)
     {
         control.component->setComponentID (control.id);
@@ -210,7 +102,6 @@ DailyListeningSettingsPanel::DailyListeningSettingsPanel (PlayerController& c, D
             commit();
         };
     };
-    playbackMode.addItemList ({ "Gapless", "Crossfade", "Intelligent transition" }, 1);
     prepareSlider (playbackOverlap, 1, 12, 0.5, " s");
     prepareSlider (playbackTempo, 0, 12, 0.5, "%");
     playbackMode.onChange = [this] { changeTransition ([this] (auto& p) { p.mode = static_cast<SongTransitionMode> (playbackMode.getSelectedId() - 1); }); };
@@ -235,14 +126,11 @@ DailyListeningSettingsPanel::DailyListeningSettingsPanel (PlayerController& c, D
     };
     prepareSlider (desktopOpacity, 25, 100, 1, "%");
     desktopOpacity.onValueChange = [this] { changeLyrics ([this] (auto& p) { p.opacity = static_cast<float> (desktopOpacity.getValue() / 100.0); }); };
-    desktopLines.addItemList ({ "1 line", "2 lines", "3 lines" }, 1);
     desktopLines.onChange = [this] { changeLyrics ([this] (auto& p) { p.lines = desktopLines.getSelectedId(); }); };
     desktopVisible.onClick = [this] { changeLyrics ([this] (auto& p) { p.open = desktopVisible.getToggleState(); }); };
     desktopPinned.onClick = [this] { changeLyrics ([this] (auto& p) { p.pinned = desktopPinned.getToggleState(); }); };
     desktopLocked.onClick = [this] { changeLyrics ([this] (auto& p) { p.locked = desktopLocked.getToggleState(); }); };
     desktopClickThrough.onClick = [this] { changeLyrics ([this] (auto& p) { p.clickThrough = desktopClickThrough.getToggleState(); }); };
-    desktopClickThrough.setTooltip ("Use Settings or the menu bar to restore mouse interaction.");
-    desktopCaption.addItemList ({ "Icon only", "Current song", "Current lyric" }, 1);
     prepareSlider (desktopWidth, 80, 360, 1, " pt");
     desktopCaption.onChange = [this] { changeDesktop ([this] (auto& p) { p.caption = static_cast<DesktopPreferences::Caption> (desktopCaption.getSelectedId() - 1); }); };
     commitSlider (desktopWidth, [this]
@@ -252,15 +140,8 @@ DailyListeningSettingsPanel::DailyListeningSettingsPanel (PlayerController& c, D
     });
     desktopMenuEnabled.onClick = [this] { changeDesktop ([this] (auto& p) { p.menuBar = desktopMenuEnabled.getToggleState(); }); };
     aboutWeekly.setEnabled (! UpdateService::managedByStore);
-    if constexpr (UpdateService::managedByStore)
-    {
-        aboutWeekly.setButtonText ("Updates via the App Store");
-        aboutWeekly.setTitle (aboutWeekly.getButtonText());
-        aboutRelease.setButtonText ("Moonwake Help");
-        aboutRelease.setTitle (aboutRelease.getButtonText());
-        aboutRelease.setTooltip ("Open Moonwake Help");
-    }
-    else aboutWeekly.onClick = [this] { changeDesktop ([this] (auto& p) { p.weekly = aboutWeekly.getToggleState(); }); };
+    if constexpr (! UpdateService::managedByStore)
+        aboutWeekly.onClick = [this] { changeDesktop ([this] (auto& p) { p.weekly = aboutWeekly.getToggleState(); }); };
 
     const std::array<ShortcutRecorder*, 5> record { &shortcutsPlayPause, &shortcutsPrevious,
         &shortcutsNext, &shortcutsMain, &shortcutsLyrics };
@@ -320,7 +201,148 @@ DailyListeningSettingsPanel::DailyListeningSettingsPanel (PlayerController& c, D
         const auto link = desktop.release().assetUrl;
         if (link.isNotEmpty()) juce::URL (link).launchInDefaultBrowser();
     };
-    refresh();
+    I18n::bind (playbackHeading, [this]
+    {
+        updateLanguage();
+        refresh();
+    });
+}
+
+void DailyListeningSettingsPanel::updateLanguage()
+{
+    const auto items = [] (juce::ComboBox& box, const juce::StringArray& labels)
+    {
+        if (box.getNumItems() == 0) box.addItemList (labels, 1);
+        else
+        {
+            const int selected = box.getSelectedId();
+            for (int i = 0; i < labels.size(); ++i) box.changeItemText (i + 1, labels[i]);
+            box.setSelectedId (selected, juce::dontSendNotification);
+        }
+    };
+    playbackHeading.setText (I18n::tr ("help.settings.playback"), juce::dontSendNotification);
+    playbackHeading.setTitle (playbackHeading.getText());
+    lyricsHeading.setText (I18n::tr ("help.settings.lyrics"), juce::dontSendNotification);
+    lyricsHeading.setTitle (lyricsHeading.getText());
+    shortcutsHeading.setText (I18n::tr ("help.settings.shortcuts"), juce::dontSendNotification);
+    shortcutsHeading.setTitle (shortcutsHeading.getText());
+    aboutHeading.setText (I18n::tr ("help.settings.about"), juce::dontSendNotification);
+    aboutHeading.setTitle (aboutHeading.getText());
+    playbackModeLabel.setText (I18n::tr ("help.settings.transition"), juce::dontSendNotification);
+    playbackModeLabel.setTitle (playbackModeLabel.getText());
+    playbackMode.setTitle (I18n::tr ("help.settings.transition"));
+    playbackOverlapLabel.setText (I18n::tr ("help.settings.overlap"), juce::dontSendNotification);
+    playbackOverlapLabel.setTitle (playbackOverlapLabel.getText());
+    playbackOverlap.setTitle (I18n::tr ("help.settings.overlap"));
+    playbackOverlapValue.setTitle (I18n::tr ("help.settings.overlapValue"));
+    playbackTempoLabel.setText (I18n::tr ("help.settings.tempo"), juce::dontSendNotification);
+    playbackTempoLabel.setTitle (playbackTempoLabel.getText());
+    playbackTempo.setTitle (I18n::tr ("help.settings.tempo"));
+    playbackTempoValue.setTitle (I18n::tr ("help.settings.tempoValue"));
+    desktopVisible.setButtonText (I18n::tr ("help.settings.visible"));
+    desktopVisible.setTitle (desktopVisible.getButtonText());
+    desktopPinned.setButtonText (I18n::tr ("help.settings.pinned"));
+    desktopPinned.setTitle (desktopPinned.getButtonText());
+    desktopLocked.setButtonText (I18n::tr ("help.settings.locked"));
+    desktopLocked.setTitle (desktopLocked.getButtonText());
+    desktopClickThrough.setButtonText (I18n::tr ("help.settings.clickThrough"));
+    desktopClickThrough.setTitle (desktopClickThrough.getButtonText());
+    desktopOpacityLabel.setText (I18n::tr ("help.settings.opacity"), juce::dontSendNotification);
+    desktopOpacityLabel.setTitle (desktopOpacityLabel.getText());
+    desktopOpacity.setTitle (I18n::tr ("help.settings.opacity"));
+    desktopOpacityValue.setTitle (I18n::tr ("help.settings.opacityValue"));
+    desktopLinesLabel.setText (I18n::tr ("help.settings.lines"), juce::dontSendNotification);
+    desktopLinesLabel.setTitle (desktopLinesLabel.getText());
+    desktopLines.setTitle (I18n::tr ("help.settings.lines"));
+    menuBarHeading.setText (I18n::tr ("help.settings.menu"), juce::dontSendNotification);
+    menuBarHeading.setTitle (menuBarHeading.getText());
+    desktopMenuEnabled.setButtonText (I18n::tr ("help.settings.showMenu"));
+    desktopMenuEnabled.setTitle (desktopMenuEnabled.getButtonText());
+    desktopCaptionLabel.setText (I18n::tr ("help.settings.caption"), juce::dontSendNotification);
+    desktopCaptionLabel.setTitle (desktopCaptionLabel.getText());
+    desktopCaption.setTitle (I18n::tr ("help.settings.caption"));
+    desktopWidthLabel.setText (I18n::tr ("help.settings.width"), juce::dontSendNotification);
+    desktopWidthLabel.setTitle (desktopWidthLabel.getText());
+    desktopWidth.setTitle (I18n::tr ("help.settings.width"));
+    desktopWidthValue.setTitle (I18n::tr ("help.settings.widthValue"));
+    shortcutsPlayPauseLabel.setText (I18n::tr ("help.shortcut.toggle"), juce::dontSendNotification);
+    shortcutsPlayPauseLabel.setTitle (shortcutsPlayPauseLabel.getText());
+    shortcutsPlayPauseValue.setTitle (I18n::tr ("help.shortcut.toggleValue"));
+    shortcutsPlayPause.setButtonText (I18n::tr ("help.settings.record"));
+    shortcutsPlayPause.setTitle (I18n::tr ("help.shortcut.toggleRecord"));
+    shortcutsPlayPause.setTooltip (shortcutsPlayPause.getTitle());
+    shortcutsPlayPauseClear.setButtonText (I18n::tr ("help.settings.clear"));
+    shortcutsPlayPauseClear.setTitle (I18n::tr ("help.shortcut.toggleClear"));
+    shortcutsPlayPauseClear.setTooltip (shortcutsPlayPauseClear.getTitle());
+    shortcutsPreviousLabel.setText (I18n::tr ("help.shortcut.previous"), juce::dontSendNotification);
+    shortcutsPreviousLabel.setTitle (shortcutsPreviousLabel.getText());
+    shortcutsPreviousValue.setTitle (I18n::tr ("help.shortcut.previousValue"));
+    shortcutsPrevious.setButtonText (I18n::tr ("help.settings.record"));
+    shortcutsPrevious.setTitle (I18n::tr ("help.shortcut.previousRecord"));
+    shortcutsPrevious.setTooltip (shortcutsPrevious.getTitle());
+    shortcutsPreviousClear.setButtonText (I18n::tr ("help.settings.clear"));
+    shortcutsPreviousClear.setTitle (I18n::tr ("help.shortcut.previousClear"));
+    shortcutsPreviousClear.setTooltip (shortcutsPreviousClear.getTitle());
+    shortcutsNextLabel.setText (I18n::tr ("help.shortcut.next"), juce::dontSendNotification);
+    shortcutsNextLabel.setTitle (shortcutsNextLabel.getText());
+    shortcutsNextValue.setTitle (I18n::tr ("help.shortcut.nextValue"));
+    shortcutsNext.setButtonText (I18n::tr ("help.settings.record"));
+    shortcutsNext.setTitle (I18n::tr ("help.shortcut.nextRecord"));
+    shortcutsNext.setTooltip (shortcutsNext.getTitle());
+    shortcutsNextClear.setButtonText (I18n::tr ("help.settings.clear"));
+    shortcutsNextClear.setTitle (I18n::tr ("help.shortcut.nextClear"));
+    shortcutsNextClear.setTooltip (shortcutsNextClear.getTitle());
+    shortcutsMainLabel.setText (I18n::tr ("help.shortcut.show"), juce::dontSendNotification);
+    shortcutsMainLabel.setTitle (shortcutsMainLabel.getText());
+    shortcutsMainValue.setTitle (I18n::tr ("help.shortcut.showValue"));
+    shortcutsMain.setButtonText (I18n::tr ("help.settings.record"));
+    shortcutsMain.setTitle (I18n::tr ("help.shortcut.showRecord"));
+    shortcutsMain.setTooltip (shortcutsMain.getTitle());
+    shortcutsMainClear.setButtonText (I18n::tr ("help.settings.clear"));
+    shortcutsMainClear.setTitle (I18n::tr ("help.shortcut.showClear"));
+    shortcutsMainClear.setTooltip (shortcutsMainClear.getTitle());
+    shortcutsLyricsLabel.setText (I18n::tr ("help.shortcut.desktop"), juce::dontSendNotification);
+    shortcutsLyricsLabel.setTitle (shortcutsLyricsLabel.getText());
+    shortcutsLyricsValue.setTitle (I18n::tr ("help.shortcut.desktopValue"));
+    shortcutsLyrics.setButtonText (I18n::tr ("help.settings.record"));
+    shortcutsLyrics.setTitle (I18n::tr ("help.shortcut.desktopRecord"));
+    shortcutsLyrics.setTooltip (shortcutsLyrics.getTitle());
+    shortcutsLyricsClear.setButtonText (I18n::tr ("help.settings.clear"));
+    shortcutsLyricsClear.setTitle (I18n::tr ("help.shortcut.desktopClear"));
+    shortcutsLyricsClear.setTooltip (shortcutsLyricsClear.getTitle());
+    shortcutsDefaults.setButtonText (I18n::tr ("help.settings.defaults"));
+    shortcutsDefaults.setTitle (shortcutsDefaults.getButtonText());
+    shortcutsDefaults.setTooltip (I18n::tr ("help.settings.defaultsHint"));
+    aboutWeekly.setButtonText (I18n::tr ("help.settings.weekly"));
+    aboutWeekly.setTitle (aboutWeekly.getButtonText());
+    aboutCheck.setButtonText (I18n::tr ("help.settings.check"));
+    aboutCheck.setTitle (aboutCheck.getButtonText());
+    aboutCheck.setTooltip (I18n::tr ("help.settings.checkHint"));
+    aboutNotes.setTitle (I18n::tr ("help.settings.notes"));
+    aboutPrivacy.setTitle (I18n::tr ("help.settings.privacy"));
+    aboutPrivacy.setTooltip (I18n::tr ("help.settings.privacyHint"));
+    aboutLicences.setTitle (I18n::tr ("help.settings.thirdParty"));
+    aboutLicences.setTooltip (I18n::tr ("help.settings.licencesHint"));
+    aboutRelease.setButtonText (I18n::tr ("help.settings.releases"));
+    aboutRelease.setTitle (aboutRelease.getButtonText());
+    aboutRelease.setTooltip (I18n::tr ("help.settings.releaseHint"));
+    aboutDownload.setButtonText (I18n::tr ("help.settings.download"));
+    aboutDownload.setTitle (aboutDownload.getButtonText());
+    aboutDownload.setTooltip (I18n::tr ("help.settings.downloadHint"));
+    aboutPrivacy.setButtonText (I18n::tr ("help.settings.privacy"));
+    aboutLicences.setButtonText (I18n::tr ("help.settings.licences"));
+    items (playbackMode, { I18n::tr ("help.settings.gapless"), I18n::tr ("help.settings.crossfade"), I18n::tr ("help.settings.intelligent") });
+    items (desktopLines, { I18n::tr ("help.settings.oneLine"), I18n::tr ("help.settings.twoLines"), I18n::tr ("help.settings.threeLines") });
+    items (desktopCaption, { I18n::tr ("help.settings.icon"), I18n::tr ("help.settings.song"), I18n::tr ("help.settings.lyric") });
+    desktopClickThrough.setTooltip (I18n::tr ("help.settings.mouseHint"));
+    if constexpr (UpdateService::managedByStore)
+    {
+        aboutWeekly.setButtonText (I18n::tr ("help.settings.store"));
+        aboutWeekly.setTitle (aboutWeekly.getButtonText());
+        aboutRelease.setButtonText (I18n::tr ("help.settings.help"));
+        aboutRelease.setTitle (aboutRelease.getButtonText());
+        aboutRelease.setTooltip (I18n::tr ("help.settings.helpHint"));
+    }
 }
 
 DailyListeningSettingsPanel::~DailyListeningSettingsPanel()
@@ -403,8 +425,8 @@ void DailyListeningSettingsPanel::refreshShortcuts()
         const auto assigned = desktop.preferences().shortcuts[index].key >= 0;
         const auto description = desktop.shortcutDescription (static_cast<int> (index));
         const auto recording = desktop.recordingIndex() == static_cast<int> (index);
-        values[index]->setText (recording ? juce::String ("Press keys...")
-            : assigned ? description : juce::String ("Not set"), juce::dontSendNotification);
+        values[index]->setText (recording ? I18n::tr ("help.settings.press")
+            : assigned ? description : I18n::tr ("help.settings.unassigned"), juce::dontSendNotification);
         record[index]->setToggleState (recording, juce::dontSendNotification);
         record[index]->setEnabled (desktop.supportsShortcutRecording());
         clear[index]->setEnabled (assigned);
@@ -412,11 +434,11 @@ void DailyListeningSettingsPanel::refreshShortcuts()
     }
     auto status = desktop.recordingError();
     if (! conflicts.isEmpty()) status += (status.isEmpty() ? "" : "\n")
-        + juce::String ("Unavailable shortcuts: ") + conflicts.joinIntoString (", ");
+        + I18n::format ("help.settings.conflicts", {{"actions", conflicts.joinIntoString (", ")}});
     if (desktop.error().isNotEmpty()) status += (status.isEmpty() ? "" : "\n") + desktop.error();
     if (status.isEmpty()) status = desktop.supportsShortcutRecording()
-        ? "Select the pencil beside an action, then press a shortcut with Command, Option or Control. Escape cancels."
-        : "Global shortcuts are unavailable on this platform.";
+        ? I18n::tr ("help.settings.instructions")
+        : I18n::tr ("help.settings.noShortcuts");
     shortcutsStatus.setText (status, juce::dontSendNotification);
     shortcutsStatus.setTooltip (status);
 }
@@ -442,8 +464,8 @@ void DailyListeningSettingsPanel::refresh()
     playbackOverlap.setEnabled (transition.mode != SongTransitionMode::gapless);
     playbackTempo.setEnabled (transition.mode == SongTransitionMode::intelligent);
     auto status = controller.isLiveInputSelected() || controller.isSystemPlaybackActive()
-        ? juce::String ("Transitions apply when playing the Moonwake audio queue.")
-        : juce::String ("Gapless joins adjacent tracks. Crossfade blends tracks. Intelligent transition adapts the blend to each pair.");
+        ? I18n::tr ("help.settings.queue")
+        : I18n::tr ("help.settings.modes");
     if (const auto detail = controller.getSongTransitionStatus(); detail.isNotEmpty()) status += "\n" + detail;
     playbackStatus.setText (status, juce::dontSendNotification);
     playbackStatus.setTooltip (status);
@@ -468,7 +490,7 @@ void DailyListeningSettingsPanel::refresh()
     desktopStatus.setTooltip (desktop.error());
     refreshShortcuts();
 
-    aboutVersion.setText ("Version " + desktop.installedVersion() + juce::String::fromUTF8 ("  ·  by Sam Kuler"), juce::dontSendNotification);
+    aboutVersion.setText (I18n::format ("help.settings.version", {{"version", desktop.installedVersion()}}), juce::dontSendNotification);
     aboutWeekly.setToggleState (prefs.weekly, juce::dontSendNotification);
     const auto& release = desktop.release();
    #if defined(MOONWAKE_USE_SPARKLE)
@@ -477,7 +499,7 @@ void DailyListeningSettingsPanel::refresh()
     aboutCheck.setEnabled (! UpdateService::managedByStore && release.status != UpdateService::Status::checking);
    #endif
     auto updateStatus = release.status == UpdateService::Status::idle || release.status == UpdateService::Status::appStore
-        ? juce::String ("Software updates") : release.description();
+        ? I18n::tr ("help.settings.software") : release.description();
     if (desktop.error().isNotEmpty()) updateStatus = desktop.error();
     aboutStatus.setText (updateStatus, juce::dontSendNotification);
     aboutStatus.setTooltip (updateStatus);
