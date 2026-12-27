@@ -20,6 +20,20 @@ using Resolver = RemotePlaybackService::Resolver;
 using PlaybackSource = RemotePlaybackService::PlaybackSource;
 using Callback = RemotePlaybackService::Callback;
 using Update = RemotePlaybackService::Update;
+
+// The catalogue can report two independent failures. Translate each host
+// diagnostic separately and leave any provider-supplied text intact.
+juce::String playbackDiagnostic (const juce::String& error)
+{
+    const juce::String playbackPrefix ("Playback source: "), detailsPrefix ("\nCatalogue details: ");
+    const auto separator = error.startsWith (playbackPrefix) ? error.indexOf (detailsPrefix) : -1;
+    if (separator <= playbackPrefix.length() || separator + detailsPrefix.length() >= error.length())
+        return I18n::mediaError (error);
+    return I18n::format ("status.remote.playbackAndDetails",
+        { { "playback", I18n::mediaError (error.substring (playbackPrefix.length(), separator)) },
+          { "details", I18n::mediaError (error.substring (separator + detailsPrefix.length())) } });
+}
+
 juce::Result resolveWebDav (const MusicSourceStore& store, const TrackSource& source, ResolvedMusicResource& resource)
 {
     MusicSourceConfiguration config;
@@ -814,7 +828,7 @@ struct RemotePlaybackService::Worker
         auto name = job.choices[job.sourceIndex].name;
         if (name.isEmpty() && job.choices.size() > 1)
             name = I18n::format ("status.remote.numberedSource", {{ "number", juce::String (job.sourceIndex + 1) }});
-        const auto detail = I18n::mediaError (error);
+        const auto detail = playbackDiagnostic (error);
         job.failures.add (name.isEmpty() ? detail : name + " — " + detail);
         std::shared_ptr<RemoteAudioDownload> released;
         std::vector<std::shared_ptr<Preload>> retired;

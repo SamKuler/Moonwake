@@ -1,4 +1,5 @@
 #include "playlist/PlaylistFile.h"
+#include "i18n/LibraryDiagnostics.h"
 #include "fixtures/FileAlias.h"
 
 #include <limits>
@@ -477,6 +478,27 @@ public:
             }
         }
 
+        beginTest ("Translated import and recovery diagnostics preserve data including punctuation");
+        {
+            const auto previous = I18n::currentLanguage();
+            const auto name = juce::String::fromUTF8 (u8"Rock: 2026, row 2 (live) 東京");
+            const auto path = "/A. Smith/" + name;
+            for (const auto language : { I18n::Language::simplifiedChinese, I18n::Language::japanese,
+                                         I18n::Language::korean, I18n::Language::spanish, I18n::Language::french })
+            {
+                I18n::setLanguage (language);
+                const auto row = I18n::playlistLocation (name + ", row 47");
+                expect (row.contains (name) && row.contains ("47") && ! row.endsWith (", row 47"));
+                const auto warning = I18n::libraryDiagnostic (path + " (CUE line 5: Duplicate INDEX 01.)");
+                expect (warning.contains (path) && warning.contains ("5") && ! warning.contains ("Duplicate"));
+                const auto recovery = I18n::sessionDiagnostic ("Recovered the previous session from " + path
+                    + ".\nPlayer state file was created by a newer version of Moonwake.");
+                expect (recovery.contains (path) && ! recovery.contains ("newer version"));
+                expectEquals (I18n::libraryDiagnostic (path + " (unknown external error)"), path + " (unknown external error)");
+            }
+            I18n::setLanguage (previous);
+        }
+
         beginTest ("Localized text exports are parsed as tables or rejected before creating file references");
         {
             TrackItem track { existing, "Evening Song", 22.0 };
@@ -489,6 +511,20 @@ public:
             expect (french.warnings.isEmpty());
             expectEquals (french.entries.size(), size_t { 1 });
             if (french.entries.size() == 1) expect (french.entries.front().file == existing);
+
+            for (const auto* header : { u8"曲名\tアーティスト\tアルバム\tファイルパス",
+                                        u8"곡명\t아티스트\t앨범\t파일 경로", u8"Título\tArtista\tÁlbum\tUbicación",
+                                        u8"Titre\tArtiste\tAlbum\tChemin" })
+            {
+                const auto table = juce::String::fromUTF8 (header)
+                    + "\nEvening Song\tLocal Artist\tLive Album\t\nLocal\t\t\t" + existing.getFileName() + "\n";
+                expect (text.replaceWithText (table));
+                const auto parsed = PlaylistFile::read (text, std::span (&track, 1));
+                expect (parsed.ok(), parsed.error);
+                expect (parsed.warnings.isEmpty());
+                expectEquals (parsed.entries.size(), size_t { 2 });
+                for (const auto& entry : parsed.entries) expect (entry.file == existing);
+            }
 
             const auto chineseContent = juce::String::fromUTF8 (u8"名称\t艺人\t专辑\t位置\n")
                 + "Evening Song\tLocal Artist\tLive Album\t\nLocation row\t\t\t" + existing.getFileName() + "\n";

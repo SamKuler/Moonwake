@@ -171,8 +171,7 @@ bool prepareTracks (std::vector<TrackItem>& tracks,
                 if (restored.artworkCacheKey.isNotEmpty())
                     preparedArtworkKeys.add (restored.artworkCacheKey);
                 if (error.isNotEmpty())
-                    recordArtworkWarning (restored.file.getFileName()
-                                          + " (" + error + ")");
+                    recordArtworkWarning ("Artwork for " + restored.file.getFileName() + ": " + error);
             }
             restored.available = true;
         }

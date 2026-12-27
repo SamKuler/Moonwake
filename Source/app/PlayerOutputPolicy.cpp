@@ -64,7 +64,7 @@ bool PlayerController::matchSourceRate()
     const auto failed = [this, id = track->id, rate] (const juce::String& reason)
     {
         if (lastRateTrack != id || ! juce::approximatelyEqual (attemptedRate, rate)) return;
-        rateFallback = I18n::format ("status.rateMismatch", {{ "rate", juce::String (rate, 0) }, { "reason", reason }});
+        rateFallback = I18n::format ("status.rateMismatch", {{ "rate", juce::String (rate, 0) }, { "reason", I18n::diagnostic (reason) }});
         lastStatusMessage = pendingDefaultOutputError = rateFallback;
         ++stateRevision;
     };

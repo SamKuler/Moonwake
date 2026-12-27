@@ -1,5 +1,5 @@
 #include "PlaylistImportReview.h"
-#include "i18n/TranslationManager.h"
+#include "i18n/LibraryDiagnostics.h"
 
 #include "SkinListBox.h"
 #include "SkinTableListBox.h"
@@ -134,12 +134,12 @@ public:
             scope.changeItemText (2, I18n::tr ("library.searchLibrary"));
             scope.setSelectedId (selected, juce::dontSendNotification);
             matches.setName (I18n::tr ("library.matchingLibraryTracks"));
-            previous.setButtonText (I18n::tr ("library.previous"));
+            previous.setButtonText (I18n::tr ("library.previousReviewItem"));
             use.setButtonText (indices.empty() ? I18n::tr ("library.noResults") : I18n::tr ("library.useTrack"));
             repeat.setButtonText (I18n::tr ("library.useForRepeats"));
             repeat.setTooltip (I18n::tr ("library.useThisTrackForEveryOccurrenceOfThe"));
             skip.setButtonText (I18n::tr ("library.skip"));
-            next.setButtonText (I18n::tr ("library.next"));
+            next.setButtonText (I18n::tr ("library.nextReviewItem"));
             save.setButtonText (I18n::tr ("library.import"));
             cancel.setButtonText (I18n::tr ("library.cancel"));
             for (auto* button : { &previous, &repeat, &skip, &next, &save, &cancel })
@@ -230,7 +230,7 @@ private:
         heading.setText (I18n::tr ("library.reviewPrefix") + juce::String (current + 1) + " / " + juce::String (result.reviewRows.size())
             + (item.choice ? I18n::tr ("library.matchedSuffix") : item.ambiguous ? I18n::tr ("library.multipleMatchesSuffix") : I18n::tr ("library.noExactMatchSuffix")),
             juce::dontSendNotification);
-        const auto label = item.location + "    " + (item.title.isEmpty() ? I18n::tr ("library.unknownTrack") : item.title)
+        const auto label = I18n::playlistLocation (item.location) + "    " + (item.title.isEmpty() ? I18n::tr ("library.unknownTrack") : item.title)
             + (item.artist.isNotEmpty() ? " / " + item.artist : juce::String())
             + (item.album.isNotEmpty() ? " / " + item.album : juce::String());
         details.setText (label, juce::dontSendNotification);

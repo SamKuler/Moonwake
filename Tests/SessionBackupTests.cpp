@@ -28,6 +28,7 @@ public:
         const auto secret = juce::String::fromUTF8 ("long-密碼-phrase");
         Snapshot source;
         source.desktop.menuBar = false;
+        source.desktop.language = I18n::Language::japanese;
         source.desktop.shortcuts[0] = { 12, 3 };
         source.state.songTransition = { SongTransitionMode::intelligent, 8.0, 3.0 };
         source.state.outputLayout = OutputLayout::sevenOneTwo;
@@ -78,9 +79,17 @@ public:
         if (staged.failed()) return;
         expect (stateFile.loadFileAsString() == initial && ! presetFile.exists() && ! desktopFile.exists());
         const auto installed = installPending (root);
-        expect (! installed.failed, installed.message);
+        expect (! installed.failed, installed.message());
+        expect (installed.status == StartupResult::Status::backup);
+        const auto originalLanguage = I18n::currentLanguage();
+        I18n::setLanguage (I18n::Language::japanese);
+        const auto japanese = installed.message();
+        I18n::setLanguage (I18n::Language::spanish);
+        expect (installed.message() != japanese && installed.message().contains (installed.previousFolder));
+        expect (japanese.contains (installed.previousFolder) && installed.previousFolder.isNotEmpty());
+        I18n::setLanguage (originalLanguage);
         expect (stateBackup.hasIdenticalContentTo (stateFile));
-        expect (installPending (root).message.isEmpty());
+        expect (installPending (root).message().isEmpty());
         Snapshot loaded;
         expect (AppStateStore::readFromFile (stateFile, loaded.state, error), error);
         const auto& state = loaded.state;
@@ -105,12 +114,23 @@ public:
                 && output->output.monitorMode == listening.output.monitorMode && output->output.routing == listening.output.routing);
         const auto desktop = DesktopPreferences::read (desktopFile);
         expect (desktop && ! desktop->menuBar && desktop->shortcuts == source.desktop.shortcuts);
+        expect (desktop && desktop->language == source.desktop.language);
 
         beginTest ("Authentication failures and damaged staging preserve the installed session");
         const auto current = stateFile.loadFileAsString();
         const auto presets = presetFile.loadFileAsString();
-        expect (stageImport (archive, "incorrect password", root, targetHome).failed());
-        expect (installPending (root).message.isEmpty());
+        const auto wrongPassword = stageImport (archive, "incorrect password", root, targetHome);
+        expect (wrongPassword.failed());
+        {
+            const juce::ScopeGuard reset { [language = I18n::currentLanguage()] { I18n::setLanguage (language); } };
+            I18n::setLanguage (I18n::Language::simplifiedChinese);
+            expectEquals (I18n::diagnostic (wrongPassword.getErrorMessage()), I18n::tr ("status.diag.libraryBackupVerify"));
+            const auto wrongFile = stageImport (archive, secret, root, targetHome, Scope::workspace);
+            expect (wrongFile.failed());
+            expectEquals (I18n::diagnostic (wrongFile.getErrorMessage()), I18n::tr ("status.diag.libraryWorkspaceVerify"));
+            expect (I18n::diagnostic (wrongFile.getErrorMessage()) != I18n::diagnostic (wrongPassword.getErrorMessage()));
+        }
+        expect (installPending (root).message().isEmpty());
         expect (stageImport (archive, secret, root, targetHome).wasOk());
         expect (root.getChildFile ("Pending Restore/presets.xml").replaceWithText ("invalid"));
         expect (installPending (root).failed);
@@ -120,17 +140,17 @@ public:
         damaged[damaged.getSize() / 2] ^= 1;
         expect (archive.replaceWithData (damaged.getData(), damaged.getSize()));
         expect (stageImport (archive, secret, root, targetHome).failed());
-        expect (installPending (root).message.isEmpty());
+        expect (installPending (root).message().isEmpty());
         expect (stateFile.loadFileAsString() == current && presetFile.loadFileAsString() == presets);
 
         beginTest ("An interrupted replacement restores the entire previous set, including absent files");
         expect (root.getChildFile ("Before Restore").moveFileTo (root.getChildFile ("Restore In Progress")));
         expect (root.getChildFile ("Pending Restore").createDirectory().wasOk());
         const auto recovered = installPending (root);
-        expect (recovered.failed && recovered.canOpenSession, recovered.message);
+        expect (recovered.failed && recovered.canOpenSession, recovered.message());
         expect (stateFile.loadFileAsString() == initial && ! presetFile.exists() && ! desktopFile.exists());
         expect (stateBackup.loadFileAsString() == initialBackup);
-        expect (installPending (root).message.isEmpty());
+        expect (installPending (root).message().isEmpty());
 
         beginTest ("Workspace transfer applies mixer and visualiser settings to the last local session at shutdown");
         const auto workspaceFile = folder.getChildFile ("layout.moonwake-workspace");
@@ -165,11 +185,15 @@ public:
         expect (stagedState.library.getTracks().empty() && stagedState.playlist.size() == 0);
         expect (stagedState.musicDirectories.empty() && stagedState.audioDevice.outputDeviceName.isEmpty());
         expect (! root.getChildFile ("Pending Restore/presets.xml").exists());
+        const auto stagedDesktop = DesktopPreferences::read (root.getChildFile ("Pending Restore/DesktopPreferences.xml"));
+        expect (stagedDesktop && stagedDesktop->language == I18n::Language::system);
 
         auto late = TrackItem (targetHome.getChildFile ("Music/late.flac"), "Late edit", 90.0);
         late.libraryId = before.library.upsertTrack (late);
         before.playlist.addTrack (late);
         before.library.recordPlay (late.libraryId);
+        before.library.setFavourite (late.libraryId, true);
+        const auto localList = before.library.createPlaylist ("Local", { late.libraryId, late.libraryId });
         before.musicDirectories.push_back ({ "late", targetHome.getChildFile ("Music"), true });
         before.playbackPositionSeconds = 24.5;
         before.audioDevice.outputDeviceName = "Home device";
@@ -186,8 +210,12 @@ public:
         const auto localPresets = presetFile.loadFileAsString();
         const auto presetBackup = ListeningPresetStore::backupFileFor (presetFile);
         const auto localPresetBackup = presetBackup.loadFileAsString();
+        DesktopPreferences localDesktop;
+        localDesktop.language = I18n::Language::french;
+        expect (localDesktop.toXml().writeTo (desktopFile));
+        const auto localPreferences = desktopFile.loadFileAsString();
         const auto merged = installPending (root);
-        expect (! merged.failed, merged.message);
+        expect (! merged.failed, merged.message());
         if (merged.failed) return;
         expect (stateFile.hasIdenticalContentTo (stateBackup));
         expect (presetFile.loadFileAsString() == localPresets && presetBackup.loadFileAsString() == localPresetBackup);
@@ -202,7 +230,13 @@ public:
         if (restoredMaster) expectWithinAbsoluteError (restoredMaster->faderDb, -3.0f, 0.0001f);
         const auto workspaceDesktop = DesktopPreferences::read (desktopFile);
         expect (workspaceDesktop && workspaceDesktop->shortcuts == source.desktop.shortcuts);
+        expect (workspaceDesktop && workspaceDesktop->language == localDesktop.language);
+        expect (root.getChildFile ("DesktopPreferences.xml.bak").hasIdenticalContentTo (desktopFile));
+        expectEquals (root.getChildFile ("Before Restore/DesktopPreferences.xml").loadFileAsString(), localPreferences);
         expect (after.playlist.size() == 1 && after.playlist.getTracks().front().file == late.file);
+        expect (after.library.isFavourite (late.libraryId));
+        const auto* localEntries = after.library.getPlaylist (localList);
+        expect (localEntries && localEntries->entries == before.library.getPlaylist (localList)->entries);
         expect (after.library.getPlayHistory() == before.library.getPlayHistory());
         expect (after.musicDirectories.size() == 1 && after.musicDirectories.front().id == "late");
         expectWithinAbsoluteError (after.playbackPositionSeconds, 24.5, 0.001);
@@ -210,6 +244,14 @@ public:
         expect (after.customVst3Directories == before.customVst3Directories);
         expect (after.audioDevice.outputDeviceName == before.audioDevice.outputDeviceName
                 && after.outputCalibration == before.outputCalibration);
+
+        beginTest ("Workspace import recovers the local language from a valid desktop backup");
+        expect (stageImport (workspaceFile, secret, root, targetHome, Scope::workspace).wasOk());
+        expect (desktopFile.replaceWithText ("damaged"));
+        const auto resumed = installPending (root);
+        expect (! resumed.failed, resumed.message());
+        const auto recoveredDesktop = DesktopPreferences::read (desktopFile);
+        expect (recoveredDesktop && recoveredDesktop->language == localDesktop.language);
 
         beginTest ("A workspace cannot replace a newer local library or fall back across schema versions");
         expect (stageImport (workspaceFile, secret, root, targetHome, Scope::workspace).wasOk());
@@ -221,7 +263,28 @@ public:
         const auto rejected = installPending (root);
         expect (rejected.failed && rejected.canOpenSession);
         expect (stateFile.loadFileAsString() == incompatible && stateBackup.loadFileAsString() == protectedBackup);
-        expect (installPending (root).message.isEmpty());
+        expect (installPending (root).message().isEmpty());
+
+        beginTest ("Workspace cancellation translates both recovery errors after language selection and leaves damaged files intact");
+        const auto damagedRoot = folder.getChildFile ("A. Smith {reason}");
+        expect (stageImport (workspaceFile, secret, damagedRoot, targetHome, Scope::workspace).wasOk());
+        const auto primary = damagedRoot.getChildFile ("state.xml");
+        const auto secondary = AppStateStore::backupFileFor (primary);
+        expect (primary.replaceWithText ("invalid primary"));
+        expect (secondary.replaceWithText ("invalid backup"));
+        const auto cancelled = installPending (damagedRoot);
+        expect (cancelled.failed && cancelled.canOpenSession && cancelled.status == StartupResult::Status::cancelled);
+        expectEquals (primary.loadFileAsString(), juce::String ("invalid primary"));
+        expectEquals (secondary.loadFileAsString(), juce::String ("invalid backup"));
+        const juce::ScopeGuard reset { [language = I18n::currentLanguage()] { I18n::setLanguage (language); } };
+        I18n::setLanguage (I18n::Language::french);
+        const auto failedFile = [] (const juce::File& file)
+        {
+            return I18n::format ("status.diag.collectionStateXml", {{ "detail", file.getFullPathName() }});
+        };
+        expect (cancelled.message().contains (I18n::tr ("status.restoreCancelled")));
+        expect (cancelled.message().contains (failedFile (primary)));
+        expect (cancelled.message().contains (I18n::format ("status.diag.collectionStateRecovery", {{ "reason", failedFile (secondary) }})));
     }
 };
 

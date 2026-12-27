@@ -1,4 +1,6 @@
 #include "OutputMixerComponent.h"
+#include "ConsoleKnob.h"
+#include "i18n/NumberFormat.h"
 #include "i18n/TranslationManager.h"
 #include "JuceSkinAdapter.h"
 #include "SkinFader.h"
@@ -102,9 +104,10 @@ public:
     {
         name = juce::AudioChannelSet::getAbbreviatedChannelTypeName (speaker);
         gain.setRange (floorDb, 6.0, 0.1);
+        ConsoleKnob::configureInput (gain, "dB");
         gain.textFromValueFunction = [] (double value)
         {
-            return value <= floorDb ? juce::String ("-inf dB") : juce::String (value, 1) + " dB";
+            return value <= floorDb ? juce::String ("-inf dB") : I18n::decimal (value, 1) + " dB";
         };
         gain.setSliderStyle (juce::Slider::LinearHorizontal);
         gain.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);

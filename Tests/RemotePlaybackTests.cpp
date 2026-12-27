@@ -4,6 +4,7 @@
 #include "fixtures/LoopbackHttp.h"
 #include "fixtures/TrackMetadataFixtures.h"
 #include "fixtures/WavServer.h"
+#include "i18n/TranslationManager.h"
 #include "sources/RemoteAudioCache.h"
 #include "sources/RemoteAudioInputStream.h"
 #include "sources/WebDavOfflineStore.h"
@@ -719,6 +720,32 @@ public:
             const auto errors = juce::StringArray::fromLines (reader->error());
             expect (a == 1 && b == 1 && errors.size() == 2 && errors[0].contains ("Partial") && errors[0].contains ("500")
                     && errors[1].contains ("Invalid"), reader->error());
+        }
+
+        beginTest ("Playback and catalogue failures are translated separately without changing source or provider text");
+        {
+            const auto initial = I18n::currentLanguage();
+            juce::ScopeGuard restore { [initial] { I18n::setLanguage (initial); } };
+            I18n::setLanguage (I18n::Language::french);
+            RemotePlaybackService playback (root.getChildFile ("diagnostics"));
+            const auto unavailable = [] (juce::String name, juce::String reason) -> Choice
+            {
+                return { name, [reason] (const TrackSource&, const std::atomic_bool&, ResolvedMusicResource&)
+                {
+                    return juce::Result::fail (reason);
+                } };
+            };
+            playback.setPlaybackSources ([choices = std::vector {
+                unavailable ("Source A", "Playback source: The source request timed out.\nCatalogue details: The catalogue is busy. Try again shortly."),
+                unavailable ("Source B", "Provider {code} Last failed source response: HTTP 503.") }]
+                (const juce::String&) { return choices; });
+            auto reader = playback.reference (track) (juce::AudioChannelSet::stereo());
+            expect (pumpUntil ([&] { return reader->error().isNotEmpty(); }));
+            const auto first = I18n::format ("status.remote.playbackAndDetails",
+                {{ "playback", I18n::tr ("status.source.timedOut") }, { "details", I18n::tr ("status.diag.remoteCatalogBusy") }});
+            const auto second = I18n::format ("status.diag.remoteLastHttp", {{ "detail", "Provider {code}" }, { "code", "503" }});
+            expectEquals (reader->error(), juce::String::fromUTF8 ("Source A — ") + first + juce::String::fromUTF8 ("\nSource B — ") + second);
+            expect (reader->error().contains ("Provider {code}"));
         }
 
         beginTest ("Cancelling during a source request stops the chain before the next source");
@@ -1531,7 +1558,9 @@ private:
         expect (pumpUntil ([&]
         {
             player.synchronizePlayback();
-            return ! player.getViewState().loading && player.musicSources().audioPreloadStatus().startsWith ("3 of 3");
+            return ! player.getViewState().loading
+                && player.musicSources().audioPreloadStatus() == I18n::format ("library.preloadProgress",
+                    {{ "completed", "3" }, { "total", "3" }});
         }));
         expect (player.setPlaying (false));
         for (int i = 1; i < 3; ++i)

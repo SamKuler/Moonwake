@@ -16,7 +16,9 @@ LoudnessControls::LoudnessControls (PlayerController& player) : controller (play
     I18n::bind (heading, [this]
     {
         preventClipping.setButtonText (I18n::tr ("studio.preventGainClipping"));
-        analyse.setButtonText (I18n::tr ("studio.analyzeLibrary"));
+        analyse.setButtonText (I18n::tr ("studio.analyzeLibraryShort"));
+        analyse.setTitle (I18n::tr ("studio.analyzeLibrary"));
+        analyse.setTooltip (analyse.getTitle());
         cancel.setButtonText (I18n::tr ("studio.cancel"));
         original.setButtonText (I18n::tr ("studio.original"));
         processed.setButtonText (I18n::tr ("studio.effects"));
@@ -34,7 +36,7 @@ LoudnessControls::LoudnessControls (PlayerController& player) : controller (play
         target.setTitle (I18n::tr ("studio.targetLoudness"));
         preventClipping.setTooltip (I18n::tr ("studio.usesSourcePeaksToLimitNormalizationGain"));
         original.setTitle (I18n::tr ("studio.compareOriginalAudio")); processed.setTitle (I18n::tr ("studio.compareEffectsOutput"));
-        original.setTooltip (I18n::tr ("studio.listenToTheLatencyAlignedOriginalWhile"));
+        original.setTooltip (I18n::format ("studio.listenToTheLatencyAlignedOriginalWhile", {{ "match", match.getButtonText() }}));
         processed.setTooltip (I18n::tr ("studio.listenThroughTheCurrentEffectChain"));
         match.setTooltip (I18n::tr ("studio.measuresOriginalAndEffectsTogetherDuringPlayback"));
         analysisStatus.setTitle (I18n::tr ("studio.loudnessAnalysisStatus")); comparisonStatus.setTitle (I18n::tr ("studio.loudnessComparisonStatus"));
@@ -97,13 +99,15 @@ void LoudnessControls::refresh (bool ready)
     if (scan.running) text = I18n::tr ("studio.analysing") + juce::String (scan.completed) + " / " + juce::String (scan.total) + juce::String::fromUTF8 (" · ") + scan.currentFile;
     else
     {
-        text = juce::String (controller.getMeasuredTrackCount()) + " / "
-            + juce::String (savedTracks) + I18n::tr ("studio.tracksReady");
+        text = I18n::format ("studio.tracksReady", {{ "measured", juce::String (controller.getMeasuredTrackCount()) },
+                                                    { "total", juce::String (savedTracks) }});
         if (scan.cancelled) text += I18n::tr ("studio.canceledCompletedResultsKept");
-        if (scan.failed > 0) text += juce::String::fromUTF8 (" · ") + juce::String (scan.failed) + I18n::tr ("studio.couldNotBeMeasured");
+        if (scan.failed > 0)
+            text += juce::String::fromUTF8 (" · ") + I18n::format ("studio.couldNotBeMeasured", {{ "count", juce::String (scan.failed) }});
     }
     analysisStatus.setText (text, juce::dontSendNotification);
-    analysisStatus.setTooltip (scan.error.isNotEmpty() ? scan.error
+    analysisStatus.setTooltip (scan.error.isNotEmpty()
+        ? I18n::format ("library.namedProblem", {{ "name", scan.errorFile }, { "error", I18n::diagnostic (scan.error) }})
         : I18n::tr ("studio.tracksWithoutLoudnessDataKeepTheirOriginal"));
     const auto effects = controller.hasActiveConsoleInserts();
     const auto bypassed = controller.areAllEffectsBypassed();

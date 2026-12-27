@@ -1,3 +1,4 @@
+#include "i18n/NumberFormat.h"
 #include "AudioSettingsPanel.h"
 #include "ui/SkinListBox.h"
 #include "i18n/TranslationManager.h"
@@ -24,12 +25,6 @@ juce::StringArray channelNames (OutputLayout layout)
 
 constexpr int systemRate = 10001, sourceRate = 10002;
 constexpr int firstMonitorAction = 6;
-
-juce::String sampleRateLabel (double rate)
-{
-    return rate >= 1000.0 ? juce::String (rate / 1000.0, 3).trimCharactersAtEnd ("0").trimCharactersAtEnd (".") + " kHz"
-                          : juce::String (rate, 0) + " Hz";
-}
 } // namespace
 
 class AudioSettingsPanel::ChannelMapView final : public SkinListBox,
@@ -170,11 +165,19 @@ private:
 
     juce::String getNameForRow (int row) override
     {
-        if (! juce::isPositiveAndBelow (row, names.size()))
+        if (! juce::isPositiveAndBelow (row, names.size())
+            || ! juce::isPositiveAndBelow (row, static_cast<int> (routing.size())))
             return {};
-        return names[row] + I18n::tr ("studio.to") + destinationLabel (row)
-            + (onRouteChange ? I18n::tr ("studio.chooseAnOutputUsingTheSelector")
-                             : (isConnected (row) ? I18n::tr ("studio.connectedNote") : I18n::tr ("studio.unavailableNote")));
+        const bool disconnected = routing[static_cast<size_t> (row)] < 0;
+        auto summary = disconnected
+            ? I18n::format ("studio.unroutedChannel", { { "channel", names[row] } })
+            : I18n::format ("studio.routeSummary", { { "channel", names[row] },
+                                                     { "destination", destinationLabel (row, static_cast<bool> (onRouteChange)) } });
+        if (onRouteChange)
+            summary += I18n::tr ("studio.chooseAnOutputUsingTheSelector");
+        else if (! disconnected)
+            summary += isConnected (row) ? I18n::tr ("studio.connectedNote") : I18n::tr ("studio.unavailableNote");
+        return summary;
     }
 
     void paintListBoxItem (int rowNumber, juce::Graphics& graphics,
@@ -218,14 +221,16 @@ private:
                              : output.name;
     }
 
-    juce::String destinationLabel (int row) const
+    juce::String destinationLabel (int row, bool includeAvailability = true) const
     {
         if (! juce::isPositiveAndBelow (row, static_cast<int> (routing.size()))) return I18n::tr ("studio.unavailableLabel");
         const auto physical = routing[static_cast<size_t> (row)];
         if (physical < 0) return I18n::tr ("studio.disconnected");
         for (const auto& output : outputs)
             if (output.deviceChannelIndex == physical) return portLabel (output);
-        return I18n::tr ("studio.outputPrefix") + juce::String (physical + 1) + I18n::tr ("studio.unavailable");
+        auto label = I18n::tr ("studio.outputPrefix") + juce::String (physical + 1);
+        if (includeAvailability) label += I18n::tr ("studio.unavailable");
+        return label;
     }
 
     class RoutingRow final : public juce::Component
@@ -252,8 +257,8 @@ private:
             currentRouting = owner.routing;
             device = owner.deviceIdentifier;
             layout = owner.deviceLayout;
-            output.setTitle (I18n::tr ("studio.outputFor") + owner.names[row]);
-            output.setTooltip (I18n::tr ("studio.chooseThePhysicalOutputFor") + owner.names[row]);
+            output.setTitle (I18n::format ("studio.outputFor", { { "channel", owner.names[row] } }));
+            output.setTooltip (I18n::format ("studio.chooseThePhysicalOutputFor", { { "channel", owner.names[row] } }));
             const auto selected = currentRouting[static_cast<size_t> (row)];
             const auto pending = owner.relabelling && ! changed ? output.getSelectedId() : 0;
             output.clear (juce::dontSendNotification);
@@ -367,7 +372,7 @@ AudioSettingsPanel::AudioSettingsPanel (PlayerController& controllerToUse,
         const auto policy = controller.getOutputPolicy();
         const auto saved = controller.hasDeviceProfile();
         juce::PopupMenu menu;
-        menu.addSectionHeader (device.currentDevice + " · " + sampleRateLabel (device.currentSampleRate));
+        menu.addSectionHeader (device.currentDevice + " · " + I18n::sampleRateText (device.currentSampleRate));
         juce::PopupMenu monitoring;
         monitoring.setLookAndFeel (&deviceConfigurationButton.getLookAndFeel());
         addMonitoringChoices (monitoring, controller.getOutputLayout(), controller.getMonitorMode(),
@@ -463,6 +468,8 @@ AudioSettingsPanel::AudioSettingsPanel (PlayerController& controllerToUse,
         sampleRateBox.setTextWhenNothingSelected (I18n::tr ("studio.sampleRate"));
         bufferSizeBox.setTextWhenNothingSelected (I18n::tr ("studio.bufferSize"));
         channelLayoutBox.setTextWhenNothingSelected (I18n::tr ("studio.mixLayout"));
+        for (auto* box : { &inputBox, &deviceBox, &sampleRateBox, &bufferSizeBox, &channelLayoutBox })
+            box->setTextWhenNoChoicesAvailable (I18n::tr ("native.noChoices"));
 
         deviceBox.setTitle (I18n::tr ("studio.coreaudioOutputDevice"));
         deviceConfigurationButton.setButtonText (I18n::tr ("studio.outputOptions"));
@@ -565,8 +572,9 @@ void AudioSettingsPanel::refreshMenus (bool languageOnly)
     for (const auto& input : availableInputs)
     {
         inputIds.add (input.id);
-        const auto channels = input.channels > 0 ? " / " + juce::String (input.channels) + I18n::tr ("studio.channelUnit") : juce::String {};
-        inputBox.addItem (input.name + channels, inputIds.size());
+        const auto channels = input.channels > 0 ? " / " + localisedChannelCount (input.channels) : juce::String {};
+        const auto name = input.isSystemAudio ? I18n::tr ("studio.systemAudio") : input.name;
+        inputBox.addItem (name + channels, inputIds.size());
     }
     auto inputIndex = inputIds.indexOf (controller.getSelectedAudioInputId());
     if (inputIndex < 0)
@@ -593,7 +601,7 @@ void AudioSettingsPanel::refreshMenus (bool languageOnly)
     const int rateSelection = sampleRateBox.getSelectedId();
     sampleRateBox.clear (juce::dontSendNotification);
     for (int index = 0; index < settings.sampleRates.size(); ++index)
-        sampleRateBox.addItem (sampleRateLabel (settings.sampleRates[index]), index + 1);
+        sampleRateBox.addItem (I18n::sampleRateText (settings.sampleRates[index]), index + 1);
     sampleRateBox.addSeparator();
     sampleRateBox.addItem (I18n::tr ("studio.system"), systemRate);
     sampleRateBox.addItem (I18n::tr ("studio.matchSource"), sourceRate);
@@ -601,7 +609,7 @@ void AudioSettingsPanel::refreshMenus (bool languageOnly)
     const auto selectedRate = mode == SampleRateMode::system ? systemRate
         : mode == SampleRateMode::matchSource ? sourceRate : settings.sampleRates.indexOf (settings.currentSampleRate) + 1;
     sampleRateBox.setSelectedId (languageOnly ? rateSelection : selectedRate, juce::dontSendNotification);
-    sampleRateBox.setTooltip (viewState.sampleRatePolicyStatus + " · " + sampleRateLabel (settings.currentSampleRate)
+    sampleRateBox.setTooltip (viewState.sampleRatePolicyStatus + " · " + I18n::sampleRateText (settings.currentSampleRate)
         + I18n::tr ("studio.selectARateToKeepItFixed"));
 
     const auto bufferSelection = bufferSizeBox.getSelectedItemIndex();
@@ -622,7 +630,7 @@ void AudioSettingsPanel::refreshMenus (bool languageOnly)
         channelMap->setState (viewState.deviceOutputLayout, settings);
         routing->setState (viewState.deviceOutputLayout, settings);
     }
-    updateOutputLayoutMenu (channelLayoutBox, mixLayoutCapacity (settings.availableOutputChannels, lastMonitorMode), I18n::tr ("studio.channelUnitName"));
+    updateOutputLayoutMenu (channelLayoutBox, mixLayoutCapacity (settings.availableOutputChannels, lastMonitorMode), true);
     channelLayoutBox.setSelectedId (languageOnly ? layoutSelection : static_cast<int> (lastMixLayout) + 1, juce::dontSendNotification);
     const auto headphones = lastMonitorMode != MonitorMode::speakers;
     const auto route = OutputStageComponent::monitorDescription (viewState, lastMonitorBypass);
@@ -633,8 +641,10 @@ void AudioSettingsPanel::refreshMenus (bool languageOnly)
         : lastMonitorBypass ? route + I18n::tr ("studio.resumeHeadphoneRenderingInSpatialMonitor")
         : lastMonitorMode == MonitorMode::before ? I18n::tr ("studio.hrtfFeedsAStereoMixerChooseA")
         : headphones ? route + I18n::tr ("studio.chooseDirectOutputForSpeakerCalibration")
-        : I18n::tr ("studio.chooseAMixForTheDeviceS") + juce::String (settings.availableOutputChannels)
-            + I18n::tr ("studio.outputsForHeadphonesChooseMonitoringInOutput"));
+        : I18n::format ("studio.mixLayoutForDeviceHint", {
+            { "count", juce::String (settings.availableOutputChannels) },
+            { "options", I18n::tr ("studio.outputOptions") },
+            { "monitoring", I18n::tr ("studio.speakersAndHeadphones") } }));
     // Device discovery can change the output revision. Reconcile it on the next poll.
     updateInputStatus();
 }
@@ -669,11 +679,11 @@ void AudioSettingsPanel::updateInputStatus()
     juce::String text = I18n::tr ("studio.musicPlayer");
     if (selected)
     {
-        if (status.error.isNotEmpty()) text = status.error;
+        if (status.error.isNotEmpty()) text = I18n::diagnostic (status.error);
         else if (status.waitingForInput) text = I18n::tr ("studio.waitingForMicrophoneAccessLabel");
         else if (status.active)
-            text = I18n::tr ("studio.listening") + sampleRateLabel (status.sampleRate) + " / "
-                + juce::String (status.channels) + I18n::tr ("studio.channelUnit");
+            text = I18n::tr ("studio.listening") + I18n::sampleRateText (status.sampleRate) + " / "
+                + localisedChannelCount (status.channels);
         else text = I18n::tr ("studio.readyStartInputToListen");
     }
     inputStatusLabel.setText (text, juce::dontSendNotification);

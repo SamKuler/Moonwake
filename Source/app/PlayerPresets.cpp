@@ -371,13 +371,15 @@ juce::Result PlayerController::startPresetApply (PresetKind kind, const juce::St
         if (request.channelId != "master" && ! slot.scope.empty())
             return juce::Result::fail (I18n::tr ("status.scopedInsertsBelongOnTheMasterBus"));
         juce::String error;
-        if (! validateEffectScope (slot.scope, layout, error)) return juce::Result::fail (slot.pluginName + ": " + error);
+        if (! validateEffectScope (slot.scope, layout, error))
+            return juce::Result::fail (I18n::format ("status.plugInRestoreFailure",
+                {{ "name", slot.pluginName }, { "error", I18n::diagnostic (error) }}));
         const auto description = pluginManager.findPluginByIdentifier (slot.pluginIdentifier);
         if (description == nullptr)
-            return juce::Result::fail (slot.pluginName + I18n::tr ("status.isNotInstalledOrNeedsToBeRescanned"));
+            return juce::Result::fail (I18n::format ("status.isNotInstalledOrNeedsToBeRescanned", {{ "plugin", slot.pluginName }}));
         if (! formats.contains (description->pluginFormatName)
             || (slot.pluginFormat.isNotEmpty() && slot.pluginFormat != description->pluginFormatName))
-            return juce::Result::fail (slot.pluginName + I18n::tr ("status.usesAnUnavailablePlugInFormat"));
+            return juce::Result::fail (I18n::format ("status.usesAnUnavailablePlugInFormat", {{ "plugin", slot.pluginName }}));
         pending->descriptions.push_back (*description);
     }
     pending->completed = std::move (completed);

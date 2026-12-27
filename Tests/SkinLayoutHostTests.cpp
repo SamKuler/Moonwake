@@ -1406,6 +1406,17 @@ public:
                                                     &session, true, &session };
         }, renderer);
         NotificationLabel notice;
+        const auto initialLanguage = I18n::currentLanguage();
+        I18n::setLanguage (I18n::Language::japanese);
+        notice.setSeverity (true);
+        expectEquals (notice.skinSeverity(), juce::String ("Error"));
+        expectEquals (notice.getDescription(), I18n::tr ("player.error"));
+        notice.setSeverity (false);
+        expectEquals (notice.skinSeverity(), juce::String ("Success"));
+        expectEquals (notice.getDescription(), I18n::tr ("player.success"));
+        notice.clearSeverity();
+        expect (notice.skinSeverity().isEmpty() && notice.getDescription().isEmpty());
+        I18n::setLanguage (initialLanguage);
         SkinComponentBindings bindings;
         expect (bindings.bind ("app.status", notice, report), report.toText());
         notice.setLookAndFeel (&adapter);

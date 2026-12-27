@@ -1,4 +1,5 @@
 #include "i18n/AudioLabels.h"
+#include "i18n/LibraryDiagnostics.h"
 #include "PlayerController.h"
 #include <set>
 #include "audio/ObjectAudioReader.h"
@@ -14,6 +15,11 @@
 
 namespace
 {
+juce::String inputDisplayName (const LiveInputDevice& input)
+{
+    return input.isSystemAudio ? I18n::tr ("studio.systemAudio") : input.name;
+}
+
 bool needsPreparedPcm (const TrackItem& track)
 {
     if (track.cueRange) return false;
@@ -165,6 +171,9 @@ juce::String PlayerController::selectAudioInput (const juce::String& id)
     if (id.isEmpty())
     {
         returnToMusicLibrary (true);
+        if (isLiveInputSelected()) return lastStatusMessage;
+        if (const auto input = audioEngine.getLiveInputStatus(); input.cleanupErrorPending)
+            return lastStatusMessage = input.error;
         lastStatusMessage = I18n::tr ("status.musicLibrarySelected");
         return {};
     }
@@ -216,7 +225,7 @@ juce::String PlayerController::selectAudioInput (const juce::String& id)
     liveInputCaptureAttempted = false;
     reportedLiveInputError.clear();
     pendingLiveInputError.clear();
-    lastStatusMessage = selectedAudioInput.name + I18n::tr ("status.selectedPressPlayToStartListening");
+    lastStatusMessage = inputDisplayName (selectedAudioInput) + I18n::tr ("status.selectedPressPlayToStartListening");
     ++stateRevision;
     return {};
 }
@@ -317,11 +326,17 @@ bool PlayerController::setPlaying (bool shouldPlay)
             reportedLiveInputError = error;
             pendingLiveInputError = error;
             lastStatusMessage = error.isNotEmpty() ? error : (audioEngine.getLiveInputStatus().waitingForInput
-                ? I18n::tr ("status.starting") : I18n::tr ("status.listeningTo")) + selectedAudioInput.name;
+                ? I18n::tr ("status.starting") : I18n::tr ("status.listeningTo")) + inputDisplayName (selectedAudioInput);
             ++stateRevision;
             return error.isEmpty();
         }
         audioEngine.stopLiveInput();
+        if (const auto error = audioEngine.getLiveInputStatus().error; error.isNotEmpty())
+        {
+            lastStatusMessage = reportedLiveInputError = error;
+            ++stateRevision;
+            return false;
+        }
         lastStatusMessage = I18n::tr ("status.liveInputStopped");
         ++stateRevision;
         return true;
@@ -394,6 +409,7 @@ bool PlayerController::handlePlaybackFinished()
 juce::String PlayerController::takeAudioOutputError()
 {
     auto error = audioEngine.takeOutputError();
+    if (error.isNotEmpty() && error == pendingLiveInputError) pendingLiveInputError.clear();
     if (error.isEmpty()) std::swap (error, pendingDefaultOutputError);
     if (error.isEmpty()) std::swap (error, pendingLiveInputError);
     if (error.isNotEmpty()) lastStatusMessage = error;
@@ -1557,7 +1573,7 @@ juce::String PlayerController::setMixAndMonitor (OutputLayout layout, MonitorMod
         juce::String error;
         if (! validateEffectScope (slot.scope, toAudioChannelSet (layout), error))
         {
-            lastStatusMessage = slot.pluginName + ": " + error;
+            lastStatusMessage = restoreDiagnostic (slot.pluginName, error);
             return lastStatusMessage;
         }
     }
@@ -2111,7 +2127,7 @@ void PlayerController::prepareChannelInsert (const ConsoleChannelId& id, const j
     juce::String scopeError;
     if (! validateEffectScope (scope, toAudioChannelSet (audioEngine.getOutputLayout()), scopeError))
     {
-        callback (false, scopeError);
+        callback (false, I18n::diagnostic (scopeError));
         return;
     }
     const auto description = *selected;
@@ -2210,8 +2226,8 @@ void PlayerController::prepareChannelInsert (const ConsoleChannelId& id, const j
             }
             if (! installed)
             {
-                lastStatusMessage = graphError;
-                completion (false, graphError);
+                lastStatusMessage = I18n::diagnostic (graphError);
+                completion (false, lastStatusMessage);
                 return;
             }
 
@@ -2220,7 +2236,8 @@ void PlayerController::prepareChannelInsert (const ConsoleChannelId& id, const j
             ++stateRevision;
             pluginStateRevision.fetch_add (1, std::memory_order_relaxed);
             synchronizeNativeEffectBypass();
-            lastStatusMessage = juce::String (replaceSlot ? I18n::tr ("status.replacedInsertWith") : I18n::tr ("status.inserted")) + description.name + ".";
+            lastStatusMessage = I18n::format (replaceSlot ? "status.replacedInsertWith" : "status.inserted",
+                                              {{ "plugin", description.name }});
             completion (true, lastStatusMessage);
         });
 }
@@ -2454,11 +2471,17 @@ bool PlayerController::setEffectScopeAtIndex (int effectIndex, const EffectScope
         return false;
     }
     if (! validateEffectScope (scope, toAudioChannelSet (audioEngine.getOutputLayout()), lastStatusMessage))
+    {
+        lastStatusMessage = I18n::diagnostic (lastStatusMessage);
         return false;
+    }
     if (scope == slot->scope)
         return true;
     if (slot->available && ! audioEngine.setChannelEffectScope (id, slot->id, scope, lastStatusMessage))
+    {
+        lastStatusMessage = I18n::diagnostic (lastStatusMessage);
         return false;
+    }
     effectChain.getSlotById (slot->id)->scope = scope;
     ++effectChainRevision;
     ++stateRevision;
@@ -2490,9 +2513,9 @@ bool PlayerController::saveState (const juce::File& stateFile, const juce::File&
 
     juce::StringArray failures;
     if (! stateSaved)
-        failures.add (I18n::tr ("status.applicationState") + stateError);
+        failures.add (I18n::tr ("status.applicationState") + I18n::sessionDiagnostic (stateError));
     if (! pluginCacheSaved)
-        failures.add (I18n::tr ("status.plugInCache") + pluginError);
+        failures.add (I18n::tr ("status.plugInCache") + I18n::diagnostic (pluginError));
 
     if (! failures.isEmpty())
     {
@@ -2528,6 +2551,8 @@ bool PlayerController::applyPreparedState (StateRestoreResult result, bool skipP
     restoreDiagnostics = std::move (result.warnings);
     if (failed)
         restoreDiagnostics.add (std::move (result.errorMessage));
+    for (int i = 0; i < restoreDiagnostics.size(); ++i)
+        restoreDiagnostics.set (i, I18n::sessionDiagnostic (restoreDiagnostics[i]));
     if (result.pluginCache != nullptr)
         pluginManager.restoreKnownPluginsFromXml (*result.pluginCache);
     if (! result.state || failed)
@@ -2766,8 +2791,10 @@ AudioDeviceSettingsView PlayerController::getAudioDeviceSettings() const
 
 LiveInputStatus PlayerController::getLiveInputStatus() const
 {
-    return isLiveInputSelected() && liveInputCaptureAttempted ? audioEngine.getLiveInputStatus()
-                                                            : LiveInputStatus {};
+    if (! isLiveInputSelected() || ! liveInputCaptureAttempted) return {};
+    auto status = audioEngine.getLiveInputStatus();
+    if (selectedAudioInput.isSystemAudio) status.name = inputDisplayName (selectedAudioInput);
+    return status;
 }
 
 bool PlayerController::isPlaying() const
@@ -2786,7 +2813,7 @@ PlayerViewState PlayerController::getViewState() const
     {
         const auto status = getLiveInputStatus();
         state.selectedIndex = -1;
-        state.selectedTrackTitle = selectedAudioInput.name;
+        state.selectedTrackTitle = inputDisplayName (selectedAudioInput);
         state.selectedTrackArtist = I18n::tr ("status.liveInput");
         state.selectedTrackChannelCount = status.active ? status.channels : selectedAudioInput.channels;
         state.selectedTrackSampleRate = status.active ? status.sampleRate : 0.0;
@@ -3260,7 +3287,7 @@ bool PlayerController::restoreStateSnapshot (PlayerAppState state, juce::File re
     beforeMixReturnMonitor = state.beforeMixReturnMonitor;
     if (const auto deviceWarning = restoreAudioDeviceSettings (state);
         deviceWarning.isNotEmpty())
-        restoreDiagnostics.add (deviceWarning);
+        restoreDiagnostics.add (I18n::diagnostic (deviceWarning));
     loudnessScan.cancel();
     loudnessPreferences = state.loudness;
     refreshNormalizationGains();
@@ -3272,20 +3299,20 @@ bool PlayerController::restoreStateSnapshot (PlayerAppState state, juce::File re
         auto error = audioEngine.setMonitorMode (state.monitorMode, audioDevicePreferences.outputRoutes);
         if (error.isNotEmpty() && state.monitorMode == MonitorMode::apple)
         {
-            restoreDiagnostics.add (error + I18n::tr ("status.tryingMoonwakeHRTF"));
+            restoreDiagnostics.add (I18n::diagnostic (error) + I18n::tr ("status.tryingMoonwakeHRTF"));
             error = audioEngine.setMonitorMode (MonitorMode::binaural, audioDevicePreferences.outputRoutes);
         }
-        if (error.isNotEmpty()) restoreDiagnostics.add (error);
+        if (error.isNotEmpty()) restoreDiagnostics.add (I18n::diagnostic (error));
     }
     if (const auto layoutWarning = setOutputLayout (state.outputLayout);
         layoutWarning.isNotEmpty())
-        restoreDiagnostics.add (layoutWarning);
+        restoreDiagnostics.add (I18n::diagnostic (layoutWarning));
     if (state.monitorMode == MonitorMode::speakers)
         if (auto error = audioEngine.setMonitorMode (state.monitorMode, audioDevicePreferences.outputRoutes); error.isNotEmpty())
-            restoreDiagnostics.add (error);
+            restoreDiagnostics.add (I18n::diagnostic (error));
     if (state.spatial.hrtfId.isNotEmpty() && ! state.spatial.hrtf)
         if (auto result = Spatial::HrtfProfile::restore (ProductPaths::applicationDataRoot(), state.spatial); result.failed())
-            restoreDiagnostics.add (result.getErrorMessage());
+            restoreDiagnostics.add (I18n::diagnostic (result.getErrorMessage()));
     spatialPathPresets = std::move (state.spatialPathPresets);
     lastSpatialPathId.clear();
     audioEngine.setSpatialSettings (state.spatial);
@@ -3297,10 +3324,10 @@ bool PlayerController::restoreStateSnapshot (PlayerAppState state, juce::File re
     audioEngine.resetOutputCalibration();
     for (const auto& calibration : state.outputCalibration)
         if (const auto error = audioEngine.setOutputCalibration (calibration);
-            error.isNotEmpty()) restoreDiagnostics.add (error);
+            error.isNotEmpty()) restoreDiagnostics.add (I18n::diagnostic (error));
     if (state.systemPlaybackEnabled)
         if (const auto error = audioEngine.setSystemPlaybackEnabled (true); error.isNotEmpty())
-            restoreDiagnostics.add (error);
+            restoreDiagnostics.add (I18n::diagnostic (error));
     ++outputConfigurationRevision;
     if (const auto* selectedTrack = playlist.getSelectedTrack();
         selectedTrack != nullptr)
@@ -3894,7 +3921,7 @@ void PlayerController::prepareRemote (TrackItem track, double target, bool ratio
             {
                 prepareRemote (*current, pending.target, pending.ratio, nullptr, *pending.previousPresentation);
                 pendingRemote->objectMix = pending.objectMix;
-                pendingRemote->presentationError = I18n::tr ("status.couldNotSwitchAudioTracks") + update.error;
+                pendingRemote->presentationError = I18n::tr ("status.couldNotSwitchAudioTracks") + I18n::mediaError (update.error);
                 return;
             }
             audioEngine.unload();

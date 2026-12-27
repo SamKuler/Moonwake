@@ -12,12 +12,12 @@ class PluginCatalogList final : public SkinListBox,
                                 private juce::ListBoxModel
 {
 public:
-    explicit PluginCatalogList (JuceSkinAdapter* adapterToUse, juce::String title = {})
-        : SkinListBox (title, adapterToUse, SkinRenderTarget::pluginList)
+    explicit PluginCatalogList (JuceSkinAdapter* adapterToUse, juce::String titleKey = "studio.knownAudioPlugIns")
+        : SkinListBox ({}, adapterToUse, SkinRenderTarget::pluginList)
     {
-        I18n::bind (*this, [this, title]
+        I18n::bind (*this, [this, titleKey]
         {
-            const auto name = title.isEmpty() ? I18n::tr ("studio.knownAudioPlugIns") : title;
+            const auto name = I18n::tr (titleKey);
             setName (name);
             setTitle (name);
             repaint();
@@ -173,8 +173,8 @@ private:
         if (! juce::isPositiveAndBelow (row, plugins.size()))
             return {};
         const auto& plugin = plugins.getReference (row);
-        const auto manufacturer = plugin.manufacturerName.isNotEmpty()
-                                    ? plugin.manufacturerName : I18n::tr ("studio.unknown");
+        const auto manufacturer = plugin.manufacturerName.trim().isNotEmpty()
+                                    ? plugin.manufacturerName : I18n::tr ("studio.pluginUnknownManufacturer");
         return plugin.name + ", " + manufacturer + ", "
              + plugin.pluginFormatName + (preferences.allows (plugin.pluginFormatName) ? "" : I18n::tr ("studio.formatDisabled"));
     }
@@ -187,9 +187,9 @@ private:
         const auto layout = rowLayout (width);
         if (! layout) return;
         const auto& plugin = plugins.getReference (rowNumber);
-        const auto manufacturer = plugin.manufacturerName.isNotEmpty()
+        const auto manufacturer = plugin.manufacturerName.trim().isNotEmpty()
                                     ? plugin.manufacturerName
-                                    : I18n::tr ("studio.unknown");
+                                    : I18n::tr ("studio.pluginUnknownManufacturer");
         SkinRenderContext rowContext;
         rowContext.bounds = { 0.0f, 0.0f, static_cast<float> (width), static_cast<float> (height) };
         rowContext.contentBounds = rowContext.bounds;

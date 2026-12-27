@@ -43,6 +43,7 @@ private:
     {
     public:
         explicit ArtistAlbumListModel (OnlineMusicPanel& ownerToUse) : owner (ownerToUse) {}
+        juce::String getNameForRow (int row) override;
         int getNumRows() override;
         void paintListBoxItem (int, juce::Graphics&, int, int, bool) override;
         void listBoxItemClicked (int, const juce::MouseEvent&) override;

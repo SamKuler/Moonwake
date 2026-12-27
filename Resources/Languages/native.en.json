@@ -1,5 +1,7 @@
 {
   "native.addEffect": "Add effect",
+  "native.autoSizeAllColumns": "Auto-size all columns",
+  "native.autoSizeColumn": "Auto-size this column",
   "native.browse": "Browse...",
   "native.cancel": "Cancel",
   "native.channel": "Channel",
@@ -10,6 +12,7 @@
   "native.effects": "Effects",
   "native.error": "Error",
   "native.hide": "Hide",
+  "native.hideApplication": "Hide Moonwake",
   "native.hideOthers": "Hide Others",
   "native.input": "Input",
   "native.integrated": "Integrated",
@@ -31,6 +34,7 @@
   "native.peakDb": "PEAK · dBFS",
   "native.preset": "Preset",
   "native.quit": "Quit",
+  "native.quitApplication": "Quit Moonwake",
   "native.redo": "Redo",
   "native.reset": "Reset",
   "native.restart": "Measurement restarted",

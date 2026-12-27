@@ -395,6 +395,17 @@ public:
                 const auto write = store.save (configured);
                 expect (write.failed());
                 expectEquals (write.getErrorMessage(), I18n::format ("library.configKept", {{ "reason", result.getErrorMessage() }}));
+                // PlayerMusicSources retains both startup errors and later write failures.
+                // They must follow the new UI language without rereading the store.
+                for (const auto& destination : I18n::languageOptions)
+                {
+                    if (destination.id == I18n::Language::system) continue;
+                    I18n::setLanguage (destination.id);
+                    const auto reason = I18n::tr ("library.configUnsupported");
+                    expectEquals (I18n::mediaError (result.getErrorMessage()), reason);
+                    expectEquals (I18n::mediaError (write.getErrorMessage()), I18n::format ("library.configKept", {{ "reason", reason }}));
+                }
+                I18n::setLanguage (option.id);
                 expect (restored.importedSources.size() == 1 && restored.importedSources.front().providers == source.providers);
                 expectEquals (file.getFile().loadFileAsString(), original);
             }

@@ -38,7 +38,7 @@ public:
         if (! restored.canOpenSession)
         {
             juce::NativeMessageBox::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon,
-                I18n::tr ("player.restoreInterrupted"), restored.message, nullptr,
+                I18n::tr ("player.restoreInterrupted"), restored.message(), nullptr,
                 juce::ModalCallbackFunction::create ([] (int) { juce::JUCEApplicationBase::quit(); }));
             return;
         }
@@ -56,8 +56,8 @@ public:
         mainWindow->importCommandLine (commandLine);
         if (firstLaunch) mainWindow->showHelp (HelpTopics::Id::gettingStarted, true);
        #if JUCE_MAC
-        if (restored.message.isNotEmpty())
-            mainWindow->showStatus (restored.message, restored.failed);
+        if (const auto message = restored.message(); message.isNotEmpty())
+            mainWindow->showStatus (message, restored.failed);
        #endif
        #if JUCE_WINDOWS
         if (identity.failed())

@@ -1,5 +1,7 @@
+#include "i18n/NumberFormat.h"
 #include "MusicSourcesPanel.h"
 #include "i18n/TranslationManager.h"
+#include "i18n/LibraryCounts.h"
 #include "ui/SkinMenu.h"
 #include "ui/SourcePanelActions.h"
 
@@ -17,7 +19,7 @@ juce::String offlineDetail (const OfflineRecording& item)
 {
     switch (item.state)
     {
-        case DownloadState::saved: return juce::File::descriptionOfSizeInBytes (item.bytes);
+        case DownloadState::saved: return I18n::fileSize (item.bytes);
         case DownloadState::queued: return I18n::tr ("library.queued");
         case DownloadState::downloading:
             return item.bytes > 0 ? juce::String (juce::roundToInt (100.0 * static_cast<double> (item.received)
@@ -192,8 +194,8 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
             const auto detail = offlineDetail (recording);
             auto tip = recording.title + "\n" + recording.connection + "\n" + detail;
             if (recording.state != DownloadState::saved && recording.bytes > 0)
-                tip += "  " + juce::File::descriptionOfSizeInBytes (recording.received)
-                    + " / " + juce::File::descriptionOfSizeInBytes (recording.bytes);
+                tip += "  " + I18n::fileSize (recording.received)
+                    + " / " + I18n::fileSize (recording.bytes);
             if (recording.error.isNotEmpty()) tip += "\n" + I18n::mediaError (recording.error);
             return SourceItemTable::Row { recording.title, recording.connection, detail, {}, tip };
         }
@@ -329,7 +331,7 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
     cacheMode.addItem (I18n::tr ("library.bufferAsNeeded"), 1);
     cacheMode.addItem (I18n::tr ("library.cacheEntireTrack"), 2);
     for (const int count : { 0, 1, 2, 3, 5 })
-        preloadCount.addItem (count == 0 ? I18n::tr ("library.off") : juce::String (count) + (count == 1 ? I18n::tr ("library.trackSuffix") : I18n::tr ("library.tracksSuffix")), count + 1);
+        preloadCount.addItem (count == 0 ? I18n::tr ("library.off") : I18n::libraryTrackCount (count), count + 1);
     cacheMode.onChange = preloadCount.onChange = [this]
     {
         if (! updating) sources.setAudioCachePolicy (cacheMode.getSelectedId() == 2, preloadCount.getSelectedId() - 1);
@@ -386,6 +388,9 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
             control->setName (caption);
             control->setButtonText (caption);
         }
+        installed.setTextWhenNoChoicesAvailable (I18n::tr ("library.noImportedExtensions"));
+        for (auto* box : { &provider, &catalogue, &playback, &lyrics, &quality })
+            box->setTextWhenNoChoicesAvailable (I18n::tr ("native.noChoices"));
         label (areaLabel, I18n::tr ("library.musicSources")); area.setTitle (I18n::tr ("library.musicSources"));
         scroll.setName (I18n::tr ("library.musicSourceSettings"));
         folderContent.setTitle (I18n::tr ("library.localMusicFolders"));
@@ -456,6 +461,27 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
         clear.setTitle (clear.getButtonText());
         clear.setTooltip (I18n::tr ("library.clearAudioHint"));
         measure.setTooltip (I18n::tr ("library.refreshAudioAndCoverStorage"));
+        // ComboBox already holds the user's selection while onChange is queued.
+        // Snapshot before changing any item text (which invalidates getSelectedId).
+        const auto remember = [] (juce::ComboBox& box, const juce::StringArray* ids = nullptr)
+        {
+            const auto id = box.getSelectedId();
+            const auto key = ids && id > 0 ? (*ids)[id - 1] : juce::String {};
+            return [&box, id, ids, key]
+            {
+                if (id == 0) return;
+                const auto live = ids ? ids->indexOf (key) + 1 : id;
+                if (live > 0 && box.indexOfItemId (live) >= 0)
+                    box.setSelectedId (live, juce::dontSendNotification);
+            };
+        };
+        const std::array restoreChoices {
+            remember (connections, &connectionIds), remember (installed, &extensionIds),
+            remember (provider, &providerIds), remember (catalogue, &catalogIds),
+            remember (playback, &playbackIds), remember (lyrics, &lyricsIds),
+            remember (quality), remember (cacheMode), remember (preloadCount),
+            remember (cacheBudget), remember (coverBudget)
+        };
         const auto selectedArea = area.getSelectedId();
         area.changeItemText (folders, I18n::tr ("library.folders"));
         if (MusicSourceRuntime::available) area.changeItemText (extensions, I18n::tr ("library.extensions"));
@@ -470,9 +496,15 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
         cacheMode.changeItemText (1, I18n::tr ("library.bufferAsNeeded"));
         cacheMode.changeItemText (2, I18n::tr ("library.cacheEntireTrack"));
         for (const int count : { 0, 1, 2, 3, 5 })
-            preloadCount.changeItemText (count + 1, count == 0 ? I18n::tr ("library.off") : juce::String (count) + (count == 1 ? I18n::tr ("library.trackSuffix") : I18n::tr ("library.tracksSuffix")));
+            preloadCount.changeItemText (count + 1, count == 0 ? I18n::tr ("library.off") : I18n::libraryTrackCount (count));
         coverBudget.changeItemText (1, I18n::tr ("library.unlimited"));
-        refresh();
+        if (displayedContent.isEmpty()) refresh();
+        else
+        {
+            // Keep a pending area/connection change in its own callback.
+            refreshContent (true);
+            for (const auto& restore : restoreChoices) restore();
+        }
     });
     startTimer (500);
 }
@@ -670,7 +702,7 @@ juce::PopupMenu MusicSourcesPanel::createExtensionActionsMenu()
         const auto* current = safe->extension();
         if (! current || current->digest != revision) return;
         if (action == 1) safe->chooseScript (id);
-        if (action == 2 && current->rollbackDigest.isNotEmpty()) safe->sources.rollback (id);
+        if (action == 2 && current->rollbackDigest.isNotEmpty()) safe->confirmRollback (*current);
         if (action == 3) safe->confirmRemoval (false);
         if (action == 4)
         {
@@ -689,6 +721,44 @@ juce::PopupMenu MusicSourcesPanel::createExtensionActionsMenu()
     menu.addItem (juce::PopupMenu::Item (I18n::tr ("library.removeExtensionAction")).setID (3)
         .setAction ([invoke] { invoke (3); }));
     return menu;
+}
+
+juce::StringArray MusicSourcesPanel::replacementWarnings (const ImportedMusicSource& source)
+{
+    juce::StringArray warnings;
+    bool signIn = false, links = false;
+    for (const auto& entry : source.providers)
+    {
+        const auto& provider = entry.second;
+        const auto& website = provider.account.website;
+        links |= ! website.saved.empty();
+        // Device authorisation is stored separately. Do not query the keychain while laying out the panel.
+        signIn |= website.profileID.isNotEmpty() || (! provider.account.usesWebsite() && provider.hasValidAccount (source.protocol));
+    }
+    if (signIn) warnings.add (I18n::tr ("library.extensionClearsLogin"));
+    if (links) warnings.add (I18n::tr ("library.extensionClearsWebsiteLinks"));
+    return warnings;
+}
+
+void MusicSourcesPanel::confirmRollback (const ImportedMusicSource& selected)
+{
+    juce::PopupMenu menu;
+    menu.addSectionHeader (selected.name);
+    menu.addSectionHeader (I18n::tr ("library.confirmExtensionRollback"));
+    for (const auto& warning : replacementWarnings (selected)) menu.addSectionHeader (warning);
+    menu.addItem (1, I18n::tr ("library.cancel"));
+    menu.addItem (2, I18n::tr ("library.rollBackExtension"));
+    SkinMenu::show (std::move (menu), juce::PopupMenu::Options().withTargetComponent (&extensionActions),
+        [safe = juce::Component::SafePointer<MusicSourcesPanel> (this), id = selected.id, revision = selected.digest,
+         backup = selected.rollbackDigest, providers = selected.providers] (int result)
+        {
+            if (result != 2 || ! safe || ! safe->extensionActions.isShowing() || safe->extensionId != id
+                || safe->sources.view().busy || safe->sources.view().inspected) return;
+            const auto* current = safe->extension();
+            if (! current || current->digest != revision || current->rollbackDigest != backup
+                || current->providers != providers) return;
+            safe->sources.rollback (id);
+        });
 }
 
 void MusicSourcesPanel::confirmRemoval (bool connection)
@@ -751,12 +821,13 @@ void MusicSourcesPanel::refreshCoverLabels()
     const auto& stats = *coverStats;
     const auto separator = juce::String::fromUTF8 (" · ");
     auto summary = juce::String (stats.count) + (stats.count == 1 ? I18n::tr ("library.coverSuffix") : I18n::tr ("library.coversSuffix"))
-        + separator + juce::File::descriptionOfSizeInBytes (stats.bytes);
+        + separator + I18n::fileSize (stats.bytes);
     if (coverAction != ArtworkStore::Action::measure)
-        summary += separator + juce::File::descriptionOfSizeInBytes (stats.freed) + I18n::tr ("library.freedSuffix");
+        summary += separator + I18n::format ("library.cacheSpaceFreed", {{ "size", I18n::fileSize (stats.freed) }});
     label (coverUsage, summary);
-    label (coverDetail, stats.error.isNotEmpty() ? I18n::mediaError (stats.error) : juce::String (stats.unused)
-        + I18n::tr ("library.unusedSuffix") + separator + juce::File::descriptionOfSizeInBytes (stats.onlineBytes) + I18n::tr ("library.onlineSuffix"));
+    label (coverDetail, stats.error.isNotEmpty() ? I18n::mediaError (stats.error)
+        : I18n::format ("library.unusedCoverCount", {{ "count", juce::String (stats.unused) }})
+            + separator + I18n::fileSize (stats.onlineBytes) + I18n::tr ("library.onlineSuffix"));
 }
 
 void MusicSourcesPanel::updatePreferences()
@@ -863,11 +934,11 @@ void MusicSourcesPanel::refresh()
     else update();
 }
 
-void MusicSourcesPanel::refreshContent()
+void MusicSourcesPanel::refreshContent (bool languageOnly)
 {
     const juce::ScopedValueSetter<bool> guard (updating, true);
     const auto& v = sources.view();
-    if (cacheReadPending && ! v.busy)
+    if (! languageOnly && cacheReadPending && ! v.busy)
     {
         cacheReadPending = false;
         completedBeforeCache = v.error.isNotEmpty() ? v.error : v.message;
@@ -883,11 +954,11 @@ void MusicSourcesPanel::refreshContent()
     preloadStatus.setTooltip (preloadStatus.getText());
     cacheBudget.setEnabled (! v.busy);
     cacheBudget.setSelectedId (static_cast<int> (config.audioCacheBudget / (1024 * 1024)), juce::dontSendNotification);
-    cacheBudget.setTextWhenNothingSelected (juce::File::descriptionOfSizeInBytes (config.audioCacheBudget));
+    cacheBudget.setTextWhenNothingSelected (I18n::fileSize (config.audioCacheBudget));
     coverBudget.setEnabled (! readingCovers && ! v.busy);
     coverBudget.setSelectedId (config.artworkCacheBudget == 0 ? 1 : static_cast<int> (config.artworkCacheBudget / (1024 * 1024)),
                                juce::dontSendNotification);
-    coverBudget.setTextWhenNothingSelected (juce::File::descriptionOfSizeInBytes (config.artworkCacheBudget));
+    coverBudget.setTextWhenNothingSelected (I18n::fileSize (config.artworkCacheBudget));
     connectionIds.clear(); connectionIds.add ({});
     juce::StringArray names { I18n::tr ("library.newConnection") };
     for (const auto& c : config.webDavConnections) { names.add (c.name); connectionIds.add (c.id); }
@@ -918,15 +989,15 @@ void MusicSourcesPanel::refreshContent()
                                                               : JuceSkinAdapter::ButtonMark::showSection);
     auto* detail = v.inspected ? &*v.inspected : expanded ? source : nullptr;
     auto lines = detail ? describe (*detail, v.inspected.has_value()) : juce::StringArray {};
-   #if JUCE_MAC && ! MOONWAKE_DISTRIBUTION_APPSTORE
-    if (v.inspected && source && source->id == replacementId && source->digest != v.inspected->digest
-        && std::any_of (source->providers.begin(), source->providers.end(), [] (const auto& entry)
-        {
-            const auto& website = entry.second.account.website;
-            return website.profileID.isNotEmpty() || ! website.saved.empty();
-        }))
-        lines.insert (0, I18n::tr ("library.updateSignsYouOutOfMyPlaylistsMessage"));
-   #endif
+    if (v.inspected && replacementId.isNotEmpty())
+        for (const auto& installedSource : config.importedSources)
+            if (installedSource.id == replacementId && installedSource.digest != v.inspected->digest)
+            {
+                auto warnings = replacementWarnings (installedSource);
+                warnings.addArray (lines);
+                lines = std::move (warnings);
+                break;
+            }
     if (MusicSourceRuntime::available && ! source && ! v.inspected && displayedArea == extensions)
         lines = { I18n::tr ("library.trustedExtensionHint"),
                   I18n::tr ("library.offlineExampleHint") };
@@ -963,9 +1034,9 @@ void MusicSourcesPanel::refreshContent()
         for (const auto& entry : v.offlineRecordings) bytes += entry.bytes;
         const auto separator = juce::String::fromUTF8 (" · ");
         label (directory, displayedOffline.empty() ? I18n::tr ("library.noSavedWebDAVRecordings")
-            : "WebDAV" + separator + juce::String (v.offlineDownloads.size()) + I18n::tr ("library.downloadsSuffix")
-                + separator + juce::String (v.offlineRecordings.size()) + I18n::tr ("library.savedSuffix")
-                + separator + juce::File::descriptionOfSizeInBytes (bytes));
+            : I18n::format ("library.webDavDownloadSummary", {{ "downloads", juce::String (v.offlineDownloads.size()) },
+                                                             { "saved", juce::String (v.offlineRecordings.size()) }})
+                + separator + I18n::fileSize (bytes));
         updateOfflineActions();
     }
     else
@@ -1005,10 +1076,14 @@ void MusicSourcesPanel::refreshContent()
     label (status, statusParts.joinIntoString (" "));
     progressValue = isCache ? v.offlineProgress : -1;
     if (v.cacheUsage)
-        label (usage, juce::File::descriptionOfSizeInBytes (v.cacheUsage->used) + I18n::tr ("library.usedOf")
-            + juce::File::descriptionOfSizeInBytes (v.cacheUsage->limit)
-            + (v.cacheUsage->cleared > 0 ? juce::String::fromUTF8 (" · ")
-                + juce::File::descriptionOfSizeInBytes (v.cacheUsage->cleared) + I18n::tr ("library.clearedSuffix") : juce::String {}));
+    {
+        auto usageText = I18n::format ("library.cacheSpaceUsed", {{ "used", I18n::fileSize (v.cacheUsage->used) },
+                                                                  { "limit", I18n::fileSize (v.cacheUsage->limit) }});
+        if (v.cacheUsage->cleared > 0)
+            usageText += juce::String::fromUTF8 (" · ") + I18n::format ("library.cacheSpaceFreed",
+                {{ "size", I18n::fileSize (v.cacheUsage->cleared) }});
+        label (usage, usageText);
+    }
     items.updateContent(); items.repaint(); resized();
 }
 void MusicSourcesPanel::updateDirectoryActions()
@@ -1045,7 +1120,7 @@ void MusicSourcesPanel::updateOfflineActions()
         const auto action = retry ? (selected->received > 0 ? I18n::tr ("library.resumeDownload") : I18n::tr ("library.retryDownload")) : I18n::tr ("library.cancelDownload");
         open.setButtonText (action);
         open.setTitle (action);
-        open.setTooltip (selected->error.isNotEmpty() ? selected->error : juce::String (action));
+        open.setTooltip (selected->error.isNotEmpty() ? I18n::mediaError (selected->error) : juce::String (action));
         open.setEnabled (selected->state != DownloadState::cancelling);
         add.setButtonText (I18n::tr ("library.discardDownload"));
         add.setTitle (I18n::tr ("library.discardDownload"));

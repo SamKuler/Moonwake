@@ -1,4 +1,5 @@
 #include "ConsoleInspectorComponent.h"
+#include "i18n/NumberFormat.h"
 #include "i18n/TranslationManager.h"
 #include "OutputLayoutMenu.h"
 #include "ConsoleChannelName.h"
@@ -829,7 +830,7 @@ struct ConsoleInspectorComponent::Controls
             r.name.setTooltip (details.joinIntoString (juce::String::fromUTF8 (" · ")));
             r.power.colour = p.plugin (slot.pluginIdentifier);
             r.power.setToggleState (bypassed, juce::dontSendNotification);
-            r.power.setTitle ((bypassed ? I18n::tr ("studio.enable") : I18n::tr ("studio.bypass")) + slot.pluginName);
+            r.power.setTitle (consoleInsertPowerTitle (slot, globalBypass));
             r.power.setTooltip (r.power.getTitle());
         }
     }
@@ -873,17 +874,17 @@ struct ConsoleInspectorComponent::Controls
         const auto* output = state.findChannel (c->outputRoute.targetChannelId);
         auto target = c->kind == ConsoleChannelKind::master
             ? (view.monitorMode == MonitorMode::speakers ? I18n::tr ("studio.speakers") : (view.monitorMode == MonitorMode::before ? I18n::tr ("studio.hrtfMix") : monitorModeDisplayName (view.monitorMode)))
-            : output ? consoleChannelDisplayName (*output) : juce::String();
+            : output ? consoleChannelTargetName (state, *output) : juce::String();
         if (c->kind != ConsoleChannelKind::master && output && output->kind != ConsoleChannelKind::master)
             if (const auto* bus = state.findChannel (output->outputRoute.targetChannelId))
-                target += juce::String::fromUTF8 (" → ") + consoleChannelDisplayName (*bus);
+                target += juce::String::fromUTF8 (" → ") + consoleChannelTargetName (state, *bus);
         title.setText (c->name.isNotEmpty() ? consoleChannelDisplayName (*c) : name, juce::dontSendNotification);
         destination.setText (target.isEmpty() ? juce::String() : juce::String::fromUTF8 ("→ ") + target, juce::dontSendNotification);
         title.setTooltip (role + separator + name + separator
             + (c->kind == ConsoleChannelKind::virtualBus ? ConsoleLayout::busFormatName (c->busFormat, view.outputLayout) : format)
             + " " + destination.getText());
         add.setTooltip (I18n::format ("studio.consoleInsertTo", {{ "name", name }}));
-        preValue.setText (juce::String (c->trimDb, 1) + " dB" + separator + (c->polarityInverted ? I18n::tr ("studio.consolePolarityInverted") : I18n::tr ("studio.consolePolarityNormal")),
+        preValue.setText (I18n::decimal (c->trimDb, 1) + " dB" + separator + (c->polarityInverted ? I18n::tr ("studio.consolePolarityInverted") : I18n::tr ("studio.consolePolarityNormal")),
                           juce::dontSendNotification);
         rackHeading.setButtonText (I18n::tr ("studio.inserts") + (c->inserts.isEmpty() ? juce::String() : "   " + juce::String (c->inserts.size())));
         pre.setValue (c->trimDb, replaceDraft);
@@ -932,10 +933,10 @@ struct ConsoleInspectorComponent::Controls
         e.eqIn.setTitle (I18n::tr ("studio.bypassEqualizer"));
         e.q.setHelp (b.usesQ() ? I18n::tr ("studio.consoleResonance") : I18n::tr ("studio.consoleFirstOrder"));
         e.eqValue.setTooltip (b.usesGain() ? juce::String() : EqControls::typeName (b.type) + "   " + juce::String (b.slopeDbPerOctave) + " dB/oct");
-        const auto hzText = b.frequencyHz >= 1000 ? juce::String (b.frequencyHz / 1000, 2) + " kHz" : juce::String (b.frequencyHz, 0) + " Hz";
-        const auto dbText = b.usesGain() ? separator + (b.gainDb > 0 ? "+" : "") + juce::String (b.gainDb, 1) + " dB" : juce::String();
+        const auto hzText = b.frequencyHz >= 1000 ? I18n::decimal (b.frequencyHz / 1000, 2) + " kHz" : juce::String (b.frequencyHz, 0) + " Hz";
+        const auto dbText = b.usesGain() ? separator + (b.gainDb > 0 ? "+" : "") + I18n::decimal (b.gainDb, 1) + " dB" : juce::String();
         e.eqValue.setText (eq.bypassed ? I18n::tr ("studio.bypassed") : b.bypassed ? I18n::tr ("studio.consoleBandOff") :
-                         hzText + dbText + (b.usesQ() ? separator + "Q " + juce::String (b.q, 2) : juce::String()), juce::dontSendNotification);
+                         hzText + dbText + (b.usesQ() ? separator + "Q " + I18n::decimal (b.q, 2) : juce::String()), juce::dontSendNotification);
         e.filterType.setButtonText (EqControls::abbreviation (b.type));
         e.filterType.setTooltip (I18n::tr ("studio.changeFilterTypeForBand") + juce::String (band + 1));
         for (size_t i = 0; i < e.bands.size(); ++i)

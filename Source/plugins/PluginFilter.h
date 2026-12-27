@@ -5,6 +5,7 @@
 struct PluginFilter
 {
     juce::String search, type, manufacturer, format;
+    bool missingManufacturerOnly = false;
 
     [[nodiscard]] bool matches (const juce::PluginDescription&) const;
     [[nodiscard]] static juce::StringArray types (const juce::PluginDescription&);

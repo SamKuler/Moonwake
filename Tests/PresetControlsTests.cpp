@@ -95,6 +95,34 @@ public:
             presets.setState ({ { "one", "Desk" }, { "two", "Headphones" } }, "two", true);
         }
 
+        beginTest ("A translated modified marker cannot select a different user-named preset");
+        {
+            const auto initial = I18n::currentLanguage();
+            PresetControls control ("Effect preset");
+            const auto literal = juce::String::fromUTF8 ("A（已修改）");
+            control.setState ({{ "original", "A" }, { "literal", literal }}, "original", true);
+            juce::String target;
+            control.onAction = [&] (auto, const auto& id, const auto&) { target = id; return juce::Result::ok(); };
+            control.onApply = [&] (const auto& id) { target = id; return juce::Result::ok(); };
+            I18n::setLanguage (I18n::Language::simplifiedChinese);
+            expectEquals (control.selector.getSelectedId(), 1);
+            expect (control.selector.getText() != literal && control.selector.getText().contains (I18n::tr ("studio.modified")));
+            expectEquals (control.selector.getItemText (1), literal);
+            for (const auto action : { PresetControls::Action::update, PresetControls::Action::remove })
+            {
+                target.clear();
+                control.beginAction (action);
+                expectEquals (target, juce::String ("original"));
+            }
+            target.clear();
+            control.selector.setSelectedId (2, juce::sendNotificationAsync);
+            I18n::setLanguage (initial);
+            expectEquals (control.selector.getSelectedId(), 2);
+            expect (target.isEmpty());
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+            expectEquals (target, juce::String ("literal"));
+        }
+
         beginTest ("failed names remain editable across refresh and busy states");
         presets.beginAction (PresetControls::Action::rename);
         expectEquals (presets.actions.getProperties()[SkinComponentBindings::iconNameProperty].toString(), juce::String ("save"));

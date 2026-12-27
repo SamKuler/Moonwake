@@ -1,5 +1,7 @@
 #include "DailyListeningSettingsPanel.h"
+#include "ui/ConsoleKnob.h"
 #include "i18n/TranslationManager.h"
+#include "i18n/NumberFormat.h"
 #if defined(MOONWAKE_USE_SPARKLE)
  #include "app/MacUpdater.h"
 #endif
@@ -12,6 +14,11 @@ void prepareSlider (juce::Slider& slider, double low, double high, double interv
     slider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
     slider.setRange (low, high, interval);
     slider.setTextValueSuffix (suffix);
+    ConsoleKnob::configureInput (slider, {});
+    slider.textFromValueFunction = [&slider] (double value)
+    {
+        return I18n::decimal (value, slider.getNumDecimalPlacesToDisplay());
+    };
 }
 }
 
@@ -328,7 +335,11 @@ void DailyListeningSettingsPanel::updateLanguage()
     aboutRelease.setTooltip (I18n::tr ("help.settings.releaseHint"));
     aboutDownload.setButtonText (I18n::tr ("help.settings.download"));
     aboutDownload.setTitle (aboutDownload.getButtonText());
+   #if JUCE_MAC
     aboutDownload.setTooltip (I18n::tr ("help.settings.downloadHint"));
+   #else
+    aboutDownload.setTooltip (I18n::tr ("help.updates.releaseDownloads"));
+   #endif
     aboutPrivacy.setButtonText (I18n::tr ("help.settings.privacy"));
     aboutLicences.setButtonText (I18n::tr ("help.settings.licences"));
     items (playbackMode, { I18n::tr ("help.settings.gapless"), I18n::tr ("help.settings.crossfade"), I18n::tr ("help.settings.intelligent") });
@@ -419,26 +430,27 @@ void DailyListeningSettingsPanel::refreshShortcuts()
         &shortcutsNextValue, &shortcutsMainValue, &shortcutsLyricsValue };
     const std::array<juce::Label*, 5> actions { &shortcutsPlayPauseLabel, &shortcutsPreviousLabel,
         &shortcutsNextLabel, &shortcutsMainLabel, &shortcutsLyricsLabel };
+    const auto supported = desktop.supportsShortcutRecording();
+    shortcutsDefaults.setEnabled (supported);
     juce::StringArray conflicts;
     for (size_t index = 0; index < record.size(); ++index)
     {
-        const auto assigned = desktop.preferences().shortcuts[index].key >= 0;
+        const auto assigned = supported && desktop.preferences().shortcuts[index].key >= 0;
         const auto description = desktop.shortcutDescription (static_cast<int> (index));
-        const auto recording = desktop.recordingIndex() == static_cast<int> (index);
-        values[index]->setText (recording ? I18n::tr ("help.settings.press")
+        const auto recording = supported && desktop.recordingIndex() == static_cast<int> (index);
+        values[index]->setText (! supported ? I18n::tr ("studio.unavailableLabel")
+            : recording ? I18n::tr ("help.settings.press")
             : assigned ? description : I18n::tr ("help.settings.unassigned"), juce::dontSendNotification);
         record[index]->setToggleState (recording, juce::dontSendNotification);
-        record[index]->setEnabled (desktop.supportsShortcutRecording());
+        record[index]->setEnabled (supported);
         clear[index]->setEnabled (assigned);
         if (assigned && ! desktop.shortcutsActive()[index]) conflicts.add (actions[index]->getText());
     }
-    auto status = desktop.recordingError();
+    auto status = supported ? desktop.recordingError() : I18n::tr ("help.settings.noShortcuts");
     if (! conflicts.isEmpty()) status += (status.isEmpty() ? "" : "\n")
         + I18n::format ("help.settings.conflicts", {{"actions", conflicts.joinIntoString (", ")}});
     if (desktop.error().isNotEmpty()) status += (status.isEmpty() ? "" : "\n") + desktop.error();
-    if (status.isEmpty()) status = desktop.supportsShortcutRecording()
-        ? I18n::tr ("help.settings.instructions")
-        : I18n::tr ("help.settings.noShortcuts");
+    if (status.isEmpty()) status = I18n::tr ("help.settings.instructions");
     shortcutsStatus.setText (status, juce::dontSendNotification);
     shortcutsStatus.setTooltip (status);
 }
@@ -454,6 +466,28 @@ void DailyListeningSettingsPanel::refreshSliderValues()
     desktopWidthValue.setEnabled (desktopWidth.isEnabled());
 }
 
+juce::String DailyListeningSettingsPanel::transitionDescription (const SongTransitionReport& report)
+{
+    const auto describe = [] (const SongTransitionStatus& state)
+    {
+        auto decision = state.decision == "Crossfade" ? I18n::tr ("help.settings.crossfade")
+                                                     : I18n::diagnostic (state.decision);
+        if (state.gapless && ! state.decision.startsWith ("Gapless: "))
+            return decision.isEmpty() ? I18n::tr ("help.settings.gapless")
+                                     : I18n::format ("help.transition.fallback", {{"reason", decision}});
+        if (state.prepared) return I18n::format ("help.transition.ready", {{"decision", decision}});
+        if (state.seconds > 0)
+            return I18n::format ("help.transition.duration",
+                {{"decision", decision}, {"seconds", I18n::decimal (state.seconds, 1)}});
+        return decision;
+    };
+    const auto previous = describe (report.previous);
+    const auto next = describe (report.next);
+    if (previous.isEmpty()) return next;
+    if (next.isEmpty()) return previous;
+    return I18n::format ("help.transition.summary", {{"previous", previous}, {"next", next}});
+}
+
 void DailyListeningSettingsPanel::refresh()
 {
     const juce::ScopedValueSetter<bool> guard (refreshing, true);
@@ -466,7 +500,7 @@ void DailyListeningSettingsPanel::refresh()
     auto status = controller.isLiveInputSelected() || controller.isSystemPlaybackActive()
         ? I18n::tr ("help.settings.queue")
         : I18n::tr ("help.settings.modes");
-    if (const auto detail = controller.getSongTransitionStatus(); detail.isNotEmpty()) status += "\n" + detail;
+    if (const auto detail = transitionDescription (controller.getSongTransitionStatus()); detail.isNotEmpty()) status += "\n" + detail;
     playbackStatus.setText (status, juce::dontSendNotification);
     playbackStatus.setTooltip (status);
 

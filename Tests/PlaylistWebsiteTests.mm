@@ -1,4 +1,5 @@
 #include "ui/PlaylistWebsite_mac.h"
+#include "i18n/TranslationManager.h"
 #include "sources/WebsiteSession.h"
 #include "app/PlayerController.h"
 #include "fixtures/AccountService.h"
@@ -183,6 +184,29 @@ public:
             expect (publicHome.libraryLink.isEmpty() && publicHome.entries.empty());
             page (@"/login", @"<div class=profile><a href='/u/me'>我的歌单</a></div>");
             expect (inspect ("/login", show).libraryLink == "/u/me");
+            beginTest ("Localised account links, sign-in panels and scan instructions stay within the declared login page");
+            for (NSString* label in @[@"マイプレイリスト", @"내 재생목록", @"Mis listas de reproducción", @"Mes playlists"])
+            {
+                page (@"/login", [NSString stringWithFormat:@"<div class=profile><a href='https://elsewhere.example/me'>%@</a>"
+                      "<a href='/u/local'>%@</a></div>", label, label]);
+                expect (inspect ("/login", show).libraryLink == "/u/local");
+            }
+            for (NSString* label in @[@"ログイン", @"로그인", @"Iniciar sesión", @"Se connecter"])
+            {
+                page (@"/login", [NSString stringWithFormat:@"<button class=open onclick='this.hidden=true;"
+                      "document.querySelector(&quot;.box&quot;).hidden=false'>%@</button>"
+                      "<div hidden class=box style='width:240px;height:180px'>%@</div>", label, label]);
+                inspect ("/login", show);
+                expect (inspect ("/login", show).loginPanel);
+            }
+            page (@"/login", @"<div class=box style='width:240px;height:180px'>Déconnexion</div>");
+            expect (! inspect ("/login", show).loginPanel);
+            for (NSString* label in @[@"QRコードをスキャン", @"QR 코드를 스캔", @"Escanea el código QR", @"Scannez le code QR"])
+            {
+                page (@"/login", [NSString stringWithFormat:@"<div>%@<div><canvas width=128 height=128></canvas></div></div>", label]);
+                const auto qr = inspect ("/login", show);
+                expect (! qr.loginPanel && ! NSIsEmptyRect (qr.signInCode));
+            }
             options.website.libraryPage = "/me/created";
             beginTest ("Only a personal feed's next-page control advances, retaining repeated songs and disabling the last page");
             page (@"/me/tracks", @"<ul><li><a href='/song/A'>One</a></li></ul>"
@@ -195,6 +219,34 @@ public:
             const auto secondBatch = inspect ("/me/tracks");
             expect (! secondBatch.hasNext && secondBatch.pageNumber == "2" && secondBatch.entries.size() == 1
                     && secondBatch.entries.front().tracks == juce::StringArray { "A", "A" });
+            beginTest ("Localised next buttons advance safely, while ambiguous or unsafe pagination stops automatic saving");
+            for (NSString* label in @[@"下一页", @"Next page", @"次のページ", @"다음 페이지", @"Página siguiente", @"Page suivante"])
+            {
+                page (@"/me/tracks", [NSString stringWithFormat:@"<a href='/song/A'>One</a><nav>"
+                      "<button aria-label='%@' onclick='this.disabled=true'>›</button></nav>", label]);
+                const auto first = inspect ("/me/tracks");
+                expect (first.hasNext && ! first.incomplete);
+                expect (inspect ("/me/tracks", PlaylistWebsite::Step::advance).advanced);
+                const auto last = inspect ("/me/tracks");
+                expect (! last.hasNext && ! last.incomplete);
+            }
+            for (NSString* markup in @[@"<nav class=pages><button>More results</button></nav>",
+                                      @"<nav><button>Suivant</button></nav>",
+                                      @"<nav><span aria-current=page>1</span><button>2</button></nav>",
+                                      @"<nav><a href='https://elsewhere.example/2'>Page suivante</a></nav>",
+                                      @"<nav><form><button>次のページ</button></form></nav>"])
+            {
+                page (@"/me/tracks", [@"<a href='/song/A'>One</a>" stringByAppendingString:markup]);
+                const auto uncertain = inspect ("/me/tracks", PlaylistWebsite::Step::advance);
+                expect (! uncertain.advanced && uncertain.incomplete);
+            }
+            beginTest ("A page without pagination cannot silently shorten an existing track snapshot");
+            expect (PlaylistWebsite::needsSaveConfirmation (secondBatch.entries, firstBatch.entries, false));
+            expect (! PlaylistWebsite::needsSaveConfirmation (firstBatch.entries, secondBatch.entries, false));
+            expect (! PlaylistWebsite::needsSaveConfirmation (secondBatch.entries, Items { { "web.liked", "Likes" } }, false));
+            expect (PlaylistWebsite::needsSaveConfirmation (secondBatch.entries, Items { { "web.liked", "Likes" } }, true));
+            expect (PlaylistWebsite::needsSaveConfirmation (secondBatch.entries, Items { { "other", "Another list" } }, true));
+            expect (! PlaylistWebsite::needsSaveConfirmation ({}, secondBatch.entries, true));
             beginTest ("Only the requested personal page supplies songs, preserving MID case, order and separate occurrences");
             page (@"/me/tracks", @"<div class='account'><img width=12 height=12></div>"
                    "<ul><li><a href='/song/Aa'>A</a><a href='/song/Aa'>A</a></li>"
@@ -207,6 +259,14 @@ public:
             page (@"/me/daily", @"<a href='/song/Today'>Today</a>");
             const auto daily = inspect ("/me/daily");
             expect (daily.entries.size() == 1 && daily.entries[0].id == "web.daily" && daily.entries[0].tracks[0] == "Today");
+            auto configWithSnapshot = state.configuration;
+            auto& web = configWithSnapshot.importedSources.front().providers.at (provider).account.website;
+            web = options.website;
+            web.saved = daily.entries;
+            expect (PlayerMusicSources::collectionTitle (configWithSnapshot, id, provider, "web.daily", "Fallback", false)
+                    == I18n::tr ("library.dailyPicks"));
+            expect (PlayerMusicSources::collectionTitle (configWithSnapshot, id, provider, "set-7", "Daily picks", true)
+                    == "Daily picks");
             page (@"/sets/42", @"<h1>Album</h1><a href='/song/Excerpt'>Partial preview</a>");
             const auto ordinary = inspect ({});
             expect (ordinary.entries.size() == 1 && ordinary.entries.front().tracks.isEmpty());

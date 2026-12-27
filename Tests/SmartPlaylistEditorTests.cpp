@@ -112,12 +112,63 @@ public:
         expect (waitFor ([&] { return ! editor.isVisible(); }));
         expectEquals (saved, 0);
         expectEquals (original.rules[0].textValue, juce::String ("Example"));
+        beginTest ("Sample rate rules distinguish local grouping from the decimal separator");
+        {
+            const auto previous = I18n::currentLanguage();
+            juce::ScopeGuard restore { [previous] { I18n::setLanguage (previous); } };
+            I18n::setLanguage (I18n::Language::spanish);
+            SmartPlaylistRules rates;
+            rates.rules.push_back ({ SmartPlaylistField::sampleRate, SmartPlaylistOperator::equals, {}, 48000.0 });
+            double parsed = 0.0;
+            editor.show (host, "Rates", rates, [&] (const SmartPlaylistRules& rules)
+            {
+                parsed = rules.rules.front().numberValue;
+                return 3;
+            }, [] (const auto&, const auto&) { return juce::Result::ok(); });
+            auto* input = dynamic_cast<juce::TextEditor*> (findEditorControl (editor, I18n::tr ("library.ruleValue")));
+            auto* validation = dynamic_cast<juce::Label*> (findEditorControl (editor, I18n::tr ("library.matchingTracksAndRuleValidation")));
+            expect (input && validation);
+            if (input && validation)
+            {
+                const auto enter = [input] (const char* text)
+                {
+                    input->setText (juce::String::fromUTF8 (text), false);
+                    input->onTextChange();
+                };
+                enter ("44.100");
+                expectEquals (parsed, 44100.0);
+                I18n::setLanguage (I18n::Language::english);
+                expectEquals (input->getText(), juce::String ("44100"));
+                enter ("44101");
+                expectEquals (parsed, 44101.0);
+                I18n::setLanguage (I18n::Language::spanish);
+                enter ("44.100,5");
+                expectEquals (parsed, 44100.5);
+                enter ("44.10.0");
+                expectEquals (validation->getText(), I18n::tr ("library.ruleSampleRateRequired"));
+                I18n::setLanguage (I18n::Language::french);
+                expectEquals (input->getText(), juce::String ("44.10.0"));
+                enter ("44 100,25");
+                expectEquals (parsed, 44100.25);
+                I18n::setLanguage (I18n::Language::english);
+                expectEquals (input->getText(), juce::String ("44100.25"));
+                I18n::setLanguage (I18n::Language::french);
+                enter ("48 000");
+                expectEquals (parsed, 48000.0);
+                enter ("44 10");
+                expectEquals (validation->getText(), I18n::tr ("library.ruleSampleRateRequired"));
+            }
+            editor.close();
+            expect (waitFor ([&] { return ! editor.isVisible(); }));
+        }
         beginTest ("external preview refresh coalesces and preserves the active rule input");
-        int currentCount = 4;
+        int currentCount = 1;
         int refreshed = 0;
         editor.show (host, "Artists", original,
                      [&] (const SmartPlaylistRules&) { ++refreshed; return currentCount; },
                      [&] (const auto&, const auto&) { ++saved; return juce::Result::ok(); });
+        auto* singlePreview = dynamic_cast<juce::Label*> (findEditorControl (editor, "Matching tracks and rule validation"));
+        expect (singlePreview != nullptr && singlePreview->getText() == "1 matching track");
         auto* value = dynamic_cast<juce::TextEditor*> (findEditorControl (editor, "Rule value"));
         expect (value != nullptr);
         juce::Component::SafePointer<juce::Component> originalInput (value);

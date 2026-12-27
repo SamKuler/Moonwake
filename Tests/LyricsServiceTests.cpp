@@ -1,5 +1,6 @@
 #include "lyrics/LyricsService.h"
 #include "lyrics/LyricsRecordingMatch.h"
+#include "ui/ResetMenu.h"
 #include <juce_events/juce_events.h>
 #include <optional>
 
@@ -34,6 +35,22 @@ public:
     LyricsServiceTests() : UnitTest ("LyricsService", "lyrics") {}
     void runTest() override
     {
+        beginTest ("Clearing saved lyrics requires confirmation for both local tracks and system audio");
+        for (const bool systemAudio : { false, true })
+        {
+            juce::PopupMenu menu;
+            ResetMenu::addLyricsClear (menu, systemAudio, 4);
+            juce::PopupMenu::MenuItemIterator entry (menu);
+            if (! entry.next()) { expect (false); continue; }
+            const auto& item = entry.getItem();
+            expectEquals (item.text, systemAudio ? I18n::tr ("player.clearSavedLyricsForThisSong")
+                                                 : I18n::tr ("player.useAutomaticLyrics"));
+            expect (item.itemID == 0 && ! item.action && item.subMenu && item.subMenu->getNumItems() == 1);
+            if (! item.subMenu) continue;
+            juce::PopupMenu::MenuItemIterator confirm (*item.subMenu);
+            expect (confirm.next() && confirm.getItem().itemID == 4
+                    && confirm.getItem().text == I18n::tr ("player.confirmClearLyricsCopies"));
+        }
         beginTest ("Featured credits move between title and artist without changing recording identity");
         {
             const auto expectedTitle = juce::String ("Here With Me (feat. CHVRCHES)");

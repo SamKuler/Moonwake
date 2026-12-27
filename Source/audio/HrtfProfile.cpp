@@ -97,7 +97,8 @@ Result HrtfProfile::load (const juce::File& root, const juce::File& source, bool
     juce::FileInputStream input (source);
     if (! input.openedOk()) return Result::fail ("Could not open the SOFA file.");
     const auto size = input.getTotalLength();
-    if (size <= 0 || size > maxFileSize) return Result::fail ("Choose a SOFA file up to 64 MiB.");
+    if (size <= 0) return Result::fail ("The SOFA file is empty.");
+    if (size > maxFileSize) return Result::fail ("Choose a SOFA file up to 64 MiB.");
     juce::MemoryBlock data;
     if (input.readIntoMemoryBlock (data, size) != static_cast<size_t> (size))
         return Result::fail ("Could not read the entire SOFA file.");

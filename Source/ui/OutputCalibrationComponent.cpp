@@ -1,24 +1,27 @@
 #include "OutputCalibrationComponent.h"
+#include "i18n/NumberFormat.h"
 #include "i18n/TranslationManager.h"
 #include "OutputLayoutMenu.h"
 #include "EqControls.h"
 #include "JuceSkinAdapter.h"
 
 #include <cmath>
-#include <cstdlib>
 
 namespace
 {
 std::optional<double> numberInRange (const juce::String& text, double minimum, double maximum)
 {
-    const auto trimmed = text.trim();
-    if (trimmed.isEmpty()) return std::nullopt;
-    const auto utf8 = trimmed.toRawUTF8();
-    char* end = nullptr;
-    const auto value = std::strtod (utf8, &end);
-    if (end == utf8 || *end != '\0' || ! std::isfinite (value) || value < minimum || value > maximum)
-        return std::nullopt;
+    // An edited decimal may have been entered before a language switch.
+    const auto value = I18n::parseNumber (text, true);
+    if (! value || *value < minimum || *value > maximum) return std::nullopt;
     return value;
+}
+
+// A locale switch does not invalidate an unchanged rounded display. Keep the
+// original precision when another control in the same group is submitted.
+bool isRenderedValue (const juce::TextEditor& editor, double value, int places)
+{
+    return editor.getText().replaceCharacter (',', '.') == juce::String (value, places);
 }
 }
 
@@ -52,7 +55,7 @@ OutputCalibrationComponent::OutputCalibrationComponent()
     {
         dial.onChange = [this, &editor, places, isEq] (double value)
         {
-            editor.setText (juce::String (value, places), false);
+            editor.setText (I18n::decimal (value, places), false);
             const auto accepted = isEq ? commitEqualizer() : commitCalibration();
             if (! accepted) refreshChannel();
         };
@@ -63,7 +66,7 @@ OutputCalibrationComponent::OutputCalibrationComponent()
     gainDial.onChange = [this] (double value)
     {
         const auto band = selectedEqualizer().bands[static_cast<size_t> (selectedEqBand)];
-        eqGain.setText (band.usesGain() ? juce::String (value, 2) : juce::String (EqControls::slopeAt (value)), false);
+        eqGain.setText (band.usesGain() ? I18n::decimal (value, 2) : juce::String (EqControls::slopeAt (value)), false);
         if (!commitEqualizer()) refreshChannel();
     };
     bindDial (qDial, eqQ, 3, true);
@@ -156,7 +159,6 @@ OutputCalibrationComponent::OutputCalibrationComponent()
         level.setTitle (I18n::tr ("studio.testSignalLevelInDbfs"));
         level.setTooltip (I18n::tr ("studio.60To12Dbfs"));
         frequency.setTitle (I18n::tr ("studio.sineFrequencyInHertz"));
-        frequency.setTooltip (I18n::tr ("studio.20To20000HzLfeStartsAt"));
         startStop.setTitle (I18n::tr ("studio.startOrStopCalibrationTestSignal"));
         const int speakerId = channel.getSelectedId();
         for (int i = 0; i < channels.size(); ++i)
@@ -172,8 +174,21 @@ OutputCalibrationComponent::OutputCalibrationComponent()
         signalKind.setSelectedId (signal, juce::dontSendNotification);
         polarity.setButtonText (polarity.getToggleState() ? I18n::tr ("studio.polarityInverted") : I18n::tr ("studio.polarityNormal"));
         const auto eq = selectedEqualizer();
+        const auto& selectedBand = eq.bands[static_cast<size_t> (selectedEqBand)];
+        const auto speaker = selectedCalibration();
+        const auto relabel = [] (juce::TextEditor& editor, double number, int places)
+        {
+            if (! editor.hasKeyboardFocus (true) && isRenderedValue (editor, number, places))
+                editor.setText (I18n::decimal (number, places), false);
+        };
+        relabel (trim, speaker.trimDb, 1);
+        relabel (delay, speaker.delayMs, 2);
+        relabel (level, acceptedLevelDbFS, 1);
+        relabel (eqFrequency, selectedBand.frequencyHz, 2);
+        if (selectedBand.usesGain()) relabel (eqGain, selectedBand.gainDb, 2);
+        relabel (eqQ, selectedBand.q, 3);
         refreshEqBypass (eq);
-        updateEqTypeButton (eq.bands[static_cast<size_t> (selectedEqBand)].type);
+        updateEqTypeButton (selectedBand.type);
         refreshCalibrationTitles();
         refreshTestLabels();
         resized();
@@ -283,7 +298,7 @@ void OutputCalibrationComponent::setState (OutputLayout layout, const std::vecto
     else if (rateChanged) eqResponse.setEqualizer (selectedCalibration().equalizer, sampleRate);
     if (signal.kind != CalibrationTestSignal::Kind::off && testChanged)
     {
-        const auto levelUnchanged = level.getText() == juce::String (acceptedLevelDbFS, 1)
+        const auto levelUnchanged = isRenderedValue (level, acceptedLevelDbFS, 1)
             || numberInRange (level.getText(), acceptedLevelDbFS, acceptedLevelDbFS).has_value();
         const auto frequencyUnchanged = frequency.getText() == juce::String (acceptedFrequencyHz, 0)
             || numberInRange (frequency.getText(), acceptedFrequencyHz, acceptedFrequencyHz).has_value();
@@ -291,10 +306,25 @@ void OutputCalibrationComponent::setState (OutputLayout layout, const std::vecto
         acceptedLevelDbFS = signal.levelDbFS;
         acceptedFrequencyHz = signal.frequencyHz;
         signalKind.setSelectedId (signal.kind == CalibrationTestSignal::Kind::pinkNoise ? 1 : 2, juce::dontSendNotification);
-        if (levelUnchanged) level.setText (juce::String (signal.levelDbFS, 1), false);
+        if (levelUnchanged) level.setText (I18n::decimal (signal.levelDbFS, 1), false);
         if (frequencyUnchanged) frequency.setText (juce::String (signal.frequencyHz, 0), false);
     }
+    if (modeChanged || rateChanged)
+    {
+        const auto maximum = CalibrationTestSignal::maximumFrequencyHz (sampleRate);
+        // A disabled tone field must not block pink noise after a device change.
+        if (signal.kind == CalibrationTestSignal::Kind::off && acceptedSignalKind == CalibrationTestSignal::Kind::pinkNoise
+            && acceptedFrequencyHz > maximum && frequency.getText() == juce::String (acceptedFrequencyHz, 0))
+        {
+            acceptedFrequencyHz = juce::jmin (1000.0, maximum);
+            frequency.setText (juce::String (acceptedFrequencyHz, 0), false);
+        }
+        if (validationErrorId != nullptr && juce::String (validationErrorId) == "studio.frequencyEnter20To20000Hz"
+            && numberInRange (frequency.getText(), 20.0, maximum))
+            validationErrorId = nullptr;
+    }
     if (modeChanged || testChanged || changed) refreshTest();
+    else if (rateChanged) refreshTestLabels();
 }
 
 bool OutputCalibrationComponent::selectSpeaker (juce::AudioChannelSet::ChannelType speaker)
@@ -336,7 +366,7 @@ void OutputCalibrationComponent::discardEdits()
     const juce::ScopedValueSetter<bool> guard (refreshing, true);
     refreshChannel();
     signalKind.setSelectedId (acceptedSignalKind == CalibrationTestSignal::Kind::pinkNoise ? 1 : 2, juce::dontSendNotification);
-    level.setText (juce::String (acceptedLevelDbFS, 1), false);
+    level.setText (I18n::decimal (acceptedLevelDbFS, 1), false);
     frequency.setText (juce::String (acceptedFrequencyHz, 0), false);
     refreshTest();
 }
@@ -375,8 +405,8 @@ void OutputCalibrationComponent::refreshChannel()
     const auto value = selectedCalibration();
     trimDial.setValue (value.trimDb);
     delayDial.setValue (value.delayMs);
-    trim.setText (juce::String (value.trimDb, 1), false);
-    delay.setText (juce::String (value.delayMs, 2), false);
+    trim.setText (I18n::decimal (value.trimDb, 1), false);
+    delay.setText (I18n::decimal (value.delayMs, 2), false);
     polarity.setToggleState (value.inverted, juce::dontSendNotification);
     polarity.setButtonText (value.inverted ? I18n::tr ("studio.polarityInverted") : I18n::tr ("studio.polarityNormal"));
     const auto eq = headphoneEq.value_or (value.equalizer);
@@ -408,7 +438,7 @@ void OutputCalibrationComponent::refreshEqBand (const OutputEqualizer& equalizer
         else
         {
             dial.textFromValueFunction = {};
-            dial.valueFromTextFunction = {};
+            ConsoleKnob::configureInput (dial, "dB");
             dial.setRange (minimumOutputEqGainDb, maximumOutputEqGainDb, 0);
             dial.setDoubleClickReturnValue (true, 0);
         }
@@ -424,9 +454,9 @@ void OutputCalibrationComponent::refreshEqBand (const OutputEqualizer& equalizer
     gainDial.setValue (slope ? EqControls::slopeIndex (band.slopeDbPerOctave) : band.gainDb);
     qDial.setValue (band.q);
     for (auto* knob : { &freqDial, &gainDial, &qDial }) knob->setAccent (eqResponse.bandColour (selectedEqBand));
-    eqFrequency.setText (juce::String (band.frequencyHz, 2), false);
-    eqGain.setText (slope ? juce::String (band.slopeDbPerOctave) : juce::String (band.gainDb, 2), false);
-    eqQ.setText (juce::String (band.q, 3), false);
+    eqFrequency.setText (I18n::decimal (band.frequencyHz, 2), false);
+    eqGain.setText (slope ? juce::String (band.slopeDbPerOctave) : I18n::decimal (band.gainDb, 2), false);
+    eqQ.setText (I18n::decimal (band.q, 3), false);
 }
 
 void OutputCalibrationComponent::refreshEqBypass (const OutputEqualizer& equalizer)
@@ -496,8 +526,8 @@ bool OutputCalibrationComponent::commitCalibration()
     if (! trimValue) { showError ({}, "studio.trimEnter24To12Db"); return false; }
     if (! delayValue) { showError ({}, "studio.delayEnter0To200Ms"); return false; }
     auto value = selectedCalibration();
-    if (trim.getText() != juce::String (value.trimDb, 1)) value.trimDb = static_cast<float> (*trimValue);
-    if (delay.getText() != juce::String (value.delayMs, 2)) value.delayMs = *delayValue;
+    if (! isRenderedValue (trim, value.trimDb, 1)) value.trimDb = static_cast<float> (*trimValue);
+    if (! isRenderedValue (delay, value.delayMs, 2)) value.delayMs = *delayValue;
     value.inverted = polarity.getToggleState();
     if (! applyCalibration (value)) return false;
     polarity.setButtonText (value.inverted ? I18n::tr ("studio.polarityInverted") : I18n::tr ("studio.polarityNormal"));
@@ -519,18 +549,18 @@ bool OutputCalibrationComponent::commitEqualizer()
 
     if (!band.usesGain())
     {
-        const auto index = gainDial.slider().valueFromTextFunction (eqGain.getText());
-        if (index < 0) { showError ({}, "studio.slopeError"); return false; }
-        band.slopeDbPerOctave = EqControls::slopeAt (index);
+        const auto index = EqControls::parseSlope (eqGain.getText());
+        if (! index) { showError ({}, "studio.slopeError"); return false; }
+        band.slopeDbPerOctave = EqControls::slopeAt (*index);
     }
-    else if (eqGain.getText() != juce::String (band.gainDb, 2))
+    else if (! isRenderedValue (eqGain, band.gainDb, 2))
     {
         const auto gain = numberInRange (eqGain.getText(), minimumOutputEqGainDb, maximumOutputEqGainDb);
         if (! gain) { showError ({}, "studio.eqGainEnter18To18Db"); return false; }
         band.gainDb = *gain;
     }
-    if (eqFrequency.getText() != juce::String (band.frequencyHz, 2)) band.frequencyHz = *hz;
-    if (band.usesQ() && eqQ.getText() != juce::String (band.q, 3)) band.q = *q;
+    if (! isRenderedValue (eqFrequency, band.frequencyHz, 2)) band.frequencyHz = *hz;
+    if (band.usesQ() && ! isRenderedValue (eqQ, band.q, 3)) band.q = *q;
     if (! applyEqualizer (eq)) return false;
     eqResponse.setEqualizer (eq, sampleRate);
     freqDial.setValue (band.frequencyHz);
@@ -594,7 +624,7 @@ bool OutputCalibrationComponent::applyCalibration (const OutputChannelCalibratio
 bool OutputCalibrationComponent::commitTestParameters (bool starting)
 {
     const auto levelValue = numberInRange (level.getText(), -60.0, -12.0);
-    const auto frequencyValue = numberInRange (frequency.getText(), 20.0, 20000.0);
+    const auto frequencyValue = numberInRange (frequency.getText(), 20.0, CalibrationTestSignal::maximumFrequencyHz (sampleRate));
     const auto requestedKind = signalKind.getSelectedId() == 1 ? CalibrationTestSignal::Kind::pinkNoise : CalibrationTestSignal::Kind::sine;
     const auto active = starting || testSignal.kind != CalibrationTestSignal::Kind::off;
     auto proposed = testSignal;
@@ -603,7 +633,7 @@ bool OutputCalibrationComponent::commitTestParameters (bool starting)
                              : ! frequencyValue ? "studio.frequencyEnter20To20000Hz" : nullptr;
     if (validationId == nullptr)
     {
-        proposed.levelDbFS = level.getText() == juce::String (acceptedLevelDbFS, 1)
+        proposed.levelDbFS = isRenderedValue (level, acceptedLevelDbFS, 1)
             ? acceptedLevelDbFS : static_cast<float> (*levelValue);
         proposed.frequencyHz = frequency.getText() == juce::String (acceptedFrequencyHz, 0)
             ? acceptedFrequencyHz : *frequencyValue;
@@ -625,7 +655,7 @@ bool OutputCalibrationComponent::commitTestParameters (bool starting)
     acceptedLevelDbFS = proposed.levelDbFS;
     acceptedFrequencyHz = proposed.frequencyHz;
     signalKind.setSelectedId (acceptedSignalKind == CalibrationTestSignal::Kind::pinkNoise ? 1 : 2, juce::dontSendNotification);
-    level.setText (juce::String (acceptedLevelDbFS, 1), false);
+    level.setText (I18n::decimal (acceptedLevelDbFS, 1), false);
     frequency.setText (juce::String (acceptedFrequencyHz, 0), false);
     refreshTest();
     return true;
@@ -660,12 +690,15 @@ void OutputCalibrationComponent::refreshTest()
 
 void OutputCalibrationComponent::refreshTestLabels()
 {
+    const auto limit = juce::String (std::floor (CalibrationTestSignal::maximumFrequencyHz (sampleRate)), 0);
+    frequency.setTooltip (I18n::format ("studio.20To20000HzLfeStartsAt", {{ "max", limit }}));
     const auto active = testSignal.kind != CalibrationTestSignal::Kind::off;
     startStop.setButtonText (active ? I18n::tr ("studio.stopTest") : I18n::tr ("studio.startTest"));
     frequency.setEnabled (selectedChannel() != juce::AudioChannelSet::unknown && signalKind.getSelectedId() == 2);
     if (validationErrorId != nullptr || backendError.isNotEmpty())
     {
-        status.setText (validationErrorId != nullptr ? I18n::tr (validationErrorId) : backendError, juce::dontSendNotification);
+        status.setText (validationErrorId != nullptr ? I18n::format (validationErrorId, {{ "max", limit }})
+                                                     : I18n::diagnostic (backendError), juce::dontSendNotification);
         status.setTooltip (status.getText());
         status.setTitle (I18n::tr ("studio.calibrationError") + status.getText());
         return;
@@ -802,9 +835,11 @@ void OutputCalibrationComponent::resized()
         adapter->applySlotStyle (*control, *this, target, slot, fallback);
         control->setBounds (frames[slot]);
     }
+    // The model index can lag behind a queued ComboBox notification.
+    const auto liveBand = eqBand.getSelectedId();
     for (int i = 1; i <= eqBand.getNumItems(); ++i)
         eqBand.changeItemText (i, (selector.getWidth() < 88 ? "#" : I18n::tr ("studio.band")) + juce::String (i));
-    eqBand.setSelectedItemIndex (selectedEqBand, juce::dontSendNotification);
+    eqBand.setSelectedId (liveBand, juce::dontSendNotification);
     updateEqTypeButton (selectedEqualizer().bands[static_cast<size_t> (selectedEqBand)].type);
     for (auto* editor : { &trim, &delay, &level, &frequency, &eqFrequency, &eqGain, &eqQ })
         adapter->configureTextEditor (*editor);

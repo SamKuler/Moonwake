@@ -391,7 +391,7 @@ private:
     PluginFilterControls pluginFilters;
     juce::StringArray catalogPluginIdentifiers;
     juce::ComboBox pluginCombo;
-    PluginCatalogList pluginChooser { &skinAdapter, I18n::tr ("player.chooseAnEffect") };
+    PluginCatalogList pluginChooser { &skinAdapter, "player.chooseAnEffect" };
     juce::Array<int> chooserPluginIds;
     juce::ComboBox effectScopeBox;
     juce::Label effectScopeLabel;
@@ -554,6 +554,7 @@ private:
     bool lyricsLoading = false, lyricsOpen = false;
     PlayerPresentation playerPresentation = PlayerPresentation::normal;
     bool changingPresentation = false;
+    bool changingLanguage = false;
     PresetControls listeningPresetControls { "Listening setup" };
     PresetControls effectPresetControls { "Effect preset" };
     SkinFallbackDiagnostic skinFallbackDiagnostic;

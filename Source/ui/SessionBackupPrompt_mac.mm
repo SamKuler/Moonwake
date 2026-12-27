@@ -29,8 +29,9 @@ void MainComponent::promptForBackupPassword (bool importing, const juce::File& f
 
     auto* fields = [[NSView alloc] initWithFrame:NSMakeRect (0, 0, 310, importing ? 28 : 62)];
     auto* password = [[NSSecureTextField alloc] initWithFrame:NSMakeRect (0, importing ? 0 : 34, 310, 26)];
-    password.placeholderString = importing ? ns (I18n::tr ("help.password.password")) : ns (I18n::tr ("help.password.newPassword"));
-    [password setAccessibilityLabel:ns (I18n::tr ("help.password.password"))];
+    const auto passwordLabel = workspace ? I18n::tr ("help.password.workspacePassword") : I18n::tr ("help.password.password");
+    password.placeholderString = importing ? ns (passwordLabel) : ns (I18n::tr ("help.password.newPassword"));
+    [password setAccessibilityLabel:ns (passwordLabel)];
     [fields addSubview:password];
     auto* confirmation = [[NSSecureTextField alloc] initWithFrame:NSMakeRect (0, 0, 310, 26)];
     if (! importing)

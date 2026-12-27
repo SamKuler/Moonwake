@@ -1,3 +1,4 @@
+#include "i18n/NumberFormat.h"
 #include "OutputStageComponent.h"
 #include "i18n/TranslationManager.h"
 #include "OutputLayoutMenu.h"
@@ -14,8 +15,7 @@ juce::String OutputStageComponent::deviceFormat (const PlayerViewState& state)
     if (state.availableOutputChannels == 0 || state.audioDeviceName.isEmpty()) return {};
     juce::String result;
     if (state.audioSampleRate > 0.0)
-        result << juce::String (state.audioSampleRate / 1000.0, 3).trimCharactersAtEnd ("0").trimCharactersAtEnd (".")
-               << juce::String::fromUTF8 (" kHz · ");
+        result << I18n::sampleRateText (state.audioSampleRate) << juce::String::fromUTF8 (" · ");
     return result + localisedOutputLayoutName (state.deviceOutputLayout);
 }
 

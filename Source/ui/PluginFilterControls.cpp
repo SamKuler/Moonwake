@@ -5,21 +5,29 @@
 
 namespace
 {
-juce::String selectedFilter (const juce::ComboBox& box)
+juce::String selectedFilter (const juce::ComboBox& box, const juce::StringArray& keys)
 {
-    return box.getSelectedId() > 1 ? box.getText() : juce::String {};
+    const auto index = box.getSelectedId() - 2;
+    return juce::isPositiveAndBelow (index, keys.size()) ? keys[index] : juce::String();
 }
 
-void populate (juce::ComboBox& box, juce::StringArray values, const juce::String& all)
+juce::String typeLabel (const juce::String& value)
 {
-    const auto previous = selectedFilter (box);
+    if (value == "Effect") return I18n::tr ("studio.pluginTypeEffect");
+    if (value == "Instrument") return I18n::tr ("studio.pluginTypeInstrument");
+    if (value == "Uncategorised") return I18n::tr ("studio.pluginTypeUncategorised");
+    return value;
+}
+
+int updateKeys (const juce::ComboBox& box, juce::StringArray& keys, juce::StringArray values)
+{
+    const auto previous = selectedFilter (box, keys);
+    const auto hadSelection = box.getSelectedId() > 1;
     values.removeDuplicates (true);
     values.sort (true);
-    box.clear (juce::dontSendNotification);
-    box.addItem (all, 1);
-    for (int i = 0; i < values.size(); ++i) box.addItem (values[i], i + 2);
-    const auto index = values.indexOf (previous, true);
-    box.setSelectedId (index >= 0 ? index + 2 : 1, juce::dontSendNotification);
+    keys = std::move (values);
+    const auto index = hadSelection ? keys.indexOf (previous, true) : -1;
+    return index >= 0 ? index + 2 : 1;
 }
 }
 
@@ -33,21 +41,28 @@ PluginFilterControls::PluginFilterControls()
         type.setTooltip (I18n::tr ("studio.typesReportedByThePlugIn"));
         manufacturer.setTitle (I18n::tr ("studio.filterPlugInsByManufacturer"));
         format.setTitle (I18n::tr ("studio.filterPlugInsByFormat"));
-        const auto update = [] (juce::ComboBox& box, const juce::String& name)
-        {
-            if (box.getNumItems() == 0) return;
-            const auto selected = box.getSelectedId();
-            box.changeItemText (1, name);
-            box.setSelectedId (selected, juce::dontSendNotification);
-        };
-        update (type, I18n::tr ("studio.allTypes"));
-        update (manufacturer, I18n::tr ("studio.allManufacturers"));
-        update (format, I18n::tr ("studio.allFormats"));
+        refreshLabels (type.getSelectedId(), manufacturer.getSelectedId(), format.getSelectedId());
     });
     search.onTextChange = [this] { if (onChange) onChange(); };
     for (auto* box : { &type, &manufacturer, &format })
         box->onChange = [this] { if (onChange) onChange(); };
-    setPlugins ({});
+}
+
+void PluginFilterControls::refreshLabels (int typeId, int manufacturerId, int formatId)
+{
+    const auto update = [] (juce::ComboBox& box, int selected, const juce::StringArray& keys,
+                            const juce::String& all, auto label)
+    {
+        box.clear (juce::dontSendNotification);
+        box.addItem (all, 1);
+        for (int i = 0; i < keys.size(); ++i) box.addItem (label (keys[i]), i + 2);
+        box.setSelectedId (juce::jmax (1, selected), juce::dontSendNotification);
+    };
+    update (type, typeId, typeKeys, I18n::tr ("studio.allTypes"), typeLabel);
+    update (manufacturer, manufacturerId, manufacturerKeys, I18n::tr ("studio.allManufacturers"),
+            [] (const auto& name) { return name.isEmpty() ? I18n::tr ("studio.pluginUnknownManufacturer") : name; });
+    update (format, formatId, formatKeys, I18n::tr ("studio.allFormats"),
+            [] (const auto& name) { return name == "AudioUnit" ? juce::String ("AU") : name; });
 }
 
 void PluginFilterControls::setPlugins (const juce::Array<juce::PluginDescription>& plugins)
@@ -56,20 +71,20 @@ void PluginFilterControls::setPlugins (const juce::Array<juce::PluginDescription
     for (const auto& plugin : plugins)
     {
         types.addArray (PluginFilter::types (plugin));
-        manufacturers.add (PluginFilter::manufacturerName (plugin));
-        formats.add (plugin.pluginFormatName == "AudioUnit" ? "AU" : plugin.pluginFormatName);
+        manufacturers.add (plugin.manufacturerName.trim());
+        formats.add (plugin.pluginFormatName);
     }
-    populate (type, types, I18n::tr ("studio.allTypes"));
-    populate (manufacturer, manufacturers, I18n::tr ("studio.allManufacturers"));
     formats.removeEmptyStrings();
-    populate (format, formats, I18n::tr ("studio.allFormats"));
+    refreshLabels (updateKeys (type, typeKeys, std::move (types)),
+                   updateKeys (manufacturer, manufacturerKeys, std::move (manufacturers)),
+                   updateKeys (format, formatKeys, std::move (formats)));
 }
 
 PluginFilter PluginFilterControls::filter() const
 {
-    auto selectedFormat = selectedFilter (format);
-    if (selectedFormat == "AU") selectedFormat = "AudioUnit";
-    return { search.getText(), selectedFilter (type), selectedFilter (manufacturer), selectedFormat };
+    const auto maker = selectedFilter (manufacturer, manufacturerKeys);
+    return { search.getText(), selectedFilter (type, typeKeys), maker, selectedFilter (format, formatKeys),
+             manufacturer.getSelectedId() > 1 && maker.isEmpty() };
 }
 
 void PluginFilterControls::addTo (juce::Component& parent)

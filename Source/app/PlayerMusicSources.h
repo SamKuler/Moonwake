@@ -144,6 +144,8 @@ public:
     void navigateBack();
     void navigateForward();
     [[nodiscard]] juce::String navigationTitle (bool forward) const;
+    [[nodiscard]] static juce::String collectionTitle (const MusicSourceConfiguration&, const juce::String& sourceId,
+        const juce::String& provider, const juce::String& id, const juce::String& fallback, bool personal);
     void setSearchGroup (int group);
     void appendPage (bool retry = false);
     void nextPage();
@@ -153,8 +155,8 @@ public:
     // startRow is relative to the visible page. -1 starts at the beginning or a random track.
     void playCollection (bool shuffled, int startRow = -1);
     using PlaylistCompletion = std::function<void (const juce::String&, bool failed)>;
-    void importPlaylist (juce::String updateSavedPlaylistId = {}, PlaylistCompletion = {});
-    void refreshPlaylist (juce::String savedPlaylistId, PlaylistCompletion = {});
+    void importPlaylist (juce::String updateSavedPlaylistId = {}, PlaylistCompletion = {}, bool keepLocalCopy = false);
+    void refreshPlaylist (juce::String savedPlaylistId, PlaylistCompletion = {}, bool keepLocalCopy = false);
     juce::String locationDescription (const TrackItem&) const;
     juce::String contentKey (const TrackItem&, const juce::String& action) const;
     // Use the resolved identity for an in-memory preview while the worker verifies the file.

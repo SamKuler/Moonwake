@@ -1,3 +1,4 @@
+#include "i18n/NumberFormat.h"
 #include "AudioVisualiserToolbar.h"
 #include "i18n/TranslationManager.h"
 #include "ui/SkinMenu.h"
@@ -146,7 +147,7 @@ void AudioVisualiserToolbar::refresh (bool languageChanged)
         trackLabel.setTooltip (shared.trackCaption());
     }
     const auto count = data.channelLabels.size();
-    const auto rate = ! pageTap ? juce::String ("") : count > 0 ? juce::String (data.sampleRate / 1000.0, 1) + " kHz"
+    const auto rate = ! pageTap ? juce::String ("") : count > 0 ? I18n::sampleRateText (data.sampleRate)
                                 : juce::String (input ? I18n::tr ("studio.noInput") : I18n::tr ("studio.noDevice"));
     auto message = count > 0 ? juce::String (count) + (count == 1 ? I18n::tr ("studio.channelLabel") : I18n::tr ("studio.channels")) + rate
                              : juce::String (input ? I18n::tr ("studio.noInputSignal") : I18n::tr ("studio.noOutputDevice"));

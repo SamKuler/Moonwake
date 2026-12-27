@@ -679,6 +679,33 @@ void LyricsComponent::drawPart (juce::Graphics& graphics, int index, int part,
         applyTextSize (context);
     }
     if (! inactive && segment.role == Role::original) applyWordAnimation (context, index);
+   #if JUCE_MAC
+    // The software renderer can lack outlines for fallback fonts used by timed
+    // lyrics. Rasterise just the visible glyphs with Core Graphics in that case.
+    if (context.primaryGlyphStyle && dynamic_cast<juce::LowLevelGraphicsSoftwareRenderer*> (&graphics.getInternalContext()) != nullptr
+        && context.primaryText.getNumBytesAsUTF8() != static_cast<size_t> (context.primaryText.length()))
+    {
+        const auto clip = graphics.getClipBounds().getIntersection (
+            bounds.expanded (0, segment.glyphOutset).getSmallestIntegerContainer());
+        if (clip.isEmpty()) return;
+        if (static_cast<int64_t> (clip.getWidth()) * clip.getHeight() <= 4096 * 4096)
+        {
+            juce::Image layer (juce::Image::ARGB, clip.getWidth(), clip.getHeight(), true, juce::NativeImageType {});
+            if (auto target = layer.createLowLevelContext();
+                target && dynamic_cast<juce::LowLevelGraphicsSoftwareRenderer*> (target.get()) == nullptr)
+            {
+                {
+                    juce::Graphics native (*target);
+                    native.setOrigin (-clip.getX(), -clip.getY());
+                    drawPart (native, index, part, bounds, inactive);
+                }
+                target.reset();
+                graphics.drawImageAt (layer, clip.getX(), clip.getY());
+                return;
+            }
+        }
+    }
+   #endif
     if (segment.requiresBatches)
         if (const auto textStyle = adapter->slotTextStyleFor (*this, SkinRenderTarget::lyrics, slot, context))
         {

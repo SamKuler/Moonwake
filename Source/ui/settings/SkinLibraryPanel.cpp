@@ -608,9 +608,10 @@ void SkinLibraryPanel::perform (const Operation& operation)
             return diagnostic.severity == SkinDiagnosticSeverity::error;
         });
         failure = Failure { operation, subject, firstError == diagnostics.end() ? juce::String{} : firstError->message,
+                            firstError == diagnostics.end() ? juce::String{} : firstError->code,
                             report.toText(), ++failureSequence };
         refresh();
-        if (statusCallback) statusCallback (errorDetails(), true);
+        if (statusCallback) statusCallback (errorSummary(), true);
         return;
     }
 
@@ -680,6 +681,28 @@ juce::String SkinLibraryPanel::Failure::title() const
     return I18n::format ("help.skin.failed", {{"action", actionName()}, {"subject", subject}});
 }
 
+juce::String SkinLibraryPanel::errorSummary() const
+{
+    if (! failure) return {};
+    const auto reason = [&]
+    {
+        const auto& message = failure->firstError;
+        if (message == "Published skin archive exceeds the 25 MiB compressed limit.")
+            return I18n::tr ("help.skin.archiveTooLarge");
+        if (message == "A different version of a previewed or committed skin cannot be imported during preview.")
+            return I18n::tr ("help.skin.finishPreview");
+        if (message == "A committed or previewed skin version cannot be removed.")
+            return I18n::tr ("help.skin.inUse");
+        if (message == "Skin archive could not be read." || failure->code == "PKG007")
+            return I18n::tr ("help.skin.unavailable");
+        if (failure->code == "PKG006") return I18n::tr ("help.skin.invalidArchive");
+        return I18n::tr ("help.skin.copyForDetails");
+    }();
+    auto summary = failure->title() + " " + reason;
+    if (failure->code.isNotEmpty()) summary += " (" + failure->code + ")";
+    return summary;
+}
+
 juce::String SkinLibraryPanel::errorDetails() const
 {
     return failure ? failure->title() + "\n" + failure->diagnostics : juce::String {};
@@ -700,19 +723,17 @@ juce::Component* SkinLibraryPanel::inlineErrorControl() noexcept
 void SkinLibraryPanel::updateErrorVisibility()
 {
     const auto hasInlineLabel = isPlaced (errorLabel);
-    const auto details = errorDetails();
-    auto summary = failure ? failure->title() : juce::String {};
-    if (failure && failure->firstError.isNotEmpty()) summary += " " + failure->firstError;
+    const auto summary = errorSummary();
     errorLabel.setText (summary, juce::dontSendNotification);
-    errorLabel.setTooltip (details);
-    errorLabel.setDescription (details);
+    errorLabel.setTooltip (summary);
+    errorLabel.setDescription (summary);
     errorLabel.setVisible (failure.has_value() && hasInlineLabel && library->isVisible());
     const auto showInHeading = failure.has_value() && ! hasInlineLabel;
     const auto pages = library->isVisible() ? fallbackDetails (manager) : juce::String {};
     auto heading = I18n::tr ("help.skin.heading");
     if (showInHeading) heading = I18n::format ("help.skin.errorHeading", {{"summary", summary}});
     else if (pages.isNotEmpty()) heading << juce::String::fromUTF8 (" · ") << I18n::tr ("help.skin.pageFallbacks");
-    const auto& description = showInHeading ? details : pages;
+    const auto& description = showInHeading ? summary : pages;
     headingLabel.setText (heading, juce::dontSendNotification);
     headingLabel.setTooltip (description);
     headingLabel.setDescription (description);

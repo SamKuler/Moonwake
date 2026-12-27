@@ -1,6 +1,7 @@
 #include "ui/SignalPath.h"
 #include "ui/SignalPathMenu.h"
 #include "audio/AudioEngine.h"
+#include "i18n/TranslationManager.h"
 
 #include <algorithm>
 
@@ -49,6 +50,28 @@ public:
         expect (impact (report, Stage::monitoring) == Impact::neutral);
         expect (impact (report, Stage::device) == Impact::unverified);
         const auto matched = report;
+        beginTest ("A single routed output uses a complete localised channel count");
+        {
+            const auto initial = I18n::currentLanguage();
+            juce::ScopeGuard restoreLanguage { [initial] { I18n::setLanguage (initial); } };
+            auto single = state;
+            single.outputLayout = single.deviceOutputLayout = OutputLayout::mono;
+            single.availableOutputChannels = 1;
+            AudioDeviceSettingsView hardware;
+            hardware.activeOutputChannels = { { 0, {} } };
+            hardware.outputRouting = { 0 };
+            Inputs monoInput (single, console);
+            monoInput.device = &hardware;
+            monoInput.track = &track;
+            for (const auto language : { I18n::Language::spanish, I18n::Language::french })
+            {
+                I18n::setLanguage (language);
+                const auto translated = describe (monoInput);
+                const auto routing = std::ranges::find (translated.steps, Stage::routing, &Step::stage);
+                expect (routing != translated.steps.end() && routing->value == I18n::format (
+                    "studio.connectedOutputs", {{ "connected", "1" }, { "total", "1" }}));
+            }
+        }
         beginTest ("Upmix processing requires a channel source and extra speaker roles");
         inputs.spatial.upmix = true;
         expect (impact (describe (inputs), Stage::spatial) == Impact::neutral);
@@ -155,6 +178,16 @@ public:
             expect (impact (graph, Stage::masterInserts) == Impact::mayAlterSamples);
             expect (impact (graph, Stage::masterPre) == Impact::mayAlterSamples);
             expect (impact (graph, Stage::channelPre) == Impact::neutral);
+            const auto initial = I18n::currentLanguage();
+            juce::ScopeGuard restoreLanguage { [initial] { I18n::setLanguage (initial); } };
+            for (const auto language : { I18n::Language::spanish, I18n::Language::french })
+            {
+                I18n::setLanguage (language);
+                const auto translated = describe (inputs);
+                const auto inserts = std::ranges::find (translated.steps, Stage::masterInserts, &Step::stage);
+                expect (inserts != translated.steps.end() && inserts->value.startsWith (
+                    language == I18n::Language::spanish ? "Activas: 1" : "Actifs : 1"));
+            }
             master->trimDb = 0;
             master->inserts = {};
             centre->inserts.setBypassed (limiter, false);
@@ -385,6 +418,37 @@ private:
         input.sourceLevels.peaks[0] = 0.5f;
         state.outputPeakLevels[0] = 0.0005f;
         expect (check() == SoundCheck::quietMix);
+        {
+            const auto initial = I18n::currentLanguage();
+            juce::ScopeGuard restore { [initial] { I18n::setLanguage (initial); } };
+            Link anchor;
+            const auto checkMeter = [&] (SoundCheck expected, const char* message)
+            {
+                const auto snapshot = describe (input);
+                expect (snapshot.sound == expected);
+                const auto popup = menu (anchor, snapshot);
+                juce::PopupMenu::MenuItemIterator items (popup);
+                const bool found = items.next() && items.getItem().customComponent != nullptr;
+                expect (found);
+                if (! found) return;
+                const auto spoken = items.getItem().customComponent->getTitle();
+                expect (spoken.contains (I18n::tr (message)) && spoken.contains ("60 dBFS"), spoken);
+            };
+            for (const auto& option : I18n::languageOptions)
+            {
+                if (option.id == I18n::Language::system) continue;
+                I18n::setLanguage (option.id);
+                state.outputPeakLevels[0] = juce::Decibels::decibelsToGain (-60.0f);
+                checkMeter (SoundCheck::quietMix, "studio.sourceMeterActiveOutputMeterQuiet");
+                state.monitorMode = MonitorMode::binaural;
+                state.outputPeakLevels[0] = 0.5f;
+                input.monitorPeaks[0] = 0.0005f;
+                checkMeter (SoundCheck::quietMonitor, "studio.mixMeterActiveHeadphoneMeterQuiet");
+                state.monitorMode = MonitorMode::speakers;
+            }
+            input.monitorPeaks[0] = 0.0f;
+            state.outputPeakLevels[0] = 0.0005f;
+        }
         state.allEffectsBypassed = true;
         console.findChannel (consoleSpeakerId (juce::AudioChannelSet::left))->muted = true;
         expect (check() == SoundCheck::quietMix);

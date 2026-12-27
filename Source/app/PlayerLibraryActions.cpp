@@ -70,7 +70,7 @@ juce::String PlayerController::storePreparedLibraryTrack (
         juce::String error;
         const auto key = artworkStore.store (juce::Uuid().toString(), prepared.artworkData, error);
         if (key.isNotEmpty()) track.artworkCacheKey = key;
-        else if (error.isNotEmpty()) warnings.add (track.file.getFileName() + " (" + error + ")");
+        else if (error.isNotEmpty()) warnings.add (track.file.getFileName() + " (" + I18n::diagnostic (error) + ")");
     }
     if (! prepared.ok) track.available = false;
     return library.upsertTrack (std::move (track));
@@ -251,7 +251,7 @@ juce::String PlayerController::addPreparedTracks (std::vector<TrackMetadataResul
         artworkCandidates.add (metadata.track.artworkCacheKey);
         if (! metadata.ok || ! metadata.track.available)
         {
-            skipped.add (file.getFileName() + " (" + (metadata.error.isNotEmpty() ? metadata.error : I18n::tr ("library.unreadable")) + ")");
+            skipped.add (file.getFileName() + " (" + (metadata.error.isNotEmpty() ? I18n::diagnostic (metadata.error) : I18n::tr ("library.unreadable")) + ")");
             continue;
         }
         const auto* existing = library.findTrackByFile (file, metadata.track.cueRange);
@@ -305,7 +305,7 @@ juce::String PlayerController::importPreparedTracks (std::vector<TrackMetadataRe
         if (! metadata.ok || ! metadata.track.available)
         {
             skipped.add (metadata.track.file.getFileName() + " ("
-                         + (metadata.error.isNotEmpty() ? metadata.error : I18n::tr ("library.unreadable")) + ")");
+                         + (metadata.error.isNotEmpty() ? I18n::diagnostic (metadata.error) : I18n::tr ("library.unreadable")) + ")");
             continue;
         }
         ids.push_back (storePreparedLibraryTrack (metadata, warnings, artworkCandidates));
@@ -335,7 +335,8 @@ juce::String PlayerController::importPreparedTracks (std::vector<TrackMetadataRe
     if (! skipped.isEmpty()) destinationWarning += I18n::tr ("library.skippedPrefix") + skipped.joinIntoString (", ");
     if (! warnings.isEmpty()) destinationWarning += I18n::tr ("library.artworkWarningsPrefix") + warnings.joinIntoString (", ");
     if (warningMessage != nullptr) *warningMessage = destinationWarning.trim();
-    lastStatusMessage = I18n::format ("library.importedTracks", {{ "count", juce::String (ids.size()) }}) + destinationWarning;
+    lastStatusMessage = I18n::format (ids.size() == 1 ? "library.importedTrackOne" : "library.importedTracks",
+                                      {{ "count", juce::String (ids.size()) }}) + destinationWarning;
     return lastStatusMessage;
 }
 
@@ -404,8 +405,9 @@ juce::String PlayerController::importPreparedPlaylists (std::vector<PreparedPlay
     if (! warnings.isEmpty()) playbackWarning += I18n::tr ("library.artworkWarningsPrefix") + warnings.joinIntoString (", ");
     if (warningMessage != nullptr) *warningMessage = playbackWarning.trim();
     lastStatusMessage = (playlists.size() == 1
-        ? I18n::format ("library.importedPlaylist", {{ "count", juce::String (entryCount) }})
-        : I18n::format ("library.importedPlaylists",
+        ? I18n::format (entryCount == 1 ? "library.importedPlaylistOneEntry" : "library.importedPlaylist",
+                        {{ "count", juce::String (entryCount) }})
+        : I18n::format (entryCount == 1 ? "library.importedPlaylistsOneEntry" : "library.importedPlaylists",
             { { "playlists", juce::String (playlists.size()) }, { "count", juce::String (entryCount) } })) + playbackWarning;
     return firstId;
 }
@@ -496,7 +498,7 @@ void PlayerController::choosePlaylistArtwork (const juce::String& id, juce::File
             discardUnreferencedArtwork ({ previous, key });
             if (changed) ++stateRevision;
             lastStatusMessage = changed ? I18n::tr ("library.playlistCoverUpdatedMessage") : saved == nullptr ? I18n::tr ("library.playlistNoLongerExistsMessage")
-                : error.isNotEmpty() ? error : I18n::tr ("library.chooseANonemptyPNGOrJPEGImageMessage");
+                : error.isNotEmpty() ? I18n::diagnostic (error) : I18n::tr ("library.chooseANonemptyPNGOrJPEGImageMessage");
             if (completion) completion (changed, lastStatusMessage);
         });
     });
@@ -579,7 +581,7 @@ void PlayerController::repairArtworkCache (const juce::File& file,
                 updated.artworkCacheKey = repair.key;
                 updated.artworkAbsent = repair.absent;
                 changed |= library.replaceTrack (current->id, std::move (updated));
-                if (firstError.isEmpty() && repair.error.isNotEmpty()) firstError = repair.error;
+                if (firstError.isEmpty() && repair.error.isNotEmpty()) firstError = I18n::diagnostic (repair.error);
             }
             if (changed) { refreshQueueMetadata(); ++stateRevision; }
             discardUnreferencedArtwork (candidates);
@@ -618,7 +620,7 @@ juce::String PlayerController::duplicateSavedPlaylist (const juce::String& id)
 {
     const auto* source = library.getPlaylist (id);
     if (source == nullptr) { lastStatusMessage = I18n::tr ("library.playlistNoLongerExistsMessage"); return {}; }
-    const auto copy = library.duplicatePlaylist (id, source->name + I18n::tr ("library.copySuffix"));
+    const auto copy = library.duplicatePlaylist (id, source->displayName() + I18n::tr ("library.copySuffix"));
     ++stateRevision;
     lastStatusMessage = I18n::tr ("library.playlistDuplicatedMessage");
     return copy;
@@ -998,7 +1000,7 @@ bool PlayerController::relocateLibraryTrack (const juce::String& id, TrackMetada
     if (existing != nullptr) artworkCandidates.add (existing->artworkCacheKey);
     if (existing == nullptr || ! replacement.ok || ! replacement.track.available)
     {
-        lastStatusMessage = replacement.error.isNotEmpty() ? replacement.error : I18n::tr ("library.relocateReadableFile");
+        lastStatusMessage = replacement.error.isNotEmpty() ? I18n::diagnostic (replacement.error) : I18n::tr ("library.relocateReadableFile");
         discardUnreferencedArtwork (artworkCandidates);
         return false;
     }
@@ -1018,7 +1020,7 @@ bool PlayerController::relocateLibraryTrack (const juce::String& id, TrackMetada
         juce::String error;
         const auto key = artworkStore.store (juce::Uuid().toString(), replacement.artworkData, error);
         if (key.isNotEmpty()) replacement.track.artworkCacheKey = key;
-        else if (error.isNotEmpty()) warnings.add (error);
+        else if (error.isNotEmpty()) warnings.add (I18n::diagnostic (error));
     }
     synchronizePlayback();
     library.replaceTrack (id, std::move (replacement.track));

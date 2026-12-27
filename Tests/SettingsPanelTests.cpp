@@ -294,7 +294,13 @@ public:
     {
         beginTest ("effect chooser selection and activation use the shared plug-in list");
         {
-            PluginCatalogList chooser (nullptr, "Choose an effect");
+            PluginCatalogList chooser (nullptr, "player.chooseAnEffect");
+            const auto language = I18n::currentLanguage();
+            I18n::setLanguage (I18n::Language::simplifiedChinese);
+            expectEquals (chooser.getName(), I18n::tr ("player.chooseAnEffect"));
+            expectEquals (chooser.getTitle(), chooser.getName());
+            I18n::setLanguage (language);
+            expectEquals (chooser.getTitle(), I18n::tr ("player.chooseAnEffect"));
             juce::Array<juce::PluginDescription> plugins;
             for (const auto* name : { "Compressor", "Equalizer", "Reverb" })
             {
@@ -633,6 +639,62 @@ public:
                     "Unrelated status messages do not overwrite the startup diagnostic.");
         }
 
+        beginTest ("Language changes relabel the system input and routed channels without changing the selected ports");
+        {
+            const auto original = I18n::currentLanguage();
+            juce::ScopeGuard restore { [original] { I18n::setLanguage (original); } };
+            struct InputController final : PlayerController
+            {
+                InputController() : PlayerController (std::make_unique<PanelAudioBackend>()) {}
+                std::vector<LiveInputDevice> getAudioInputDevices() const override
+                {
+                    // A hardware device can have the same name as the built-in entry.
+                    return { { "moonwake:system-audio", "System audio", 2, true },
+                             { "test:hardware", "System audio", 0, false },
+                             { "test:microphone", "Microphone", 1, false } };
+                }
+            } controller;
+            expect (controller.setOutputRouting ({ 1, -1 }).isEmpty());
+            AudioSettingsPanel panel (controller, &foundationSkin.adapter);
+            auto& input = panel.inputControl();
+            input.setSelectedId (2, juce::dontSendNotification);
+            auto& routes = dynamic_cast<juce::ListBox&> (panel.routingControl());
+            routes.setBounds (0, 0, 420, 180);
+            routes.setVisible (true);
+            for (const auto& option : I18n::languageOptions)
+            {
+                if (option.id == I18n::Language::system) continue;
+                I18n::setLanguage (option.id);
+                expectEquals (input.getSelectedId(), 2);
+                expect (input.getText().startsWith (I18n::tr ("studio.systemAudio") + " / 2"));
+                expectEquals (panel.bufferSizeControl().getTextWhenNoChoicesAvailable(), I18n::tr ("native.noChoices"));
+                expectEquals (input.getItemText (2), juce::String ("System audio"));
+                const auto monoSuffix = " / 1" + I18n::tr ("studio.singleChannelUnit");
+                expectEquals (input.getItemText (3), "Microphone" + monoSuffix);
+                expect (panel.channelLayoutControl().getItemText (0).endsWith (monoSuffix));
+                const auto hint = panel.channelLayoutControl().getTooltip();
+                expect (hint.contains (I18n::tr ("studio.outputOptions"))
+                     && hint.contains (I18n::tr ("studio.speakersAndHeadphones")) && hint.contains ("2"), hint);
+                const auto route = routes.getListBoxModel()->getNameForRow (0);
+                expect (route.contains ("L") && route.contains ("2 - Line Output 2")
+                     && ! route.contains ("{") && ! route.contains (juce::String::fromUTF8 ("～"))
+                     && ! route.contains ("~"), route);
+                expect (routes.getListBoxModel()->getNameForRow (1).startsWith (
+                    I18n::format ("studio.unroutedChannel", { { "channel", "R" } })));
+                auto* left = routingSelector (routes, 0);
+                expect (left != nullptr);
+                if (left)
+                {
+                    expectEquals (left->getSelectedId(), 3);
+                    expectEquals (left->getTitle(), I18n::format ("studio.outputFor", { { "channel", "L" } }));
+                    expect (left->getTooltip().contains ("L") && ! left->getTooltip().contains ("{"));
+                    if (option.id == I18n::Language::simplifiedChinese)
+                        expectEquals (left->getTitle(), juce::String::fromUTF8 ("L 声道的输出端口"));
+                }
+                expect (controller.getAudioDeviceSettings().outputRouting == std::vector<int> ({ 1, -1 }));
+            }
+        }
+
         beginTest ("channel routing presents the active device ports in callback order");
         {
             auto backend = std::make_unique<PanelAudioBackend>();
@@ -652,8 +714,8 @@ public:
                 expectEquals (list->getListBoxModel()->getNameForRow (1), juce::String ("R to 8 - Line Output 8. Choose an output using the selector."));
                 expect (controller.setOutputRouting ({ -1, -1 }).isEmpty());
                 panel.refresh();
-                expectEquals (list->getListBoxModel()->getNameForRow (0), juce::String ("L to Disconnected. Choose an output using the selector."));
-                expectEquals (list->getListBoxModel()->getNameForRow (1), juce::String ("R to Disconnected. Choose an output using the selector."));
+                expectEquals (list->getListBoxModel()->getNameForRow (0), juce::String ("L is disconnected. Choose an output using the selector."));
+                expectEquals (list->getListBoxModel()->getNameForRow (1), juce::String ("R is disconnected. Choose an output using the selector."));
                 auto* left = routingSelector (*list, 0);
                 auto* right = routingSelector (*list, 1);
                 expect (left != nullptr && right != nullptr);
@@ -1358,6 +1420,9 @@ public:
             expect (! manager.setDeveloperDirectory (developer, expected));
             panel.setDeveloperDirectory (developer);
             const auto details = panel.errorDetails();
+            expect (panel.errorSummary().contains ("PKG007"));
+            expect (! panel.errorSummary().contains ("Saved developer skin directory is unavailable."));
+            expectEquals (inlineError->getDescription(), panel.errorSummary());
             expect (panel.hasError());
             expect (expected.hasErrors());
             expect (inlineError->isVisible());

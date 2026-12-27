@@ -742,7 +742,9 @@ void SpeakerRoomComponent::editObject (const ObjectAudio::ObjectEdit& edit)
         slot = std::ranges::find_if (mix.edits, [] (const auto& e) { return ! e.active(); });
     if (slot == mix.edits.end())
     {
-        if (mixer.onError) mixer.onError (I18n::tr ("studio.resetAnObjectBeforeEditingAnotherOne"));
+        if (mixer.onError)
+            mixer.onError (I18n::format ("studio.resetAnObjectBeforeEditingAnotherOne",
+                { { "count", juce::String (static_cast<int> (mix.edits.size())) } }));
         return;
     }
     *slot = edit;
@@ -1234,7 +1236,8 @@ void SpeakerRoomComponent::paint (juce::Graphics& g)
         const auto& edits = editor->objectMix.edits;
         const auto changed = std::ranges::count_if (edits, &ObjectAudio::ObjectEdit::active);
         if (sceneName.isNotEmpty()) sceneName += separator;
-        sceneName += juce::String (static_cast<int> (changed)) + I18n::tr ("studio.editedCount");
+        sceneName += I18n::format (changed == 1 ? "studio.editedCountOne" : "studio.editedCount",
+                                   {{ "count", juce::String (static_cast<int> (changed)) }});
         if (! editor->inspector.isVisible())
         {
             if (std::ranges::any_of (edits, &ObjectAudio::ObjectEdit::solo)) sceneName += separator + I18n::tr ("studio.soloLabel");
@@ -1314,7 +1317,8 @@ void SpeakerRoomComponent::paint (juce::Graphics& g)
         {
             if (source.available)
             {
-                legend (style.hold, juce::String (static_cast<int> (source.points.size())) + I18n::tr ("studio.objectsUnit"), 106);
+                const auto count = static_cast<int> (source.points.size());
+                legend (style.hold, juce::String (count) + I18n::tr (count == 1 ? "studio.objectUnit" : "studio.objectsUnit"), 106);
                 if (virtualMap && monitor.native && mode != Mode::objects)
                     legend (style.bed, I18n::tr ("studio.referencePeaks"), 128);
             }

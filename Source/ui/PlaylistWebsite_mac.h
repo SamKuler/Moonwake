@@ -51,8 +51,10 @@ struct Page
 };
 
 void open (NSWindow*, const MusicSourceAccount&, std::function<void (WebsitePlaylists::Items)>, Mode = Mode::signIn,
-           const SkinTokenStore* = nullptr, bool dark = false);
+           const SkinTokenStore* = nullptr, bool dark = false, bool freshProfile = false);
 void readPage (WKWebView*, const MusicSourceAccount&, std::function<void (WebsitePlaylists::Items)>);
+bool needsSaveConfirmation (const WebsitePlaylists::Items& saved, const WebsitePlaylists::Items& incoming,
+                            bool freshProfile);
 void inspect (WKWebView*, const MusicSourceAccount&, const juce::String& expectedPath, std::function<void (Page)>,
               Step = Step::read);
 }

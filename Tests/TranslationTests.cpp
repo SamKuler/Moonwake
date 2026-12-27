@@ -40,7 +40,15 @@ public:
         beginTest ("Every embedded entry resolves in all languages, including JUCE and built-in skin captions");
         {
             using namespace MoonwakeLanguages;
-            juce::StringPairArray native;
+            juce::StringPairArray native, diagnostics;
+            const auto example = [] (juce::String text)
+            {
+                // Do not interpret the contents of an interpolated filename as another template.
+                return text.replace ("{code}", "-1001").replace ("{count}", "42")
+                           .replace ("{frames}", "64").replace ("{retained}", "120").replace ("{needed}", "130")
+                           .replace ("{provider}", "ACME.co").replace ("{reason}", "External detail").replace ("{error}", "External error")
+                           .replace ("{file}", "Lyrics {code}.lrc").replace ("{detail}", "A. Smith: Test {count}");
+            };
             std::set<juce::String> englishIds, modules;
             std::set<int> optionIds;
             std::set<juce::String> labels;
@@ -89,6 +97,18 @@ public:
                         const auto text = entry.value.toString();
                         expectEquals (I18n::tr (key), text, key);
                         expect (ids.insert (key).second, name + ": " + key);
+                        if (key.startsWith ("status.diag.") || key.startsWith ("status.movie.")
+                            || key.startsWith ("status.source.") || key.startsWith ("library.config")
+                            || key.startsWith ("help.document.") || key.startsWith ("help.provider.")
+                            || key.startsWith ("help.systemLyrics.") || key == "status.remote.playbackCancelled"
+                            || key == "library.chooseProviderPlayback")
+                        {
+                            if (language == Language::english) diagnostics.set (key, example (text));
+                            const auto source = diagnostics[key];
+                            const auto translated = key.startsWith ("help.") ? I18n::lyricsError (source)
+                                                                            : I18n::diagnostic (source);
+                            expectEquals (translated, example (text), key + " / " + option.code);
+                        }
                         if (key.startsWith ("native."))
                         {
                             if (language == Language::english) native.set (key, text);
@@ -104,6 +124,27 @@ public:
                 expect (! ids.empty() && ids == englishIds && files == modules && native.size() > 0, option.code);
             }
             expectEquals (resources, namedResourceListSize, "Embedded catalogue has no matching language option");
+        }
+        beginTest ("Run-time errors keep the reason across language changes and preserve unknown details");
+        {
+            I18n::setLanguage (Language::english);
+            auto configError = I18n::format ("library.configKept", {{ "reason", I18n::tr ("library.configUnsupported") }});
+            const auto fileName = juce::String::fromUTF8 ("{count} - 森.lrc");
+            auto lyricsError = I18n::format ("help.provider.file", {{ "file", fileName }});
+            for (auto lang : { Language::simplifiedChinese, Language::japanese, Language::korean,
+                               Language::spanish, Language::french, Language::english })
+            {
+                I18n::setLanguage (lang);
+                configError = I18n::mediaError (configError);
+                lyricsError = I18n::lyricsError (lyricsError);
+                expectEquals (configError, I18n::format ("library.configKept", {{ "reason", I18n::tr ("library.configUnsupported") }}));
+                expectEquals (lyricsError, I18n::format ("help.provider.file", {{ "file", fileName }}));
+                for (const auto* raw : { "Vendor: Account request cancelled.", "Third-party {detail}",
+                                                 "The audio source returned HTTP 403. More text", "Decode video frame (1.5)" })
+                    expectEquals (I18n::diagnostic (raw), juce::String (raw));
+                expectEquals (I18n::mediaError ("The source returned an unsupported redirect (HTTP 307). Account request cancelled."),
+                              I18n::format ("status.source.redirect", {{ "code", "307" }, { "reason", I18n::tr ("status.source.accountCancelled") }}));
+            }
         }
         beginTest ("Explicit language takes precedence and unknown system languages default to English");
         for (auto code : { "zh", "zh_CN", "zh-Hans", "zh-Hans-CN", "zh-SG", " ZH_Hans_SG " })
@@ -292,7 +333,18 @@ public:
         cycle.push_back (Language::english);
         for (const auto language : cycle)
         {
+            main.showStatus (I18n::tr ("library.configUnsupported"), true);
             selector->setSelectedId (static_cast<int> (language), juce::sendNotificationSync);
+            expectEquals (main.statusLabel.getText(), I18n::tr ("library.configUnsupported"));
+            expectEquals (main.statusLabel.getDescription(), I18n::tr ("player.error"));
+            expectEquals (main.statusLabel.skinSeverity(), juce::String ("Error"));
+            expect (main.statusFeedback.dismissCurrent());
+            main.updateStatus();
+            main.showStatus (I18n::tr ("player.success"));
+            expectEquals (main.statusLabel.getDescription(), I18n::tr ("player.success"));
+            expectEquals (main.statusLabel.skinSeverity(), juce::String ("Success"));
+            expect (main.statusFeedback.dismissCurrent());
+            main.updateStatus();
             const auto stored = DesktopPreferences::read (file);
             expect (I18n::currentLanguage() == language);
             expect (stored && stored->language == language && ! stored->weekly && ! stored->menuBar);

@@ -48,6 +48,14 @@ const auto summary = I18n::format ("player.activeEffects",
 
 来源辅助进程和视频解码器返回的内置英文诊断由 `I18n::mediaError` 在显示时匹配。为这类文案维护 `status.source.*` 和 `status.movie.*` 的六语资源。英文项要与程序发出的诊断一致。保留 `{code}` 的数字和符号，重定向提示中的 `{reason}` 可包含第三方原文。不要把翻译后的文本用于重试判断、缓存键或协议交换。
 
+## 错误提示和输入
+
+应用、辅助进程和旧会话中的已知诊断在显示时通过 `I18n::diagnostic` 转换。新增诊断放在 `status.diag.*` 下，按业务领域命名。英文模板应与程序输出的完整消息相符。使用 `{detail}` 保存文件名、设备名等原始信息，使用 `{reason}` 和 `{error}` 包装需要继续识别的错误。多个字段之间应有明确的固定文字，避免仅靠常见标点切分。未知的第三方消息保留原文。测试应从真实错误分支取得消息，并验证切换语言后仍能区分原因和恢复结果。
+
+数字编辑使用 [NumberFormat.h](../Source/i18n/NumberFormat.h)。解析失败时保留原值。校准和音量输入不使用千位分隔符，智能歌单条件按输入时的语言识别数字分组。保存设置时使用数值和稳定标识。导入工作区沿用本机界面语言，恢复完整会话则使用备份中的设置。
+
+macOS 系统权限提示由系统依据应用的首选语言显示，可能与应用内手动选择的语言不同。请同步维护 [Resources/macOS](../Resources/macOS) 中各语言的 `InfoPlist.strings` 和英文默认值。
+
 ## 增加语言
 
 在 [TranslationManager.h](../Source/i18n/TranslationManager.h) 的语言枚举末尾追加选项并在 `languageOptions` 中登记语言代码和本名，保留既有选项 ID。特殊的地区或文字体系匹配规则放在 `fromTag`。更新[检查脚本](../scripts/check-translations.py)的 `SUPPORTED` 和[语言测试](../Tests/TranslationTests.cpp)中的地区示例。以英文资源为基准补齐六个模块，检查按钮宽度、欢迎页高度、帮助搜索、键盘操作说明和音频术语。长句使用完整模板，避免将需要变换语序的前后缀分别翻译。

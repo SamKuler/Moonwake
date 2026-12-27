@@ -123,6 +123,7 @@ MusicDirectoriesPanel::MusicDirectoriesPanel (JuceSkinAdapter& skin)
         directories->setName (I18n::tr ("library.managedMusicFolders"));
         directories->repaint();
         status.setName (I18n::tr ("library.musicFolderScanStatus"));
+        refreshScanMessage();
         for (auto* button : { &add, &scan, &cancel, &remove })
         {
             button->setTitle (button->getButtonText());
@@ -244,11 +245,17 @@ void MusicDirectoriesPanel::refresh (const std::vector<MusicDirectory>& items)
         onContentHeightChanged();
 }
 void MusicDirectoriesPanel::setVisible (bool visible) { for (auto* component : controls()) component->setVisible (visible); }
-void MusicDirectoriesPanel::setScanState (bool running, const juce::String& message)
+void MusicDirectoriesPanel::setScanStatusProvider (bool running, std::function<juce::String()> message)
 {
+    scanMessage = std::move (message);
+    refreshScanMessage();
+    updateActions (running);
+}
+void MusicDirectoriesPanel::refreshScanMessage()
+{
+    const auto message = scanMessage ? scanMessage() : juce::String();
     status.setTooltip (message);
     status.setText (message, juce::dontSendNotification);
-    updateActions (running);
 }
 juce::String MusicDirectoriesPanel::selectedDirectoryId() const
 {

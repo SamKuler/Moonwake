@@ -27,6 +27,7 @@ private:
     int audioStream = -1;
     double position = 0, duration = 0, rate = 1;
     bool running = false;
+    void refreshTitle();
     void refresh();
     void closeButtonPressed() override { hide(); }
     void minimisationStateChanged (bool) override { refresh(); }

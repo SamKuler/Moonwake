@@ -14,6 +14,7 @@ public:
     void addTo (juce::Component&);
     void bind (SkinComponentBindings&, SkinValidationReport&);
     void refresh();
+    [[nodiscard]] static juce::String transitionDescription (const SongTransitionReport&);
     std::function<void()> onOpenHelp, onOpenPrivacy, onOpenLicences;
     void setActiveSection (std::optional<SettingsSection>);
 

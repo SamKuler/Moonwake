@@ -4,6 +4,9 @@
 #include "plugins/PluginManager.h"
 #include "plugins/PluginScanProcess.h"
 #include "plugins/PluginFilter.h"
+#include "audio/EffectScope.h"
+#include "i18n/LibraryCounts.h"
+#include "ui/PluginFilterControls.h"
 #include "fixtures/TestProfile.h"
 #if JUCE_MAC && MOONWAKE_DISTRIBUTION_APPSTORE
  #include "plugins/PluginScanAccess_mac.h"
@@ -114,10 +117,90 @@ public:
             filter.format.clear(); filter.search = "missing"; expect (! filter.matches (plugin));
             plugin.pluginFormatName = "AudioUnit"; filter.search = "AU clean"; expect (filter.matches (plugin));
             plugin.category.clear(); plugin.manufacturerName.clear();
-            filter = { {}, "Uncategorised", "Unknown manufacturer", {} };
+            filter = { {}, "Uncategorised", {}, {}, true };
             expect (filter.matches (plugin));
+            plugin.manufacturerName = "Unknown manufacturer";
+            expect (! filter.matches (plugin));
             plugin.isInstrument = true;
             expect (PluginFilter::types (plugin).contains ("Instrument"));
+        }
+
+        beginTest ("translated plug-in facets preserve filter identities and do not notify on language changes");
+        {
+            const juce::ScopeGuard restore ([lang = I18n::currentLanguage()] { I18n::setLanguage (lang); });
+            I18n::setLanguage (I18n::Language::korean);
+            juce::PluginDescription effect;
+            effect.category = "Fx";
+            effect.pluginFormatName = "AudioUnit";
+            PluginFilterControls controls;
+            int changes = 0;
+            controls.onChange = [&] { ++changes; };
+            controls.setPlugins ({ effect });
+            for (auto* box : { &controls.type, &controls.manufacturer, &controls.format })
+                box->setSelectedId (2, juce::dontSendNotification);
+            expectEquals (controls.type.getText(), I18n::tr ("studio.pluginTypeEffect"));
+            expectEquals (controls.manufacturer.getText(), I18n::tr ("studio.pluginUnknownManufacturer"));
+            expect (controls.filter().matches (effect));
+            auto other = effect;
+            other.category = "Fx|Custom";
+            other.manufacturerName = "Acme";
+            I18n::setLanguage (I18n::Language::french);
+            expectEquals (controls.type.getText(), I18n::tr ("studio.pluginTypeEffect"));
+            expectEquals (controls.manufacturer.getText(), I18n::tr ("studio.pluginUnknownManufacturer"));
+            controls.setPlugins ({ other, effect });
+            expectEquals (controls.filter().type, juce::String ("Effect"));
+            expectEquals (controls.filter().format, juce::String ("AudioUnit"));
+            expect (controls.filter().matches (effect));
+            expect (! controls.filter().matches (other));
+            expectEquals (changes, 0);
+        }
+
+        beginTest ("stored scope errors and restart failures preserve processor names, channel counts and bus masks");
+        {
+            const juce::ScopeGuard restore ([lang = I18n::currentLanguage()] { I18n::setLanguage (lang); });
+            const juce::String name = "Echo {layout}";
+            const auto mono = name + " cannot process the requested mono effect scope."
+                                     " Choose a mono-compatible plug-in or insert this effect on a stereo bus."
+                                     " Choose a plug-in supporting this channel width, or use a compatible bus.";
+            const auto restoreHint = " Remove the effect, clear effects or replace the chain to restore processing.";
+            const auto restart = name + " could not reconfigure (setBusArrangements)."
+                                        " Input bus 2 requested 0x3, received 0x1." + restoreHint;
+            const auto malformed = restart.replace ("0x3", "0xG");
+            juce::String error;
+            expect (! validateEffectScope ({ juce::AudioChannelSet::centre }, juce::AudioChannelSet::stereo(), error));
+            for (const auto& option : I18n::languageOptions)
+            {
+                if (option.id == I18n::Language::system || option.id == I18n::Language::english) continue;
+                I18n::setLanguage (option.id);
+                expectEquals (I18n::effectError (mono), I18n::format ("status.pluginMonoUnsupported", {{ "plugin", name }}));
+                expectEquals (I18n::diagnostic (mono + " Vendor details."), mono + " Vendor details.");
+                expectEquals (I18n::diagnostic (malformed), malformed);
+                const auto translated = I18n::diagnostic (restart);
+                expect (translated.contains (name) && translated.contains ("setBusArrangements")
+                        && translated.contains ("0x3") && translated.contains ("0x1")
+                        && translated.endsWith (I18n::tr ("status.pluginRestoreProcessing")));
+                expect (I18n::diagnostic (error).contains (I18n::tr ("studio.stereo")));
+                const auto route = juce::String::fromUTF8 ("Bus A → Bus B");
+                expectEquals (I18n::diagnostic ("Cannot route " + route + ": choose a bus with at least 6 channels."),
+                              I18n::format ("status.diag.pluginRouteWidth", {{ "detail", route }, { "count", "6" }}));
+            }
+            I18n::setLanguage (I18n::Language::korean);
+            const juce::String budget = "Plug-in dry history exceeds the 128 MiB storage budget (16 channels, 4000000 frames)."
+                                        " Retained 512 bytes; replacement requires 256000000 bytes.";
+            const auto translated = I18n::format ("status.diag.pluginDryReplacement",
+                {{ "count", "16" }, { "frames", "4000000" }, { "retained", "512" }, { "needed", "256000000" }});
+            expectEquals (I18n::diagnostic ("Plug-in dry history exceeds the 128 MiB storage budget (channels: 1, frames: 33554433)."),
+                          I18n::format ("status.diag.pluginDryHistory", {{ "count", "1" }, { "frames", "33554433" }}));
+            expectEquals (I18n::diagnostic ("Could not prepare the effect-chain replacement: " + budget),
+                          I18n::format ("status.diag.pluginReplaceChainReason", {{ "error", translated }}));
+            const auto vendor = budget.replace ("4000000", "not-a-number");
+            expectEquals (I18n::diagnostic (vendor), vendor);
+            const juce::String path = "/tmp/A {count}/plugins.xml";
+            expectEquals (I18n::diagnostic ("Could not replace plug-in cache: " + path),
+                          I18n::format ("status.diag.pluginCacheReplace", {{ "detail", path }}));
+            expectEquals (I18n::libraryArtistCount (1), juce::String::fromUTF8 ("아티스트 1명"));
+            expectEquals (I18n::libraryAlbumCount (2), juce::String::fromUTF8 ("앨범 2개"));
+            expectEquals (I18n::libraryTrackCount (0), juce::String::fromUTF8 ("트랙 0개"));
         }
 
         beginTest ("disabled formats never enter scanner discovery and all-off reports a useful action");
@@ -265,6 +348,7 @@ public:
             }
             expect (foundCustom && ! foundUnavailable);
             expect (manager.getScanStatus().message.contains (unavailable.getFullPathName()));
+            expect (manager.getScanStatus().skippedDirectories.contains (unavailable.getFullPathName()));
             expect (manager.getCustomVst3Directories().contains (unavailable.getFullPathName()));
             expect (manager.setCustomVst3Directories ({}));
             expect (pluginIdentifiers (manager.getKnownPlugins()) == existing);
@@ -405,6 +489,8 @@ public:
             expectEquals (failed.getKnownPlugins().size(), 0);
             expectEquals (failed.getScanStatus().failed, 1);
             expect (failed.getScanStatus().message.containsIgnoreCase ("exited"));
+            expect (failed.getScanStatus().outcome == PluginScanStatus::Outcome::complete);
+            expect (failed.getScanStatus().lastFailure.containsIgnoreCase ("exited"));
 
             PluginManager timedOut (fixtureConfiguration ("hang", 100));
             expect (timedOut.startScan (root));
@@ -412,6 +498,7 @@ public:
             expectEquals (timedOut.getKnownPlugins().size(), 0);
             expectEquals (timedOut.getScanStatus().failed, 1);
             expect (timedOut.getScanStatus().message.containsIgnoreCase ("time"));
+            expect (timedOut.getScanStatus().lastFailure.containsIgnoreCase ("time"));
             static_cast<void> (root.deleteRecursively());
         }
 
@@ -433,6 +520,7 @@ public:
             expect (juce::Time::getMillisecondCounterHiRes()
                         - cancelStarted < 1400.0);
             expect (manager.getScanStatus().message.containsIgnoreCase ("cancel"));
+            expect (manager.getScanStatus().outcome == PluginScanStatus::Outcome::cancelled);
 
             juce::String error;
             expect (manager.writeKnownPluginCacheAtomically (

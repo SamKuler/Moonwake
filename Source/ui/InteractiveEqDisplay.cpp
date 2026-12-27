@@ -1,4 +1,5 @@
 #include "InteractiveEqDisplay.h"
+#include "i18n/NumberFormat.h"
 #include "i18n/TranslationManager.h"
 #include "JuceSkinAdapter.h"
 #include "ConsolePalette.h"
@@ -362,8 +363,8 @@ void InteractiveEqDisplay::paint (juce::Graphics& g)
     if (header.isEmpty()) return;
     g.setFont (plotFont ("fonts.eq.readout", "readoutSize", font));
     const auto& band = eq.bands[static_cast<size_t> (selected)];
-    const auto hz = band.frequencyHz >= 1000.0 ? juce::String (band.frequencyHz / 1000, 2) + " kHz" : juce::String (band.frequencyHz, 0) + " Hz";
-    const auto value = band.usesGain() ? (band.gainDb > 0 ? "+" : "") + juce::String (band.gainDb, 1) + " dB"
+    const auto hz = band.frequencyHz >= 1000.0 ? I18n::decimal (band.frequencyHz / 1000, 2) + " kHz" : juce::String (band.frequencyHz, 0) + " Hz";
+    const auto value = band.usesGain() ? (band.gainDb > 0 ? "+" : "") + I18n::decimal (band.gainDb, 1) + " dB"
                                        : juce::String (band.slopeDbPerOctave) + " dB/oct";
     const auto text = EqControls::typeName (band.type) + "   " + hz + "   " + value
                     + (band.usesQ() ? "   Q " + juce::String (band.q, 2) : juce::String());

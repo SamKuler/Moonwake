@@ -1,10 +1,10 @@
 #include "ConsoleKnob.h"
+#include "i18n/NumberFormat.h"
 #include "i18n/TranslationManager.h"
 #include "JuceSkinAdapter.h"
 #include "ConsolePalette.h"
 
 #include <cmath>
-#include <cstdlib>
 
 ConsoleKnob::ConsoleKnob (const juce::String& name, double low, double high, double home, Scale scale,
                           const juce::String& unit, int decimalPlaces, bool withReadout, NameMode nameMode)
@@ -20,6 +20,7 @@ ConsoleKnob::ConsoleKnob (const juce::String& name, double low, double high, dou
         {
             caption.setText (title, juce::dontSendNotification);
             readout.setTitle (title + I18n::tr ("studio.value"));
+            if (renderedText.isNotEmpty() && ! readout.hasKeyboardFocus (true)) updateReadout();
         }
     });
     dial.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
@@ -32,6 +33,7 @@ ConsoleKnob::ConsoleKnob (const juce::String& name, double low, double high, dou
     else if (scale == Scale::bipolar)
         range.setSkewForCentre (0.0);
     dial.setNormalisableRange (range);
+    configureInput (dial, suffix);
     dial.setDoubleClickReturnValue (true, home);
     dial.setValue (home, juce::dontSendNotification);
     dial.setExplicitFocusOrder (1);
@@ -70,8 +72,8 @@ juce::String ConsoleKnob::displayText() const
     const auto value = dial.getValue();
     if (dial.textFromValueFunction) return dial.textFromValueFunction (value);
     if (suffix == "Hz" && value >= 1000.0)
-        return juce::String (value / 1000.0, 2) + " kHz";
-    const auto number = juce::String (value, decimals);
+        return I18n::decimal (value / 1000.0, 2) + " kHz";
+    const auto number = I18n::decimal (value, decimals);
     if (suffix.isEmpty() || suffix == "%" || suffix == juce::String::charToString (0xb0)) return number + suffix;
     return number + " " + suffix;
 }
@@ -96,13 +98,23 @@ std::optional<double> ConsoleKnob::parseValue (juce::String text, const juce::St
     }
     else if (unit.isNotEmpty() && text.endsWithIgnoreCase (unit))
         text = text.dropLastCharacters (unit.length()).trimEnd();
-    const auto* start = text.toRawUTF8();
-    char* end = nullptr;
-    const double parsed = multiplier * std::strtod (start, &end);
-    if (end == start || *end != 0 || !std::isfinite (parsed)
+    const auto number = I18n::parseNumber (text, true);
+    if (! number) return std::nullopt;
+    const double parsed = multiplier * *number;
+    if (!std::isfinite (parsed)
         || parsed < control.getMinimum() || parsed > control.getMaximum())
         return std::nullopt;
     return parsed;
+}
+
+void ConsoleKnob::configureInput (juce::Slider& slider, juce::String unit)
+{
+    // JUCE's accessibility interface writes through getValueFromText even on
+    // sliders without a text box. Invalid input must not become zero dB.
+    slider.valueFromTextFunction = [&slider, unit] (const juce::String& text)
+    {
+        return parseValue (text, unit, slider).value_or (slider.getValue());
+    };
 }
 
 void ConsoleKnob::commit()
@@ -115,8 +127,6 @@ void ConsoleKnob::commit()
         if (! text.isEmpty() && std::isfinite (value) && value >= dial.getMinimum() && value <= dial.getMaximum())
             dial.setValue (value, juce::sendNotificationSync);
     }
-    else if (const auto value = parseValue (text, suffix, dial))
-        dial.setValue (*value, juce::sendNotificationSync);
     updateReadout();
 }
 

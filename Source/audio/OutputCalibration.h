@@ -101,6 +101,11 @@ inline constexpr double maximumCalibrationDelayMs = 200.0;
 
 struct CalibrationTestSignal
 {
+    static double maximumFrequencyHz (double outputRate) noexcept
+    {
+        return outputRate > 0.0 ? juce::jmin (20000.0, outputRate * 0.45) : 20000.0;
+    }
+
     enum class Kind { off, pinkNoise, sine };
     Kind kind = Kind::off;
     juce::AudioChannelSet::ChannelType channel = juce::AudioChannelSet::unknown;

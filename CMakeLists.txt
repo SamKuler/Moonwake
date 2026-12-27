@@ -650,6 +650,13 @@ juce_add_gui_app(Moonwake
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/Resources/AppIcon.svg")
 if (APPLE)
+    # macOS displays privacy prompts in the system-selected app language.
+    foreach(locale IN ITEMS en zh-Hans ja ko es fr)
+        set(usage_strings "Resources/macOS/${locale}.lproj/InfoPlist.strings")
+        target_sources(Moonwake PRIVATE "${usage_strings}")
+        set_source_files_properties("${usage_strings}" PROPERTIES
+            MACOSX_PACKAGE_LOCATION "Resources/${locale}.lproj")
+    endforeach()
     # Copy updated artwork into the bundle before the link step signs it.
     get_target_property(MOONWAKE_ICON_FILE Moonwake JUCE_ICON_FILE)
     get_filename_component(MOONWAKE_ICON_NAME "${MOONWAKE_ICON_FILE}" NAME)

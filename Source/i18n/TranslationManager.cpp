@@ -1,4 +1,6 @@
 #include "TranslationManager.h"
+#include "PluginDiagnostics.h"
+#include <span>
 #include "MoonwakeLanguages.h"
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <array>
@@ -62,9 +64,40 @@ void installNativeMappings (Language language)
     for (const auto& [id, source] : catalogue (Language::english))
         if (id.startsWith ("native."))
             lines << juce::JSON::toString (source, true) << " = " << juce::JSON::toString (tr (id), true) << "\n";
+    // JUCE's macOS menu translates the verb, appends the app name, then translates
+    // the entire title again. Languages with a final verb need this second lookup.
+    const auto applicationTitle = [&] (const juce::String& verb, const juce::String& title)
+    {
+        lines << juce::JSON::toString (verb + " Moonwake", true) << " = "
+              << juce::JSON::toString (title, true) << "\n";
+    };
+    applicationTitle (tr ("native.hide"), tr ("native.hideApplication"));
+    applicationTitle (tr ("native.quit"), tr ("native.quitApplication"));
     juce::LocalisedStrings::setCurrentMappings (new juce::LocalisedStrings (lines, false));
 }
 
+juce::String substitute (const juce::String& pattern, std::span<const Argument> arguments)
+{
+    // Parse the template only. A song title may itself contain "{count}".
+    juce::String result;
+    int start = 0;
+    for (;;)
+    {
+        const auto left = pattern.indexOfChar (start, '{');
+        if (left < 0) break;
+        const auto right = pattern.indexOfChar (left + 1, '}');
+        if (right < 0) break;
+        const auto name = pattern.substring (left + 1, right);
+        result += pattern.substring (start, left);
+        const auto arg = std::find_if (arguments.begin(), arguments.end(), [&] (const auto& pair) { return pair.first == name; });
+        result += arg != arguments.end() ? arg->second : pattern.substring (left, right + 1);
+        start = right + 1;
+    }
+    return result + pattern.substring (start);
+}
+
+constexpr unsigned languageBit (Language language) { return 1u << static_cast<unsigned> (language); }
+std::atomic<unsigned> usedLanguages { languageBit (Language::english) };
 std::atomic<Language> active { Language::english };
 
 // Components can disappear during a refresh (for example, when rebuilding a
@@ -133,6 +166,7 @@ void setLanguage (Language choice, const juce::String& systemTag)
     const auto next = supported && resolved != Language::system ? resolved : Language::english;
     if (currentLanguage() == next) return;
     static_cast<void> (catalogue (next));
+    usedLanguages.fetch_or (languageBit (next));
     active.store (next);
     installNativeMappings (next);
     bindings().update();
@@ -152,93 +186,159 @@ juce::String tr (const juce::String& id)
     return id;
 }
 
-juce::String effectError (const juce::String& stored)
+namespace
 {
-    if (currentLanguage() == Language::english) return stored;
-    const auto& english = catalogue (Language::english);
-    for (const auto* id : { "status.restoringPlugIn", "status.speakerIsDormant",
-                            "status.plugInIsNotInstalledOrTheCache", "status.couldNotRestoreThePlugInSBypass",
-                            "status.thePlugInFailedWhileRestoringItsStateMessage", "status.plugInCouldNotBeRestored",
-                            "status.insert.safeMode", "status.insert.interrupted", "status.insert.recoveryWriteFailed" })
-        if (const auto it = english.find (id); it != english.end() && stored == it->second) return tr (id);
-    const auto prefix = english.find ("status.thePlugInFailedWhileRestoringItsState");
-    if (prefix != english.end() && stored.startsWith (prefix->second))
-        return tr (prefix->first) + stored.substring (prefix->second.length());
-    return stored;
+// A diagnostic may outlive the language in which it was created. Only index
+// application-owned messages, never arbitrary catalogue text or provider data.
+// Stable English messages from helpers and old sessions remain valid on disk.
+bool isDiagnostic (const juce::String& id)
+{
+    return id.startsWith ("status.diag.") || id.startsWith ("status.source.") || id.startsWith ("status.movie.")
+        || id.startsWith ("library.config") || id.startsWith ("help.document.")
+        || id.startsWith ("help.provider.") || id.startsWith ("help.systemLyrics.")
+        || id == "status.remote.playbackCancelled" || id == "library.repeatedCollectionId"
+        || id == "library.chooseProviderPlayback" || id == "library.repeatedAlbumId" || id == "library.catalogueActionRequired"
+        || id == "library.differentPlaylistReceived" || id == "library.musicSourceScriptsRequireMacOSMessage"
+        || id == "status.restoringPlugIn" || id == "status.speakerIsDormant"
+        || id == "status.plugInIsNotInstalledOrTheCache" || id == "status.couldNotRestoreThePlugInSBypass"
+        || id == "status.thePlugInFailedWhileRestoringItsStateMessage" || id == "status.plugInCouldNotBeRestored"
+        || id == "status.insert.safeMode" || id == "status.insert.interrupted" || id == "status.insert.recoveryWriteFailed";
 }
 
-juce::String mediaError (const juce::String& message)
+struct DiagnosticPattern
 {
-    if (message.isEmpty() || currentLanguage() == Language::english) return message;
+    struct Field { juce::String name, delimiter; };
+    juce::String id, prefix;
+    std::vector<Field> fields;
+    int literalLength = 0;
 
-    // Helpers and decoders use stable English diagnostics. Keep comparisons and
-    // IPC independent of the language selected in the player.
-    struct Pattern
+    DiagnosticPattern (const juce::String& key, const juce::String& text)
+        : id (key), prefix (text.upToFirstOccurrenceOf ("{", false, false)), literalLength (prefix.length())
     {
-        juce::String id, prefix, suffix;
-        bool hasReason;
-    };
-    struct Messages
-    {
-        Dictionary ids;
-        std::vector<Pattern> patterns;
-    };
-    static const auto messages = []
-    {
-        Messages result;
-        for (const auto& [id, source] : catalogue (Language::english))
+        for (int pos = prefix.length(); pos < text.length();)
         {
-            if (! id.startsWith ("status.source.") && ! id.startsWith ("status.movie.")
-                && id != "status.remote.playbackCancelled") continue;
-            if (! source.contains ("{code}"))
-                result.ids.emplace (source, id);
-            else
-                result.patterns.push_back ({ id, source.upToFirstOccurrenceOf ("{code}", false, false),
-                    source.fromFirstOccurrenceOf ("{code}", false, false).upToFirstOccurrenceOf ("{reason}", false, false),
-                    source.endsWith ("{reason}") });
+            const int end = text.indexOfChar (pos, '}');
+            if (end < 0) break;
+            const int next = text.indexOfChar (end + 1, '{');
+            const auto delimiter = next < 0 ? text.substring (end + 1) : text.substring (end + 1, next);
+            fields.push_back ({ text.substring (pos + 1, end), delimiter });
+            literalLength += delimiter.length();
+            if (next < 0) break;
+            pos = next;
         }
-        return result;
-    }();
-    const auto localise = [] (const juce::String& text)
-    {
-        const auto it = messages.ids.find (text);
-        return it != messages.ids.end() ? tr (it->second) : text;
-    };
-    for (const auto& pattern : messages.patterns)
-    {
-        if (! message.startsWith (pattern.prefix)) continue;
-        const auto start = pattern.prefix.length();
-        const auto end = message.indexOf (start, pattern.suffix);
-        if (end <= start || (! pattern.hasReason && end + pattern.suffix.length() != message.length())) continue;
-        const auto code = message.substring (start, end);
-        const auto digits = code.startsWithChar ('-') ? code.substring (1) : code;
-        if (digits.isEmpty() || ! digits.containsOnly ("0123456789")) continue;
-        if (pattern.hasReason)
-            return format (pattern.id, { { "code", code }, { "reason", localise (message.substring (end + pattern.suffix.length())) } });
-        return format (pattern.id, { { "code", code } });
     }
-    return localise (message);
+
+    bool match (const juce::String& text, std::vector<Argument>& arguments) const
+    {
+        if (! text.startsWith (prefix)) return false;
+        int start = prefix.length();
+        arguments.clear();
+        for (const auto& field : fields)
+        {
+            const bool last = &field == &fields.back();
+            if (last && ! text.endsWith (field.delimiter)) return false;
+            auto end = last ? text.length() - field.delimiter.length() : text.indexOf (start, field.delimiter);
+            if (! last && end >= start && field.name == "detail")
+            {
+                // A filename or device name may contain ": ". Search from the
+                // right, stopping before any following rollback message.
+                const auto& next = std::next (&field)->delimiter;
+                const auto limit = next.isEmpty() ? text.length() : text.indexOf (end + field.delimiter.length(), next);
+                if (limit < 0) return false;
+                end = text.substring (0, limit).lastIndexOf (field.delimiter);
+            }
+            if (end < start || (end == start && field.name != "reason")) return false;
+            const auto value = text.substring (start, end);
+            if (field.name == "code" || field.name == "count" || field.name == "frames"
+                || field.name == "retained" || field.name == "needed")
+            {
+                const auto digits = field.name == "code" && value.startsWithChar ('-') ? value.substring (1) : value;
+                if (digits.isEmpty() || ! digits.containsOnly ("0123456789")) return false;
+            }
+            arguments.emplace_back (field.name, value);
+            start = end + field.delimiter.length();
+        }
+        return start == text.length();
+    }
+};
+
+struct DiagnosticIndex
+{
+    Dictionary exact;
+    std::vector<DiagnosticPattern> patterns;
+
+    explicit DiagnosticIndex (Language language)
+    {
+        for (const auto& [id, text] : catalogue (language))
+        {
+            if (! isDiagnostic (id)) continue;
+            if (text.containsChar ('{')) patterns.emplace_back (id, text);
+            else exact.emplace (text, id);
+        }
+        // A precise diagnostic always wins over a generic wrapper.
+        std::stable_sort (patterns.begin(), patterns.end(), [] (const auto& a, const auto& b)
+        {
+            return a.literalLength > b.literalLength;
+        });
+    }
+};
+
+const DiagnosticIndex& diagnostics (Language language)
+{
+    struct Slot { std::once_flag loaded; std::unique_ptr<DiagnosticIndex> index; };
+    static std::array<Slot, std::size (languageOptions)> slots;
+    auto& slot = slots.at (static_cast<size_t> (language) - 1);
+    std::call_once (slot.loaded, [&] { slot.index = std::make_unique<DiagnosticIndex> (language); });
+    return *slot.index;
+}
+
+juce::String renderDiagnostic (const juce::String& message, bool lyrics, int depth)
+{
+    if (message.isEmpty() || depth >= 4) return message;
+    const auto visited = usedLanguages.load();
+    if (visited == languageBit (Language::english)) return message;
+    std::array<const DiagnosticIndex*, std::size (languageOptions)> indices {};
+    size_t count = 0;
+    for (const auto& option : languageOptions)
+    {
+        if ((visited & languageBit (option.id)) == 0) continue;
+        const auto& index = diagnostics (option.id);
+        if (const auto it = index.exact.find (message); it != index.exact.end()) return tr (it->second);
+        indices[count++] = &index;
+    }
+    if (currentLanguage() != Language::english)
+        if (const auto text = pluginDiagnostic (message); text.isNotEmpty()) return text;
+    std::vector<Argument> arguments;
+    for (size_t i = 0; i < count; ++i)
+        for (const auto& pattern : indices[i]->patterns)
+        {
+            if (! lyrics && pattern.id == "help.provider.file") continue;
+            if (! pattern.match (message, arguments)) continue;
+            for (auto& [name, value] : arguments)
+                if (name == "reason" || name == "error")
+                    value = renderDiagnostic (value, lyrics, depth + 1);
+            return substitute (tr (pattern.id), arguments);
+        }
+    return message;
+}
+}
+
+juce::String diagnostic (const juce::String& message) { return renderDiagnostic (message, false, 0); }
+juce::String lyricsError (const juce::String& message) { return renderDiagnostic (message, true, 0); }
+juce::String mediaError (const juce::String& message) { return diagnostic (message); }
+
+juce::String effectError (const juce::String& stored)
+{
+    const auto& english = catalogue (Language::english);
+    const auto prefix = english.find ("status.thePlugInFailedWhileRestoringItsState");
+    if (prefix != english.end() && stored.startsWith (prefix->second))
+        return tr (prefix->first) + diagnostic (stored.substring (prefix->second.length()));
+    return diagnostic (stored);
 }
 
 juce::String format (const juce::String& id, std::initializer_list<Argument> arguments)
 {
-    // Parse the template only. A song title may itself contain "{count}".
-    const auto pattern = tr (id);
-    juce::String result;
-    int start = 0;
-    for (;;)
-    {
-        const auto left = pattern.indexOfChar (start, '{');
-        if (left < 0) break;
-        const auto right = pattern.indexOfChar (left + 1, '}');
-        if (right < 0) break;
-        const auto name = pattern.substring (left + 1, right);
-        result += pattern.substring (start, left);
-        const auto arg = std::find_if (arguments.begin(), arguments.end(), [&] (const auto& pair) { return pair.first == name; });
-        result += arg != arguments.end() ? arg->second : pattern.substring (left, right + 1);
-        start = right + 1;
-    }
-    return result + pattern.substring (start);
+    return substitute (tr (id), arguments);
 }
 
 void bind (juce::Component& owner, std::function<void()> refresh)

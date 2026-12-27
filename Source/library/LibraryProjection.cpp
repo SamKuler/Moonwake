@@ -8,6 +8,11 @@
 #include <random>
 #include <tuple>
 
+juce::String SavedPlaylist::displayName() const
+{
+    return usesImportedQueueName ? I18n::tr ("library.importedQueue") : name;
+}
+
 namespace
 {
 juce::String albumArtist (const TrackItem& track)
@@ -131,7 +136,7 @@ std::vector<LibraryCollection> libraryCollections (const MusicLibrary& library)
         { "daily", I18n::tr ("library.dailyMix"), sectionName }
     };
     for (const auto& playlist : library.getPlaylists())
-        result.push_back ({ "playlist:" + playlist.id, playlist.name, sectionName });
+        result.push_back ({ "playlist:" + playlist.id, playlist.displayName(), sectionName });
 
     std::map<juce::String, juce::String> albums, artists;
     for (const auto& track : library.getTracks())
@@ -310,7 +315,7 @@ std::vector<LibraryCollectionSummary> libraryCollectionSummaries (
         {
             LibraryCollectionSummary summary;
             summary.id = "playlist:" + playlist.id;
-            summary.name = playlist.name;
+            summary.name = playlist.displayName();
             summary.createdAtMs = playlist.createdAtMs;
             if (playlist.smartRules.has_value())
             {
@@ -387,7 +392,7 @@ LibraryCollectionSummary libraryCollectionSummary (
     else if (collectionId.startsWith ("playlist:"))
         if (const auto* playlist = library.getPlaylist (collectionId.substring (9)))
         {
-            result.name = playlist->name;
+            result.name = playlist->displayName();
             result.createdAtMs = playlist->createdAtMs;
             if (playlist->smartRules.has_value()) result.subtitle = I18n::tr ("library.smartPlaylist");
         }

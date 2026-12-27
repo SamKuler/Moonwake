@@ -1,3 +1,4 @@
+#include "i18n/NumberFormat.h"
 #include "SignalPath.h"
 #include "i18n/TranslationManager.h"
 #include "OutputLayoutMenu.h"
@@ -16,7 +17,7 @@ const auto arrow = juce::String::fromUTF8 (" → ");
 
 juce::String rate (double hz)
 {
-    return hz > 0 ? juce::String (hz / 1000.0, 3).trimCharactersAtEnd ("0").trimCharactersAtEnd (".") + " kHz"
+    return hz > 0 ? I18n::sampleRateText (hz)
                   : I18n::tr ("studio.unknownRate");
 }
 
@@ -143,7 +144,7 @@ void addSource (Report& path, const Inputs& input)
         if (input.systemPlayer.isNotEmpty()) path.title << separator << input.systemPlayer;
         if (! live.active || live.waitingForInput)
         {
-            path.steps.push_back ({ Stage::source, live.error.isNotEmpty() ? live.error
+            path.steps.push_back ({ Stage::source, live.error.isNotEmpty() ? I18n::diagnostic (live.error)
                 : live.waitingForInput ? I18n::tr ("studio.waitingForInput") : I18n::tr ("studio.monitoringStopped"), Impact::unverified });
             return;
         }
@@ -276,9 +277,9 @@ struct ConsoleStages
         path.steps.push_back ({ preStage, pre.isEmpty() ? I18n::tr ("studio.unity") : pre.joinIntoString (separator),
                                 processing (! pre.isEmpty()) });
         juce::StringArray summary;
-        if (inserts.enabled) summary.add (juce::String (inserts.enabled) + I18n::tr ("studio.enabledCount"));
-        if (inserts.bypassed) summary.add (juce::String (inserts.bypassed) + I18n::tr ("studio.bypassedCount"));
-        if (inserts.unavailable) summary.add (juce::String (inserts.unavailable) + I18n::tr ("studio.unavailableCount"));
+        if (inserts.enabled) summary.add (I18n::format ("studio.enabledCount", {{ "count", juce::String (inserts.enabled) }}));
+        if (inserts.bypassed) summary.add (I18n::format ("studio.bypassedCount", {{ "count", juce::String (inserts.bypassed) }}));
+        if (inserts.unavailable) summary.add (I18n::format ("studio.unavailableCount", {{ "count", juce::String (inserts.unavailable) }}));
         if (! effects.isEmpty()) summary.add (effects.joinIntoString (", "));
         path.steps.push_back ({ insertStage, summary.isEmpty() ? I18n::tr ("studio.none") : summary.joinIntoString (separator),
                                 processing (inserts.enabled > 0) });
@@ -572,7 +573,8 @@ Report describe (const Inputs& input)
     if (ports)
     {
         const auto count = getChannelCount (state.deviceOutputLayout);
-        auto routes = juce::String (ports->connected) + I18n::tr ("studio.of") + juce::String (count) + I18n::tr ("studio.connectedSuffix");
+        auto routes = I18n::format ("studio.connectedOutputs",
+                                   {{ "connected", juce::String (ports->connected) }, { "total", juce::String (count) }});
         if (ports->remapped) routes += separator + I18n::tr ("studio.remapped");
         path.steps.push_back ({ Stage::routing, routes, processing (ports->remapped || ports->connected < count) });
     }

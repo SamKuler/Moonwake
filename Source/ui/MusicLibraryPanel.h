@@ -69,6 +69,7 @@ public:
     std::function<void(const juce::String&, bool)> onStatus;
 
 private:
+    friend class ConsoleMixerTests;
     class TrackTable;
     int getNumRows() override;
     void paintRowBackground (juce::Graphics&, int, int, int, bool) override;
@@ -153,7 +154,7 @@ private:
     std::map<juce::String, std::vector<juce::String>> selectionByCollection;
     std::map<juce::String, int> scrollByCollection;
     std::map<juce::String, std::pair<int, bool>> viewSorts;
-    juce::String collectionId, renameId, playingQueueId, playingLibraryId, latestHistoryId;
+    juce::String collectionId, renameId, initialRenameText, playingQueueId, playingLibraryId, latestHistoryId;
     bool indicatorPlaybackActive = false;
     uint64_t renameGeneration = 0;
     struct PlaybackOrigin

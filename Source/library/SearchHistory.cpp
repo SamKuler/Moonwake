@@ -73,14 +73,18 @@ juce::Result SearchHistory::write (std::vector<SearchHistoryEntry> rows, bool en
     juce::var document (object);
     object->setProperty ("enabled", enabled);
     object->setProperty ("entries", entries);
-    if (auto result = file.getParentDirectory().createDirectory(); result.failed()) return result;
+    const auto writeFailure = [] (const juce::Result& failure)
+    {
+        return juce::Result::fail ("Could not save search history. " + failure.getErrorMessage());
+    };
+    if (auto result = file.getParentDirectory().createDirectory(); result.failed()) return writeFailure (result);
     juce::TemporaryFile tmp (file);
     {
         juce::FileOutputStream stream (tmp.getFile());
-        if (! stream.openedOk()) return stream.getStatus();
+        if (! stream.openedOk()) return writeFailure (stream.getStatus());
         juce::JSON::writeToStream (stream, document);
         stream.flush();
-        if (stream.getStatus().failed()) return stream.getStatus();
+        if (stream.getStatus().failed()) return writeFailure (stream.getStatus());
     }
     const auto preserve = [] (const juce::File& source)
     {

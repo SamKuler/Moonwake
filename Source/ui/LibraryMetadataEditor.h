@@ -35,6 +35,8 @@ private:
     JuceSkinAdapter& adapter;
     std::array<Field, 8> fields;
     juce::Label heading, hint, status;
+    juce::String validationError;
+    void setValidationError (juce::String);
     juce::TextButton save, cancel;
     juce::Component::SafePointer<juce::Component> returnFocus;
     Save commit;

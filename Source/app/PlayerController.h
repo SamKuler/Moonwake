@@ -183,6 +183,7 @@ public:
     bool setMusicDirectoryExclusions (const juce::String& id, juce::StringArray rules);
     bool setMusicDirectoryAutomatic (const juce::String& id, bool enabled);
     bool applyMusicDirectoryScan (MusicDirectoryScanResult);
+    [[nodiscard]] auto getMusicDirectoryStatus() const { return musicDirectoryStatus; }
     void choosePlaylistArtwork (const juce::String& id, juce::File image,
                                 std::function<void(bool, const juce::String&)> completion);
     bool resetPlaylistArtwork (const juce::String& id);
@@ -271,7 +272,7 @@ public:
         desktopLyricsPreferences = value;
         ++stateRevision;
     }
-    [[nodiscard]] juce::String getSongTransitionStatus() const { return audioEngine.getSongTransitionStatus(); }
+    [[nodiscard]] SongTransitionReport getSongTransitionStatus() const { return audioEngine.getSongTransitionStatus(); }
     [[nodiscard]] SongTransitionSettings getSongTransitionSettings() const { return songTransitionSettings; }
     void setSongTransitionSettings (SongTransitionSettings value)
     {
@@ -441,6 +442,8 @@ private:
     PlaylistModel playlist;
     MusicLibrary library;
     std::vector<MusicDirectory> musicDirectories;
+    std::function<juce::String()> musicDirectoryStatus;
+    void setMusicDirectoryStatus (std::function<juce::String()>);
     juce::String libraryCollectionId = "all";
     juce::String librarySearchQuery;
     struct CollectionEdit

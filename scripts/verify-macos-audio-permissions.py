@@ -66,8 +66,14 @@ else:
             or media.get("CFBundlePackageType") != "XPC!"
             or media.get("XPCService", {}).get("ServiceType") != "Application"):
         sys.exit("The media service must be private to Moonwake")
-if not player.get("NSAppleEventsUsageDescription"):
-    sys.exit("Moonwake is missing NSAppleEventsUsageDescription")
-for key in ("NSMicrophoneUsageDescription", "NSAudioCaptureUsageDescription", "NSMotionUsageDescription"):
+usage_keys = ("NSAppleEventsUsageDescription", "NSMicrophoneUsageDescription",
+              "NSAudioCaptureUsageDescription", "NSMotionUsageDescription", "NSLocalNetworkUsageDescription")
+for key in usage_keys:
     if not player.get(key):
         sys.exit(f"Moonwake is missing {key}")
+for locale in ("en", "zh-Hans", "ja", "ko", "es", "fr"):
+    strings = app / "Contents/Resources" / f"{locale}.lproj/InfoPlist.strings"
+    entries = plistlib.loads(subprocess.check_output(["/usr/bin/plutil", "-convert", "xml1", "-o", "-", strings]))
+    for key in usage_keys:
+        if not entries.get(key) or (entries[key] == player[key]) != (locale == "en"):
+            sys.exit(f"Missing or incorrect {key} in {strings}")

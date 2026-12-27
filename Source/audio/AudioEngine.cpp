@@ -767,7 +767,7 @@ void AudioEngine::pollLiveInput()
 LiveInputStatus AudioEngine::getLiveInputStatus() const
 {
     auto status = liveInput.status();
-    if (liveInputOutputError.isNotEmpty()) status.error = liveInputOutputError;
+    if (! status.cleanupErrorPending && liveInputOutputError.isNotEmpty()) status.error = liveInputOutputError;
     return status;
 }
 
@@ -1148,7 +1148,7 @@ juce::String AudioEngine::validateCalibrationTestSignal (const CalibrationTestSi
     if (! initialised)
         return "No audio output device is active.";
     const auto device = deviceBackend->getCurrentDeviceState();
-    if (! device.open)
+    if (! device.open || ! std::isfinite (device.sampleRate) || device.sampleRate <= 0.0)
         return "No audio output device is active.";
     if (sourcePlayer.isOutputIsolated())
         return "Restore an audio output device before starting a calibration test.";
@@ -1156,7 +1156,7 @@ juce::String AudioEngine::validateCalibrationTestSignal (const CalibrationTestSi
         || toAudioChannelSet (outputLayout).getChannelIndexForType (signal.channel) < 0
         || ! std::isfinite (signal.levelDbFS) || signal.levelDbFS < -60.0f || signal.levelDbFS > -12.0f
         || ! std::isfinite (signal.frequencyHz) || signal.frequencyHz < 20.0
-        || signal.frequencyHz > juce::jmin (20000.0, device.sampleRate * 0.45))
+        || signal.frequencyHz > CalibrationTestSignal::maximumFrequencyHz (device.sampleRate))
         return "Choose an active speaker, a -60 to -12 dBFS test level and a supported test frequency.";
     const auto logicalChannel = toAudioChannelSet (outputLayout).getChannelIndexForType (signal.channel);
     const auto physicalOutput = outputRouting[static_cast<size_t> (logicalChannel)];
@@ -1867,6 +1867,7 @@ void AudioEngine::updateExclusiveOutput (bool playing)
 
 juce::String AudioEngine::takeOutputError()
 {
+    if (auto error = liveInput.takeCleanupError(); error.isNotEmpty()) return error;
     if (effectProcessingSource.monitorFailed.exchange (false))
         return "Headphone rendering failed. Monitoring is muted. Select a different monitor or output device.";
     if (dopStopError.isNotEmpty()) return std::exchange (dopStopError, {});
@@ -2173,7 +2174,7 @@ juce::String AudioEngine::restoreOutputRouting (const std::vector<AudioOutputRou
     deviceOutputSource.setRouting (outputRouting);
     updateOutputChannelMixTargets();
     return "Could not restore output routing. Outputs are disconnected; choose available ports in Settings. "
-        + error + (fallbackError.isNotEmpty() ? " " + fallbackError : juce::String {});
+        + error + (fallbackError.isNotEmpty() ? " Fallback routing failed: " + fallbackError : juce::String {});
 }
 
 juce::String AudioEngine::openDeviceConfiguration()
@@ -2740,11 +2741,7 @@ bool AudioEngine::addChannelEffectPlugin (const ConsoleChannelId& id, int slot, 
                                            juce::String& error, EffectScope scope)
 {
     if (auto* graph = effectProcessingSource.chainFor (id))
-    {
-        if (graph->addProcessor (slot, std::move (plugin), error, std::move (scope))) return true;
-        if (id != "master") error += " Choose a plug-in supporting this channel width, or use a compatible bus.";
-        return false;
-    }
+        return graph->addProcessor (slot, std::move (plugin), error, std::move (scope));
     std::vector<PreparedEffect> effects;
     effects.push_back ({ slot, std::move (plugin), std::move (scope), false, id });
     error = replaceChannelEffectPlugins (id, std::move (effects));
@@ -2762,7 +2759,7 @@ juce::String AudioEngine::replaceChannelEffectPlugins (const ConsoleChannelId& i
     const auto layout = stripLayout (*strip, outputLayout);
     juce::String error;
     auto candidate = prepareEffectGraph (std::move (effects), layout, source.consoleRate, source.consoleBlock, error);
-    if (! candidate) return error + " Choose a plug-in supporting " + layout.getDescription() + " or a compatible bus.";
+    if (! candidate) return error;
     auto graph = source.ownStripGraph (std::move (candidate));
     auto old = source.stripInserts;
     source.stripInserts[id] = graph;

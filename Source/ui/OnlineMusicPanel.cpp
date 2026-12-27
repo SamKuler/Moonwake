@@ -1,8 +1,10 @@
 #include "OnlineMusicPanel.h"
 #include "i18n/TranslationManager.h"
+#include "i18n/LibraryCounts.h"
 #include "MusicThumbnail.h"
 #include "NativeWindowAppearance.h"
 #include "ui/SkinMenu.h"
+#include "PlaylistUpdateMenu.h"
 #include "SourcePanelActions.h"
 #include "app/PlayerController.h"
 #include "skin/PlayerComponentCatalog.h"
@@ -88,12 +90,17 @@ std::vector<CatalogEntityRef> artistTargets (const std::vector<CatalogEntityRef>
     return targets;
 }
 
+juce::String loadedSongCount (juce::int64 count)
+{
+    return I18n::format (count == 1 ? "library.loadedSongOne" : "library.loadedSongs", {{ "count", juce::String (count) }});
+}
+
 juce::String albumSummary (const CatalogAlbumSummary& album, const juce::String& artist)
 {
     juce::StringArray parts;
     if (album.year > 0) parts.add (juce::String (album.year));
     if (album.trackCount)
-        parts.add (juce::String (*album.trackCount) + (*album.trackCount == 1 ? I18n::tr ("library.trackSuffix") : I18n::tr ("library.tracksSuffix")));
+        parts.add (I18n::libraryTrackCount (*album.trackCount));
     const auto credits = album.artists.joinIntoString (", ");
     if (credits.isNotEmpty() && credits != artist) parts.add (credits);
     return parts.isEmpty() ? I18n::tr ("library.album") : parts.joinIntoString (juce::String::fromUTF8 (" · "));
@@ -102,19 +109,7 @@ juce::String albumSummary (const CatalogAlbumSummary& album, const juce::String&
 
 juce::String OnlineMusicPanel::collectionTitle (const juce::String& id, const juce::String& fallback, bool personal) const
 {
-    if (! personal) return fallback;
-   #if JUCE_MAC && ! MOONWAKE_DISTRIBUTION_APPSTORE
-    if (websiteMode)
-    {
-        if (id == "web.liked") return I18n::tr ("library.likedSongs");
-        if (id == "web.daily") return I18n::tr ("library.dailyPicks");
-        return fallback;
-    }
-   #endif
-    if (id == "mw.account.liked") return I18n::tr ("library.likedSongs");
-    if (id == "mw.account.daily") return I18n::tr ("library.dailyPicks");
-    if (id == "mw.account.recommendations") return I18n::tr ("library.recommendations");
-    return fallback;
+    return PlayerMusicSources::collectionTitle (sources.view().configuration, sourceId, providerId, id, fallback, personal);
 }
 
 juce::String OnlineMusicPanel::collectionCategoryKey (const CatalogCollection& collection) const
@@ -139,10 +134,21 @@ juce::String OnlineMusicPanel::collectionCategoryKey (const CatalogCollection& c
 
 juce::String OnlineMusicPanel::collectionCategoryLabel (const juce::String& key) const
 {
-    if (key.startsWith ("source:")) return key.substring (7);
-    const auto name = I18n::tr (key);
-    return collectionCategoryKeys.contains ("source:" + name)
-        ? I18n::format ("library.automaticCategory", {{ "category", name }}) : name;
+    const bool supplied = key.startsWith ("source:");
+    const auto name = supplied ? key.substring (7) : I18n::tr (key);
+    if (supplied)
+    {
+        if (name != I18n::tr ("library.allCollections")
+            && (! collectionKind.isItemEnabled (myPlaylists) || name != I18n::tr ("library.myPlaylists"))) return name;
+    }
+    else if (! collectionCategoryKeys.contains ("source:" + name)) return name;
+
+    const auto qualified = supplied ? I18n::format ("library.sourceCategory", {{ "category", name }})
+                                    : I18n::format ("library.automaticCategory", {{ "category", name }});
+    auto label = qualified;
+    for (int n = 2; collectionCategoryKeys.contains ("source:" + label); ++n)
+        label = qualified + " " + juce::String (n);
+    return label;
 }
 
 OnlineMusicPanel::OnlineMusicPanel (PlayerController& owner, JuceSkinAdapter& skin)
@@ -449,6 +455,7 @@ OnlineMusicPanel::OnlineMusicPanel (PlayerController& owner, JuceSkinAdapter& sk
         status.setTitle (I18n::tr ("library.onlineCatalogueStatus"));
         emptyGuidance.setTitle (I18n::tr ("library.onlineCatalogueGuidance"));
         provider.setTitle (I18n::tr ("library.catalogueProviderAndExtension"));
+        provider.setTextWhenNoChoicesAvailable (I18n::tr ("native.noChoices"));
         query.setTitle (I18n::tr ("library.searchTerms"));
         results.setTitle (I18n::tr ("library.catalogueResults"));
         results.getHeader().setColumnName (1, I18n::tr ("library.title"));
@@ -1022,7 +1029,7 @@ void OnlineMusicPanel::addSelectionToPlaylist (const juce::String& playlistId)
     if (result.wasOk() && onNotice)
     {
         const auto* saved = controller.getLibrary().getPlaylist (playlistId);
-        onNotice (saved ? I18n::tr ("library.addedToPrefix") + saved->name : I18n::tr ("library.addedToPlaylist"));
+        onNotice (saved ? I18n::tr ("library.addedToPrefix") + saved->displayName() : I18n::tr ("library.addedToPlaylist"));
     }
     updateActions();
 }
@@ -1046,7 +1053,7 @@ void OnlineMusicPanel::addPlaylistMenuItems (juce::PopupMenu& menu, MenuActions&
 {
     for (const auto& saved : controller.getLibrary().getPlaylists())
         if (! saved.smartRules)
-            items.add (menu, saved.name, [id = saved.id] (auto& panel) { panel.addSelectionToPlaylist (id); });
+            items.add (menu, saved.displayName(), [id = saved.id] (auto& panel) { panel.addSelectionToPlaylist (id); });
     if (menu.getNumItems() > 0) menu.addSeparator();
     items.add (menu, I18n::tr ("library.newPlaylistAction"), [] (auto& panel) { panel.addSelectionToNewPlaylist(); });
 }
@@ -1185,10 +1192,20 @@ void OnlineMusicPanel::showCompactActions()
 void OnlineMusicPanel::savePlaylist (const juce::String& id)
 {
     if (! pageIsCurrent()) return;
-    sources.importPlaylist (id, [safe = juce::Component::SafePointer<OnlineMusicPanel> (this)] (const auto& message, bool failed)
+    const auto safe = juce::Component::SafePointer<OnlineMusicPanel> (this);
+    const auto completed = [safe] (const auto& message, bool failed)
     {
         if (safe && ! failed && safe->onNotice) safe->onNotice (message);
-    });
+    };
+    if (id.isEmpty()) { sources.importPlaylist ({}, completed); return; }
+    if (const auto* playlist = controller.getLibrary().getPlaylist (id))
+        PlaylistUpdateMenu::show (update.isShowing() ? update : more, playlist->name,
+            [safe, id, completed, page = displayedPage, entries = playlist->entries] (bool keepCopy)
+            {
+                if (! safe || ! safe->pageIsCurrent() || page != safe->displayedPage) return;
+                const auto* target = safe->controller.getLibrary().getPlaylist (id);
+                if (target && target->entries == entries) safe->sources.importPlaylist (id, completed, keepCopy);
+            });
 }
 void OnlineMusicPanel::updatePlaylist (juce::Button& anchor)
 {
@@ -1362,7 +1379,7 @@ void OnlineMusicPanel::updateActions (LayoutScope layoutScope)
     auto message = v.error.isNotEmpty() ? I18n::mediaError (v.error)
         : v.busy && isCollection() && v.processed > 0 ? I18n::tr ("library.loadingTracksPrefix") + juce::String (v.processed)
         : v.busy ? (v.searchingQuery.isNotEmpty() ? I18n::tr ("library.searchingAction") : I18n::tr ("library.loadingAction"))
-        : historyError.isNotEmpty() ? historyError : actionFeedback.isNotEmpty() ? I18n::tr (actionFeedback) : juce::String {};
+        : historyError.isNotEmpty() ? I18n::diagnostic (historyError) : actionFeedback.isNotEmpty() ? I18n::tr (actionFeedback) : juce::String {};
     if (message.isEmpty() && personalCollections && displayedCollections)
         message = I18n::mediaError (displayedCollections->accountWarning);
     if (message.isEmpty())
@@ -1375,7 +1392,7 @@ void OnlineMusicPanel::updateActions (LayoutScope layoutScope)
             {
                 const auto count = static_cast<int> (displayedArtistAlbums->items.size());
                 const auto total = displayedArtistAlbums->total.value_or (count);
-                message = juce::String (total) + (total == 1 ? I18n::tr ("library.albumSuffix") : I18n::tr ("library.albumsSuffix"));
+                message = I18n::libraryAlbumCount (total);
             }
         }
         else if (p && p->action == "search" && reviseSearch.isVisible()) message = I18n::format ("library.noResultsForQuery", {{ "query", p->input }});
@@ -1383,8 +1400,7 @@ void OnlineMusicPanel::updateActions (LayoutScope layoutScope)
         {
             const auto count = focusedEntities().getNumRows();
             const bool artists = p->searchGroup == artistsOnly;
-            message = juce::String (count) + (artists ? (count == 1 ? I18n::tr ("library.artistSuffix") : I18n::tr ("library.artistsSuffix"))
-                                                       : (count == 1 ? I18n::tr ("library.albumSuffix") : I18n::tr ("library.albumsSuffix")));
+            message = artists ? I18n::libraryArtistCount (count) : I18n::libraryAlbumCount (count);
             if (! (artists ? p->artistResultsProvided : p->albumResultsProvided))
                 message += I18n::tr ("library.fromMatchingSongsSuffix");
         }
@@ -1398,8 +1414,9 @@ void OnlineMusicPanel::updateActions (LayoutScope layoutScope)
                 if (p->year > 0) details.add (juce::String (p->year));
             }
             const auto count = p->total.value_or (static_cast<juce::int64> (p->items.size()));
-            details.add (juce::String (count) + (count == 1 ? I18n::tr ("library.songSuffix") : I18n::tr ("library.songsSuffix"))
-                         + (! p->total && (v.canGoBack || p->nextCursor.isNotEmpty()) ? I18n::tr ("library.loadedSuffix") : ""));
+            details.add (! p->total && (v.canGoBack || p->nextCursor.isNotEmpty())
+                             ? loadedSongCount (count)
+                             : juce::String (count) + I18n::tr (count == 1 ? "library.songSuffix" : "library.songsSuffix"));
             message = details.joinIntoString (juce::String::fromUTF8 (" · "));
         }
         else if (personalCollections) message = I18n::tr ("library.chooseAPlaylistMessage");
@@ -1442,7 +1459,7 @@ void OnlineMusicPanel::updateActions (LayoutScope layoutScope)
         else if (v.appendLimitReached) message = I18n::tr ("library.collectionLimitReached");
         else if (v.appending) message += I18n::tr ("library.loadingMoreActionSuffix");
         else if (p->nextCursor.isNotEmpty() && p->total && ! grouped && actionFeedback.isEmpty())
-            message += juce::String::fromUTF8 (" · ") + juce::String (static_cast<int> (p->items.size())) + I18n::tr ("library.loadedSuffix");
+            message += juce::String::fromUTF8 (" · ") + loadedSongCount (static_cast<juce::int64> (p->items.size()));
     }
     status.setText (message, juce::dontSendNotification);
     status.setTooltip (message);
@@ -1729,6 +1746,14 @@ int OnlineMusicPanel::ArtistAlbumListModel::getNumRows()
     return owner.displayedArtistAlbums ? static_cast<int> (owner.displayedArtistAlbums->items.size()) : 0;
 }
 
+juce::String OnlineMusicPanel::ArtistAlbumListModel::getNameForRow (int row)
+{
+    if (! owner.displayedArtistAlbums || ! juce::isPositiveAndBelow (row, getNumRows())) return {};
+    const auto& album = owner.displayedArtistAlbums->items[static_cast<size_t> (row)];
+    const auto subtitle = albumSummary (album, owner.displayedArtistAlbums->name);
+    return subtitle.isEmpty() ? album.name : album.name + ", " + subtitle;
+}
+
 void OnlineMusicPanel::ArtistAlbumListModel::paintListBoxItem (int row, juce::Graphics& graphics, int width, int height, bool selected)
 {
     if (! owner.displayedArtistAlbums || ! juce::isPositiveAndBelow (row, getNumRows())) return;
@@ -1760,7 +1785,7 @@ juce::String OnlineMusicPanel::ArtistAlbumListModel::getTooltipForRow (int row)
     juce::StringArray meta;
     if (album.year > 0) meta.add (juce::String (album.year));
     if (album.trackCount)
-        meta.add (juce::String (*album.trackCount) + (*album.trackCount == 1 ? I18n::tr ("library.trackSuffix") : I18n::tr ("library.tracksSuffix")));
+        meta.add (I18n::libraryTrackCount (*album.trackCount));
     if (! meta.isEmpty()) lines.add (meta.joinIntoString (juce::String::fromUTF8 (" · ")));
     if (album.description.isNotEmpty()) lines.add (album.description);
     return lines.joinIntoString ("\n");

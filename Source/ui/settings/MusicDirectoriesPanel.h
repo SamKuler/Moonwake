@@ -19,7 +19,11 @@ public:
     void layoutInSources (juce::Component& parent, const juce::Component& styleOwner);
     void bind (SkinComponentBindings&, SkinValidationReport&);
     void refresh (const std::vector<MusicDirectory>&);
-    void setScanState (bool running, const juce::String& status);
+    void setScanState (bool running, const juce::String& message)
+    {
+        setScanStatusProvider (running, [message] { return message; });
+    }
+    void setScanStatusProvider (bool running, std::function<juce::String()> message);
     void setVisible (bool);
     [[nodiscard]] juce::String selectedDirectoryId() const;
 
@@ -32,6 +36,8 @@ private:
     JuceSkinAdapter& adapter;
     class DirectoryList;
     void updateActions (bool scanning);
+    void refreshScanMessage();
+    std::function<juce::String()> scanMessage;
     std::vector<juce::Component*> controls();
     std::unique_ptr<DirectoryList> directories;
     juce::Label heading, status;

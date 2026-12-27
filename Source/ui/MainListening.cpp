@@ -1,6 +1,7 @@
 #include "i18n/TranslationManager.h"
 #include "MainComponent.h"
 #include "ui/SkinMenu.h"
+#include "ResetMenu.h"
 #include "ConsoleKnob.h"
 #include "EqControls.h"
 #include "NowPlayingFormatDisplay.h"
@@ -200,6 +201,7 @@ void MainComponent::showThemeColourPicker()
 
 void MainComponent::setInterfaceLanguage (I18n::Language language)
 {
+    const juce::ScopedValueSetter<bool> languageChange (changingLanguage, true);
     // JUCE changes the selected ID before asynchronously delivering onChange.
     // A language switch in between must not replace a queued choice with the
     // previous model value when the transport or settings page is refreshed.
@@ -1147,7 +1149,7 @@ void MainComponent::applyLyricsResult (const juce::String& key, LyricsLoadResult
     lyricsDocument.reset();
     if (result.state == LyricsLoadResult::State::ready)
     {
-        if (result.error.isNotEmpty()) showStatus (result.error, true);
+        if (result.error.isNotEmpty()) showStatus (I18n::lyricsError (result.error), true);
         lyricsDocument = std::make_shared<const LyricsDocument> (std::move (result.document));
         if (lyricsDocument->instrumental)
             lyricsView.setTranslatedStatus ("player.instrumental", [] { return I18n::tr ("player.thisRecordingHasNoVocals"); });
@@ -1160,7 +1162,7 @@ void MainComponent::applyLyricsResult (const juce::String& key, LyricsLoadResult
     {
         lyricsView.setDocument ({});
         lyricsView.setTranslatedStatus (result.state == LyricsLoadResult::State::notFound ? "player.noLyricsFound" : "player.lyricsUnavailable",
-            [error = result.error] { return error.isNotEmpty() ? error : I18n::tr ("player.useLyricsOptionsToSearchOnlineOr"); });
+            [error = result.error] { return error.isNotEmpty() ? I18n::lyricsError (error) : I18n::tr ("player.useLyricsOptionsToSearchOnlineOr"); });
     }
     updateLyricsControls();
 }
@@ -1177,9 +1179,9 @@ LyricsService::LoadCallback MainComponent::lyricsActionCallback (const TrackItem
         if (result.error.isNotEmpty() && (result.state != LyricsLoadResult::State::ready || safe->lyricsDocument || ! current))
         {
             if (current && ! safe->lyricsDocument)
-                safe->lyricsView.setTranslatedStatus ("player.lyricsUnavailable", [error = result.error] { return error; });
+                safe->lyricsView.setTranslatedStatus ("player.lyricsUnavailable", [error = result.error] { return I18n::lyricsError (error); });
             if (! current || safe->lyricsDocument || ! safe->lyricsView.isShowing())
-                safe->showStatus (result.error, true);
+                safe->showStatus (I18n::lyricsError (result.error), true);
             if (current) safe->updateLyricsControls();
             return;
         }
@@ -1218,8 +1220,8 @@ void MainComponent::searchLyrics (TrackItem track)
             if (response.error.isNotEmpty())
             {
                 if (! safe->lyricsDocument)
-                    safe->lyricsView.setTranslatedStatus ("player.searchUnavailable", [error = response.error] { return error; });
-                if (safe->lyricsDocument || ! safe->lyricsView.isShowing()) safe->showStatus (response.error, true);
+                    safe->lyricsView.setTranslatedStatus ("player.searchUnavailable", [error = response.error] { return I18n::lyricsError (error); });
+                if (safe->lyricsDocument || ! safe->lyricsView.isShowing()) safe->showStatus (I18n::lyricsError (response.error), true);
                 return;
             }
             if (response.results.empty())
@@ -1521,7 +1523,8 @@ juce::PopupMenu MainComponent::sourceEffectsMenu (juce::Component& anchor)
                     if (row) row->setRate (current.ratio (deck));
                 });
             auto& target = fx.active (deck) ? menu : options;
-            target.addCustomItem (3, std::move (item), nullptr, deckName (deck) + I18n::tr ("player.speedTrimSuffix"));
+            target.addCustomItem (3, std::move (item), nullptr,
+                                  I18n::tr (deck == SourceDeck::vinyl ? "player.vinylSpeedTrim" : "player.tapeSpeedTrim"));
         }
         auto& settings = deck == SourceDeck::tape && fx.active (deck) ? menu : options;
         addSpeedOptions (settings, fx, deck, [safe, available, deck] (int action)
@@ -1577,7 +1580,8 @@ void MainComponent::showArtworkActions()
         menu.addItem (linkSpeed, available ? action : I18n::tr ("player.speedIsVisualOnlyForThisSource"), available, active);
         juce::PopupMenu speed;
         addSpeedOptions (speed, fx, deck);
-        menu.addSubMenu (deckName (deck) + I18n::tr ("player.speed") + (active ? "" : I18n::tr ("player.visualOnly")), speed);
+        menu.addSubMenu (I18n::tr (deck == SourceDeck::vinyl ? "player.vinylSpeed" : "player.tapeSpeed")
+                             + (active ? "" : I18n::tr ("player.visualOnly")), speed);
     }
     if (style == ArtworkStyle::tapeMachine)
     {
@@ -1749,7 +1753,7 @@ void MainComponent::showLyricsActions()
         menu.addItem (2, I18n::tr ("player.importLRCOrText"));
     menu.addItem (3, I18n::tr ("player.reloadLyrics"), ! lyricsLoading);
     if (preferred == Source::automatic || preferred == Source::lrclib)
-        menu.addItem (4, systemAudio ? I18n::tr ("player.clearSavedLyricsForThisSong") : I18n::tr ("player.useAutomaticLyrics"));
+        ResetMenu::addLyricsClear (menu, systemAudio, 4);
     if (preferred != Source::system)
         menu.addItem (8, I18n::tr ("player.findOnlineAutomatically"), true, lyricsService->isOnlineLookupEnabled());
     menu.addSeparator();
@@ -1793,6 +1797,8 @@ void MainComponent::showLyricsActions()
                 case 2: safe->chooseLyricsFile (track); break;
                 case 3: safe->reloadLyrics (true); break;
                 case 4:
+                    if (! safe->lyricsTrack || safe->lyricsPlaybackPosition().trackId != track.id
+                        || LyricsService::trackKey (*safe->lyricsTrack) != LyricsService::trackKey (track)) return;
                     safe->lyricsService->reset (track, [safe, track] (LyricsLoadResult result)
                     {
                         if (! safe) return;

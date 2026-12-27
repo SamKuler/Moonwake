@@ -49,6 +49,11 @@ inline juce::String monitoringDescription (MonitorMode mode)
     return {};
 }
 
+inline juce::String localisedChannelCount (int count)
+{
+    return juce::String (count) + I18n::tr (count == 1 ? "studio.singleChannelUnit" : "studio.channelUnit");
+}
+
 inline void addMonitoringChoices (juce::PopupMenu& menu, OutputLayout mix, MonitorMode selected,
                                   int availableChannels, int firstId, bool bypassed = false,
                                   bool hardwareInput = false)
@@ -65,9 +70,11 @@ inline void addMonitoringChoices (juce::PopupMenu& menu, OutputLayout mix, Monit
         else if (availableChannels < required)
         {
             if (mode == MonitorMode::speakers && availableChannels > 0)
-                reason = I18n::format ("studio.mixChannelLimit", {{ "count", juce::String (availableChannels) }});
+                reason = I18n::format (availableChannels == 1 ? "studio.mixChannelLimitOne" : "studio.mixChannelLimit",
+                                       {{ "count", juce::String (availableChannels) }});
             else
-                reason = I18n::format ("studio.requiredOutputs", {{ "count", juce::String (required) }});
+                reason = I18n::format (required == 1 ? "studio.requiredOutputOne" : "studio.requiredOutputs",
+                                       {{ "count", juce::String (required) }});
         }
         if (reason.isNotEmpty()) label << " (" << reason << ")";
         else if (mode == selected && bypassed && mode != MonitorMode::speakers)
@@ -76,15 +83,21 @@ inline void addMonitoringChoices (juce::PopupMenu& menu, OutputLayout mix, Monit
     }
 }
 
-// Keep an open menu and its pending selection intact while device capabilities and language stay the same.
-inline bool updateOutputLayoutMenu (juce::ComboBox& menu, int availableChannels,
-                                    const juce::String& channelUnit)
+// Preserve an open menu and its pending selection while the options and labels stay the same.
+inline bool updateOutputLayoutMenu (juce::ComboBox& menu, int availableChannels, bool showChannelCount)
 {
     int itemIndex = 0;
     static const juce::Identifier languageProperty ("moonwakeLayoutLanguage");
+    static const juce::Identifier countProperty ("moonwakeLayoutChannelCount");
     const auto language = I18n::tag (I18n::currentLanguage());
-    bool changed = menu.getProperties()[languageProperty].toString() != language;
-    if (changed) menu.getProperties().set (languageProperty, language);
+    auto& properties = menu.getProperties();
+    bool changed = properties[languageProperty].toString() != language
+                || static_cast<bool> (properties[countProperty]) != showChannelCount;
+    if (changed)
+    {
+        properties.set (languageProperty, language);
+        properties.set (countProperty, showChannelCount);
+    }
     for (const auto& layout : outputLayouts())
         if (layout.channels.size() <= availableChannels)
         {
@@ -97,8 +110,8 @@ inline bool updateOutputLayoutMenu (juce::ComboBox& menu, int availableChannels,
     menu.clear (juce::dontSendNotification);
     for (const auto& layout : outputLayouts())
         if (layout.channels.size() <= availableChannels)
-            menu.addItem (localisedOutputLayoutName (layout.layout) + " / " + juce::String (layout.channels.size())
-                              + " " + channelUnit,
+            menu.addItem (localisedOutputLayoutName (layout.layout)
+                              + (showChannelCount ? " / " + localisedChannelCount (layout.channels.size()) : juce::String {}),
                           static_cast<int> (layout.layout) + 1);
     if (availableChannels >= 2 && availableChannels < maximumOutputChannels)
     {

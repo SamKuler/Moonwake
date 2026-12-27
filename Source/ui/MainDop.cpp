@@ -1,3 +1,4 @@
+#include "i18n/NumberFormat.h"
 #include "i18n/TranslationManager.h"
 #include "MainComponent.h"
 #include "ui/SkinMenu.h"
@@ -84,7 +85,7 @@ void MainComponent::appendDopActions (juce::PopupMenu& menu, juce::Component& an
     {
         menu.addSectionHeader (I18n::tr ("player.dopRequiresASeparateIdleUSBDAC"));
         menu.addItem (4, I18n::tr ("player.fixedLevelNonMixing24BitStereo")
-            + juce::String (track->sampleRate / 16000.0, 1) + " kHz", false);
+            + I18n::sampleRateText (track->sampleRate / 16.0), false);
         menu.addItem (5, I18n::tr ("player.useOtherOutputsForMoonwakeSystemAudio"), false);
     }
    #else

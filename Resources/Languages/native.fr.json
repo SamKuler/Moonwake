@@ -1,5 +1,7 @@
 {
   "native.addEffect": "Ajouter un effet",
+  "native.autoSizeAllColumns": "Ajuster automatiquement la largeur de toutes les colonnes",
+  "native.autoSizeColumn": "Ajuster automatiquement la largeur de cette colonne",
   "native.browse": "Parcourir…",
   "native.cancel": "Annuler",
   "native.channel": "Canal",
@@ -10,6 +12,7 @@
   "native.effects": "Effets",
   "native.error": "Erreur",
   "native.hide": "Masquer",
+  "native.hideApplication": "Masquer Moonwake",
   "native.hideOthers": "Masquer les autres",
   "native.input": "Entrée",
   "native.integrated": "Intégrée",
@@ -31,6 +34,7 @@
   "native.peakDb": "CRÊTE · dBFS",
   "native.preset": "Préréglage",
   "native.quit": "Quitter",
+  "native.quitApplication": "Quitter Moonwake",
   "native.redo": "Rétablir",
   "native.reset": "Réinitialiser",
   "native.restart": "Mesure relancée",

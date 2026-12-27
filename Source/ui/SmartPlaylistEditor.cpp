@@ -1,3 +1,4 @@
+#include "i18n/NumberFormat.h"
 #include "SmartPlaylistEditor.h"
 #include "i18n/TranslationManager.h"
 #include "UiMotionImage.h"
@@ -6,15 +7,27 @@
 
 #include <algorithm>
 #include <array>
-#include <cerrno>
 #include <cmath>
-#include <cstdlib>
 #include <limits>
+#include <sstream>
+#include <utility>
 
 namespace
 {
 using Field = SmartPlaylistField;
 using Operator = SmartPlaylistOperator;
+
+juce::String ruleNumberText (double number)
+{
+    if (! std::isfinite (number)) return {};
+    // The default six significant digits would round 44100.25 to 44100.2.
+    std::ostringstream stream;
+    stream.imbue (std::locale::classic());
+    stream.precision (std::numeric_limits<double>::digits10);
+    stream << number;
+    return I18n::localiseDecimal (juce::String (stream.str()));
+}
+
 constexpr std::array<std::pair<Field, const char*>, 12> fields {{
     { Field::title, "library.title" }, { Field::artist, "library.artist" }, { Field::album, "library.album" },
     { Field::albumArtist, "library.albumArtist" }, { Field::genre, "library.genre" }, { Field::format, "library.format" },
@@ -133,8 +146,8 @@ private:
         {
             I18n::bind (*this, [this]
             {
-                // Updating the labels must not reconfigure the rule or replace
-                // a partially entered number with its parsed representation.
+                // Relabel without rebuilding rows or discarding incomplete edits.
+                refreshNumberFormat();
                 const auto currentField = field.getSelectedId();
                 const auto currentComparison = comparison.getSelectedId();
                 const auto currentBoolean = boolean.getSelectedId();
@@ -188,14 +201,8 @@ private:
                     rule().textValue = value.getText();
                 else
                 {
-                    const auto text = value.getText().trim().toStdString();
-                    double number = 0;
-                    char* end = nullptr;
-                    errno = 0;
-                    if (! text.empty() && text.find_first_of ("xX") == std::string::npos && text.front() != '+')
-                        number = std::strtod (text.c_str(), &end);
-                    rule().numberValue = errno != ERANGE && end == text.c_str() + text.size() && std::isfinite (number)
-                        ? number : std::numeric_limits<double>::quiet_NaN();
+                    rule().numberValue = I18n::parseRuleNumber (value.getText()).value_or (
+                        std::numeric_limits<double>::quiet_NaN());
                 }
                 list.owner.updatePreview();
             };
@@ -223,6 +230,24 @@ private:
         }
     private:
         SmartPlaylistRule& rule() { return list.owner.draft.rules[index]; }
+        void refreshNumberFormat()
+        {
+            const auto previous = std::exchange (inputLanguage, I18n::currentLanguage());
+            if (previous == inputLanguage || index >= list.owner.draft.rules.size()
+                || smartPlaylistValueKind (rule().field) != SmartPlaylistValueKind::number)
+                return;
+
+            // Spanish "44.100" means 44100 Hz. Keep subsequent edits in a
+            // different language from silently changing its magnitude.
+            const auto text = value.getText();
+            const auto original = I18n::parseRuleNumber (text, previous);
+            if (! original || ! juce::exactlyEqual (*original, rule().numberValue)
+                || text.endsWithChar ('.') || text.endsWithChar (',')
+                || I18n::parseRuleNumber (text) == original) return;
+            const auto selection = value.getHighlightedRegion();
+            value.setText (ruleNumberText (*original), false);
+            if (! selection.isEmpty()) value.setHighlightedRegion (selection);
+        }
         void configure()
         {
             comparison.clear (juce::dontSendNotification);
@@ -233,11 +258,12 @@ private:
             value.setVisible (kind != SmartPlaylistValueKind::boolean);
             boolean.setVisible (kind == SmartPlaylistValueKind::boolean);
             value.setText (kind == SmartPlaylistValueKind::text ? rule().textValue
-                : (std::isfinite (rule().numberValue) ? juce::String (rule().numberValue) : juce::String()), false);
+                : ruleNumberText (rule().numberValue), false);
             boolean.setSelectedId (rule().boolValue ? 1 : 2, juce::dontSendNotification);
         }
         RuleList& list;
         size_t index;
+        I18n::Language inputLanguage = I18n::currentLanguage();
         FocusControl<juce::ComboBox> field { *this }, comparison { *this }, boolean { *this };
         FocusControl<juce::TextEditor> value { *this };
         FocusControl<juce::TextButton> remove { *this };
@@ -429,7 +455,8 @@ void SmartPlaylistEditor::updatePreview (bool recount)
     if (recount && named && validation.wasOk()) matchingTracks = previewCount ? previewCount (draft) : 0;
     auto text = ! named ? I18n::tr ("library.enterAPlaylistNameMessage")
         : validation.failed() ? validation.getErrorMessage()
-        : I18n::format ("library.matchingTrackCount", {{ "count", juce::String (matchingTracks) }});
+        : I18n::format (matchingTracks == 1 ? "library.matchingTrackCountOne" : "library.matchingTrackCount",
+                        {{ "count", juce::String (matchingTracks) }});
     preview.setText (text, juce::dontSendNotification);
     preview.setTooltip (text);
 }

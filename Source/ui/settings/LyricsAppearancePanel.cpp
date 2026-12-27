@@ -1,4 +1,6 @@
 #include "LyricsAppearancePanel.h"
+#include "ui/ConsoleKnob.h"
+#include "i18n/NumberFormat.h"
 #include "i18n/TranslationManager.h"
 #include "LyricsFontPreview.h"
 #include "skin/SkinLayoutEngine.h"
@@ -23,9 +25,10 @@ LyricsAppearancePanel::LyricsAppearancePanel (JuceSkinAdapter& skin, Location pl
     {
         slider->setSliderStyle (juce::Slider::LinearHorizontal);
         slider->setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+        ConsoleKnob::configureInput (*slider, "pt");
         slider->textFromValueFunction = [] (double points)
         {
-            return juce::String (points, juce::exactlyEqual (points, std::floor (points)) ? 0 : 1) + " pt";
+            return I18n::decimal (points, juce::exactlyEqual (points, std::floor (points)) ? 0 : 1) + " pt";
         };
         slider->onFollowSkin = [this, slider] { followSkin (*slider); };
         slider->onValueChange = [this, slider] { sliderChanged (*slider); };

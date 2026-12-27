@@ -882,6 +882,8 @@ public:
         openPlaylist ("field"); click (online, "Save playlist");
         expect (player.getLibrary().getPlaylists().size() == 1 && player.getLibrary().getPlaylists().front().entries.size() == 3);
         click (online, "Update playlist");
+        chooseAction ("Replace tracks");
+        completed();
         expect (player.getLibrary().getPlaylists().size() == 1);
         beginTest ("Playlist updates select only saved copies from the current extension");
         const auto firstId = service.view().configuration.importedSources.front().id;
@@ -909,6 +911,8 @@ public:
         click (online, "Save playlist");
         expect (player.renameSavedPlaylist (player.getLibrary().getPlaylists().back().id, "Second A"));
         click (online, "Update playlist");
+        chooseAction ("Replace tracks");
+        completed();
         expect (service.view().error.isEmpty(), service.view().error);
         click (online, "Save a copy");
         expect (player.renameSavedPlaylist (player.getLibrary().getPlaylists().back().id, "Second B"));
@@ -926,6 +930,7 @@ public:
                     menuNames.joinIntoString (", "));
             choices->exitModalState (2);
             juce::MessageManager::getInstance()->runDispatchLoopUntil (70);
+            chooseAction ("Replace tracks");
             completed();
             expect (service.view().error.isEmpty(), service.view().error);
         }
@@ -970,7 +975,13 @@ lx.send(lx.EVENT_NAMES.inited, {sources:{performances:{type:'music',name:'Record
         auto* installed = named<juce::ComboBox> (sources, "Installed extensions");
         expect (installed && installed->getNumItems() > 1);
         if (! installed || installed->getNumItems() < 2) return;
-        installed->setSelectedItemIndex (installed->getNumItems() - 1, juce::sendNotificationSync);
+        installed->setSelectedItemIndex (installed->getNumItems() - 1, juce::sendNotificationAsync);
+        const auto selectedExtension = installed->getText();
+        I18n::setLanguage (I18n::Language::simplifiedChinese);
+        expectEquals (installed->getText(), selectedExtension);
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+        I18n::setLanguage (I18n::Language::english);
+        expectEquals (installed->getText(), selectedExtension);
         auto* updateLabel = named<juce::TextEditor> (sources, "Source update");
         expect (updateLabel && ! updateLabel->isShowing());
         click (sources, "Extension details");
@@ -1053,14 +1064,17 @@ lx.send(lx.EVENT_NAMES.inited, {sources:{performances:{type:'music',name:'Record
         bool error = false;
         int statusMessages = 0;
         library.onStatus = [&] (auto message, bool failed) { notice = message; error = failed; ++statusMessages; };
-        const auto refreshFromMenu = [&]
+        const auto refreshFromMenu = [&] (const char* choice = "Replace tracks")
         {
             auto* anchor = bindings.find ("library.actions");
             auto* menu = openKeyboardMenu (*anchor);
             if (! menu) return;
             chooseAction ("Refresh from catalogue");
+            chooseAction (choice);
             waitForService();
         };
+        refreshFromMenu ("Cancel");
+        expect (player.getLibrary().getPlaylist (original)->entries.size() == 2 && player.canUndoCollectionEdit ("playlist:" + original));
         refreshFromMenu();
         expect (! error && notice.isEmpty() && statusMessages == 0 && service.view().error.isEmpty()
                 && player.getLibrary().getPlaylist (original)->entries.size() == 3, notice);
@@ -1316,8 +1330,14 @@ public:
             }
         }
         covers->setSelectedId (128, juce::sendNotificationSync);
-        mode->setSelectedId (1, juce::sendNotificationSync);
-        count->setSelectedId (6, juce::sendNotificationSync);
+        mode->setSelectedId (1, juce::sendNotificationAsync);
+        count->setSelectedId (6, juce::sendNotificationAsync);
+        I18n::setLanguage (I18n::Language::simplifiedChinese);
+        expectEquals (count->getSelectedId(), 6);
+        expectEquals (mode->getSelectedId(), 1);
+        expect (service.view().configuration.cacheCurrentTrack && service.view().configuration.preloadTracks == 2);
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+        I18n::setLanguage (I18n::Language::english);
         budget->setSelectedId (512, juce::sendNotificationSync); settle();
         MusicSourceConfiguration saved;
         expect (store.load (saved).wasOk());
@@ -1541,6 +1561,29 @@ public:
             expectEquals (player.getLibrarySearchQuery(), juce::String ("artist:Daily Mix"));
             expect (player.getStateRevision() == revision && player.musicSources().view().revision == sourceRevision);
             expectEquals (validateSmartPlaylistRules (rules).getErrorMessage(), I18n::tr ("library.ruleTextRequired"));
+
+            const auto all = I18n::tr ("library.allCollections");
+            const auto mine = I18n::tr ("library.myPlaylists");
+            const auto qualified = I18n::format ("library.sourceCategory", {{ "category", all }});
+            auto collisions = std::make_shared<CatalogCollectionPage>();
+            collisions->items = { { "a", "Group A", "playlist", {}, {}, all },
+                                  { "b", "Group B", "playlist", {}, {}, mine },
+                                  { "c", "Group C", "playlist", {}, {}, qualified } };
+            online.displayedCollections = collisions;
+            online.updateCollectionChoices (true, 2);
+            expectEquals (online.collectionKind.getSelectedId(), 2);
+            expect (online.collectionKind.getText().startsWith (qualified) && online.collectionKind.getText() != qualified);
+            expectEquals (online.collectionKind.getItemText (3), I18n::format ("library.sourceCategory", {{ "category", mine }}));
+            expectEquals (online.collectionKind.getItemText (4), qualified);
+            online.updateCollectionRows();
+            expectEquals (online.collectionList.getNumRowsInTree(), 1);
+            if (auto* row = online.collectionList.getItemOnRow (0))
+                expectEquals (row->getAccessibilityName(), juce::String ("Group A"));
+            online.updateCollectionChoices (false, 3);
+            expectEquals (online.collectionKind.getText(), mine);
+            online.displayedCollections = directory;
+            online.updateCollectionChoices (false, 3);
+            online.updateCollectionRows();
         }
         expectEquals (audio->setupChanges, setups);
         expectEquals (audio->callbackAttachments, attachments);

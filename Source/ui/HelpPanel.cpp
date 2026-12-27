@@ -33,7 +33,12 @@ HelpPanel::HelpPanel (JuceSkinAdapter& skin, Section page, std::function<void (A
         {
             results = { &HelpTopics::privacyPolicy() };
             setTitle (results.front()->title);
-            if (selection >= 0) select (0);
+            if (selection >= 0)
+            {
+                const auto scroll = reading.getViewPosition();
+                select (0);
+                reading.setViewPosition (scroll);
+            }
         });
         return;
     }
@@ -102,6 +107,10 @@ void HelpPanel::refreshLanguage (const juce::File& directory)
     std::optional<Id> previous;
     juce::String licenceName;
     const auto scroll = reading.getViewPosition();
+    const auto navigationScroll = topics.getViewPosition();
+    juce::String focusedRow;
+    for (auto* row : visibleRows)
+        if (row->hasKeyboardFocus (true)) focusedRow = row->getComponentID();
     if (selection >= 0)
     {
         const auto& current = *results[static_cast<size_t> (selection)];
@@ -150,6 +159,14 @@ void HelpPanel::refreshLanguage (const juce::File& directory)
     filter (previous, licenceName);
     if (previous && selection >= 0 && results[static_cast<size_t> (selection)]->id == *previous)
         reading.setViewPosition (scroll);
+    topics.setViewPosition (navigationScroll);
+    if (focusedRow.isNotEmpty() && isShowing())
+    {
+        const auto match = std::find_if (visibleRows.begin(), visibleRows.end(),
+            [&] (auto* row) { return row->getComponentID() == focusedRow; });
+        if (match != visibleRows.end()) (*match)->grabKeyboardFocus();
+        else search.grabKeyboardFocus();
+    }
 }
 
 void HelpPanel::applyNavigationStyles()
@@ -367,10 +384,15 @@ void HelpPanel::select (int index)
     licence.setVisible (selected && ! selected->documents.empty());
     if (licence.isVisible())
     {
-        licence.setTitle (selected->title);
-        licence.setText (HelpTopics::licenceText (*selected), false);
-        licence.setCaretPosition (0);
-        licence.scrollEditorToPositionCaret (0, 0);
+        // Replacing unchanged licence text would reset scrolling and selection.
+        const auto notice = HelpTopics::licenceText (*selected);
+        if (licence.getTitle() != selected->title || licence.getText() != notice)
+        {
+            licence.setTitle (selected->title);
+            licence.setText (notice, false);
+            licence.setCaretPosition (0);
+            licence.scrollEditorToPositionCaret (0, 0);
+        }
     }
     reading.setVisible (selected && ! licence.isVisible());
     reading.setTitle (selected ? selected->title : I18n::tr ("help.panel.noResults"));

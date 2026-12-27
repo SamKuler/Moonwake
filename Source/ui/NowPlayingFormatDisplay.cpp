@@ -1,3 +1,4 @@
+#include "i18n/NumberFormat.h"
 #include "i18n/TranslationManager.h"
 #include "ui/NowPlayingFormatDisplay.h"
 
@@ -62,7 +63,7 @@ NowPlayingTechnicalPresentation buildTrackTechnicalPresentation (const TrackItem
     if (depth > 0)
         details.add (juce::String (depth) + "-bit");
     if (sampleRate > 0.0)
-        details.add (juce::String (sampleRate / 1000.0, 1) + " kHz");
+        details.add (I18n::sampleRateText (sampleRate));
     if (channels > 0)
         details.add (juce::String (channels) + (kbps > 0 ? I18n::tr ("studio.channelAbbr") : channels == 1 ? I18n::tr ("player.channelSuffix") : I18n::tr ("player.channelsSuffix")));
 
@@ -87,7 +88,7 @@ NowPlayingTechnicalPresentation buildLiveInputTechnicalPresentation (const LiveI
 {
     const auto channelLabel = input.channels == 1 ? I18n::tr ("player.channelSuffix") : I18n::tr ("player.channelsSuffix");
     const auto text = input.active
-        ? juce::String (input.sampleRate / 1000.0, 1) + " kHz / " + juce::String (input.channels) + channelLabel
+        ? I18n::sampleRateText (input.sampleRate) + " / " + juce::String (input.channels) + channelLabel
         : (input.error.isNotEmpty() ? input.error : I18n::tr ("player.readyToListen"));
 
     const auto hasSystemMedia = systemMedia != nullptr && systemMedia->hasMedia();

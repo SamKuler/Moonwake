@@ -1,4 +1,5 @@
 #include "ui/settings/MusicDirectoriesPanel.h"
+#include "i18n/TranslationManager.h"
 #include "ui/settings/SettingsSkinContext.h"
 
 namespace
@@ -76,7 +77,7 @@ public:
             expect (! automatic->getBounds().intersects (remove->getBounds()));
         }
         beginTest ("scan state prevents conflicting edits and exposes cancellation");
-        panel.setScanState (true, "Scanning first");
+        panel.setScanStatusProvider (true, [] { return I18n::tr ("player.checkingMusicFolders"); });
         expect (! button ("settings.music.add")->isEnabled());
         expect (! button ("settings.music.scan")->isEnabled());
         expect (! button ("settings.music.remove")->isEnabled());
@@ -87,7 +88,20 @@ public:
         panel.onCancel = [&] { ++cancelled; };
         button ("settings.music.cancel")->onClick();
         expectEquals (cancelled, 1);
-        panel.setScanState (false, "Scan complete");
+        panel.setScanStatusProvider (false, [] { return I18n::tr ("status.scanComplete") + "/Music/Example"; });
+        const auto originalLanguage = I18n::currentLanguage();
+        for (const auto locale : { I18n::Language::japanese, I18n::Language::french })
+        {
+            I18n::setLanguage (locale);
+            auto* status = dynamic_cast<juce::Label*> (bindings.find ("settings.music.status"));
+            expect (status != nullptr);
+            if (status != nullptr)
+            {
+                expectEquals (status->getText(), I18n::tr ("status.scanComplete") + "/Music/Example");
+                expectEquals (status->getTooltip(), status->getText());
+            }
+        }
+        I18n::setLanguage (originalLanguage);
         panel.refresh ({});
         expect (panel.selectedDirectoryId().isEmpty());
         expect (! button ("settings.music.remove")->isEnabled());

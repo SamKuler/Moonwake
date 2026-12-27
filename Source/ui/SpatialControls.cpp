@@ -929,7 +929,7 @@ juce::String SpatialControls::hint() const
     if (drawing()) return I18n::tr ("studio.dragInTheRoomToDrawALabel");
     if (monitoring)
     {
-        if (hrtf.isVisible() && hrtfError.isNotEmpty()) return hrtfError;
+        if (hrtf.isVisible() && hrtfError.isNotEmpty()) return I18n::diagnostic (hrtfError);
         if (monitor == MonitorMode::speakers) return I18n::tr ("studio.usePlacementToEditSpeakerAnglesOr");
         if (settings.monitorBypassed) return I18n::tr ("studio.resumeMonitoringToHearTheHeadphoneRender");
         if (pose.live()) return I18n::tr ("studio.faceForwardAndUseRecenterToCalibrate");

@@ -1,6 +1,7 @@
 #include "PresetControls.h"
 #include "i18n/TranslationManager.h"
 #include "ui/SkinMenu.h"
+#include <algorithm>
 
 PresetControls::PresetControls (juce::String nounToUse) : noun (std::move (nounToUse)), lifetime (&selector)
 {
@@ -14,10 +15,7 @@ PresetControls::PresetControls (juce::String nounToUse) : noun (std::move (nounT
         actions.setTitle (noun + I18n::tr ("studio.actions"));
         if (! pendingAction)
         {
-            // The user may have selected a different preset whose onChange is still queued.
-            // Preset names are user data. Only the surrounding text needs to change.
-            if (dirty && selector.getSelectedId() == 0 && selectedName().isNotEmpty())
-                selector.setText (selectedName() + I18n::tr ("studio.modified"), juce::dontSendNotification);
+            refreshModifiedLabel();
             refreshSelectionText();
         }
         else if (actions.getProperties()[SkinComponentBindings::iconNameProperty].toString() == "retry")
@@ -144,8 +142,27 @@ void PresetControls::refreshSelection()
         if (entries[index].id == selectedId) selected = static_cast<int> (index + 1);
     }
     selector.setSelectedId (selected, juce::dontSendNotification);
-    if (selected > 0 && dirty) selector.setText (selectedName() + I18n::tr ("studio.modified"), juce::dontSendNotification);
+    refreshModifiedLabel();
     refreshSelectionText();
+}
+
+void PresetControls::refreshModifiedLabel()
+{
+    if (! dirty) return;
+    // ComboBox::setText selects by text, which can be another preset's literal name.
+    // Decorate just the confirmed menu item and preserve any queued selection by ID.
+    const auto live = selector.getSelectedId();
+    for (size_t i = 0; i < entries.size(); ++i)
+    {
+        if (entries[i].id != selectedId) continue;
+        const auto marked = entries[i].name + I18n::tr ("studio.modified");
+        auto label = marked;
+        for (int n = 2; std::any_of (entries.begin(), entries.end(), [&] (const auto& entry) { return entry.name == label; }); ++n)
+            label = marked + juce::String::fromUTF8 (" · ") + juce::String (n);
+        selector.changeItemText (static_cast<int> (i + 1), label);
+        selector.setSelectedId (live, juce::dontSendNotification);
+        break;
+    }
 }
 
 void PresetControls::refreshSelectionText()
@@ -158,8 +175,9 @@ void PresetControls::report (const juce::Result& result)
 {
     if (result.failed())
     {
-        selector.setTooltip (result.getErrorMessage());
-        if (onError) onError (result.getErrorMessage());
+        const auto error = I18n::diagnostic (result.getErrorMessage());
+        selector.setTooltip (error);
+        if (onError) onError (error);
     }
 }
 
@@ -266,7 +284,7 @@ void PresetControls::showActions (bool secondaryClick)
     {
         const auto saved = selectedName().isNotEmpty();
         menu.addItem (1, I18n::tr ("studio.saveAs"));
-        menu.addItem (2, I18n::tr ("studio.updateCurrent"), saved);
+        menu.addItem (2, I18n::format ("studio.updateCurrent", {{ "noun", noun.toLowerCase() }}), saved);
         menu.addItem (8, I18n::tr ("studio.revertToSaved"), saved && dirty);
         menu.addSeparator();
         menu.addItem (3, I18n::tr ("studio.renameLabel"), saved);

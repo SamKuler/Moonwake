@@ -141,7 +141,8 @@ juce::Result validateSmartPlaylistRules (const SmartPlaylistRules& rules)
         if (kind == SmartPlaylistValueKind::number)
         {
             if (! std::isfinite (rule.numberValue) || rule.numberValue < 0.0)
-                return juce::Result::fail (I18n::tr ("library.ruleNumberRequired"));
+                return juce::Result::fail (rule.field == SmartPlaylistField::sampleRate
+                    ? I18n::tr ("library.ruleSampleRateRequired") : I18n::tr ("library.ruleNumberRequired"));
             if (rule.field == SmartPlaylistField::addedWithinDays)
             {
                 if (rule.numberValue < 1.0 || std::floor (rule.numberValue) != rule.numberValue

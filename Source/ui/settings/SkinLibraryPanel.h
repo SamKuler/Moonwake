@@ -32,6 +32,7 @@ public:
     void updateErrorVisibility();
     [[nodiscard]] juce::PopupMenu createActionsMenu (bool recoveryOnly, CopyDetails);
     [[nodiscard]] juce::String errorDetails() const;
+    [[nodiscard]] juce::String errorSummary() const;
     [[nodiscard]] bool hasError() const noexcept { return failure.has_value(); }
     [[nodiscard]] juce::Component* inlineErrorControl() noexcept;
 
@@ -64,7 +65,7 @@ private:
     struct Failure
     {
         Operation operation;
-        juce::String subject, firstError, diagnostics;
+        juce::String subject, firstError, code, diagnostics;
         uint64_t sequence;
         [[nodiscard]] juce::String actionName() const;
         [[nodiscard]] juce::String title() const;

@@ -23,8 +23,12 @@ LibraryMetadataEditor::Field::Field (Key id, const char* captionKey) : key (id)
 
 void LibraryMetadataEditor::Field::updatePlaceholder()
 {
-    value.setTextToShowWhenEmpty (mixed ? (edited ? I18n::tr ("library.clearForAllSongs") : I18n::tr ("library.multipleValues")) : "",
-        value.findColour (juce::TextEditor::textColourId).withAlpha (0.65f));
+    juce::String placeholder;
+    if (mixed)
+        placeholder = ! edited ? I18n::tr ("library.multipleValues")
+             : key == Key::title ? I18n::tr ("library.batchTitleRequired")
+                                 : I18n::tr ("library.clearForAllSongs");
+    value.setTextToShowWhenEmpty (placeholder, value.findColour (juce::TextEditor::textColourId).withAlpha (0.65f));
 }
 
 void LibraryMetadataEditor::updateHeading()
@@ -46,6 +50,7 @@ LibraryMetadataEditor::LibraryMetadataEditor (JuceSkinAdapter& skin)
     I18n::bind (*this, [this]
     {
         setName (I18n::tr ("library.librarySongDetails"));
+        setValidationError (validationError);
         updateHeading();
         hint.setText (I18n::tr ("library.editMetadataHint"), juce::dontSendNotification);
         save.setButtonText (I18n::tr ("library.saveChanges"));
@@ -62,7 +67,7 @@ LibraryMetadataEditor::LibraryMetadataEditor (JuceSkinAdapter& skin)
         {
             field.edited = field.mixed || field.value.getText() != field.original;
             if (field.mixed && field.value.getText().isEmpty()) field.updatePlaceholder();
-            status.setText ({}, juce::dontSendNotification);
+            setValidationError ({});
             save.setEnabled (std::any_of (fields.begin(), fields.end(), [] (const auto& item) { return item.edited; }));
         };
         field.value.onEscapeKey = [this] { close(); };
@@ -89,7 +94,7 @@ void LibraryMetadataEditor::show (juce::Component& host, const MusicLibrary& lib
     commit = std::move (persist);
     trackCount = static_cast<int> (ids.size());
     updateHeading();
-    status.setText ({}, juce::dontSendNotification);
+    setValidationError ({});
     for (auto& field : fields)
     {
         bool first = true;
@@ -132,8 +137,15 @@ void LibraryMetadataEditor::apply()
         if (field.edited) changes.emplace (field.key, field.value.getText());
     const auto result = commit (std::move (changes));
     if (result.wasOk()) { close(); return; }
-    status.setText (result.getErrorMessage(), juce::dontSendNotification);
-    status.setTooltip (result.getErrorMessage());
+    setValidationError (result.getErrorMessage());
+}
+
+void LibraryMetadataEditor::setValidationError (juce::String message)
+{
+    validationError = std::move (message);
+    const auto error = I18n::diagnostic (validationError);
+    status.setText (error, juce::dontSendNotification);
+    status.setTooltip (error);
 }
 
 void LibraryMetadataEditor::parentSizeChanged()

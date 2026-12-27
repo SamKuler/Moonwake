@@ -14,10 +14,15 @@ class SystemAudioFeed
         const moonwake::live::CaptureFormat& format() const noexcept override { return spec; }
         juce::String displayName() const override { return "System audio"; }
         juce::String start() override { return {}; }
-        juce::String stop() override { return {}; }
+        juce::String stop() override
+        {
+            if (stopFailure.isNotEmpty()) destination->failed (moonwake::live::CaptureFailure::cleanupFailed);
+            return stopFailure;
+        }
         moonwake::live::CaptureFormat spec { 48000, 2, 256, juce::AudioChannelSet::stereo() };
     };
     static inline moonwake::live::CaptureSink* destination = nullptr;
+    static inline juce::String stopFailure;
 
 public:
     SystemAudioFeed()
@@ -27,7 +32,9 @@ public:
             return std::make_unique<Input> (sink);
         };
     }
-    ~SystemAudioFeed() { moonwake::live::systemCaptureFixture = nullptr; }
+    ~SystemAudioFeed() { moonwake::live::systemCaptureFixture = nullptr; stopFailure.clear(); }
+
+    void failOnStop (const juce::String& failure) { stopFailure = failure; }
 
     void push (int count = 1)
     {

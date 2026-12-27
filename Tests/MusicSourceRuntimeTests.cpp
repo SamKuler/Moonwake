@@ -1140,6 +1140,8 @@ public:
             const auto goneResult = runtime.invoke (source.value, "fixture", "resolve", rejected, cancelled);
             expect (goneResult.status.failed() && goneResult.retryAfterSeconds == 0);
             expect (goneResult.status.getErrorMessage().contains ("HTTP 410"));
+            expect (goneResult.status.getErrorMessage().contains ("Service unavailable"));
+            expect (! goneResult.status.getErrorMessage().startsWith (source.value.name + " (HTTP 410)"));
             LoopbackHttp fallback (LoopbackHttp::reply ("410 Gone", "unavailable"));
             auto accepted = juce::JSON::parse (R"({"rejectHttp":false})");
             accepted.getDynamicObject()->setProperty ("url", fallback.address());

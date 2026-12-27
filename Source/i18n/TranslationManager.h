@@ -42,6 +42,10 @@ void setLanguage (Language, const juce::String& systemTag = juce::SystemStats::g
 
 // UI strings only. Never translate user metadata, persisted IDs or protocol names.
 [[nodiscard]] juce::String tr (const juce::String& id);
+// Format host-owned diagnostics at display time. Do not pass ordinary data such
+// as song titles through these functions. Unknown third-party text is preserved.
+[[nodiscard]] juce::String diagnostic (const juce::String& message);
+[[nodiscard]] juce::String lyricsError (const juce::String& message);
 // Existing sessions store these application-defined effect errors in English.
 [[nodiscard]] juce::String effectError (const juce::String& stored);
 // Only known built-in diagnostics are translated. Preserve provider and OS details.

@@ -46,7 +46,8 @@ inline void append (juce::PopupMenu& menu, const MusicLibrary& library, juce::Ti
         };
 
         detail (juce::String (static_cast<int> (stats.tracks.size())) + (stats.tracks.size() == 1 ? I18n::tr ("library.songSuffix") : I18n::tr ("library.songsSuffix"))
-                + dot + juce::String (stats.activeDays) + (stats.activeDays == 1 ? I18n::tr ("library.activeDaySuffix") : I18n::tr ("library.activeDaysSuffix")));
+                + dot + I18n::format (stats.activeDays == 1 ? "library.activeDayCount" : "library.activeDaysCount",
+                                      {{ "count", juce::String (stats.activeDays) }}));
         const auto top = [&] (const juce::String& name, const auto& ranks, auto label)
         {
             if (ranks.empty()) return;

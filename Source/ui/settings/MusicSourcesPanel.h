@@ -27,7 +27,7 @@ public:
 private:
     friend class MusicSourcesPanelTestAccess;
     enum Area { webDav = 1, extensions, cache, folders };
-    void refreshContent();
+    void refreshContent (bool languageOnly = false);
     void timerCallback() override;
     void switchArea();
     void selectConnection();
@@ -42,6 +42,8 @@ private:
     void chooseScript (juce::String replaceId);
     void showExtensionActions();
     juce::PopupMenu createExtensionActionsMenu();
+    static juce::StringArray replacementWarnings (const ImportedMusicSource&);
+    void confirmRollback (const ImportedMusicSource&);
     void confirmRemoval (bool connection);
     void inspectCovers (ArtworkStore::Action);
     void refreshCoverLabels();

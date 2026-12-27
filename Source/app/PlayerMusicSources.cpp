@@ -1,3 +1,4 @@
+#include "i18n/NumberFormat.h"
 #include "PlayerMusicSources.h"
 #include "i18n/TranslationManager.h"
 #include "SystemTrackLyrics.h"
@@ -874,7 +875,9 @@ struct PlayerMusicSources::Impl
         if (batch->saved + batch->cancelled + batch->failed != batch->total) return;
         auto message = I18n::format ("library.offlineProgress",
             { { "saved", juce::String (batch->saved) }, { "total", juce::String (batch->total) } });
-        if (batch->cancelled > 0) message += " " + juce::String (batch->cancelled) + I18n::tr ("library.cancelledSuffixMessage");
+        if (batch->cancelled > 0)
+            message += " " + I18n::format (batch->cancelled == 1 ? "library.downloadCancelledOne" : "library.downloadsCancelled",
+                                           {{ "count", juce::String (batch->cancelled) }});
         if (batch->failed > 0) message += " " + I18n::mediaError (batch->error);
         state.offlineStatus = message;
         if (batch->done)
@@ -893,8 +896,8 @@ struct PlayerMusicSources::Impl
         const auto separator = juce::String::fromUTF8 (" · ");
         state.offlineStatus = row.state == DownloadState::cancelling ? I18n::tr ("library.cancellingAction")
             : I18n::tr ("library.downloadingPrefix") + juce::String (completed + 1) + "/" + juce::String (batch.total)
-                + separator + juce::File::descriptionOfSizeInBytes (received)
-                + (total > 0 ? " / " + juce::File::descriptionOfSizeInBytes (total) : juce::String {})
+                + separator + I18n::fileSize (received)
+                + (total > 0 ? " / " + I18n::fileSize (total) : juce::String {})
                 + separator + juce::String (offlineQueue.size() - 1) + I18n::tr ("library.queuedSuffix") + separator + row.title;
         ++state.revision;
     }
@@ -1414,7 +1417,8 @@ struct PlayerMusicSources::Impl
         for (const auto& track : player.playlist.getTracks()) context.occurrences.push_back (track.id);
         return context;
     }
-    void collectPlaylist (Collection, juce::String savedId, PlaylistCompletion = {}, std::optional<CollectionStart> = {});
+    void collectPlaylist (Collection, juce::String savedId, PlaylistCompletion = {}, std::optional<CollectionStart> = {},
+                          bool keepLocalCopy = false);
     PlayerController& player;
     MusicSourceStore store;
     SearchHistory searches { store.searchHistoryFile() };
@@ -1904,7 +1908,8 @@ void PlayerMusicSources::importDirectory (juce::String id, juce::String director
                 {
                     *progressQueued = false;
                     impl->state.processed = folders;
-                    impl->state.message = I18n::format ("library.foundTracks", {{ "count", juce::String (count) }});
+                    impl->state.message = I18n::format (count == 1 ? "library.foundTrackOne" : "library.foundTracks",
+                                                       {{ "count", juce::String (count) }});
                     ++impl->state.revision;
                 });
             });
@@ -2262,11 +2267,36 @@ void PlayerMusicSources::navigateForward()
 {
     impl->navigate (true);
 }
+juce::String PlayerMusicSources::collectionTitle (const MusicSourceConfiguration& config, const juce::String& sourceId,
+    const juce::String& provider, const juce::String& id, const juce::String& fallback, bool personal)
+{
+    // Legacy website snapshots can have no profile ID. WebsiteTrackPage still reserves these two feed IDs.
+    if (! personal && id != "web.liked" && id != "web.daily") return fallback;
+    const auto source = byId (config.importedSources, sourceId);
+    if (source == config.importedSources.end() || ! source->providers.contains (provider)) return fallback;
+    const auto& account = source->providers.at (provider).account;
+    if (account.usesWebsite())
+    {
+        if (! personal && std::none_of (account.website.saved.begin(), account.website.saved.end(),
+            [&] (const auto& item) { return item.id == id && ! item.tracks.isEmpty(); })) return fallback;
+        if (id == "web.liked" && account.website.likedPage.isNotEmpty()) return I18n::tr ("library.likedSongs");
+        if (id == "web.daily" && account.website.dailyPage.isNotEmpty()) return I18n::tr ("library.dailyPicks");
+        return fallback;
+    }
+    if (id == "mw.account.liked" && account.capabilities.contains ("liked")) return I18n::tr ("library.likedSongs");
+    if (id == "mw.account.daily" && account.capabilities.contains ("daily")) return I18n::tr ("library.dailyPicks");
+    if (id == "mw.account.recommendations" && account.capabilities.contains ("recommendations")) return I18n::tr ("library.recommendations");
+    return fallback;
+}
+
 juce::String PlayerMusicSources::navigationTitle (bool forward) const
 {
     const auto& stack = forward ? impl->forwardStack : impl->navigationStack;
     if (stack.empty() || ! stack.back().page) return {};
     const auto& page = *stack.back().page;
+    if (page.action == "playlist")
+        return collectionTitle (impl->state.configuration, page.sourceId, page.provider, page.playlistId, page.name,
+                                page.accountBinding.isNotEmpty());
     return page.action == "search" ? page.input : page.name;
 }
 void PlayerMusicSources::setSearchGroup (int group)
@@ -2499,7 +2529,7 @@ juce::Result PlayerMusicSources::useTracks (const std::vector<int>& rows, Catalo
 }
 
 void PlayerMusicSources::Impl::collectPlaylist (Collection collection, juce::String savedId, PlaylistCompletion completed,
-                                                std::optional<CollectionStart> play)
+                                                std::optional<CollectionStart> play, bool keepLocalCopy)
 {
     const auto publish = [this, callback = std::move (completed)] (Status result, const juce::String& message = {})
     {
@@ -2514,6 +2544,8 @@ void PlayerMusicSources::Impl::collectPlaylist (Collection collection, juce::Str
     auto installed = byId (state.configuration.importedSources, collection.sourceId);
     if (installed == state.configuration.importedSources.end() || ! OnlineMusicCatalog::supports (*installed, provider, action))
     { publish (Status::fail (I18n::tr ("library.originalSourceDisabled"))); return; }
+    const auto* target = savedId.isNotEmpty() ? player.library.getPlaylist (savedId) : nullptr;
+    const auto original = target ? std::make_shared<const std::vector<PlaylistEntry>> (target->entries) : nullptr;
     if (savedId.isNotEmpty()) catalog.invalidate (collection.sourceId, provider);
     const auto input = displayed ? displayed->input : collection.entityId;
     const auto origin = play ? std::optional (CatalogueOrigin { installed->id, provider }) : std::nullopt;
@@ -2526,7 +2558,7 @@ void PlayerMusicSources::Impl::collectPlaylist (Collection collection, juce::Str
             if (start.firstRow <= play->row) selected = start;
     }
     begin ([this, service = reader(), source = *installed, provider, action, input, savedId, remoteId = collection.entityId,
-            accountBinding = collection.accountBinding, publish, play, displayed, selected, reuse,
+            accountBinding = collection.accountBinding, publish, play, displayed, selected, reuse, original, keepLocalCopy,
             prior = reuse ? cursorsThroughPage() : juce::StringArray {}] (const Flag& flag)
     {
         auto staged = std::make_shared<PublicInfoCache>();
@@ -2593,7 +2625,8 @@ void PlayerMusicSources::Impl::collectPlaylist (Collection collection, juce::Str
             }
         }
         post (flag, [this, status, sourceId = source.id, provider, remoteId, name = current ? current->name : juce::String {},
-                     savedId, staged, publish, accountBinding, imported = std::move (tracks), play, startIndex, displayed,
+                     savedId, staged, publish, accountBinding, original, keepLocalCopy,
+                     imported = std::move (tracks), play, startIndex, displayed,
                      extended, starts = std::move (added), bytes, reuse, visited = std::move (cursors)] () mutable
         {
             if (reuse && state.page == displayed)
@@ -2638,14 +2671,28 @@ void PlayerMusicSources::Impl::collectPlaylist (Collection collection, juce::Str
                 return;
             }
             auto id = savedId;
-            if (id.isEmpty()) id = player.library.createPlaylist (name);
+            if (id.isEmpty())
+                id = player.library.createPlaylist (PlayerMusicSources::collectionTitle (state.configuration, sourceId,
+                    provider, remoteId, name, accountBinding.isNotEmpty()));
             auto* saved = player.library.getPlaylist (id);
             if (! saved || saved->smartRules || (savedId.isNotEmpty() && (saved->catalogSourceId != sourceId
                 || saved->catalogProvider != provider || saved->catalogPlaylistId != remoteId
-                || saved->catalogAccountBinding != accountBinding)))
+                || saved->catalogAccountBinding != accountBinding || ! original || saved->entries != *original)))
             { publish (Status::fail (I18n::tr ("library.theDestinationPlaylistChangedMessage"))); return; }
             std::map<juce::String, std::deque<juce::String>> existing;
             for (const auto& entry : saved->entries) existing[entry.trackId].push_back (entry.id);
+            // A backup must never become another target for a later catalogue refresh.
+            if (keepLocalCopy && savedId.isNotEmpty())
+            {
+                std::set<juce::String> names;
+                for (const auto& list : player.library.getPlaylists()) names.insert (list.displayName());
+                const auto base = saved->displayName() + I18n::tr ("library.copySuffix");
+                auto copyName = base;
+                for (int number = 2; names.contains (copyName); ++number) copyName = base + " " + juce::String (number);
+                const auto copy = player.library.duplicatePlaylist (id, copyName);
+                if (copy.isEmpty() || ! player.library.setCatalogOrigin (copy, {}, {}, {}))
+                { publish (Status::fail (I18n::tr ("library.theDestinationPlaylistChangedMessage"))); return; }
+            }
             std::vector<PlaylistEntry> entries;
             for (auto& track : imported)
             {
@@ -2695,7 +2742,7 @@ void PlayerMusicSources::playCollection (bool shuffled, int startRow)
                            {}, {}, Impl::CollectionStart { shuffled, startRow });
 }
 
-void PlayerMusicSources::importPlaylist (juce::String saved, PlaylistCompletion completed)
+void PlayerMusicSources::importPlaylist (juce::String saved, PlaylistCompletion completed, bool keepLocalCopy)
 {
     if (! impl->state.page || impl->state.page->action != "playlist")
     {
@@ -2705,9 +2752,9 @@ void PlayerMusicSources::importPlaylist (juce::String saved, PlaylistCompletion 
         return;
     }
     const auto& p = *impl->state.page;
-    impl->collectPlaylist ({ p.sourceId, p.provider, p.playlistId, p.accountBinding }, saved, std::move (completed));
+    impl->collectPlaylist ({ p.sourceId, p.provider, p.playlistId, p.accountBinding }, saved, std::move (completed), {}, keepLocalCopy);
 }
-void PlayerMusicSources::refreshPlaylist (juce::String saved, PlaylistCompletion completed)
+void PlayerMusicSources::refreshPlaylist (juce::String saved, PlaylistCompletion completed, bool keepLocalCopy)
 {
     auto* p = impl->player.library.getPlaylist (saved);
     if (! p || p->catalogPlaylistId.isEmpty())
@@ -2718,7 +2765,7 @@ void PlayerMusicSources::refreshPlaylist (juce::String saved, PlaylistCompletion
         return;
     }
     impl->collectPlaylist ({ p->catalogSourceId, p->catalogProvider, p->catalogPlaylistId, p->catalogAccountBinding },
-                           saved, std::move (completed));
+                           saved, std::move (completed), {}, keepLocalCopy);
 }
 
 juce::Result PlayerMusicSources::setAudioCacheBudget (juce::int64 bytes)

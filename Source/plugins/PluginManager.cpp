@@ -41,6 +41,17 @@ bool PluginManager::startScan (const juce::File& customVst3Directory, PluginScan
     if (isThreadRunning())
         return false;
 
+    // Even a rejected request must not inherit a previous scan's result.
+    const auto beginRequest = [this] (auto&& initialise)
+    {
+        updateScanStatus ([&] (auto& state)
+        {
+            const auto revision = state.revision;
+            state = {};
+            state.revision = revision;
+            initialise (state);
+        });
+    };
     const auto customPath = customVst3Directory != juce::File();
     const auto formats = getRegisteredFormatNames();
     const PluginFormatPreferences requestedFormats {
@@ -50,7 +61,7 @@ bool PluginManager::startScan (const juce::File& customVst3Directory, PluginScan
     };
     if (! requestedFormats.vst3 && ! requestedFormats.audioUnit)
     {
-        updateScanStatus ([&] (auto& status)
+        beginRequest ([&] (auto& status)
         {
             status.message = scope == PluginScanScope::audioUnit && ! formats.contains ("AudioUnit")
                 ? "Audio Unit plug-ins are not available on this platform."
@@ -65,7 +76,7 @@ bool PluginManager::startScan (const juce::File& customVst3Directory, PluginScan
 
     if (! scannerConfiguration.executable.existsAsFile())
     {
-        updateScanStatus ([this] (auto& status)
+        beginRequest ([this] (auto& status)
         {
             status.scanning = false;
             status.message = "Plug-in scanner helper was not found: "
@@ -76,7 +87,7 @@ bool PluginManager::startScan (const juce::File& customVst3Directory, PluginScan
 
     if (customPath && (! customVst3Directory.isDirectory() || ! customVst3Directory.hasReadAccess()))
     {
-        updateScanStatus ([&] (auto& status)
+        beginRequest ([&] (auto& status)
         {
             status.message = "The VST3 scan folder is unavailable: " + customVst3Directory.getFullPathName();
         });
@@ -115,14 +126,9 @@ bool PluginManager::startScan (const juce::File& customVst3Directory, PluginScan
             }
         }
     }
-    updateScanStatus ([] (auto& status)
+    beginRequest ([] (auto& status)
     {
         status.scanning = true;
-        status.cancellationRequested = false;
-        status.progress = 0.0f;
-        status.discovered = 0;
-        status.failed = 0;
-        status.currentItem.clear();
         status.message = "Preparing plug-in scan...";
     });
 
@@ -143,6 +149,7 @@ void PluginManager::cancelScan()
     signalThreadShouldExit();
     updateScanStatus ([] (auto& status)
     {
+        if (! status.scanning) return;
         status.cancellationRequested = true;
         status.message = "Cancelling plug-in scan...";
     });
@@ -484,7 +491,8 @@ void PluginManager::run()
             updateScanStatus ([&] (auto& status)
             {
                 status.currentItem = candidate;
-                status.message = "Scanning " + formatWork.format + " plug-in...";
+                if (! status.cancellationRequested)
+                    status.message = "Scanning " + formatWork.format + " plug-in...";
                 status.progress = totalCandidates > 0
                                     ? static_cast<float> (processed)
                                           / static_cast<float> (totalCandidates)
@@ -550,6 +558,9 @@ void PluginManager::run()
         status.currentItem.clear();
         status.discovered = discoveredCount;
         status.failed = failedCount;
+        status.outcome = cancelled ? PluginScanStatus::Outcome::cancelled : PluginScanStatus::Outcome::complete;
+        status.lastFailure = lastFailure;
+        status.skippedDirectories = unavailableScanDirectories;
         status.message = cancelled
                              ? "Plug-in scan cancelled."
                              : "Plug-in scan complete. Added " + juce::String (status.discovered)

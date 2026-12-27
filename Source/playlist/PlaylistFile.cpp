@@ -313,16 +313,25 @@ std::optional<size_t> playlistTableColumn (const juce::String& text)
 {
     const auto header = normalizedMetadata (text).removeCharacters (" _-()");
     static const std::array<juce::StringArray, tableColumnCount> aliases {{
-        { "path", "filepath", "filename", "file", "location", "emplacement",
-          juce::String::fromUTF8 (u8"位置"), juce::String::fromUTF8 (u8"文件路径"), juce::String::fromUTF8 (u8"檔案路徑") },
-        { "title", "trackname", "songname", "name", "tracktitle", "nom",
+        { "path", "filepath", "filename", "file", "location", "emplacement", "chemin", "ruta", "ubicacion",
+          juce::String::fromUTF8 (u8"ubicación"), juce::String::fromUTF8 (u8"パス"),
+          juce::String::fromUTF8 (u8"ファイルパス"), juce::String::fromUTF8 (u8"場所"),
+          juce::String::fromUTF8 (u8"경로"), juce::String::fromUTF8 (u8"파일경로"), juce::String::fromUTF8 (u8"위치"),
+          juce::String::fromUTF8 (u8"路径"), juce::String::fromUTF8 (u8"位置"), juce::String::fromUTF8 (u8"文件路径"), juce::String::fromUTF8 (u8"檔案路徑") },
+        { "title", "trackname", "songname", "name", "tracktitle", "nom", "titre", "nombre", "titulo",
+          juce::String::fromUTF8 (u8"título"), juce::String::fromUTF8 (u8"曲名"),
+          juce::String::fromUTF8 (u8"タイトル"), juce::String::fromUTF8 (u8"名前"),
+          juce::String::fromUTF8 (u8"제목"), juce::String::fromUTF8 (u8"곡명"), juce::String::fromUTF8 (u8"노래제목"),
           juce::String::fromUTF8 (u8"名称"), juce::String::fromUTF8 (u8"名稱"),
           juce::String::fromUTF8 (u8"标题"), juce::String::fromUTF8 (u8"標題") },
-        { "artist", "artists", "artistname", "artistnames", "singer", "artiste",
+        { "artist", "artists", "artistname", "artistnames", "singer", "artiste", "artistes", "artista", "artistas",
+          juce::String::fromUTF8 (u8"アーティスト"), juce::String::fromUTF8 (u8"アーティスト名"),
+          juce::String::fromUTF8 (u8"아티스트"), juce::String::fromUTF8 (u8"가수"),
           juce::String::fromUTF8 (u8"艺术家"), juce::String::fromUTF8 (u8"藝術家"),
           juce::String::fromUTF8 (u8"艺人"), juce::String::fromUTF8 (u8"藝人"),
           juce::String::fromUTF8 (u8"歌手"), juce::String::fromUTF8 (u8"演出者") },
-        { "album", "albumname", juce::String::fromUTF8 (u8"专辑"), juce::String::fromUTF8 (u8"專輯") }
+        { "album", "albumname", juce::String::fromUTF8 (u8"álbum"), juce::String::fromUTF8 (u8"アルバム"),
+          juce::String::fromUTF8 (u8"앨범"), juce::String::fromUTF8 (u8"专辑"), juce::String::fromUTF8 (u8"專輯") }
     }};
     for (size_t index = 0; index < aliases.size(); ++index)
         if (aliases[index].contains (header)) return index;
@@ -582,7 +591,7 @@ PlaylistFileReadResult readCsv (const juce::File& source, std::string_view text,
     }
     catch (const Csv::ParseError& error)
     {
-        return failedPlaylist (error.what());
+        return failedPlaylist ("Invalid CSV playlist. " + juce::String (error.what()));
     }
     catch (const CsvImportError& error)
     {

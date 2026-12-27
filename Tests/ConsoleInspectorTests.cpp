@@ -1,6 +1,8 @@
 #include "ui/ConsoleInspectorComponent.h"
+#include "ui/ConsoleChannelName.h"
 #include "ui/ConsoleInsertParameters.h"
 #include "ui/ConsoleKnob.h"
+#include "i18n/TranslationManager.h"
 #include "ui/InteractiveEqDisplay.h"
 #include "ui/JuceSkinAdapter.h"
 #include "ui/OutputCalibrationComponent.h"
@@ -39,6 +41,25 @@ public:
     ConsoleInspectorTests() : UnitTest ("ConsoleInspector", "ui") {}
     void runTest() override
     {
+        beginTest ("Routing targets stay distinct when a bus name matches the translated master");
+        {
+            const auto initial = I18n::currentLanguage();
+            I18n::setLanguage (I18n::Language::simplifiedChinese);
+            auto state = makeDefaultConsoleState();
+            ConsoleChannelState bus;
+            bus.id = "bus";
+            bus.name = I18n::tr ("studio.master");
+            state.channels.push_back (bus);
+            const auto master = consoleChannelTargetName (state, *state.findChannel ("master"));
+            const auto target = consoleChannelTargetName (state, bus);
+            expect (target != master && target.contains (bus.name) && target.contains (I18n::tr ("studio.virtualBus")));
+            expect (master.contains (I18n::tr ("studio.masterOutput")));
+            expectEquals (state.findChannel ("bus")->name, bus.name);
+            I18n::setLanguage (I18n::Language::english);
+            expectEquals (consoleChannelTargetName (state, bus), bus.name);
+            expectEquals (consoleChannelTargetName (state, *state.findChannel ("master")), juce::String ("Master"));
+            I18n::setLanguage (initial);
+        }
         beginTest ("Logarithmic node drag, fine adjustment, Q wheel and double-click edit the selected band");
         InteractiveEqDisplay response;
         response.setBounds (0, 0, 410, 140);
@@ -102,6 +123,37 @@ public:
         expectEquals (hz.getValue(), 2750.0);
         frequencyBox->setText ("750", false); frequencyBox->onReturnKey();
         expectEquals (hz.getValue(), 750.0);
+
+        beginTest ("Localized audio text and accessibility writes reject invalid values without resetting a control");
+        {
+            const auto previous = I18n::currentLanguage();
+            juce::ScopeGuard restore { [previous] { I18n::setLanguage (previous); } };
+            I18n::setLanguage (I18n::Language::french);
+            field->setText (juce::String::fromUTF8 ("−3,5 dB"), false);
+            field->onReturnKey();
+            expectEquals (knob.getValue(), -3.5);
+            expectEquals (field->getText(), juce::String ("-3,50 dB"));
+            frequencyBox->setText ("2,75 kHz", false);
+            frequencyBox->onReturnKey();
+            expectEquals (hz.getValue(), 2750.0);
+            expectEquals (frequencyBox->getText(), juce::String ("2,75 kHz"));
+
+            juce::Slider pan;
+            pan.setRange (-1.0, 1.0, 0.01);
+            ConsoleKnob::configureInput (pan, {});
+            auto handler = pan.createAccessibilityHandler();
+            auto* accessible = handler ? handler->getValueInterface() : nullptr;
+            expect (accessible != nullptr);
+            if (accessible)
+            {
+                accessible->setValueAsString ("0,75");
+                for (const auto* invalid : { "", "0,75oops", "0,7.5", "nan", "1.5", "--12", "1e309", "1e-500" })
+                {
+                    accessible->setValueAsString (invalid);
+                    expectWithinAbsoluteError (pan.getValue(), 0.75, 1e-6, invalid);
+                }
+            }
+        }
 
         beginTest ("Inspector edits the selected channel strip independently of room calibration at compact size");
         PlayerController player (std::make_unique<LibraryAudioBackend>());
@@ -274,6 +326,13 @@ public:
         slopeField->onReturnKey();
         expectEquals (selectedSlope(), 6);
         slope->slider().setValue (5, juce::sendNotificationSync);
+        {
+            auto handler = slope->slider().createAccessibilityHandler();
+            auto* accessibleSlope = handler ? handler->getValueInterface() : nullptr;
+            expect (accessibleSlope != nullptr);
+            if (accessibleSlope) accessibleSlope->setValueAsString ("30 dB/oct");
+            expectEquals (selectedSlope(), 48);
+        }
         expect (q->isEnabled());
         expect (plot->keyPressed (juce::KeyPress ('8')));
         expect (plot->getSelectedBand() == 7 && gain->isVisible() && !slope->isVisible());

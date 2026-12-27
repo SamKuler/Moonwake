@@ -16,6 +16,7 @@ enum class PluginScanScope
 
 struct PluginScanStatus
 {
+    enum class Outcome { none, complete, cancelled };
     bool scanning = false;
     bool cancellationRequested = false;
     float progress = 0.0f;
@@ -24,6 +25,10 @@ struct PluginScanStatus
     juce::String currentItem;
     juce::String message;
     uint64_t revision = 0;
+    // Keep the structured result for presentation in the current UI language.
+    Outcome outcome = Outcome::none;
+    juce::String lastFailure;
+    juce::StringArray skippedDirectories;
 };
 
 struct PluginScannerConfiguration

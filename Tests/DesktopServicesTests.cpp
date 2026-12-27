@@ -1,4 +1,5 @@
 #include "app/DesktopIntegration.h"
+#include "i18n/TranslationManager.h"
 #include <set>
 #include <filesystem>
 
@@ -47,6 +48,21 @@ public:
     DesktopServicesTests() : UnitTest ("Desktop services", "app") {}
     void runTest() override
     {
+        beginTest ("JUCE menu titles use the full localized phrase, including verbs after the app name");
+        const auto initialLanguage = I18n::currentLanguage();
+        for (const auto& locale : I18n::languageOptions)
+        {
+            if (locale.id == I18n::Language::system) continue;
+            I18n::setLanguage (locale.id);
+            expectEquals (juce::translate (juce::translate ("Hide") + " Moonwake"), I18n::tr ("native.hideApplication"));
+            expectEquals (juce::translate (juce::translate ("Quit") + " Moonwake"), I18n::tr ("native.quitApplication"));
+            expectEquals (juce::translate ("Auto-size this column"), I18n::tr ("native.autoSizeColumn"));
+            expectEquals (juce::translate ("Auto-size all columns"), I18n::tr ("native.autoSizeAllColumns"));
+            const auto error = I18n::diagnostic ("Windows media controls unavailable: Device (0x1234)");
+            expect (error.endsWith ("Device (0x1234)"));
+            if (locale.id != I18n::Language::english) expect (! error.contains ("controls unavailable"));
+        }
+        I18n::setLanguage (initialLanguage);
         beginTest ("Semantic prerelease precedence, development builds and build metadata");
         expect (UpdateService::compareVersions ("v0.13.0", "0.13.0-dev") == 1);
         expect (UpdateService::compareVersions ("1.0.0-rc.10", "1.0.0-rc.2") == 1);
@@ -61,13 +77,23 @@ public:
         expect (UpdateService::evaluate ("1.0.0", {403,"[]"}).status == Status::network);
         constexpr auto prerelease = R"([{"tag_name":"v2.0.0-rc.1","prerelease":true}])";
         expect (evaluate (prerelease).status == Status::unpublished);
-        expect (evaluate (prerelease,"1.0.0-dev").status == Status::missingAsset);
+       #if JUCE_MAC
+        constexpr auto noInstaller = Status::missingAsset;
+       #else
+        constexpr auto noInstaller = Status::update;
+       #endif
+        expect (evaluate (prerelease,"1.0.0-dev").status == noInstaller);
         constexpr auto release = R"([{"tag_name":"v2.0.0","draft":true},{"tag_name":"v1.1.0","body":"Notes","html_url":"https://github.com/SamKuler/Moonwake/releases/tag/v1.1.0","assets":[{"name":"Moonwake-1.1.0-macOS.dmg","browser_download_url":"https://github.com/SamKuler/Moonwake/releases/download/v1.1.0/Moonwake-1.1.0-macOS.dmg"}]}])";
         auto update = evaluate (release);
         expect (update.status == Status::update && update.version == "v1.1.0" && update.notes == "Notes");
-        expect (update.releaseUrl.isNotEmpty() && update.assetUrl.isNotEmpty());
+        expect (update.releaseUrl.isNotEmpty());
+       #if JUCE_MAC
+        expect (update.assetUrl.isNotEmpty());
+       #else
+        expect (update.assetUrl.isEmpty() && ! update.description().contains ("macOS"));
+       #endif
         expect (evaluate (release,"1.1.0").status == Status::current);
-        expect (evaluate (R"([{"tag_name":"1.1.0","assets":[{"name":"x.dmg","browser_download_url":"https://example.com/x.dmg"}]}])").status == Status::missingAsset);
+        expect (evaluate (R"([{"tag_name":"1.1.0","assets":[{"name":"x.dmg","browser_download_url":"https://example.com/x.dmg"}]}])").status == noInstaller);
         beginTest ("Release links and installer paths must match the chosen tag and packaged version");
         const auto changed = [&] (const juce::String& from, const juce::String& to)
         {
@@ -79,9 +105,13 @@ public:
                                     changed ("Moonwake-1.1.0-", "Moonwake-2.0.0-"),
                                     changed ("/Moonwake-1.1.0-macOS.dmg", "/Moonwake-1.1.0-macOS.dmg?next=elsewhere"),
                                     changed (R"("name":)", R"("state":"open","name":)") })
-            expect (result.status == Status::missingAsset && result.assetUrl.isEmpty());
+            expect (result.status == noInstaller && result.assetUrl.isEmpty());
         const auto uploading = changed (R"("draft":true)", R"("draft":false)");
+       #if JUCE_MAC
         expect (uploading.status == Status::update && uploading.version == update.version && uploading.assetUrl == update.assetUrl);
+       #else
+        expect (uploading.status == Status::update && uploading.version == "v2.0.0" && uploading.assetUrl.isEmpty());
+       #endif
         const auto preview = juce::String (release).replace ("v1.1.0", "v1.1.0-rc.2%2Bmac")
                                                    .replace (R"("tag_name":"v1.1.0-rc.2%2Bmac")", R"("tag_name":"v1.1.0-rc.2+mac")");
         expect (UpdateService::evaluate ("1.0.0", {200, preview}).status == Status::unpublished);

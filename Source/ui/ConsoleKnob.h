@@ -16,6 +16,7 @@ public:
     void setValue (double, bool replaceDraft = false);
     [[nodiscard]] static std::optional<double> parseValue (juce::String, const juce::String& unit,
                                                            const juce::Slider& control);
+    static void configureInput (juce::Slider&, juce::String unit);
     [[nodiscard]] double getValue() const { return dial.getValue(); }
     void setAccent (juce::Colour);
     void setHelp (const juce::String& text)

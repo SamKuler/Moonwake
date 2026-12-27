@@ -5,6 +5,27 @@
 
 #include <array>
 
+namespace
+{
+juce::String scanMessage (const PluginScanStatus& state)
+{
+    if (state.outcome == PluginScanStatus::Outcome::none)
+        return I18n::diagnostic (state.message);
+
+    using Outcome = PluginScanStatus::Outcome;
+    auto message = I18n::format (state.outcome == Outcome::cancelled ? "studio.pluginScanCancelled" : "studio.pluginScanComplete",
+                                 {{ "count", juce::String (state.discovered) }});
+    if (state.failed > 0)
+    {
+        message += " " + I18n::format ("studio.pluginScanFailures", {{ "count", juce::String (state.failed) }});
+        if (state.lastFailure.isNotEmpty())
+            message += " " + I18n::diagnostic (state.lastFailure);
+    }
+    if (! state.skippedDirectories.isEmpty())
+        message += " " + I18n::format ("studio.pluginScanSkipped", {{ "folders", state.skippedDirectories.joinIntoString (", ") }});
+    return message;
+}
+}
 
 PluginSettingsPanel::PluginSettingsPanel (PlayerController& controllerToUse,
                                           JuceSkinAdapter* adapter)
@@ -240,7 +261,7 @@ void PluginSettingsPanel::refreshFilteredPlugins()
     visible.removeIf ([&] (const auto& plugin) { return ! filter.matches (plugin); });
     knownList->setPlugins (std::move (visible), controller.getPluginFormatPreferences(),
         ! inventory.isEmpty() && (filter.search.isNotEmpty() || filter.type.isNotEmpty()
-            || filter.manufacturer.isNotEmpty() || filter.format.isNotEmpty()));
+            || filter.manufacturer.isNotEmpty() || filter.missingManufacturerOnly || filter.format.isNotEmpty()));
 }
 
 void PluginSettingsPanel::changeFormats()
@@ -256,9 +277,10 @@ void PluginSettingsPanel::refreshScanState()
 {
     const auto state = controller.getPluginScanStatus();
     progress = state.progress;
-    scanStatus.setText (state.message, juce::dontSendNotification);
-    scanStatus.setTooltip (state.message);
-    progressBar.setTooltip (state.message);
+    const auto message = scanMessage (state);
+    scanStatus.setText (message, juce::dontSendNotification);
+    scanStatus.setTooltip (message);
+    progressBar.setTooltip (message);
     progressBar.repaint();
     const auto preferences = controller.getPluginFormatPreferences();
     const auto formats = controller.getRegisteredPluginFormats();
@@ -288,8 +310,8 @@ void PluginSettingsPanel::refreshScanState()
         {
             refreshInventory();
             if (onCatalogChanged) onCatalogChanged();
-            if (statusCallback && state.failed > 0 && state.message.isNotEmpty())
-                statusCallback (state.message, true);
+            if (statusCallback && state.failed > 0 && message.isNotEmpty())
+                statusCallback (message, true);
         }
     }
 }
