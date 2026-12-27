@@ -1,5 +1,6 @@
 #include "OnlineMusicCatalog.h"
 #include "sources/SourceScriptLimits.h"
+#include "sources/SourceScriptResult.h"
 
 #include <chrono>
 #include <cmath>
@@ -183,6 +184,7 @@ struct OnlineMusicCatalog::Requests
         size_t bytes = 0;
         Clock::time_point expires;
         bool complete = false, discarded = false;
+        std::optional<std::atomic_bool> searchInterrupted;
     };
     struct Gate
     {
@@ -211,17 +213,21 @@ struct OnlineMusicCatalog::Requests
     template <typename T, typename Parse>
     juce::Result read (const MusicSourceRuntime& runner, const ImportedMusicSource& source, const juce::String& provider,
                        const juce::String& action, const juce::var& params, const std::atomic_bool& cancel,
-                       T& output, Parse parse)
+                       T& output, Parse parse, MusicSourceRuntime::SearchDeadline searchDeadline = {},
+                       DetailPurpose purpose = DetailPurpose::catalogue)
     {
         using namespace std::chrono;
         if (! OnlineMusicCatalog::supports (source, provider, action) || source.digest.isEmpty())
             return juce::Result::fail ("Choose an enabled source with the requested catalogue action.");
         const Key key { { source.id, provider }, source.digest, action, juce::JSON::toString (params, true), source.allowInsecureHttp };
         const auto cancelled = [] { return juce::Result::fail ("Catalogue request cancelled."); };
+        const auto timedOut = [] { return juce::Result::fail ("Search timed out. Try again."); };
+        const auto deadline = searchDeadline.value_or (Clock::now() + seconds (sourceScriptLimits::seconds));
         std::shared_ptr<Entry> entry;
         const auto deliver = [&]
         {
             if (cancel) return cancelled();
+            if (searchDeadline && Clock::now() >= deadline) return timedOut();
             if (entry->status.wasOk())
             {
                 output = std::get<T> (entry->value);
@@ -234,11 +240,11 @@ struct OnlineMusicCatalog::Requests
             return entry->status;
         };
         std::unique_lock lock (mutex);
-        const auto deadline = Clock::now() + seconds (sourceScriptLimits::seconds);
         for (;;)
         {
             if (cancel) return cancelled();
             const auto now = Clock::now();
+            if (now >= deadline) return searchDeadline ? timedOut() : juce::Result::fail ("The catalogue is busy. Try again shortly.");
             std::erase_if (recent, [now] (const auto& item) { return item->expires <= now; });
             const auto hit = std::find_if (recent.begin(), recent.end(), [&] (const auto& item) { return item->key == key; });
             if (hit != recent.end())
@@ -257,13 +263,16 @@ struct OnlineMusicCatalog::Requests
             if (gate.blockedUntil > now)
                 return juce::Result::fail ("Catalogue requests paused. Try again in "
                     + juce::String (static_cast<int> (ceil<seconds> (gate.blockedUntil - now).count())) + " s.");
-            if (now >= deadline) return juce::Result::fail ("The catalogue is busy. Try again shortly.");
             if (! gate.active && gate.nextStart <= now)
             {
                 entry = gate.active = std::make_shared<Entry> (key);
+                if (searchDeadline) entry->searchInterrupted.emplace (false);
                 gate.nextStart = now + milliseconds (250);
                 break;
             }
+            // A provider serialises its requests before they reach the shared helper pool.
+            if (purpose == DetailPurpose::playback && gate.active && gate.active->searchInterrupted)
+                *gate.active->searchInterrupted = true;
             if (gate.active && gate.active->key == key && ! gate.active->discarded)
             {
                 entry = gate.active;
@@ -278,7 +287,14 @@ struct OnlineMusicCatalog::Requests
             else changed.wait_for (lock, milliseconds (15));
         }
         lock.unlock();
-        auto reply = runner.invoke (source, provider, action, params, cancel);
+        sourceScriptResult::Job job { cancel };
+        job.playback = purpose == DetailPurpose::playback;
+        if (searchDeadline)
+        {
+            job.deadline = std::min (job.deadline, *searchDeadline);
+            job.searchInterrupted = &*entry->searchInterrupted;
+        }
+        auto reply = runner.invoke (source, provider, action, params, job);
         entry->status = reply.status;
         if (reply.status.wasOk())
             entry->status = parse (reply.value, entry->value.emplace<T>());
@@ -288,7 +304,9 @@ struct OnlineMusicCatalog::Requests
         const auto now = Clock::now();
         if (reply.retryAfterSeconds > 0) gate.blockedUntil = now + seconds (reply.retryAfterSeconds);
         entry->complete = true;
-        if (cancel) entry->discarded = true;
+        // A coalesced foreground request retains its own budget if the search
+        // timed out or yielded its helper to playback.
+        if (cancel || (searchDeadline && (now >= deadline || entry->status.failed()))) entry->discarded = true;
         // A partial details response is useful to its caller, but a later retry may recover missing IDs.
         bool complete = true;
         if constexpr (std::is_same_v<T, std::vector<CatalogTrack>>)
@@ -554,6 +572,15 @@ std::vector<const ImportedMusicSource*> OnlineMusicCatalog::playbackSources (con
     return result;
 }
 
+juce::String OnlineMusicCatalog::playbackQuality (const MusicSourceConfiguration& config, const juce::String& provider,
+                                                 const ImportedMusicSource& source)
+{
+    const auto preference = config.preferences.find (provider);
+    const auto& qualities = source.providers.at (provider).qualities;
+    return preference != config.preferences.end() && qualities.contains (preference->second.quality)
+        ? preference->second.quality : qualities.isEmpty() ? juce::String {} : qualities[0];
+}
+
 bool OnlineMusicCatalog::canPlay (const MusicSourceConfiguration& config, const juce::String& provider)
 {
     return ! playbackSources (config, provider).empty();
@@ -589,7 +616,8 @@ const ImportedMusicSource* OnlineMusicCatalog::contentSource (const MusicSourceC
 }
 
 juce::Result OnlineMusicCatalog::page (const ImportedMusicSource& source, const juce::String& provider, const juce::String& action,
-    const juce::String& input, const juce::String& cursor, const std::atomic_bool& cancelled, CatalogPage& result, int searchGroup) const
+    const juce::String& input, const juce::String& cursor, const std::atomic_bool& cancelled, CatalogPage& result, int searchGroup,
+    MusicSourceRuntime::SearchDeadline searchDeadline) const
 {
     const bool entityAction = action == "album" || action == "artist";
     if ((action != "search" && action != "playlist" && ! entityAction)
@@ -646,11 +674,11 @@ juce::Result OnlineMusicCatalog::page (const ImportedMusicSource& source, const 
                 parsed.orderedTrackIds = std::move (order);
             }
             return juce::Result::ok();
-        });
+        }, searchDeadline);
 }
 
 juce::Result OnlineMusicCatalog::details (const ImportedMusicSource& source, const juce::String& provider, const juce::StringArray& ids,
-    const std::atomic_bool& cancelled, std::vector<CatalogTrack>& tracks) const
+    const std::atomic_bool& cancelled, std::vector<CatalogTrack>& tracks, DetailPurpose purpose) const
 {
     if (ids.isEmpty() || ids.size() > 50) return juce::Result::fail ("Request between one and 50 catalogue IDs.");
     for (const auto& id : ids) if (! validItemId (id)) return juce::Result::fail ("Invalid catalogue ID.");
@@ -670,7 +698,7 @@ juce::Result OnlineMusicCatalog::details (const ImportedMusicSource& source, con
             }
             parsed = std::move (result.items);
             return juce::Result::ok();
-        });
+        }, {}, purpose);
 }
 
 juce::Result OnlineMusicCatalog::playlistTracks (const ImportedMusicSource& source, const juce::String& provider,
@@ -696,7 +724,7 @@ juce::Result OnlineMusicCatalog::playlistTracks (const ImportedMusicSource& sour
 }
 
 juce::Result OnlineMusicCatalog::prepareInfo (const MusicSourceConfiguration& config, const ImportedMusicSource& source,
-    const TrackSource& track, juce::var& info, const std::atomic_bool& cancelled) const
+    const TrackSource& track, juce::var& info, const std::atomic_bool& cancelled, DetailPurpose purpose) const
 {
     const auto* catalog = selected (config, track.provider, false);
     const bool hasDetails = catalog && supports (*catalog, track.provider, "details");
@@ -705,7 +733,7 @@ juce::Result OnlineMusicCatalog::prepareInfo (const MusicSourceConfiguration& co
     if (info.isVoid() && hasDetails)
     {
         std::vector<CatalogTrack> fetched;
-        if (auto r = details (*catalog, track.provider, { track.itemId }, cancelled, fetched); r.failed()) return r;
+        if (auto r = details (*catalog, track.provider, { track.itemId }, cancelled, fetched, purpose); r.failed()) return r;
         if (! fetched.empty()) info = fetched.front().publicMusicInfo;
     }
     return juce::Result::ok();
@@ -722,13 +750,10 @@ juce::Result OnlineMusicCatalog::resolve (const MusicSourceConfiguration& config
         source = candidates.front();
     }
     // Moonwake resolvers also accept a stable ID alone. LX requires the catalogue object.
-    const auto metadata = prepareInfo (config, *source, track, info, cancelled);
+    const auto metadata = prepareInfo (config, *source, track, info, cancelled, DetailPurpose::playback);
     if (metadata.failed() && (cancelled || source->protocol == MusicSourceProtocol::lxDesktop))
         return metadata;
-    auto preference = config.preferences.find (track.provider);
-    const auto& qualities = source->providers.at (track.provider).qualities;
-    const auto quality = preference != config.preferences.end() && qualities.contains (preference->second.quality)
-        ? preference->second.quality : qualities.isEmpty() ? juce::String {} : qualities[0];
+    const auto quality = playbackQuality (config, track.provider, *source);
     auto result = runtime.resolve (*source, track, quality, info, cancelled);
     if (notice && ! cancelled && (result.updateLog.isNotEmpty() || result.updateUrl.isNotEmpty()))
         notice (*source, result.updateLog, result.updateUrl);
@@ -754,7 +779,7 @@ juce::Result OnlineMusicCatalog::content (const MusicSourceConfiguration& config
         return action == "artwork" ? juce::Result::ok()
                                    : juce::Result::fail ("The selected sources do not provide " + action + ".");
     }
-    if (auto status = prepareInfo (config, *source, track, info, cancelled); status.failed()) return status;
+    if (auto status = prepareInfo (config, *source, track, info, cancelled, DetailPurpose::catalogue); status.failed()) return status;
     juce::var params (new juce::DynamicObject);
     params.getDynamicObject()->setProperty ("id", track.itemId);
     if (! info.isVoid()) params.getDynamicObject()->setProperty ("publicMusicInfo", info);

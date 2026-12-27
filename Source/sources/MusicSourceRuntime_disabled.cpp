@@ -19,6 +19,12 @@ MusicSourceJobResult<juce::var> MusicSourceRuntime::invoke (const ImportedMusicS
     return { {}, unavailable, {}, {} };
 }
 
+MusicSourceJobResult<juce::var> MusicSourceRuntime::invoke (const ImportedMusicSource&, const juce::String&,
+    const juce::String&, const juce::var&, const sourceScriptResult::Job&) const
+{
+    return { {}, unavailable, {}, {} };
+}
+
 MusicSourceJobResult<ResolvedMusicResource> MusicSourceRuntime::resolve (const ImportedMusicSource&, const TrackSource&,
     const juce::String&, const juce::var&, const std::atomic_bool&) const
 {

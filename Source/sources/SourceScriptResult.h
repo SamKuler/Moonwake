@@ -14,10 +14,14 @@ struct Job
     const std::atomic_bool& cancelled;
     std::chrono::steady_clock::time_point deadline = std::chrono::steady_clock::now()
         + std::chrono::seconds (sourceScriptLimits::seconds);
+    std::atomic_bool* searchInterrupted = nullptr;
+    bool playback = false;
 
     juce::Result check() const
     {
         if (cancelled.load()) return juce::Result::fail ("Source job cancelled.");
+        if (searchInterrupted && searchInterrupted->load())
+            return juce::Result::fail ("Search interrupted by playback. Search again.");
         if (std::chrono::steady_clock::now() >= deadline)
             return juce::Result::fail ("Source job exceeded its deadline.");
         return juce::Result::ok();

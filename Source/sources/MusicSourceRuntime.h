@@ -3,6 +3,9 @@
 #include "MusicSourceStore.h"
 #include "RemoteAudioCache.h"
 #include "TrackSource.h"
+#include <chrono>
+
+namespace sourceScriptResult { struct Job; }
 
 template <typename T>
 struct MusicSourceJobResult
@@ -27,9 +30,12 @@ public:
    #endif
     MusicSourceRuntime();
     explicit MusicSourceRuntime (juce::File runner);
+    using SearchDeadline = std::optional<std::chrono::steady_clock::time_point>;
     MusicSourceJobResult<ImportedMusicSource> inspect (const juce::File&, const std::atomic_bool&) const;
     MusicSourceJobResult<juce::var> invoke (const ImportedMusicSource&, const juce::String& provider,
         const juce::String& action, const juce::var& params, const std::atomic_bool&) const;
+    MusicSourceJobResult<juce::var> invoke (const ImportedMusicSource&, const juce::String& provider,
+        const juce::String& action, const juce::var& params, const sourceScriptResult::Job&) const;
    #if JUCE_MAC && ! MOONWAKE_DISTRIBUTION_APPSTORE
     MusicSourceJobResult<juce::var> accountAdapter (const ImportedMusicSource&, const juce::String& provider,
         const juce::var& params, const std::atomic_bool&) const;
