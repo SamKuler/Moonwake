@@ -1,5 +1,6 @@
 #include "AssociatedVideoWindow.h"
 #include "skin/SkinTokenStore.h"
+#include "i18n/TranslationManager.h"
 #if MOONWAKE_OBJECT_AUDIO
  #include "app/MoviePresentation.h"
 #endif
@@ -19,7 +20,7 @@ struct AssociatedVideoWindow::Surface final : juce::NSViewComponent
         host.wantsLayer = YES;
         attach (layer);
         setView ((__bridge void*) host);
-        setTitle ("Associated video");
+        I18n::bind (*this, [this] { setTitle (I18n::tr ("help.video.title")); });
     }
 
     void attach (CALayer* picture)
@@ -44,7 +45,8 @@ struct AssociatedVideoWindow::Surface final : juce::NSViewComponent
         player = nil;
         activeFile = juce::File();
         pendingSeek.reset();
-        errorReported = false;
+        failure = Failure::none;
+        failureDetail.clear();
     }
 
     void open (const VideoAssociation& association, [[maybe_unused]] int streamIndex)
@@ -83,13 +85,16 @@ struct AssociatedVideoWindow::Surface final : juce::NSViewComponent
     AVPlayer* player = nil;
     juce::File activeFile;
     std::shared_ptr<std::atomic_bool> pendingSeek, missingVideo;
-    bool errorReported = false;
+    enum class Failure { none, movie, player };
+    Failure failure = Failure::none;
+    juce::String failureDetail;
 };
 
 AssociatedVideoWindow::AssociatedVideoWindow()
-    : DocumentWindow ("Associated video", juce::Colours::black, allButtons, false),
+    : DocumentWindow (I18n::tr ("help.video.title"), juce::Colours::black, allButtons, false),
       surface (std::make_unique<Surface>())
 {
+    I18n::bind (*this, [this] { refreshTitle(); });
     setUsingNativeTitleBar (true);
     setResizable (true, false);
     setContentNonOwned (surface.get(), false);
@@ -143,13 +148,31 @@ void AssociatedVideoWindow::update (const juce::String& trackKey, const std::opt
     refresh();
 }
 
+void AssociatedVideoWindow::refreshTitle()
+{
+    if (! linked || key.isEmpty()) return setName (I18n::tr ("help.video.title"));
+    switch (surface->failure)
+    {
+        case Surface::Failure::movie:
+            return setName (I18n::mediaError (surface->failureDetail));
+        case Surface::Failure::player:
+        {
+            auto message = I18n::format ("help.video.playFailed", {{"file", linked->file.getFileName()}});
+            if (surface->failureDetail.isNotEmpty()) message += ": " + surface->failureDetail;
+            return setName (message);
+        }
+        case Surface::Failure::none:
+            return setName (I18n::format ("help.video.caption", {{"name", linked->file.getFileNameWithoutExtension()}}));
+    }
+}
+
 void AssociatedVideoWindow::refresh()
 {
     if (! surface) return;
     if (! isShowing() || isMinimised() || ! linked || key.isEmpty())
     {
         if (surface->activeFile != juce::File {}) surface->releasePlayer();
-        if (! linked || key.isEmpty()) setName ("Associated video");
+        if (! linked || key.isEmpty()) setName (I18n::tr ("help.video.title"));
         return;
     }
     if (surface->activeFile != linked->file)
@@ -157,22 +180,25 @@ void AssociatedVideoWindow::refresh()
         try { surface->open (*linked, audioStream); }
         catch (const std::exception& e)
         {
-            surface->errorReported = true;
-            if (onError) onError (juce::String::fromUTF8 (e.what()));
+            surface->failure = Surface::Failure::movie;
+            surface->failureDetail = juce::String::fromUTF8 (e.what());
+            refreshTitle();
+            if (onError) onError (getName());
             return;
         }
-        setName (linked->file.getFileNameWithoutExtension() + juce::String::fromUTF8 (" — Associated video"));
+        refreshTitle();
     }
 
-    if (surface->errorReported) return;
+    if (surface->failure != Surface::Failure::none) return;
    #if MOONWAKE_OBJECT_AUDIO
     if (surface->movie)
     {
         const auto error = surface->movie->update (position + linked->offsetSeconds, running ? rate : 0.0);
         if (! error.empty())
         {
-            surface->errorReported = true;
-            setName (juce::String::fromUTF8 (error.c_str()));
+            surface->failure = Surface::Failure::movie;
+            surface->failureDetail = juce::String::fromUTF8 (error.c_str());
+            refreshTitle();
             if (onError) onError (getName());
         }
         return;
@@ -183,13 +209,12 @@ void AssociatedVideoWindow::refresh()
     if (item.status == AVPlayerItemStatusFailed || player.status == AVPlayerStatusFailed
         || surface->missingVideo->load())
     {
-        surface->errorReported = true;
+        surface->failure = Surface::Failure::player;
         [player pause];
-        auto message = "Could not play video " + linked->file.getFileName();
         NSError* error = item.error != nil ? item.error : player.error;
-        if (error != nil) message += ": " + juce::String::fromUTF8 (error.localizedDescription.UTF8String);
-        setName (message);
-        if (onError) onError (message);
+        if (error != nil) surface->failureDetail = juce::String::fromUTF8 (error.localizedDescription.UTF8String);
+        refreshTitle();
+        if (onError) onError (getName());
         return;
     }
     if (item.status != AVPlayerItemStatusReadyToPlay) return;

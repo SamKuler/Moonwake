@@ -1,5 +1,9 @@
 #include "ui/SkinMenu.h"
 #include "ConsoleInspectorComponent.h"
+#include "i18n/NumberFormat.h"
+#include "i18n/TranslationManager.h"
+#include "OutputLayoutMenu.h"
+#include "ConsoleChannelName.h"
 #include "ConsoleKnob.h"
 #include "ConsoleLayout.h"
 #include "ConsolePalette.h"
@@ -165,13 +169,18 @@ struct ConsoleInspectorComponent::Controls
     PlayerController& player;
     struct Section : juce::TextButton
     {
-        explicit Section (const juce::String& label) : juce::TextButton (label) { setTitle (label); }
+        void setLabel (const juce::String& label, const juce::String& shortLabel = {})
+        {
+            setTitle (label);
+            setButtonText (shortLabel.isEmpty() ? label : shortLabel);
+            setOpen (open);
+        }
         void setOpen (bool next)
         {
             open = next;
             setToggleState (hasHeadingStyle && open, juce::dontSendNotification);
-            setTooltip ((open ? juce::String ("Collapse ") : juce::String ("Expand ")) + getTitle());
-            setDescription (open ? "Expanded" : "Collapsed");
+            setTooltip ((open ? I18n::tr ("player.collapseLabel") : I18n::tr ("player.expandLabel")) + getTitle());
+            setDescription (open ? I18n::tr ("studio.consoleExpanded") : I18n::tr ("studio.consoleCollapsed"));
             using Mark = JuceSkinAdapter::ButtonMark;
             JuceSkinAdapter::setButtonMark (*this, open ? Mark::sectionExpanded : Mark::sectionCollapsed);
         }
@@ -207,25 +216,25 @@ struct ConsoleInspectorComponent::Controls
     int headingHeight = 38, rowHeight = 30, editorHeight = 88, rowGap = 3;
     int bandHeight = 32, knobHeight = 46, rackPadding = 8, emptyHeight = 44;
     bool rackOnly = false;
-    SkinScrollViewport viewport { "Channel strip modules" };
+    SkinScrollViewport viewport { juce::String() };
     Body body { *this };
     juce::Label title, destination, preValue;
-    juce::TextButton channelTab { "Channel" }, rackTab { "Rack" }, all;
+    juce::TextButton channelTab, rackTab, all;
     GlyphButton zoom { "openWindow" };
-    Section preHeading { "Preamp" }, rackHeading { "Inserts" }, eqHeading { "Equalizer" };
+    Section preHeading, rackHeading, eqHeading;
     juce::TextButton expand;
-    juce::TextButton polarity { juce::String::fromUTF8 ("Ø  Invert") };
+    juce::TextButton polarity;
     juce::TextButton add;
     GlyphButton dock { "externalLink" };
-    ConsoleKnob pre { "Trim", -24, 12, 0, ConsoleKnob::Scale::bipolar, "dB", 1 };
+    ConsoleKnob pre { "studio.trim", -24, 12, 0, ConsoleKnob::Scale::bipolar, "dB", 1 };
     struct EqEditor
     {
         juce::Label eqValue;
         juce::TextButton filterType;
         PowerButton eqIn;
-        ConsoleKnob frequency { "Freq", 20, 20000, 1000, ConsoleKnob::Scale::logarithmic, "Hz", 0 };
-        ConsoleKnob gain { "Gain", -18, 18, 0, ConsoleKnob::Scale::bipolar, "dB", 1 };
-        ConsoleKnob slope { "Slope", 0, outputEqSlopes.size() - 1, 1, ConsoleKnob::Scale::linear, {}, 0 };
+        ConsoleKnob frequency { "studio.freq", 20, 20000, 1000, ConsoleKnob::Scale::logarithmic, "Hz", 0 };
+        ConsoleKnob gain { "studio.gain", -18, 18, 0, ConsoleKnob::Scale::bipolar, "dB", 1 };
+        ConsoleKnob slope { "studio.consoleSlope", 0, outputEqSlopes.size() - 1, 1, ConsoleKnob::Scale::linear, {}, 0 };
         ConsoleKnob q { "Q", 0.1, 10, 0.707, ConsoleKnob::Scale::logarithmic, {}, 2 };
         InteractiveEqDisplay plot;
         bool passFilter = false;
@@ -233,7 +242,7 @@ struct ConsoleInspectorComponent::Controls
         std::array<juce::TextButton, outputEqBandCount> bands;
         std::array<PowerButton, outputEqBandCount> bandPower;
     } inlineEq;
-    SkinScrollViewport rackViewport { "Channel inserts" };
+    SkinScrollViewport rackViewport { juce::String() };
     struct InsertRow
     {
         juce::Label number, status;
@@ -366,7 +375,6 @@ struct ConsoleInspectorComponent::Controls
             owner.addAndMakeVisible (part);
             part->setExplicitFocusOrder (order++);
         }
-        viewport.setTitle ("Channel strip modules");
         viewport.setViewedComponent (&body, false);
         viewport.setScrollBarsShown (true, false);
         viewport.setScrollBarThickness (8);
@@ -378,12 +386,6 @@ struct ConsoleInspectorComponent::Controls
         rackViewport.setScrollBarThickness (8);
         viewport.watchNestedViewports();
         destination.setInterceptsMouseClicks (false, false);
-        preHeading.setButtonText ("Pre");
-        eqHeading.setButtonText ("EQ");
-        channelTab.setTitle ("Channel");
-        rackTab.setTitle ("Rack");
-        channelTab.setTooltip ("Channel strip and EQ");
-        rackTab.setTooltip ("Open multiple insert editors in the effects rack");
         channelTab.onClick = [this] { setRackOnly (false); };
         rackTab.onClick = [this] { setRackOnly (true); };
         zoom.onClick = [this] { toggleEqWindow(); };
@@ -412,11 +414,7 @@ struct ConsoleInspectorComponent::Controls
                 revealSection (*section);
             };
         }
-        add.setTitle ("Add insert");
         add.onClick = [this] { if (owner.onChooseInsert) owner.onChooseInsert (displayed, 0, add); };
-        dock.setTitle ("Open Effects");
-        dock.setTooltip ("Open the full Effects workspace");
-        rackViewport.setTitle ("Channel inserts");
         expand.onClick = [this]
         {
             player.setConsoleInspectorExpanded (!viewport.isVisible());
@@ -428,8 +426,6 @@ struct ConsoleInspectorComponent::Controls
             if (auto* c = channel())
                 submit (player.setChannelPre (c->id, static_cast<float> (v), c->polarityInverted));
         };
-        polarity.setTitle ("Invert polarity");
-        polarity.setTooltip ("Invert the polarity of this channel before inserts");
         polarity.setToggleable (true);
         polarity.onClick = [this]
         {
@@ -438,6 +434,30 @@ struct ConsoleInspectorComponent::Controls
         };
         bindEq (inlineEq, body, order);
         dock.onClick = [this] { if (owner.onOpenEffects) owner.onOpenEffects(); };
+    }
+
+    void refreshLanguage()
+    {
+        viewport.setName (I18n::tr ("studio.consoleModules"));
+        viewport.setTitle (viewport.getName());
+        rackViewport.setName (I18n::tr ("studio.channelInserts"));
+        rackViewport.setTitle (rackViewport.getName());
+        preHeading.setLabel (I18n::tr ("studio.preamp"), I18n::tr ("studio.consolePreampShort"));
+        eqHeading.setLabel (I18n::tr ("studio.equalizer"), "EQ");
+        rackHeading.setLabel (I18n::tr ("studio.inserts"));
+        channelTab.setButtonText (I18n::tr ("player.channel"));
+        rackTab.setButtonText (I18n::tr ("studio.consoleRack"));
+        channelTab.setTitle (channelTab.getButtonText());
+        rackTab.setTitle (rackTab.getButtonText());
+        channelTab.setTooltip (I18n::tr ("studio.consoleChannelAndEq"));
+        rackTab.setTooltip (I18n::tr ("studio.consoleOpenRack"));
+        add.setTitle (I18n::tr ("studio.addInsert"));
+        dock.setTitle (I18n::tr ("studio.openEffects"));
+        dock.setTooltip (I18n::tr ("studio.consoleOpenEffects"));
+        polarity.setButtonText (I18n::tr ("studio.consoleInvert"));
+        polarity.setTitle (I18n::tr ("studio.invertPolarity"));
+        polarity.setTooltip (I18n::tr ("studio.consoleInvertBefore"));
+        update();
     }
 
     void bindEq (EqEditor& e, juce::Component& parent, int order)
@@ -450,7 +470,6 @@ struct ConsoleInspectorComponent::Controls
         }
         e.eqValue.setInterceptsMouseClicks (false, false);
         JuceSkinAdapter::setButtonMark (e.filterType, JuceSkinAdapter::ButtonMark::menu);
-        e.filterType.setTitle ("Band filter type");
         e.filterType.onClick = [this, &e]
         {
             const auto* c = channel();
@@ -472,7 +491,6 @@ struct ConsoleInspectorComponent::Controls
         for (size_t i = 0; i < e.bands.size(); ++i)
         {
             auto& power = e.bandPower[i];
-            power.setTitle ("Bypass band " + juce::String (static_cast<int> (i) + 1));
             power.setToggleable (true);
             power.setExplicitFocusOrder (order++);
             power.onClick = [this, i]
@@ -510,7 +528,6 @@ struct ConsoleInspectorComponent::Controls
         connectBand (e.gain, &OutputEqBand::gainDb);
         connectBand (e.q, &OutputEqBand::q);
         EqControls::configureSlope (e.slope.slider());
-        e.slope.setHelp ("Roll-off in dB per octave. Choose 6, 12, 18, 24, 36 or 48.");
         e.slope.onChange = [this] (double index)
         {
             if (const auto* c = channel())
@@ -520,7 +537,6 @@ struct ConsoleInspectorComponent::Controls
                 storeEq (eq);
             }
         };
-        e.eqIn.setTitle ("Bypass equalizer");
         e.eqIn.setToggleable (true);
         e.eqIn.onClick = [this]
         {
@@ -539,7 +555,7 @@ struct ConsoleInspectorComponent::Controls
     {
         const auto open = eqWindowOpen();
         zoom.icon = open ? "close" : "openWindow";
-        zoom.setTitle (open ? "Close equalizer window" : "Open equalizer window");
+        zoom.setTitle (open ? I18n::tr ("studio.consoleCloseEq") : I18n::tr ("studio.consoleOpenEq"));
         zoom.setTooltip (zoom.getTitle());
         if (auto* adapter = skin())
             adapter->applyActionIcon (zoom, owner, hostTarget, "inspector.zoom", "inspector.button", zoom.icon);
@@ -680,13 +696,13 @@ struct ConsoleInspectorComponent::Controls
         if (index < 0) return;
         juce::PopupMenu menu;
         if (! c->inserts.getSlot (index)->available)
-            SkinMenu::add (menu, "reload", 6, "Retry", ! player.isPresetApplyRunning());
-        SkinMenu::add (menu, "replace", 1, juce::String::fromUTF8 ("Replace…"), owner.onChooseInsert != nullptr);
-        SkinMenu::add (menu, "copy", 5, "Duplicate", r.name.isEnabled());
-        SkinMenu::add (menu, "moveUp", 2, "Move up", index > 0);
-        SkinMenu::add (menu, "moveDown", 3, "Move down", index + 1 < c->inserts.size());
+            SkinMenu::add (menu, "reload", 6, I18n::tr ("studio.retry"), ! player.isPresetApplyRunning());
+        SkinMenu::add (menu, "replace", 1, I18n::tr ("studio.consoleReplace"), owner.onChooseInsert != nullptr);
+        SkinMenu::add (menu, "copy", 5, I18n::tr ("studio.duplicate"), r.name.isEnabled());
+        SkinMenu::add (menu, "moveUp", 2, I18n::tr ("library.moveUp"), index > 0);
+        SkinMenu::add (menu, "moveDown", 3, I18n::tr ("library.moveDown"), index + 1 < c->inserts.size());
         menu.addSeparator();
-        SkinMenu::add (menu, "remove", 4, "Remove");
+        SkinMenu::add (menu, "remove", 4, I18n::tr ("studio.removeLabel"));
         SkinMenu::show (std::move (menu), juce::PopupMenu::Options().withTargetComponent (&r.options),
             [safe = juce::Component::SafePointer<ConsoleInspectorComponent> (&owner), id = c->id, slot,
              anchor = juce::Component::SafePointer<juce::Component> (&r.options)] (int command)
@@ -728,7 +744,7 @@ struct ConsoleInspectorComponent::Controls
             if (row.editor) rack.addAndMakeVisible (*row.editor);
         }
         row.name.opened = row.editor != nullptr;
-        row.name.setDescription (row.name.opened ? "Expanded" : "Collapsed");
+        row.name.setDescription (row.name.opened ? I18n::tr ("studio.consoleExpanded") : I18n::tr ("studio.consoleCollapsed"));
     }
     void updateRows (const ConsoleChannelState& c)
     {
@@ -778,7 +794,7 @@ struct ConsoleInspectorComponent::Controls
                     {
                         if (!player.toggleInsertBypass (r.name.channel, index)
                             && owner.onError)
-                            owner.onError ("Could not change the insert bypass state.");
+                            owner.onError (I18n::tr ("studio.couldNotChangeTheInsertBypassState"));
                         owner.refresh();
                     }
                 };
@@ -795,27 +811,27 @@ struct ConsoleInspectorComponent::Controls
             updateEditor (r, slot);
             r.name.channel = c.id;
             r.window.setEnabled (slot.available);
-            r.window.setTitle ("Open window for " + slot.pluginName);
-            r.options.setTitle ("Insert options for " + slot.pluginName);
+            r.window.setTitle (I18n::format ("studio.consoleWindowFor", {{ "name", slot.pluginName }}));
+            r.options.setTitle (I18n::tr ("studio.insertOptionsFor") + slot.pluginName);
             r.window.setTooltip (r.window.getTitle());
             r.options.setTooltip (r.options.getTitle());
             r.name.slotId = slot.id;
             r.name.pluginIdentifier = slot.pluginIdentifier;
             r.name.setButtonText (slot.pluginName);
-            r.name.setTitle ("Open " + slot.pluginName);
+            r.name.setTitle (I18n::tr ("studio.open") + slot.pluginName);
             r.name.setEnabled (slot.available);
             const bool bypassed = globalBypass || slot.bypassed;
             const auto format = slot.pluginFormat == "AudioUnit" ? juce::String ("AU") : slot.pluginFormat;
-            r.status.setText (!slot.available ? "Unavailable" : slot.bypassed ? "Bypassed" : globalBypass ? "Bypass all" : format,
+            r.status.setText (!slot.available ? I18n::tr ("studio.unavailableLabel") : slot.bypassed ? I18n::tr ("studio.bypassed") : globalBypass ? I18n::tr ("studio.consoleBypassAll") : format,
                               juce::dontSendNotification);
             juce::StringArray details { slot.pluginName, format };
-            details.add (slot.available ? "Click for parameters, double-click for a window, drag to move or Option-drag to copy"
-                                        : slot.errorMessage);
+            details.add (slot.available ? I18n::tr ("studio.consoleInsertHelp")
+                                        : I18n::effectError (slot.errorMessage));
             details.removeEmptyStrings();
             r.name.setTooltip (details.joinIntoString (juce::String::fromUTF8 (" · ")));
             r.power.colour = p.plugin (slot.pluginIdentifier);
             r.power.setToggleState (bypassed, juce::dontSendNotification);
-            r.power.setTitle ((bypassed ? "Enable " : "Bypass ") + slot.pluginName);
+            r.power.setTitle (consoleInsertPowerTitle (slot, globalBypass));
             r.power.setTooltip (r.power.getTitle());
         }
     }
@@ -850,28 +866,28 @@ struct ConsoleInspectorComponent::Controls
         const auto view = player.getViewState();
         rate = view.audioSampleRate;
         const auto width = consoleChannelWidth (*c, view.outputLayout);
-        const auto format = width == 1 ? "Mono" : width == 2 ? "Stereo" : outputLayoutDisplayName (view.outputLayout);
-        const auto name = c->kind == ConsoleChannelKind::speaker ? juce::AudioChannelSet::getChannelTypeName (c->speaker) : c->name;
-        const auto role = c->kind == ConsoleChannelKind::speaker ? "Speaker"
-                        : c->kind == ConsoleChannelKind::master ? "Mix"
-                        : c->role == ConsoleBusRole::aux ? "Aux" : "Group";
+        const auto format = width == 1 ? I18n::tr ("studio.mono") : width == 2 ? I18n::tr ("studio.stereo") : localisedOutputLayoutName (view.outputLayout);
+        const auto name = c->kind == ConsoleChannelKind::speaker ? localisedSpeakerName (c->speaker) : consoleChannelDisplayName (*c);
+        const auto role = c->kind == ConsoleChannelKind::speaker ? I18n::tr ("studio.speaker")
+                        : c->kind == ConsoleChannelKind::master ? I18n::tr ("studio.mix")
+                        : c->role == ConsoleBusRole::aux ? I18n::tr ("studio.aux") : I18n::tr ("studio.group");
         const auto separator = juce::String::fromUTF8 (" · ");
         const auto* output = state.findChannel (c->outputRoute.targetChannelId);
         auto target = c->kind == ConsoleChannelKind::master
-            ? (view.monitorMode == MonitorMode::speakers ? juce::String ("Speakers") : monitorModeDisplayName (view.monitorMode))
-            : output ? output->name : juce::String();
+            ? (view.monitorMode == MonitorMode::speakers ? I18n::tr ("studio.speakers") : (view.monitorMode == MonitorMode::before ? I18n::tr ("studio.hrtfMix") : monitorModeDisplayName (view.monitorMode)))
+            : output ? consoleChannelTargetName (state, *output) : juce::String();
         if (c->kind != ConsoleChannelKind::master && output && output->kind != ConsoleChannelKind::master)
             if (const auto* bus = state.findChannel (output->outputRoute.targetChannelId))
-                target += juce::String::fromUTF8 (" → ") + bus->name;
-        title.setText (c->name.isNotEmpty() ? c->name : name, juce::dontSendNotification);
+                target += juce::String::fromUTF8 (" → ") + consoleChannelTargetName (state, *bus);
+        title.setText (c->name.isNotEmpty() ? consoleChannelDisplayName (*c) : name, juce::dontSendNotification);
         destination.setText (target.isEmpty() ? juce::String() : juce::String::fromUTF8 ("→ ") + target, juce::dontSendNotification);
         title.setTooltip (role + separator + name + separator
             + (c->kind == ConsoleChannelKind::virtualBus ? ConsoleLayout::busFormatName (c->busFormat, view.outputLayout) : format)
             + " " + destination.getText());
-        add.setTooltip ("Add insert to " + name + " after input trim and before EQ");
-        preValue.setText (juce::String (c->trimDb, 1) + " dB" + separator + (c->polarityInverted ? "Inverted" : "Normal"),
+        add.setTooltip (I18n::format ("studio.consoleInsertTo", {{ "name", name }}));
+        preValue.setText (I18n::decimal (c->trimDb, 1) + " dB" + separator + (c->polarityInverted ? I18n::tr ("studio.consolePolarityInverted") : I18n::tr ("studio.consolePolarityNormal")),
                           juce::dontSendNotification);
-        rackHeading.setButtonText (c->inserts.isEmpty() ? juce::String ("Inserts") : "Inserts   " + juce::String (c->inserts.size()));
+        rackHeading.setButtonText (I18n::tr ("studio.inserts") + (c->inserts.isEmpty() ? juce::String() : "   " + juce::String (c->inserts.size())));
         pre.setValue (c->trimDb, replaceDraft);
         polarity.setToggleState (c->polarityInverted, juce::dontSendNotification);
         juce::Colour neutralAccent = owner.findColour (juce::Label::textColourId).withMultipliedAlpha (0.55f);
@@ -888,7 +904,7 @@ struct ConsoleInspectorComponent::Controls
         }
         globalBypass = player.areAllEffectsBypassed();
         updateRows (*c);
-        add.setButtonText (rows.empty() ? "+ Insert" : "Add");
+        add.setButtonText (rows.empty() ? "+ " + I18n::tr ("studio.insert") : I18n::tr ("studio.consoleAdd"));
         JuceSkinAdapter::setButtonMark (add, rows.empty() ? JuceSkinAdapter::ButtonMark::none
                                                         : JuceSkinAdapter::ButtonMark::showSection);
         applySkin();
@@ -913,14 +929,17 @@ struct ConsoleInspectorComponent::Controls
         const auto bandAccent = e.plot.bandColour (band);
         for (auto* knob : { &e.frequency, &e.gain, &e.slope, &e.q }) knob->setAccent (bandAccent);
         e.q.setEnabled (b.usesQ());
-        e.q.setHelp (b.usesQ() ? "Bandwidth or resonance" : "Fixed for first-order filters");
+        e.filterType.setTitle (I18n::tr ("studio.bandFilterType"));
+        e.slope.setHelp (I18n::tr ("studio.consoleSlopeHelp"));
+        e.eqIn.setTitle (I18n::tr ("studio.bypassEqualizer"));
+        e.q.setHelp (b.usesQ() ? I18n::tr ("studio.consoleResonance") : I18n::tr ("studio.consoleFirstOrder"));
         e.eqValue.setTooltip (b.usesGain() ? juce::String() : EqControls::typeName (b.type) + "   " + juce::String (b.slopeDbPerOctave) + " dB/oct");
-        const auto hzText = b.frequencyHz >= 1000 ? juce::String (b.frequencyHz / 1000, 2) + " kHz" : juce::String (b.frequencyHz, 0) + " Hz";
-        const auto dbText = b.usesGain() ? separator + (b.gainDb > 0 ? "+" : "") + juce::String (b.gainDb, 1) + " dB" : juce::String();
-        e.eqValue.setText (eq.bypassed ? "Bypassed" : b.bypassed ? "Band off" :
-                         hzText + dbText + (b.usesQ() ? separator + "Q " + juce::String (b.q, 2) : juce::String()), juce::dontSendNotification);
+        const auto hzText = b.frequencyHz >= 1000 ? I18n::decimal (b.frequencyHz / 1000, 2) + " kHz" : juce::String (b.frequencyHz, 0) + " Hz";
+        const auto dbText = b.usesGain() ? separator + (b.gainDb > 0 ? "+" : "") + I18n::decimal (b.gainDb, 1) + " dB" : juce::String();
+        e.eqValue.setText (eq.bypassed ? I18n::tr ("studio.bypassed") : b.bypassed ? I18n::tr ("studio.consoleBandOff") :
+                         hzText + dbText + (b.usesQ() ? separator + "Q " + I18n::decimal (b.q, 2) : juce::String()), juce::dontSendNotification);
         e.filterType.setButtonText (EqControls::abbreviation (b.type));
-        e.filterType.setTooltip ("Change filter type for band " + juce::String (band + 1));
+        e.filterType.setTooltip (I18n::tr ("studio.changeFilterTypeForBand") + juce::String (band + 1));
         for (size_t i = 0; i < e.bands.size(); ++i)
         {
             const auto& filter = eq.bands[i];
@@ -928,18 +947,19 @@ struct ConsoleInspectorComponent::Controls
             const auto hz = filter.frequencyHz;
             const auto label = hz >= 1000.0 ? juce::String (hz / 1000.0, 1).trimCharactersAtEnd ("0").trimCharactersAtEnd (".") + "k"
                                             : juce::String (hz, 0);
-            e.bands[i].setTitle ("Band " + number);
+            e.bandPower[i].setTitle (I18n::tr ("studio.bypassBand") + number);
+            e.bands[i].setTitle (I18n::tr ("studio.band") + number);
             e.bands[i].setButtonText (label);
-            const auto tip = "Band " + number + "  " + EqControls::typeName (filter.type) + "  " + juce::String (hz, 0) + " Hz";
+            const auto tip = I18n::tr ("studio.band") + number + "  " + EqControls::typeName (filter.type) + "  " + juce::String (hz, 0) + " Hz";
             e.bands[i].setTooltip (tip);
             e.bands[i].setToggleState (i == static_cast<size_t> (band), juce::dontSendNotification);
             e.bandPower[i].colour = e.plot.bandColour (static_cast<int> (i));
-            e.bandPower[i].setTooltip ((filter.bypassed ? "Enable " : "Bypass ") + tip);
+            e.bandPower[i].setTooltip ((filter.bypassed ? I18n::tr ("studio.enable") : I18n::tr ("studio.bypass")) + tip);
             e.bandPower[i].setToggleState (filter.bypassed, juce::dontSendNotification);
         }
         e.eqIn.colour = ConsolePalette (owner).accentInk;
         e.eqIn.setToggleState (eq.bypassed, juce::dontSendNotification);
-        e.eqIn.setTooltip (eq.bypassed ? "Enable equalizer" : "Bypass equalizer");
+        e.eqIn.setTooltip (eq.bypassed ? I18n::tr ("studio.enableEqualizer") : I18n::tr ("studio.bypassEqualizer"));
     }
 
     JuceSkinAdapter* skin() const { return dynamic_cast<JuceSkinAdapter*> (&owner.getLookAndFeel()); }
@@ -1120,7 +1140,7 @@ struct ConsoleInspectorComponent::Controls
         add.setBounds (heading.removeFromRight (addWidth));
         if (all.isVisible())
         {
-            all.setTitle (allExpanded() ? "Collapse all" : "Expand all");
+            all.setTitle (allExpanded() ? I18n::tr ("studio.consoleCollapseAll") : I18n::tr ("studio.consoleExpandAll"));
             all.setButtonText (all.getTitle());
             all.setBounds (heading.removeFromRight (88));
         }
@@ -1175,7 +1195,7 @@ struct ConsoleInspectorComponent::Controls
     void layoutHeader (juce::Rectangle<int> header, bool visible, bool rail)
     {
         header = header.withSizeKeepingCentre (header.getWidth(), juce::jmax (0, header.getHeight() - 4));
-        expand.setTitle (visible ? "Hide channel inspector" : "Show channel inspector");
+        expand.setTitle (visible ? I18n::tr ("studio.hideChannelInspector") : I18n::tr ("studio.showChannelInspector"));
         expand.setTooltip (expand.getTitle());
         expand.setBounds (rail ? header : header.removeFromLeft (26));
         updateDockMark();
@@ -1341,8 +1361,11 @@ struct ConsoleInspectorComponent::Controls
 ConsoleInspectorComponent::ConsoleInspectorComponent (PlayerController& player)
     : controls (std::make_unique<Controls> (*this, player))
 {
-    setTitle ("Channel inspector");
-    refresh();
+    I18n::bind (*this, [this]
+    {
+        setTitle (I18n::tr ("studio.channelInspector"));
+        controls->refreshLanguage();
+    });
 }
 ConsoleInspectorComponent::~ConsoleInspectorComponent() = default;
 void ConsoleInspectorComponent::refresh()

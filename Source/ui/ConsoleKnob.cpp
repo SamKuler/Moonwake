@@ -1,17 +1,28 @@
 #include "ConsoleKnob.h"
+#include "i18n/NumberFormat.h"
+#include "i18n/TranslationManager.h"
 #include "JuceSkinAdapter.h"
 #include "ConsolePalette.h"
 
 #include <cmath>
-#include <cstdlib>
 
 ConsoleKnob::ConsoleKnob (const juce::String& name, double low, double high, double home, Scale scale,
-                          const juce::String& unit, int decimalPlaces, bool withReadout)
+                          const juce::String& unit, int decimalPlaces, bool withReadout, NameMode nameMode)
     : suffix (unit), decimals (decimalPlaces), readoutVisible (withReadout)
 {
-    setTitle (name);
-    dial.setTitle (name);
-    dial.setTooltip (name + ". Double-click to reset.");
+    I18n::bind (*this, [this, name, nameMode]
+    {
+        const auto title = nameMode == NameMode::automatic && name.startsWith ("studio.") ? I18n::tr (name) : name;
+        setTitle (title);
+        dial.setTitle (title);
+        if (getDescription().isEmpty()) dial.setTooltip (title + I18n::tr ("studio.doubleClickToReset"));
+        if (readoutVisible)
+        {
+            caption.setText (title, juce::dontSendNotification);
+            readout.setTitle (title + I18n::tr ("studio.value"));
+            if (renderedText.isNotEmpty() && ! readout.hasKeyboardFocus (true)) updateReadout();
+        }
+    });
     dial.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
     dial.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
     dial.setRotaryParameters (juce::MathConstants<float>::pi * 1.25f, juce::MathConstants<float>::pi * 2.75f, true);
@@ -22,6 +33,7 @@ ConsoleKnob::ConsoleKnob (const juce::String& name, double low, double high, dou
     else if (scale == Scale::bipolar)
         range.setSkewForCentre (0.0);
     dial.setNormalisableRange (range);
+    configureInput (dial, suffix);
     dial.setDoubleClickReturnValue (true, home);
     dial.setValue (home, juce::dontSendNotification);
     dial.setExplicitFocusOrder (1);
@@ -29,10 +41,8 @@ ConsoleKnob::ConsoleKnob (const juce::String& name, double low, double high, dou
     addAndMakeVisible (dial);
     if (readoutVisible)
     {
-        caption.setText (name, juce::dontSendNotification);
         caption.setJustificationType (juce::Justification::centred);
         caption.setInterceptsMouseClicks (false, false);
-        readout.setTitle (name + " value");
         readout.setExplicitFocusOrder (2);
         readout.setJustification (juce::Justification::centred);
         readout.setSelectAllWhenFocused (true);
@@ -62,8 +72,8 @@ juce::String ConsoleKnob::displayText() const
     const auto value = dial.getValue();
     if (dial.textFromValueFunction) return dial.textFromValueFunction (value);
     if (suffix == "Hz" && value >= 1000.0)
-        return juce::String (value / 1000.0, 2) + " kHz";
-    const auto number = juce::String (value, decimals);
+        return I18n::decimal (value / 1000.0, 2) + " kHz";
+    const auto number = I18n::decimal (value, decimals);
     if (suffix.isEmpty() || suffix == "%" || suffix == juce::String::charToString (0xb0)) return number + suffix;
     return number + " " + suffix;
 }
@@ -88,13 +98,23 @@ std::optional<double> ConsoleKnob::parseValue (juce::String text, const juce::St
     }
     else if (unit.isNotEmpty() && text.endsWithIgnoreCase (unit))
         text = text.dropLastCharacters (unit.length()).trimEnd();
-    const auto* start = text.toRawUTF8();
-    char* end = nullptr;
-    const double parsed = multiplier * std::strtod (start, &end);
-    if (end == start || *end != 0 || !std::isfinite (parsed)
+    const auto number = I18n::parseNumber (text, true);
+    if (! number) return std::nullopt;
+    const double parsed = multiplier * *number;
+    if (!std::isfinite (parsed)
         || parsed < control.getMinimum() || parsed > control.getMaximum())
         return std::nullopt;
     return parsed;
+}
+
+void ConsoleKnob::configureInput (juce::Slider& slider, juce::String unit)
+{
+    // JUCE's accessibility interface writes through getValueFromText even on
+    // sliders without a text box. Invalid input must not become zero dB.
+    slider.valueFromTextFunction = [&slider, unit] (const juce::String& text)
+    {
+        return parseValue (text, unit, slider).value_or (slider.getValue());
+    };
 }
 
 void ConsoleKnob::commit()
@@ -107,8 +127,6 @@ void ConsoleKnob::commit()
         if (! text.isEmpty() && std::isfinite (value) && value >= dial.getMinimum() && value <= dial.getMaximum())
             dial.setValue (value, juce::sendNotificationSync);
     }
-    else if (const auto value = parseValue (text, suffix, dial))
-        dial.setValue (*value, juce::sendNotificationSync);
     updateReadout();
 }
 

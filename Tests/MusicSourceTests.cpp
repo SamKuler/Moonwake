@@ -1,4 +1,5 @@
 #include "app/PlayerController.h"
+#include "i18n/TranslationManager.h"
 #include "library/LibraryRestore.h"
 #include "state/AppStateStore.h"
 #include "sources/MusicSourceStore.h"
@@ -145,7 +146,7 @@ public:
             expect (file.setLastModificationTime (modified));
             const auto conflict = store.save (local, &revision);
             expect (conflict.failed());
-            expectEquals (conflict.getErrorMessage(), juce::String ("Music source settings changed on disk. Your changes weren't saved. Restart Moonwake to reload the settings."));
+            expectEquals (conflict.getErrorMessage(), I18n::tr ("library.configChanged"));
             expect (store.load (local, &revision).wasOk() && local.preloadTracks == 1);
             expect (file.deleteFile());
             expect (store.save (local, &revision).failed() && ! file.exists());
@@ -209,8 +210,8 @@ public:
                 expect (service.view().error.isEmpty(), service.view().error);
                 expectEquals (service.view().configurationError, expected);
             };
-            expectEquals (service.view().error, juce::String ("Unsupported music source configuration."));
-            measureWithConfigurationError ("Unsupported music source configuration.");
+            expectEquals (service.view().error, I18n::tr ("library.configUnsupported"));
+            measureWithConfigurationError (I18n::tr ("library.configUnsupported"));
             expect (service.setAudioCacheBudget (budget).failed());
             expectEquals (file.loadFileAsString(), unsupported);
             expect (file.deleteFile());
@@ -259,10 +260,19 @@ public:
             const auto replacement = file.loadFileAsString();
             expect (service.removeConnection ("saved").failed());
             expect (service.setAudioCachePolicy (false, 0).failed());
-            expectEquals (service.view().error, juce::String ("Music source settings changed on disk. Your changes weren't saved. Restart Moonwake to reload the settings."));
-            expect (service.removeConnection ("unknown").failed());
-            expectEquals (service.view().error, juce::String ("Unknown WebDAV connection."));
-            measureWithConfigurationError ("Music source settings changed on disk. Your changes weren't saved. Restart Moonwake to reload the settings.");
+            expectEquals (service.view().error, I18n::tr ("library.configChanged"));
+            {
+                const auto previousLanguage = I18n::currentLanguage();
+                juce::ScopeGuard restoreLanguage { [previousLanguage] { I18n::setLanguage (previousLanguage); } };
+                I18n::setLanguage (I18n::Language::simplifiedChinese);
+                expectEquals (service.view().error, I18n::tr ("library.configChanged"));
+                expectEquals (service.view().configurationError, service.view().error);
+                expect (! service.feedbackFormatter());
+                expect (service.removeConnection ("unknown").failed());
+                expectEquals (service.view().error, I18n::tr ("library.unknownWebDAVConnectionMessage"));
+                measureWithConfigurationError (I18n::tr ("library.configChanged"));
+            }
+            expectEquals (service.view().configurationError, I18n::tr ("library.configChanged"));
             expectEquals (file.loadFileAsString(), replacement);
             expect (file.replaceWithData (previous.getData(), previous.getSize()));
             expect (service.setAudioCachePolicy (false, 0).wasOk());
@@ -565,10 +575,10 @@ public:
             const auto original = file.getFile().loadFileAsString();
             const auto result = store.load (restored);
             expect (result.failed());
-            expectEquals (result.getErrorMessage(), juce::String ("Unsupported music source configuration."));
+            expectEquals (result.getErrorMessage(), I18n::tr ("library.configUnsupported"));
             const auto write = store.save (configured);
             expect (write.failed());
-            expectEquals (write.getErrorMessage(), "Existing music source configuration was preserved. " + result.getErrorMessage());
+            expectEquals (write.getErrorMessage(), I18n::format ("library.configKept", {{ "reason", result.getErrorMessage() }}));
             expect (restored.importedSources.size() == 1 && restored.importedSources.front().providers == source.providers);
             expectEquals (file.getFile().loadFileAsString(), original);
         }

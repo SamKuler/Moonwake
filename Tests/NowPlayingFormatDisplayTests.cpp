@@ -1,6 +1,7 @@
 #include <juce_core/juce_core.h>
 
 #include "ui/NowPlayingFormatDisplay.h"
+#include "i18n/NumberFormat.h"
 #include "app/PlayerViewState.h"
 
 namespace
@@ -13,6 +14,46 @@ public:
     void runTest() override
     {
         const auto middot = juce::String::fromUTF8 (" \xc2\xb7 ");
+
+        beginTest ("Source and input preserve whole-Hz precision and cache sizes use the display language");
+        {
+            const auto previous = I18n::currentLanguage();
+            juce::ScopeGuard restore { [previous] { I18n::setLanguage (previous); } };
+            TrackItem track;
+            track.sampleRate = 11025.0;
+            LiveInputStatus live;
+            live.active = true;
+            live.sampleRate = track.sampleRate;
+            live.channels = 2;
+            using I18n::Language;
+            struct Example { Language language; const char* empty; const char* rate; };
+            constexpr Example examples[] {
+                { Language::english, "0 bytes", "11.025 kHz" },
+                { Language::simplifiedChinese, "0 字节", "11.025 kHz" },
+                { Language::japanese, "0 バイト", "11.025 kHz" },
+                { Language::korean, "0바이트", "11.025 kHz" },
+                { Language::spanish, "0 B", "11,025 kHz" },
+                { Language::french, "0 o", "11,025 kHz" }
+            };
+            for (const auto& example : examples)
+            {
+                I18n::setLanguage (example.language);
+                expectEquals (I18n::fileSize (0), juce::String::fromUTF8 (example.empty));
+                expect (buildTrackTechnicalPresentation (track).text.contains (example.rate));
+                expect (buildLiveInputTechnicalPresentation (live, nullptr).text.startsWith (example.rate));
+                expectEquals (I18n::sampleRateText (48000), juce::String ("48 kHz"));
+            }
+            I18n::setLanguage (Language::english);
+            expectEquals (I18n::fileSize (1), juce::String ("1 byte"));
+            expectEquals (I18n::fileSize (1023), juce::String ("1023 bytes"));
+            I18n::setLanguage (Language::french);
+            expectEquals (I18n::fileSize (1536), juce::String ("1,5 Ko"));
+            expectEquals (I18n::fileSize (1 << 20), juce::String ("1,0 Mo"));
+            expectEquals (I18n::fileSize (1 << 30), juce::String ("1,0 Go"));
+            expectEquals (I18n::format ("library.cacheSpaceUsed", {{ "used", I18n::fileSize (1) }, { "limit", I18n::fileSize (1 << 20) }}),
+                          juce::String::fromUTF8 ("Espace utilisé : 1 o sur 1,0 Mo"));
+            expectEquals (I18n::sampleRateText (22050), juce::String ("22,05 kHz"));
+        }
 
         beginTest ("A library file with no codec rate uses its average payload rate, never the decoded PCM rate");
         {
@@ -68,7 +109,7 @@ public:
             track.channelCount = 2;
 
             const auto presentation = buildTrackTechnicalPresentation (track);
-            const auto expected = "FLAC" + middot + "24-bit" + middot + "96.0 kHz" + middot + "2 channels";
+            const auto expected = "FLAC" + middot + "24-bit" + middot + "96 kHz" + middot + "2 channels";
             expectEquals (presentation.text, expected);
             expectEquals (presentation.tooltip, "Source audio: " + expected);
         }
@@ -132,7 +173,7 @@ public:
             atmosTrack.channelCount = 6;
 
             const auto presentation = buildTrackTechnicalPresentation (atmosTrack);
-            const auto expected = "E-AC-3 JOC" + middot + "48.0 kHz" + middot + "6 channels";
+            const auto expected = "E-AC-3 JOC" + middot + "48 kHz" + middot + "6 channels";
             expectEquals (presentation.text, expected);
             expect (presentation.tooltip.startsWith ("Source audio: " + expected));
             expect (presentation.tooltip.contains ("Object-based spatial audio"));
@@ -146,15 +187,15 @@ public:
             live.channels = 2;
 
             const auto livePresentation = buildLiveInputTechnicalPresentation (live, nullptr);
-            expectEquals (livePresentation.text, juce::String ("48.0 kHz / 2 channels"));
-            expectEquals (livePresentation.tooltip, juce::String ("Live input: 48.0 kHz / 2 channels"));
+            expectEquals (livePresentation.text, juce::String ("48 kHz / 2 channels"));
+            expectEquals (livePresentation.tooltip, juce::String ("Live input: 48 kHz / 2 channels"));
 
             SystemNowPlayingSnapshot system;
             system.source = "Music";
             system.title = "Shuniji";
             const auto systemPresentation = buildLiveInputTechnicalPresentation (live, &system);
-            expectEquals (systemPresentation.text, juce::String ("48.0 kHz / 2 channels"));
-            expectEquals (systemPresentation.tooltip, juce::String ("Source player stream: 48.0 kHz / 2 channels"));
+            expectEquals (systemPresentation.text, juce::String ("48 kHz / 2 channels"));
+            expectEquals (systemPresentation.tooltip, juce::String ("Source player stream: 48 kHz / 2 channels"));
 
             LiveInputStatus idle;
             expectEquals (buildLiveInputTechnicalPresentation (idle, nullptr).text, juce::String ("Ready to listen"));

@@ -1,4 +1,5 @@
 #include "app/DesktopIntegration.h"
+#include "i18n/TranslationManager.h"
 #include <set>
 #include <filesystem>
 
@@ -47,6 +48,21 @@ public:
     DesktopServicesTests() : UnitTest ("Desktop services", "app") {}
     void runTest() override
     {
+        beginTest ("JUCE menu titles use the full localized phrase, including verbs after the app name");
+        const auto initialLanguage = I18n::currentLanguage();
+        for (const auto& locale : I18n::languageOptions)
+        {
+            if (locale.id == I18n::Language::system) continue;
+            I18n::setLanguage (locale.id);
+            expectEquals (juce::translate (juce::translate ("Hide") + " Moonwake"), I18n::tr ("native.hideApplication"));
+            expectEquals (juce::translate (juce::translate ("Quit") + " Moonwake"), I18n::tr ("native.quitApplication"));
+            expectEquals (juce::translate ("Auto-size this column"), I18n::tr ("native.autoSizeColumn"));
+            expectEquals (juce::translate ("Auto-size all columns"), I18n::tr ("native.autoSizeAllColumns"));
+            const auto error = I18n::diagnostic ("Windows media controls unavailable: Device (0x1234)");
+            expect (error.endsWith ("Device (0x1234)"));
+            if (locale.id != I18n::Language::english) expect (! error.contains ("controls unavailable"));
+        }
+        I18n::setLanguage (initialLanguage);
         beginTest ("Semantic prerelease precedence, development builds and build metadata");
         expect (UpdateService::compareVersions ("v0.13.0", "0.13.0-dev") == 1);
         expect (UpdateService::compareVersions ("1.0.0-rc.10", "1.0.0-rc.2") == 1);

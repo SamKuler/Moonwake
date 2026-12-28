@@ -14,7 +14,7 @@ struct LoudnessScanUpdate
 {
     std::vector<TrackItem> tracks;
     int completed = 0, total = 0, failed = 0;
-    juce::String currentFile, error;
+    juce::String currentFile, error, errorFile;
     bool running = false, cancelled = false;
 };
 

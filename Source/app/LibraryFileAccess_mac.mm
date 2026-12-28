@@ -1,4 +1,5 @@
 #include "LibraryFileAccess.h"
+#include "i18n/TranslationManager.h"
 
 #import <Foundation/Foundation.h>
 
@@ -54,10 +55,10 @@ struct LibraryFileAccess::Impl
         {
             auto* previous = [NSData dataWithContentsOfURL:fileUrl (store)];
             if (! [previous writeToURL:fileUrl (backup) options:NSDataWritingAtomic error:nil])
-                return juce::Result::fail ("Could not back up saved file permissions.");
+                return juce::Result::fail (I18n::tr ("status.fileAccess.backupFailed"));
         }
         if (! [bytes writeToURL:fileUrl (store) options:NSDataWritingAtomic error:nil])
-            return juce::Result::fail ("Could not save file permissions. Select the files or folders again after reopening Moonwake.");
+            return juce::Result::fail (I18n::tr ("status.fileAccess.saveFailed"));
         validPrimary = true;
         dirty = false;
         return juce::Result::ok();
@@ -106,7 +107,7 @@ struct LibraryFileAccess::Impl
         {
             grants = [Grants dictionary];
             if (store.exists() || backup.exists())
-                return juce::Result::fail ("Saved file permissions are unreadable. Re-select your files or folders.");
+                return juce::Result::fail (I18n::tr ("status.fileAccess.unreadable"));
             return juce::Result::ok();
         }
         dirty = ! validPrimary;
@@ -119,10 +120,11 @@ struct LibraryFileAccess::Impl
                 first = juce::String::fromUTF8 (path.lastPathComponent.UTF8String);
         }
         if (auto saved = save(); saved.failed()) return saved;
-        if (failed > 0)
-            return juce::Result::fail ("Could not restore access to " + first
-                + (failed > 1 ? " and " + juce::String (failed - 1) + " more" : "")
-                + ". Reconnect the drive or select the files or folders again.");
+        if (failed > 1)
+            return juce::Result::fail (I18n::format ("status.fileAccess.restoreMultipleFailed",
+                { { "name", first }, { "count", juce::String (failed - 1) } }));
+        if (failed == 1)
+            return juce::Result::fail (I18n::format ("status.fileAccess.restoreFailed", {{ "name", first }}));
         return juce::Result::ok();
     }
 
@@ -167,8 +169,7 @@ juce::Result LibraryFileAccess::remember (const juce::Array<juce::File>& selecti
                 impl->dirty = true;
             }
             else if (status.wasOk())
-                status = juce::Result::fail ("Could not save access to " + file.getFileName()
-                                            + ". Select it again after reopening Moonwake.");
+                status = juce::Result::fail (I18n::format ("status.fileAccess.rememberFailed", {{ "name", file.getFileName() }}));
         }
         if (auto saved = impl->save(); saved.failed()) return saved;
         return status;

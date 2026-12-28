@@ -1,4 +1,5 @@
 #include "SpatialRoomView.h"
+#include "i18n/NumberFormat.h"
 #include "JuceSkinAdapter.h"
 #include "skin/SkinTokenStore.h"
 
@@ -749,7 +750,7 @@ void View::draw (juce::Graphics& g, const Style& style, std::span<const Level> l
         g.drawText (s.speaker.label, label, juce::Justification::centredLeft);
         g.setColour (reading.peakDb > 0 ? style.clip : style.ink);
         g.setFont (style.peak);
-        g.drawText (reading.db <= -60 ? juce::String::fromUTF8 ("−∞") : juce::String (reading.db, 1),
+        g.drawText (reading.db <= -60 ? juce::String::fromUTF8 ("−∞") : I18n::decimal (reading.db, 1),
                     label, juce::Justification::centredRight);
     }
 }

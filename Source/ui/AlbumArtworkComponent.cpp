@@ -1,3 +1,4 @@
+#include "i18n/TranslationManager.h"
 #include "AlbumArtworkComponent.h"
 
 #include "JuceSkinAdapter.h"
@@ -72,8 +73,12 @@ AlbumArtworkComponent::AlbumArtworkComponent (Display mode) : display (mode)
 {
     tapeMachine.onReady = [this] { repaint(); };
     addChildComponent (open);
-    open.setTitle ("Show now playing");
-    open.setTooltip (open.getTitle());
+    I18n::bind (*this, [this]
+    {
+        open.setTitle (I18n::tr ("player.showNowPlaying"));
+        open.setTooltip (open.getTitle());
+        updateDeckFocus();
+    });
     open.setColour (juce::DrawableButton::backgroundColourId, juce::Colours::transparentBlack);
     open.setColour (juce::DrawableButton::backgroundOnColourId, juce::Colours::transparentBlack);
     open.setMouseCursor (juce::MouseCursor::PointingHandCursor);
@@ -185,11 +190,11 @@ bool AlbumArtworkComponent::animateDeck (double elapsed, bool snap)
 void AlbumArtworkComponent::updateDeckFocus()
 {
     const auto interactive = artworkStyle != ArtworkStyle::cover && transport.play != nullptr;
-    const auto name = artworkStyle == ArtworkStyle::vinyl ? "Record player" : "Tape machine";
+    const auto name = artworkStyle == ArtworkStyle::vinyl ? I18n::tr ("player.recordPlayer") : I18n::tr ("player.tapeMachineLabel");
     if (interactive == getWantsKeyboardFocus() && (! interactive || getTitle() == name)) return;
     setWantsKeyboardFocus (interactive);
     setTitle (interactive ? name : "");
-    setDescription (interactive ? "Space to play or pause. Left or right to seek, Shift with left or right to change tracks. Up or down adjusts volume." : "");
+    setDescription (interactive ? I18n::tr ("player.spaceToPlayOrPauseLeftOr") : "");
     invalidateAccessibilityHandler();
 }
 
@@ -271,46 +276,46 @@ void AlbumArtworkComponent::hover (Part part)
         if (presentation.threeDimensional && (presentation.showCover || artworkStyle == ArtworkStyle::cover))
         {
             cursor = juce::MouseCursor::DraggingHandCursor;
-            hint = "Drag to turn the cover. Alt-click to reset.";
-            if (artworkStyle == ArtworkStyle::tapeMachine) hint += " Click to fold.";
+            hint = I18n::tr ("player.dragToTurnTheCoverAltClick");
+            if (artworkStyle == ArtworkStyle::tapeMachine) hint += I18n::tr ("player.clickToFold");
         }
-        else hint = presentation.showCover ? "Return cover to the tape deck" : "Enlarge cover";
+        else hint = presentation.showCover ? I18n::tr ("player.returnCoverToTheTapeDeck") : I18n::tr ("player.enlargeCover");
     }
-    else if (part == Part::cue) hint = playbackActive ? "Lift stylus and pause" : "Lower stylus and play";
-    else if (part == Part::lamp) hint = "Toggle cue light";
+    else if (part == Part::cue) hint = playbackActive ? I18n::tr ("player.liftStylusAndPause") : I18n::tr ("player.lowerStylusAndPlay");
+    else if (part == Part::lamp) hint = I18n::tr ("player.toggleCueLight");
     else if (part == Part::pitch || part == Part::rpm || part == Part::lock)
     {
         if (part == Part::pitch)
         {
             cursor = juce::MouseCursor::UpDownResizeCursor;
-            hint = "Drag or scroll to adjust pitch. Shift for fine control. Double-click to centre.";
+            hint = I18n::tr ("player.dragOrScrollToAdjustPitchShift");
         }
-        else if (part == Part::rpm) hint = juce::String::fromUTF8 ("Switch between 33⅓ RPM (1×) and 45 RPM (1.35×) before pitch trim");
-        else hint = scene.deck.vinyl.locked ? "Restore pitch trim" : "Bypass pitch trim and use the exact base RPM";
+        else if (part == Part::rpm) hint = I18n::tr ("player.switchBetween33RPM1And45");
+        else hint = scene.deck.vinyl.locked ? I18n::tr ("player.restorePitchTrim") : I18n::tr ("player.bypassPitchTrimAndUseTheExact");
         if (! scene.deck.speedEnabled)
-            hint += rateAvailable ? " Visual only. Enable in Artwork options." : " Visual only for this source.";
+            hint += rateAvailable ? I18n::tr ("player.visualOnlyEnableInArtworkOptions") : I18n::tr ("player.visualOnlyForThisSource");
     }
     else if (auto* button = buttonFor (part)) hint = button->getTooltip();
     else if (part == Part::volume)
     {
         cursor = juce::MouseCursor::UpDownResizeCursor;
-        hint = "Drag or scroll to adjust volume. Hold Shift for fine control.";
+        hint = I18n::tr ("player.dragOrScrollToAdjustVolumeHold");
     }
     else if (part == Part::reference)
     {
         cursor = juce::MouseCursor::UpDownResizeCursor;
-        hint = "Drag to set 0 VU to -18, -12 or -6 dBFS";
+        hint = I18n::tr ("player.dragToSet0VUTo18");
     }
     else if (part == Part::ruler)
     {
         cursor = juce::MouseCursor::LeftRightResizeCursor;
-        hint = "Click or drag to seek";
+        hint = I18n::tr ("player.clickOrDragToSeek");
     }
     else if (part != Part::none)
     {
         cursor = juce::MouseCursor::DraggingHandCursor;
-        hint = part == Part::pickup ? "Drag the stylus towards the centre to seek forward"
-             : part == Part::record ? "Turn the record to seek" : "Turn the reel to wind the tape";
+        hint = part == Part::pickup ? I18n::tr ("player.dragTheStylusTowardsTheCentreTo")
+             : part == Part::record ? I18n::tr ("player.turnTheRecordToSeek") : I18n::tr ("player.turnTheReelToWindTheTape");
     }
     else cursor = juce::MouseCursor::NormalCursor;
     setMouseCursor (cursor);

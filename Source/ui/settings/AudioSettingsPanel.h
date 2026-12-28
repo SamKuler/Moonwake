@@ -1,5 +1,6 @@
 #pragma once
 
+#include "i18n/TranslationManager.h"
 #include "app/PlayerController.h"
 #include "audio/MonitorMode.h"
 #include "skin/SkinComponentBindings.h"
@@ -43,6 +44,7 @@ public:
 private:
     class ChannelMapView;
 
+    void refreshMenus (bool languageOnly);
     void applyInputSelection();
     void updateInputStatus();
     void refreshSystemPlaybackStatus();
@@ -61,21 +63,20 @@ private:
     juce::Label headingLabel, playbackHeading, outputHeading;
     juce::Label inputLabel, inputStatusLabel;
     juce::ComboBox inputBox;
-    juce::TextButton inputToggleButton { "Start input" };
+    juce::TextButton inputToggleButton { I18n::tr ("studio.startInput") };
     juce::StringArray inputIds;
     juce::String lastSyncedInputId;
-    juce::ToggleButton systemPlaybackToggle { "Use system playback" };
+    juce::ToggleButton systemPlaybackToggle;
     juce::Label systemPlaybackDescription;
     juce::Label deviceLabel, sampleRateFieldLabel, bufferSizeLabel, channelLayoutLabel;
     juce::ComboBox deviceBox;
-    juce::TextButton deviceConfigurationButton { "Configure device..." };
+    juce::TextButton deviceConfigurationButton { I18n::tr ("studio.configureDeviceButton") };
     juce::ComboBox sampleRateBox;
     juce::ComboBox bufferSizeBox;
     juce::ComboBox channelLayoutBox;
     std::unique_ptr<ChannelMapView> channelMap;
     std::unique_ptr<ChannelMapView> routing;
-    juce::StringArray availableDevices;
-    juce::Array<double> availableSampleRates;
-    juce::Array<int> availableBufferSizes;
+    AudioDeviceSettingsView deviceSettings;
+    std::vector<LiveInputDevice> availableInputs;
     bool refreshing = false;
 };

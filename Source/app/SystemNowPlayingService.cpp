@@ -1,3 +1,4 @@
+#include "i18n/TranslationManager.h"
 #include "SystemNowPlayingService.h"
 #include "ProductIdentity.h"
 #include <cmath>
@@ -7,7 +8,7 @@ std::unique_ptr<SystemPlayerAdapter> SystemPlayers::create() { return {}; }
 std::vector<SystemPlayerTarget> SystemPlayers::targets() { return {}; }
 void SystemPlayers::requestAccess (juce::String, std::function<void (juce::Result)> done)
 {
-    done (juce::Result::fail ("System player controls are unavailable."));
+    done (juce::Result::fail (I18n::tr ("status.systemPlayerControlsAreUnavailable")));
 }
 #endif
 
@@ -318,7 +319,7 @@ void SystemNowPlayingService::run()
                 || command.identity != next->identity || ! next->supports (command.operation)) continue;
             dispatched = true;
             if (! adapter->send (*next, command.operation, command.position))
-                next->error = "The source player could not perform this action.";
+                next->error = I18n::tr ("status.theSourcePlayerCouldNotPerformThisAction");
         }
         if (generation.load() != selection) continue;
         std::atomic_store (&current, std::shared_ptr<const SystemNowPlayingSnapshot> (std::move (next)));

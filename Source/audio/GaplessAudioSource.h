@@ -123,7 +123,7 @@ public:
     void setHighQualityResampling (bool enabled) noexcept { highQualityResampling.store (enabled, std::memory_order_relaxed); }
     bool getHighQualityResampling() const noexcept { return highQualityResampling.load (std::memory_order_relaxed); }
     void setSongTransitionSettings (SongTransitionSettings);
-    juce::String getSongTransitionStatus() const;
+    SongTransitionReport getSongTransitionStatus() const;
     bool transitionsEnabled() const { return transitionSettings.mode != SongTransitionMode::gapless; }
     void clear();
     void setDestinationLayout (juce::AudioChannelSet);

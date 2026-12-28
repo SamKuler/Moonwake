@@ -1,0 +1,5 @@
+"NSMicrophoneUsageDescription" = "Moonwake 通过麦克风或音频接口采集声音，供你实时监听并应用效果。";
+"NSMotionUsageDescription" = "Moonwake 根据耳机的运动数据调整声音，让你转头时声场保持在原位。";
+"NSAudioCaptureUsageDescription" = "Moonwake 采集系统音频，用你的效果链进行处理，再通过你选择的输出设备播放。";
+"NSLocalNetworkUsageDescription" = "Moonwake 需要连接你在本地网络中配置的 WebDAV 音乐服务器。";
+"NSAppleEventsUsageDescription" = "使用系统音频时，Moonwake 会从你选择的音乐播放器读取歌曲信息、播放进度和歌词，并向其发送播放控制指令。";

@@ -122,7 +122,7 @@ public:
                         std::shared_ptr<SourceCredentials>, std::shared_ptr<const MusicAccountClient::Transport>);
    #endif
     ~PlayerMusicSources();
-    const MusicSourceView& view() const noexcept;
+    const MusicSourceView& view() const;
     SearchHistory& searchHistory();
     void cancel();
     juce::Result setAudioCacheBudget (juce::int64 bytes);
@@ -130,9 +130,13 @@ public:
     juce::Result setArtworkCacheBudget (juce::int64 bytes);
     void inspectArtworkCache (ArtworkStore::Action, std::function<void (ArtworkStore::Usage)>);
     using OfflineCompletion = std::function<void (const juce::String&, bool failed)>;
+    // Both the initial progress notice and final summary may outlive a language switch.
+    using OfflineMessage = std::function<juce::String()>;
+    using DownloadCompletion = std::function<void (OfflineMessage, bool failed)>;
+    [[nodiscard]] OfflineMessage feedbackFormatter() const;
     bool canSaveOffline (const TrackItem&) const;
     juce::String savedOfflineKey (const TrackItem&) const;
-    void saveOffline (const std::vector<TrackItem>&, OfflineCompletion = {});
+    OfflineMessage saveOffline (const std::vector<TrackItem>&, DownloadCompletion = {});
     void removeOffline (const juce::String& key, OfflineCompletion = {});
     void cancelOffline (const juce::String& key = {});
     void retryOffline (const juce::String& key);
@@ -179,7 +183,8 @@ public:
     void globalSearch (juce::String query, bool includeOnline = true, SearchSurface = SearchSurface::page);
     void cancelGlobalSearch (SearchSurface = SearchSurface::page);
     [[nodiscard]] const GlobalSearchView& globalSearchView (SearchSurface = SearchSurface::page) const noexcept;
-    juce::Result useSearchResult (const GlobalSearchResult&, CatalogTrackAction, juce::String targetPlaylist = {});
+    juce::Result useSearchResult (const GlobalSearchResult&, CatalogTrackAction, juce::String targetPlaylist = {},
+                                  OfflineMessage* describeError = nullptr);
     void playlist (juce::String sourceId, juce::String provider, juce::String input);
     void artist (juce::String sourceId, juce::String provider, juce::String artistId);
     void artistByName (juce::String artistName, juce::String trackId = {});
@@ -191,6 +196,8 @@ public:
     void navigateBack();
     void navigateForward();
     [[nodiscard]] juce::String navigationTitle (bool forward) const;
+    [[nodiscard]] static juce::String collectionTitle (const MusicSourceConfiguration&, const juce::String& sourceId,
+        const juce::String& provider, const juce::String& id, const juce::String& fallback, bool personal);
     void setSearchGroup (int group);
     void appendPage (bool retry = false);
     void nextPage();

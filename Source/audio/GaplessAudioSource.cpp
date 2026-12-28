@@ -222,7 +222,8 @@ struct GaplessAudioSource::RenderState
     double mixCorrelation = 0;
     std::map<uint64_t,std::shared_ptr<const RenderedSongTransition>> activeTransitions;
     mutable std::mutex statusMutex;
-    juce::String lastTransition, nextStatus;
+    SongTransitionStatus lastTransition;
+    juce::String nextStatus;
     bool showPreparation = false;
 };
 
@@ -668,12 +669,12 @@ bool GaplessAudioSource::prepareDecoder (uint64_t sequence, double startSeconds,
     return true;
 }
 
-juce::String GaplessAudioSource::getSongTransitionStatus() const
+SongTransitionReport GaplessAudioSource::getSongTransitionStatus() const
 {
     const std::lock_guard lock (rendering->statusMutex);
     const auto next = rendering->showPreparation && rendering->preparation
-        ? rendering->preparation->status() : rendering->nextStatus;
-    return rendering->lastTransition.isEmpty() ? next : rendering->lastTransition + (next.isNotEmpty() ? ", " + next : "");
+        ? rendering->preparation->status() : SongTransitionStatus { rendering->nextStatus };
+    return { rendering->lastTransition, next };
 }
 
 void GaplessAudioSource::setSongTransitionSettings (SongTransitionSettings settings)
@@ -734,7 +735,7 @@ void GaplessAudioSource::activateTransition (Decoder& track, int count)
         if (track.emittedFrames+count >= track.lengthFrames)
         {
             const std::lock_guard lock (rendering->statusMutex);
-            rendering->lastTransition = "Gapless: " + rendering->preparation->status();
+            rendering->lastTransition = { rendering->preparation->status().decision, 0.0, true };
         }
         return;
     }
@@ -743,13 +744,13 @@ void GaplessAudioSource::activateTransition (Decoder& track, int count)
     {
         track.transitionRejected = true;
         const std::lock_guard lock (rendering->statusMutex);
-        rendering->lastTransition = "Gapless: overlap window elapsed or source changed";
+        rendering->lastTransition = { "Gapless: overlap window elapsed or source changed" };
         return;
     }
     track.transition = std::move (candidate);
     {
         const std::lock_guard lock (rendering->statusMutex);
-        rendering->lastTransition = track.transition->plan.decision + ", " + juce::String(track.transition->plan.seconds,1) + " s";
+        rendering->lastTransition = { track.transition->plan.decision, track.transition->plan.seconds };
     }
     auto& span = rendering->nativeStream->spans.back();
     span.transition = track.transition;

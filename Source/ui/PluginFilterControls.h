@@ -35,4 +35,9 @@ public:
     } search;
     juce::ComboBox type, manufacturer, format;
     std::function<void()> onChange;
+
+private:
+    // Item 1 means "all". Other IDs index these language-independent keys.
+    juce::StringArray typeKeys, manufacturerKeys, formatKeys;
+    void refreshLabels (int typeId, int manufacturerId, int formatId);
 };

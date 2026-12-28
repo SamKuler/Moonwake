@@ -466,7 +466,7 @@ bool ListeningPresetStore::writeAtomically (const ListeningPresetLibrary& librar
                 return fail (error, "Could not preserve preset backup: " + backupFile.getFullPathName());
         }
         else if (readLibrary (backupFile, existing, readError) != LibraryReadStatus::loaded)
-            return fail (error, "Existing preset data could not be recovered; files were preserved: " + file.getFullPathName() + ". " + readError);
+            return fail (error, "Existing preset data could not be recovered; files were preserved: " + file.getFullPathName() + ".\n" + readError);
     }
     return writeContent (content, file, error);
 }
@@ -483,7 +483,7 @@ bool ListeningPresetStore::readFromFile (const juce::File& file, ListeningPreset
     if (readLibrary (backupFileFor (file), candidate, backupError) == LibraryReadStatus::loaded)
     {
         library = std::move (candidate);
-        error = "Recovered presets from backup: " + backupFileFor (file).getFullPathName() + ". " + originalError;
+        error = "Recovered presets from backup: " + backupFileFor (file).getFullPathName() + ".\n" + originalError;
         return true;
     }
     error = originalError + " Backup recovery failed: " + backupError;

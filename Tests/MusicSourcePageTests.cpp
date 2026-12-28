@@ -2,6 +2,8 @@
 
 #if JUCE_MAC
 #include "fixtures/LibraryAudioBackend.h"
+#include "i18n/TranslationManager.h"
+#include "library/LibraryProjection.h"
 #include "fixtures/NativeTestWindow.h"
 #include "fixtures/SkinTestControl.h"
 #include "app/PlayerController.h"
@@ -968,7 +970,13 @@ lx.send(lx.EVENT_NAMES.inited, {sources:{performances:{type:'music',name:'Record
         auto* installed = named<juce::ComboBox> (sources, "Installed extensions");
         expect (installed && installed->getNumItems() > 1);
         if (! installed || installed->getNumItems() < 2) return;
-        installed->setSelectedItemIndex (installed->getNumItems() - 1, juce::sendNotificationSync);
+        installed->setSelectedItemIndex (installed->getNumItems() - 1, juce::sendNotificationAsync);
+        const auto selectedExtension = installed->getText();
+        I18n::setLanguage (I18n::Language::simplifiedChinese);
+        expectEquals (installed->getText(), selectedExtension);
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+        I18n::setLanguage (I18n::Language::english);
+        expectEquals (installed->getText(), selectedExtension);
         auto* updateLabel = named<juce::TextEditor> (sources, "Source update");
         expect (updateLabel && ! updateLabel->isShowing());
         click (sources, "Extension details");
@@ -1264,6 +1272,18 @@ public:
         expect (covers->isEnabled() && clean->isEnabled() && online->isEnabled());
         expectEquals (mode->getSelectedId(), 2);
         expectEquals (count->getSelectedId(), 3);
+        if (auto* usage = named<juce::Label> (panel, "Cover storage"))
+        {
+            const auto original = usage->getText();
+            const auto revision = service.view().revision;
+            I18n::setLanguage (I18n::Language::simplifiedChinese);
+            expect (usage->getText().contains (juce::String::fromUTF8 ("张封面")));
+            expect (mode->getSelectedId() == 2 && count->getSelectedId() == 3);
+            I18n::setLanguage (I18n::Language::english);
+            expectEquals (usage->getText(), original);
+            expect (service.view().revision == revision && ! service.view().busy);
+        }
+        else expect (false, "The cover usage summary is available");
         const auto folder = juce::SystemStats::getEnvironmentVariable ("MOONWAKE_CACHE_CAPTURES", {});
         for (const bool dark : { false, true })
         {
@@ -1302,8 +1322,14 @@ public:
             }
         }
         covers->setSelectedId (128, juce::sendNotificationSync);
-        mode->setSelectedId (1, juce::sendNotificationSync);
-        count->setSelectedId (6, juce::sendNotificationSync);
+        mode->setSelectedId (1, juce::sendNotificationAsync);
+        count->setSelectedId (6, juce::sendNotificationAsync);
+        I18n::setLanguage (I18n::Language::simplifiedChinese);
+        expectEquals (count->getSelectedId(), 6);
+        expectEquals (mode->getSelectedId(), 1);
+        expect (service.view().configuration.cacheCurrentTrack && service.view().configuration.preloadTracks == 2);
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+        I18n::setLanguage (I18n::Language::english);
         budget->setSelectedId (512, juce::sendNotificationSync); settle();
         MusicSourceConfiguration saved;
         expect (store.load (saved).wasOk());
@@ -1336,16 +1362,22 @@ public:
         if (! imported) return;
         auto recording = *imported;
         recording.libraryId = imported->id;
-        service.saveOffline ({ recording });
+        PlayerMusicSources::OfflineMessage completionNotice;
+        service.saveOffline ({ recording }, [&] (auto describe, bool failed)
+        {
+            expect (! failed);
+            completionNotice = std::move (describe);
+        });
         const auto settleOffline = [&]
         {
             const auto deadline = juce::Time::getMillisecondCounterHiRes() + 4000.0;
-            while (service.view().offlineBusy && juce::Time::getMillisecondCounterHiRes() < deadline)
+            while ((service.view().offlineBusy || ! completionNotice) && juce::Time::getMillisecondCounterHiRes() < deadline)
                 juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
             panel.refresh();
             expect (! service.view().offlineBusy, service.view().offlineStatus);
         };
         settleOffline();
+        expect (bool (completionNotice));
         auto* downloads = named<SourceItemTable> (panel, "WebDAV downloads and offline recordings");
         auto* playOffline = named<juce::TextButton> (panel, "Play offline");
         auto* removeOffline = named<juce::TextButton> (panel, "Remove offline copy");
@@ -1358,11 +1390,39 @@ public:
         const auto completed = feedback->getText();
         expect (completed.isNotEmpty() && completed.contains (service.view().offlineStatus));
 
+        beginTest ("A finished WebDAV batch follows the display language without restarting work or moving selection");
+        const auto expectOfflineStatus = [&] (const juce::String& expected)
+        {
+            expectEquals (service.view().offlineStatus, expected);
+            expect (feedback->getText().startsWith (expected), feedback->getText());
+            expectEquals (feedback->getTooltip(), feedback->getText());
+        };
+        {
+            const auto originalLanguage = I18n::currentLanguage();
+            juce::ScopeGuard restoreLanguage { [originalLanguage] { I18n::setLanguage (originalLanguage); } };
+            const auto revision = service.view().revision;
+            const auto requests = server.requests.load();
+            for (const auto& option : I18n::languageOptions)
+            {
+                if (option.id == I18n::Language::system) continue;
+                I18n::setLanguage (option.id);
+                expectOfflineStatus (I18n::format ("library.offlineProgress", {{ "saved", "1" }, { "total", "1" }}));
+                if (completionNotice) expectEquals (completionNotice(), service.view().offlineStatus);
+                expect (downloads->getSelectedRow() == 0 && playOffline->isEnabled() && removeOffline->isEnabled());
+                expect (service.view().revision == revision && ! service.view().offlineBusy);
+            }
+            expectEquals (server.requests.load(), requests);
+        }
+
         clear->onClick();
         panel.refresh();
         expect (service.view().busy && service.view().offlineStatus.isEmpty());
         expect (feedback->getText().isNotEmpty() && feedback->getText() != completed);
         settle();
+        I18n::setLanguage (I18n::Language::french);
+        expect (service.view().offlineStatus.isEmpty());
+        expect (! feedback->getText().contains (I18n::format ("library.offlineProgress", {{ "saved", "1" }, { "total", "1" }})));
+        I18n::setLanguage (I18n::Language::english);
         expect (downloads->isVisible() && downloads->getTableListBoxModel()->getNumRows() == 1);
 
         beginTest ("The directory keeps its rows until a queued switch to offline recordings takes effect");
@@ -1398,9 +1458,320 @@ public:
         settleOffline();
         expectEquals (downloads->getTableListBoxModel()->getNumRows(), 0);
         expect (player.getLibrary().findTrackBySource (metadata.track.source) != nullptr);
+
+        beginTest ("WebDAV progress, cancellations and the first failure are relabelled independently");
+        const auto originalLanguage = I18n::currentLanguage();
+        juce::ScopeGuard restoreLanguage { [originalLanguage] { I18n::setLanguage (originalLanguage); } };
+        I18n::setLanguage (I18n::Language::french);
+        expectOfflineStatus (I18n::tr ("library.offlineCopyRemovedMessage"));
+        for (int cancelled : { 1, 2 })
+        {
+            I18n::setLanguage (I18n::Language::english);
+            auto changed = recording;
+            changed.source.etag = "\"v2\""; // The fixture returns v1, so the first recording will fail validation.
+            changed.title = "Recording {count}";
+            std::vector<TrackItem> batch { changed };
+            for (int i = 0; i < cancelled; ++i)
+            {
+                auto waiting = recording;
+                waiting.libraryId = "waiting-" + juce::String (i);
+                waiting.source.path = waiting.libraryId + ".wav";
+                batch.push_back (waiting);
+            }
+            service.saveOffline (batch);
+            // Cancel only queued items, before dispatching the active download's completion.
+            const auto queued = service.view().offlineDownloads;
+            expect (queued.size() == batch.size());
+            if (queued.size() != batch.size()) return;
+            for (size_t i = 1; i < queued.size(); ++i) service.cancelOffline (queued[i].key);
+            I18n::setLanguage (I18n::Language::french);
+            expect (service.view().offlineStatus.startsWith (I18n::tr ("library.downloadingPrefix")));
+            expect (service.view().offlineStatus.endsWith (changed.title));
+            expect (feedback->getText().startsWith (service.view().offlineStatus));
+            settleOffline();
+            for (const auto language : { I18n::Language::french, I18n::Language::english, I18n::Language::spanish })
+            {
+                I18n::setLanguage (language);
+                const auto summary = I18n::format ("library.offlineProgress", {{ "saved", "0" }, { "total", juce::String (cancelled + 1) }});
+                const auto stopped = I18n::format (cancelled == 1 ? "library.downloadCancelledOne" : "library.downloadsCancelled",
+                                                   {{ "count", juce::String (cancelled) }});
+                expectOfflineStatus (summary + " " + stopped + " " + I18n::tr ("status.diag.remoteDavChanged"));
+            }
+        }
+
+        beginTest ("Only disconnected WebDAV rows translate their placeholder names and tooltips");
+        I18n::setLanguage (I18n::Language::english);
+        auto namedRecording = recording;
+        namedRecording.title = I18n::tr ("library.savedWebDAVRecording");
+        service.saveOffline ({ namedRecording });
+        settleOffline();
+        const auto savedKey = service.savedOfflineKey (namedRecording);
+        const auto savedRow = static_cast<int> (service.view().offlineDownloads.size());
+        expect (savedKey.isNotEmpty() && savedRow > 0 && downloads->rowCount() == savedRow + 1);
+        if (savedKey.isEmpty() || savedRow == 0 || downloads->rowCount() != savedRow + 1) return;
+        downloads->selectRow (savedRow);
+        I18n::setLanguage (I18n::Language::french);
+        expectEquals (downloads->row (savedRow).title, namedRecording.title);
+        expectEquals (downloads->row (savedRow).location, juce::String ("Fixture"));
+        I18n::setLanguage (I18n::Language::english);
+        expect (service.removeConnection ("fixture").wasOk());
+        settle();
+        const auto revision = service.view().revision;
+        for (const auto language : { I18n::Language::french, I18n::Language::spanish, I18n::Language::english })
+        {
+            I18n::setLanguage (language);
+            const auto& view = service.view();
+            expect (view.revision == revision && ! view.offlineBusy);
+            expect (feedback->getText().contains (I18n::tr ("library.webdavConnectionRemovedMessage")));
+            expect (downloads->getSelectedRow() == savedRow && ! playOffline->isEnabled() && removeOffline->isEnabled());
+            expect (view.offlineRecordings.size() == 1 && ! view.offlineDownloads.empty() && downloads->rowCount() == savedRow + 1);
+            if (view.offlineRecordings.empty() || view.offlineDownloads.empty() || downloads->rowCount() != savedRow + 1) return;
+            expectEquals (view.offlineRecordings.front().key, savedKey);
+            const auto unavailable = I18n::tr ("library.connectionUnavailable");
+            const auto checkRow = [&] (int index, const OfflineRecording& item, const juce::String& title)
+            {
+                expectEquals (item.title, title);
+                expectEquals (item.connection, unavailable);
+                const auto displayed = downloads->row (index);
+                expectEquals (displayed.title, title);
+                expectEquals (displayed.location, unavailable);
+                expect (displayed.tooltip.startsWith (title + "\n" + unavailable + "\n"));
+            };
+            checkRow (savedRow, view.offlineRecordings.front(), I18n::tr ("library.savedWebDAVRecording"));
+            checkRow (0, view.offlineDownloads.front(), I18n::tr ("library.webdavDownload"));
+        }
     }
 };
 static MusicSourceCacheSettingsTests musicSourceCacheSettingsTests;
 static MusicSourcePageTests musicSourcePageTests;
 }
+
+class BilingualMusicSourcesTests final : public juce::UnitTest
+{
+public:
+    BilingualMusicSourcesTests() : UnitTest ("Bilingual music sources and library", "ui") {}
+
+    void runTest() override
+    {
+        beginTest ("Existing controls change language in place and retain their selections and input");
+        const auto initial = I18n::currentLanguage();
+        juce::ScopeGuard restoreLanguage { [initial] { I18n::setLanguage (initial); } };
+        I18n::setLanguage (I18n::Language::english);
+        const auto root = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile (juce::Uuid().toString());
+        juce::ScopeGuard cleanup { [root] { root.deleteRecursively(); } };
+        expect (root.createDirectory().wasOk());
+        auto backend = std::make_unique<LibraryAudioBackend>();
+        const auto* audio = backend.get();
+        PagePlayer player (std::move (backend), {}, root.getChildFile ("art"), root.getChildFile ("audio"),
+                           MusicSourceStore (root.getChildFile ("sources.xml")));
+        const auto saved = player.createSavedPlaylist ("Daily Mix");
+        expect (saved.isNotEmpty());
+        SkinManager manager;
+        SkinValidationReport report;
+        expect (manager.initialise (root.getChildFile ("skins"), report), report.toText());
+        const auto session = manager.activeSession();
+        if (! session) return;
+        session->animations().setReduceMotionEnabled (true);
+        SkinRenderer renderer;
+        JuceSkinAdapter adapter ([&] (const juce::Component&, SkinRenderTarget target, const juce::String& style)
+        {
+            return JuceSkinAdapter::RuntimeBinding { session->compiledSkin()->resolveStyle (target, style),
+                &session->animations(), session.get(), false, session.get() };
+        }, renderer);
+
+        // No desktop peer, network service, imported script or audio device is needed.
+        juce::Component host;
+        host.setLookAndFeel (&adapter);
+        MusicDirectoriesPanel folders (adapter);
+        MusicSourcesPanel panel (player.musicSources(), adapter, folders);
+        panel.getProperties().set (JuceSkinAdapter::styleProperty, "musicSources.listening");
+        host.addAndMakeVisible (panel);
+        panel.setSize (660, 440);
+        juce::ScopeGuard detach { [&] { host.setLookAndFeel (nullptr); } };
+        auto* areas = named<juce::ComboBox> (panel, "Music Sources");
+        auto* inspect = named<juce::TextButton> (panel, "Import extension");
+        auto* playback = named<juce::ComboBox> (panel, "Playback source");
+        auto* draft = named<juce::TextEditor> (panel, "Name");
+        expect (areas && inspect && playback && draft);
+        if (! areas || ! inspect || ! playback || ! draft) return;
+
+        areas->setSelectedId (1, juce::sendNotificationSync);
+        draft->setText ("Music Sources", false);
+        const auto setups = audio->setupChanges;
+        const auto attachments = audio->callbackAttachments;
+        I18n::setLanguage (I18n::Language::simplifiedChinese);
+        expectEquals (draft->getText(), juce::String ("Music Sources"));
+        expectEquals (areas->getSelectedId(), 1);
+        areas->setSelectedId (2, juce::sendNotificationSync);
+        expectEquals (areas->getText(), juce::String::fromUTF8 ("扩展管理"));
+        expectEquals (inspect->getButtonText(), juce::String::fromUTF8 ("导入扩展"));
+        expectEquals (playback->getTitle(), juce::String::fromUTF8 ("播放音源"));
+        expectEquals (playback->getTextWhenNothingSelected(), juce::String::fromUTF8 ("暂无播放扩展"));
+        expectEquals (libraryCollectionSummary (player.getLibrary(), player.getPlaylist(), "daily").name,
+                      juce::String::fromUTF8 ("每日歌单"));
+        expectEquals (libraryCollectionSummary (player.getLibrary(), player.getPlaylist(), "playlist:" + saved).name,
+                      juce::String ("Daily Mix"));
+
+        I18n::setLanguage (I18n::Language::english);
+        expectEquals (areas->getSelectedId(), 2);
+        expectEquals (areas->getText(), juce::String ("Extensions"));
+        expectEquals (inspect->getButtonText(), juce::String ("Import extension"));
+        expectEquals (playback->getTitle(), juce::String ("Playback source"));
+        expectEquals (playback->getTextWhenNothingSelected(), juce::String ("No playback extension"));
+        expectEquals (draft->getText(), juce::String ("Music Sources"));
+
+        beginTest ("A custom category matching a translated heading keeps its own identity, selection and query");
+        OnlineMusicPanel online (player, adapter);
+        auto directory = std::make_shared<CatalogCollectionPage>();
+        const auto suppliedCategory = juce::String::fromUTF8 ("榜单");
+        directory->items = { { "chart", "Weekly", "chart", {}, {}, {} },
+                             { "mw.account.liked", "Daily Mix", "playlist", {}, {}, suppliedCategory } };
+        online.displayedCollections = directory;
+        online.updateCollectionChoices (false, 3);
+        online.updateCollectionRows();
+        online.selectCollectionRow ("mw.account.liked");
+        online.query.setText ("type:unknown Daily Mix", false);
+        online.search.onClick();
+        const auto playlistId = "playlist:" + saved;
+        player.setLibraryBrowseState (playlistId, "artist:Daily Mix");
+        MusicLibraryPanel library (player, adapter);
+        const auto selection = library.collectionsControl().getSelectedId();
+        expect (selection > 0);
+        const auto revision = player.getStateRevision();
+        const auto sourceRevision = player.musicSources().view().revision;
+        SmartPlaylistRules rules;
+        rules.rules.emplace_back();
+        for (const auto& option : I18n::languageOptions)
+        {
+            if (option.id == I18n::Language::system) continue;
+            I18n::setLanguage (option.id);
+            expectEquals (areas->getText(), I18n::tr ("library.extensions"));
+            expectEquals (inspect->getButtonText(), I18n::tr ("library.importExtension"));
+            expectEquals (playback->getTitle(), I18n::tr ("library.playbackSource"));
+            expectEquals (playback->getTextWhenNothingSelected(), I18n::tr ("library.noPlaybackExtension"));
+            expectEquals (draft->getText(), juce::String ("Music Sources"));
+            expectEquals (libraryCollectionSummary (player.getLibrary(), player.getPlaylist(), "daily").name,
+                          I18n::tr ("library.dailyMix"));
+            expectEquals (online.collectionKind.getNumItems(), 3);
+            expectEquals (online.collectionKind.getSelectedId(), 3);
+            expectEquals (online.collectionKind.getText(), suppliedCategory);
+            expect (online.collectionKind.getItemText (1) != suppliedCategory);
+            expectEquals (online.collectionList.getNumRowsInTree(), 1);
+            const auto* item = online.collectionList.getSelectedItem (0);
+            expect (item != nullptr && online.collectionList.getItemOnRow (0) == item);
+            if (auto* row = online.collectionList.getItemOnRow (0))
+                expectEquals (row->getAccessibilityName(), juce::String ("Daily Mix"));
+            expectEquals (online.query.getText(), juce::String ("type:unknown Daily Mix"));
+            expectEquals (online.status.getText(), I18n::tr ("library.searchTypeError"));
+            expectEquals (library.collectionsControl().getSelectedId(), selection);
+            expectEquals (library.collectionsControl().getText(), juce::String ("Daily Mix"));
+            expectEquals (player.getLibraryCollectionId(), playlistId);
+            expectEquals (player.getLibrarySearchQuery(), juce::String ("artist:Daily Mix"));
+            expect (player.getStateRevision() == revision && player.musicSources().view().revision == sourceRevision);
+            expectEquals (validateSmartPlaylistRules (rules).getErrorMessage(), I18n::tr ("library.ruleTextRequired"));
+
+            const auto all = I18n::tr ("library.allCollections");
+            const auto mine = I18n::tr ("library.myPlaylists");
+            const auto qualified = I18n::format ("library.sourceCategory", {{ "category", all }});
+            auto collisions = std::make_shared<CatalogCollectionPage>();
+            collisions->items = { { "a", "Group A", "playlist", {}, {}, all },
+                                  { "b", "Group B", "playlist", {}, {}, mine },
+                                  { "c", "Group C", "playlist", {}, {}, qualified } };
+            online.displayedCollections = collisions;
+            online.updateCollectionChoices (true, 2);
+            expectEquals (online.collectionKind.getSelectedId(), 2);
+            expect (online.collectionKind.getText().startsWith (qualified) && online.collectionKind.getText() != qualified);
+            expectEquals (online.collectionKind.getItemText (3), I18n::format ("library.sourceCategory", {{ "category", mine }}));
+            expectEquals (online.collectionKind.getItemText (4), qualified);
+            online.updateCollectionRows();
+            expectEquals (online.collectionList.getNumRowsInTree(), 1);
+            if (auto* row = online.collectionList.getItemOnRow (0))
+                expectEquals (row->getAccessibilityName(), juce::String ("Group A"));
+            online.updateCollectionChoices (false, 3);
+            expectEquals (online.collectionKind.getText(), mine);
+            online.displayedCollections = directory;
+            online.updateCollectionChoices (false, 3);
+            online.updateCollectionRows();
+        }
+        expectEquals (audio->setupChanges, setups);
+        expectEquals (audio->callbackAttachments, attachments);
+
+        beginTest ("Extension link validation and third-party inspection errors update or preserve text across language switches");
+        {
+            I18n::setLanguage (I18n::Language::english);
+            PagePlayer runtimePlayer (std::make_unique<LibraryAudioBackend>(), {},
+                                      root.getChildFile ("runtime-art"), root.getChildFile ("runtime-audio"),
+                                      MusicSourceStore (root.getChildFile ("runtime-sources.xml")),
+                                      MusicSourceRuntime (juce::File (MOONWAKE_RUNNER_PATH)));
+            MusicDirectoriesPanel runtimeFolders (adapter);
+            MusicSourcesPanel runtimePanel (runtimePlayer.musicSources(), adapter, runtimeFolders);
+            runtimePanel.getProperties().set (JuceSkinAdapter::styleProperty, "musicSources.listening");
+            host.addAndMakeVisible (runtimePanel);
+            runtimePanel.setSize (660, 440);
+
+            const auto waitIdle = [&]
+            {
+                const auto deadline = juce::Time::getMillisecondCounterHiRes() + 5000.0;
+                while (runtimePlayer.musicSources().view().busy && juce::Time::getMillisecondCounterHiRes() < deadline)
+                    juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
+                expect (! runtimePlayer.musicSources().view().busy);
+                runtimePanel.refresh();
+            };
+
+            runtimePanel.area.setSelectedId (MusicSourcesPanel::extensions, juce::sendNotificationSync);
+            runtimePanel.inspect.onClick();
+            runtimePanel.scriptUrl.setText ("bad-link", true);
+            runtimePanel.inspectLink.onClick();
+            waitIdle();
+            expectEquals (runtimePanel.scriptUrl.getText(), juce::String ("bad-link"));
+            expectEquals (runtimePanel.status.getText(), I18n::tr ("library.enterDirectScript"));
+
+            for (const auto& option : I18n::languageOptions)
+            {
+                if (option.id == I18n::Language::system) continue;
+                I18n::setLanguage (option.id);
+                expectEquals (runtimePanel.scriptUrl.getText(), juce::String ("bad-link"), option.code);
+                expectEquals (runtimePanel.status.getText(), I18n::tr ("library.enterDirectScript"), option.code);
+            }
+
+            I18n::setLanguage (I18n::Language::english);
+            runtimePlayer.musicSources().inspectUrl ("https://example.test/broken.js",
+                [] (const SourceHttpRequest&, const std::atomic_bool&)
+                {
+                    SourceHttpResponse response;
+                    response.status = 503;
+                    return response;
+                });
+            waitIdle();
+            expectEquals (runtimePanel.scriptUrl.getText(), juce::String ("bad-link"));
+            expectEquals (runtimePanel.status.getText(), I18n::tr ("library.scriptHttp") + "503).");
+            I18n::setLanguage (I18n::Language::simplifiedChinese);
+            expectEquals (runtimePanel.scriptUrl.getText(), juce::String ("bad-link"));
+            expectEquals (runtimePanel.status.getText(), I18n::tr ("library.scriptHttp") + "503).");
+
+            I18n::setLanguage (I18n::Language::english);
+            const juce::String vendorFailure = "ThirdPartyInitError: custom token {count}";
+            runtimePlayer.musicSources().inspectUrl ("https://example.test/third-party.js",
+                [&] (const SourceHttpRequest&, const std::atomic_bool&)
+                {
+                    SourceHttpResponse response;
+                    response.status = 200;
+                    response.headers.set ("Content-Type", "application/javascript");
+                    const auto script = "throw new Error(" + juce::JSON::toString (vendorFailure, true) + ");";
+                    response.bytes.append (script.toRawUTF8(), script.getNumBytesAsUTF8());
+                    return response;
+                });
+            waitIdle();
+            expect (runtimePanel.status.getText().contains (vendorFailure), runtimePanel.status.getText());
+            for (const auto& option : I18n::languageOptions)
+            {
+                if (option.id == I18n::Language::system) continue;
+                I18n::setLanguage (option.id);
+                expect (runtimePanel.status.getText().contains (vendorFailure), option.code);
+                expectEquals (runtimePanel.scriptUrl.getText(), juce::String ("bad-link"), option.code);
+            }
+        }
+    }
+};
+static BilingualMusicSourcesTests bilingualMusicSourcesTests;
 #endif

@@ -1,4 +1,5 @@
 #include "ListeningHomePanel.h"
+#include "i18n/TranslationManager.h"
 
 #include "app/PlayerController.h"
 #include "app/PlayerMusicSources.h"
@@ -17,7 +18,7 @@ constexpr auto target = SkinRenderTarget::onlineCatalog;
 
 juce::String songCount (int count)
 {
-    return juce::String (count) + (count == 1 ? " song" : " songs");
+    return juce::String (count) + (count == 1 ? I18n::tr ("library.songSuffix") : I18n::tr ("library.songsSuffix"));
 }
 
 juce::String credit (const TrackItem& track)
@@ -37,7 +38,7 @@ class ListeningHomePanel::Tile final : public juce::Button
 {
 public:
     Tile (ListeningHomePanel& panel, bool isSong)
-        : Button (isSong ? "Play song" : "Open playlist"), home (panel), song (isSong)
+        : Button (isSong ? I18n::tr ("library.playSong") : I18n::tr ("library.openPlaylist")), home (panel), song (isSong)
     {
         setMouseCursor (juce::MouseCursor::PointingHandCursor);
     }
@@ -48,7 +49,7 @@ public:
         title = std::move (name);
         subtitle = std::move (detail);
         cover = std::move (art);
-        setTitle ((song ? "Play " : "Open ") + title + (subtitle.isEmpty() ? juce::String{} : ", " + subtitle));
+        setTitle ((song ? I18n::tr ("library.playPrefix") : I18n::tr ("studio.open")) + title + (subtitle.isEmpty() ? juce::String{} : ", " + subtitle));
         setTooltip (getTitle());
         repaint();
     }
@@ -87,42 +88,35 @@ private:
 ListeningHomePanel::ListeningHomePanel (PlayerController& player, JuceSkinAdapter& skin)
     : controller (player), adapter (skin)
 {
-    setTitle ("Listening home");
     for (auto* label : { &featureLabel, &featureTitle, &featureArtist, &time, &mixLabel,
                          &mixTitle, &mixDetail, &recentLabel, &playlistsLabel, &playlistHint })
         addAndMakeVisible (*label);
-    caption (mixLabel, "Made for you");
-    caption (mixTitle, "Daily Mix");
-    caption (playlistHint, "Save a playlist or favourite a song to find it here.");
-
     int order = 0;
-    const auto action = [&] (juce::Button& button, const juce::String& id, const juce::String& title)
+    const auto action = [&] (juce::Button& button, const juce::String& id)
     {
         addAndMakeVisible (button);
         button.setComponentID ("home." + id);
-        button.setTitle (title);
-        button.setTooltip (title);
         button.setExplicitFocusOrder (++order);
     };
-    action (addFiles, "add", "Add music to your library");
-    action (search, "search", "Search music");
-    action (resume, "resume", "Continue listening");
-    action (playMix, "playMix", "Play Daily Mix");
-    action (openMix, "openMix", "View Daily Mix");
-    action (seeAll, "seeAll", "View play history");
+    action (addFiles, "add");
+    action (search, "search");
+    action (resume, "resume");
+    action (playMix, "playMix");
+    action (openMix, "openMix");
+    action (seeAll, "seeAll");
     for (size_t i = 0; i < recent.size(); ++i)
     {
         auto& tile = recent[i];
         tile = std::make_unique<Tile> (*this, true);
-        action (*tile, "recent." + juce::String (i), "Play song");
+        action (*tile, "recent." + juce::String (i));
         tile->onClick = [this, i] { playRecent (i); };
     }
-    action (library, "library", "Open library");
+    action (library, "library");
     for (size_t i = 0; i < playlists.size(); ++i)
     {
         auto& tile = playlists[i];
         tile = std::make_unique<Tile> (*this, false);
-        action (*tile, "playlist." + juce::String (i), "Open playlist");
+        action (*tile, "playlist." + juce::String (i));
         tile->onClick = [this, i] { if (onOpenCollection) onOpenCollection (playlists[i]->itemId); };
     }
 
@@ -153,7 +147,7 @@ ListeningHomePanel::ListeningHomePanel (PlayerController& player, JuceSkinAdapte
             && ! RecordingVersions::canPlay (*selected, &controller.musicSources().view().configuration,
                                              controller.isSystemPlaybackEnabled()))
         {
-            if (onStatus) onStatus ("This recording is unavailable for playback.", true);
+            if (onStatus) onStatus (I18n::tr ("library.recordingUnavailable"), true);
             return refresh();
         }
         if (controller.isLiveInputSelected()) controller.selectAudioInput ({});
@@ -162,6 +156,34 @@ ListeningHomePanel::ListeningHomePanel (PlayerController& player, JuceSkinAdapte
     thumbnails.onLocalMiss = [this] (const juce::File& file)
         { if (onArtworkReadFailure) onArtworkReadFailure (file); };
     thumbnails.onChange = [this] { repaint(); };
+    I18n::bind (*this, [this]
+    {
+        setTitle (I18n::tr ("library.listeningHome"));
+        caption (mixLabel, I18n::tr ("library.forYou"));
+        caption (mixTitle, I18n::tr ("library.dailyMix"));
+        caption (playlistHint, I18n::tr ("library.homePlaylistHint"));
+        const auto describe = [] (juce::Button& button, const juce::String& title)
+        {
+            button.setTitle (title);
+            button.setTooltip (title);
+        };
+        search.setButtonText (I18n::tr ("player.searchMusic"));
+        library.setButtonText (I18n::tr ("library.openLibrary"));
+        playMix.setButtonText (I18n::tr ("player.play"));
+        openMix.setButtonText (I18n::tr ("library.viewSongs"));
+        addFiles.setButtonText (I18n::tr ("library.addMusic"));
+        seeAll.setButtonText (I18n::tr ("library.viewHistory"));
+        describe (addFiles, I18n::tr ("library.addMusicHint"));
+        describe (search, I18n::tr ("player.searchMusic"));
+        describe (resume, I18n::tr ("library.continueListening"));
+        describe (playMix, I18n::tr ("library.playMix"));
+        describe (openMix, I18n::tr ("library.viewMix"));
+        describe (seeAll, I18n::tr ("library.viewPlayHistory"));
+        describe (library, I18n::tr ("library.openLibrary"));
+        for (auto& tile : recent) describe (*tile, I18n::tr ("library.playSong"));
+        for (auto& tile : playlists) describe (*tile, I18n::tr ("library.openPlaylist"));
+        refresh();
+    });
 }
 
 ListeningHomePanel::~ListeningHomePanel() = default;
@@ -180,7 +202,7 @@ void ListeningHomePanel::playRecent (size_t index)
     const auto selected = std::ranges::find (ids, recentIds[index]);
     if (selected == ids.end())
     {
-        if (onStatus) onStatus ("This recording is unavailable for playback.", true);
+        if (onStatus) onStatus (I18n::tr ("library.recordingUnavailable"), true);
         return refresh();
     }
     playbackChanged (controller.playLibraryTracks (ids, static_cast<int> (selected - ids.begin()), hasRecent ? "history" : "all"));
@@ -232,8 +254,8 @@ void ListeningHomePanel::refresh()
         for (auto it = tracks.rbegin(); it != tracks.rend() && recentIds.size() < recent.size(); ++it)
             if (it->inLibrary && RecordingVersions::canPlay (*it, &sources, systemPlayback)) recentIds.push_back (it->id);
     }
-    caption (recentLabel, hasRecent ? "Recently played" : "Recently added");
-    seeAll.setButtonText (hasRecent ? "View history" : "All songs");
+    caption (recentLabel, hasRecent ? I18n::tr ("library.recentPlays") : I18n::tr ("library.recentAdditions"));
+    seeAll.setButtonText (hasRecent ? I18n::tr ("library.viewHistory") : I18n::tr ("library.allSongs"));
     seeAll.setTitle (seeAll.getButtonText());
     seeAll.setTooltip (seeAll.getTitle());
     for (size_t i = 0; i < recent.size(); ++i)
@@ -251,7 +273,7 @@ void ListeningHomePanel::refresh()
         mixCover.keys = daily->artworkKeys;
         const int minutes = static_cast<int> (daily->durationSeconds / 60);
         caption (mixDetail, songCount (daily->trackCount) + (minutes > 0
-            ? juce::String::fromUTF8 (" · ") + juce::String (minutes) + " min" : juce::String{}));
+            ? juce::String::fromUTF8 (" · ") + juce::String (minutes) + I18n::tr ("library.minSuffix") : juce::String{}));
     }
     std::erase_if (collections, [] (const auto& item)
     {
@@ -263,7 +285,7 @@ void ListeningHomePanel::refresh()
         return found != plays.end() ? found->second : 0;
     };
     std::stable_sort (collections.begin(), collections.end(), [&] (const auto& a, const auto& b) { return count (a) > count (b); });
-    caption (playlistsLabel, ! collections.empty() && count (collections.front()) > 0 ? "Frequent playlists" : "Your playlists");
+    caption (playlistsLabel, ! collections.empty() && count (collections.front()) > 0 ? I18n::tr ("library.frequentPlaylists") : I18n::tr ("library.yourPlaylists"));
     for (size_t i = 0; i < playlists.size(); ++i)
     {
         if (i >= collections.size()) { playlists[i]->itemId.clear(); continue; }
@@ -283,11 +305,11 @@ void ListeningHomePanel::updateFeature()
     if (! track && ! recentIds.empty()) track = controller.getLibrary().getTrack (recentIds.front());
     empty = track == nullptr;
     featureCover = track ? trackCover (*track) : Cover{};
-    caption (featureLabel, playing ? "Now playing" : selectedId.isEmpty() && ! hasRecent
-        ? "From your library" : "Continue listening");
-    caption (featureTitle, track ? track->title : "Start listening");
-    caption (featureArtist, track ? credit (*track) : "Add music or search for a song to play.");
-    resume.setButtonText (playing ? "Open player" : selectedId.isEmpty() ? "Play" : "Resume");
+    caption (featureLabel, playing ? I18n::tr ("library.playingNow") : selectedId.isEmpty() && ! hasRecent
+        ? I18n::tr ("library.fromLibrary") : I18n::tr ("library.continueListening"));
+    caption (featureTitle, track ? track->title : I18n::tr ("library.startListening"));
+    caption (featureArtist, track ? credit (*track) : I18n::tr ("library.getStarted"));
+    resume.setButtonText (playing ? I18n::tr ("library.openPlayer") : selectedId.isEmpty() ? I18n::tr ("player.play") : I18n::tr ("studio.resume"));
     resume.setTitle (resume.getButtonText() + " " + featureTitle.getText());
     resume.setTooltip (resume.getTitle());
     caption (time, selectedId.isNotEmpty() && selectedId == controller.getLoadedTrackId() && ! controller.isLiveInputSelected()

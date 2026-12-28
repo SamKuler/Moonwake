@@ -1,4 +1,5 @@
 #include "MainComponent.h"
+#include "i18n/TranslationManager.h"
 #include "ListeningProfileMenu.h"
 
 void MainComponent::initialiseDiscovery()
@@ -7,8 +8,21 @@ void MainComponent::initialiseDiscovery()
             &homeButton, &searchMusicButton, &profilesButton, &radioButton, &listeningHome, &globalSearch, &quickSearch })
         addChildComponent (c);
 
+    I18n::bind (homeButton, [this]
+    {
+        homeButton.setButtonText (I18n::tr ("player.home"));
+        homeButton.setTitle (homeButton.getButtonText());
+        searchMusicButton.setButtonText (I18n::tr ("library.search"));
+        radioButton.setButtonText (I18n::tr ("player.radio"));
+        profilesButton.setButtonText (I18n::tr ("studio.listeningPresets"));
+        profilesButton.setTitle (I18n::tr ("player.outputProfiles"));
+        homeButton.setTooltip (I18n::tr ("player.homeHint"));
+        searchMusicButton.setTitle (I18n::tr ("player.searchMusic"));
+        searchMusicButton.setTooltip (I18n::tr ("player.quickSearchHint") + juce::KeyPress (
+            'K', juce::ModifierKeys::commandModifier, 0).getTextDescription() + ")");
+        radioButton.setTitle (I18n::tr ("player.playSimilar"));
+    });
     const auto refresh = [this] { refreshPlaylist(); updateTransportState(); };
-    profilesButton.setTitle ("Output and listening presets");
     profilesButton.onClick = [this]
     {
         if (pluginInsertionInProgress) return;
@@ -21,13 +35,8 @@ void MainComponent::initialiseDiscovery()
             return ListeningProfileMenu::append (menu, controls->actions, controller, listeningPresetControls, effectPresetControls);
         };
     controller.beforeListeningProfileApply = [this] { closePluginEditors(); };
-    homeButton.setTooltip ("Continue listening and browse your music");
     homeButton.onClick = [this] { musicLibraryPanel.showHome(); };
-    searchMusicButton.setTitle ("Search music");
-    searchMusicButton.setTooltip ("Open Search. Quick Search (" + juce::KeyPress (
-        'K', juce::ModifierKeys::commandModifier, 0).getTextDescription() + ")");
     searchMusicButton.onClick = [this] { showGlobalSearch(); };
-    radioButton.setTitle ("Autoplay similar songs when the queue ends");
     radioButton.onClick = [this]
     {
         controller.setRadioEnabled (radioButton.getToggleState());
@@ -145,13 +154,13 @@ void MainComponent::refreshDiscovery()
     if (profilesButton.isVisible())
     {
         profilesButton.setEnabled (!pluginInsertionInProgress && !controller.isPresetApplyRunning());
-        profilesButton.setTooltip (juce::String::fromUTF8 ("Output and listening presets · ") + ListeningProfileMenu::label (controller));
+        profilesButton.setTooltip (I18n::tr ("player.outputProfiles") + juce::String::fromUTF8 (" · ") + ListeningProfileMenu::label (controller));
     }
     if (radioButton.isVisible())
     {
         radioButton.setToggleState (controller.isRadioEnabled(), juce::dontSendNotification);
-        radioButton.setTooltip (!controller.isRadioEnabled() ? "Continue with similar songs from your library"
-            : controller.getPlaylist().getRepeatMode() == RepeatMode::off ? "Radio is on. Click to stop after the queue."
-            : "Radio will resume when repeat is off.");
+        radioButton.setTooltip (!controller.isRadioEnabled() ? I18n::tr ("player.startRadio")
+            : controller.getPlaylist().getRepeatMode() == RepeatMode::off ? I18n::tr ("player.stopRadio")
+            : I18n::tr ("player.resumeRadio"));
     }
 }
