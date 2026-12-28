@@ -6,6 +6,7 @@
 #include "lyrics/LyricsService.h"
 #include "sources/SourceHttp.h"
 #include <atomic>
+#include <optional>
 
 class PlayerController;
 #if JUCE_MAC && ! MOONWAKE_DISTRIBUTION_APPSTORE
@@ -49,6 +50,7 @@ struct MusicSourceView
     juce::String accountSourceId, accountProvider;
     std::shared_ptr<const CatalogArtistAlbumsPage> artistAlbums;
     juce::String error, message, directory, browsedConnectionId;
+    juce::String configurationError;
     std::vector<WebDavEntry> entries;
     bool busy = false, canGoBack = false, canNavigateBack = false;
     bool showingArtistAlbums = false;
@@ -137,7 +139,7 @@ public:
     void discardOfflineDownload (const juce::String& key);
     bool canPlayOffline (const juce::String& key) const;
     void playOffline (const juce::String& key);
-    juce::Result setAudioCachePolicy (bool cacheCurrentTrack, int preloadTracks);
+    juce::Result setAudioCachePolicy (std::optional<bool> cacheCurrentTrack, std::optional<int> preloadTracks);
     juce::String audioPreloadStatus() const;
     void inspect (juce::File script);
     using ScriptTransport = std::function<SourceHttpResponse (const SourceHttpRequest&, const std::atomic_bool&)>;
