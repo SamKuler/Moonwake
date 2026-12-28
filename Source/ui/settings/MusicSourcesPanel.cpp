@@ -585,7 +585,14 @@ void MusicSourcesPanel::timerCallback()
         preloadStatus.setTooltip (text);
     }
 }
-MusicSourcesPanel::~MusicSourcesPanel() { scroll.setViewedComponent (nullptr); }
+MusicSourcesPanel::~MusicSourcesPanel()
+{
+    // The translated offline list retains its selection. Detaching its model
+    // must not relayout the form after the progress bar has been destroyed.
+    items.rowCount = {};
+    items.selectionChanged = {};
+    scroll.setViewedComponent (nullptr);
+}
 
 WebDavDraft MusicSourcesPanel::draft() const
 {

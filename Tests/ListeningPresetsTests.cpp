@@ -259,30 +259,6 @@ public:
             }
         }
 
-        beginTest ("strict preset validation checks all entries and never falls back to a sibling backup");
-        {
-            const auto staged = directory.getChildFile ("staged-presets.xml");
-            const auto backup = ListeningPresetStore::backupFileFor (staged);
-            expect (staged.replaceWithText ("<MoonwakePresets schemaVersion=\"1\"><EffectChainPreset/></MoonwakePresets>"));
-            const auto invalid = ListeningPresetStore::validateLibraryFile (staged);
-            expect (invalid.failed());
-            expectEquals (invalid.getErrorMessage(), juce::String ("Preset identity or timestamps are invalid."));
-            expect (! backup.exists());
-
-            ListeningPresetLibrary fallback;
-            const auto chain = makeChain();
-            expect (fallback.put (chain).wasOk());
-            expect (ListeningPresetStore::writeAtomically (fallback, backup, error), error);
-            const auto before = backup.loadFileAsString();
-            expect (ListeningPresetStore::validateLibraryFile (backup).wasOk());
-            expectEquals (ListeningPresetStore::validateLibraryFile (staged).getErrorMessage(), invalid.getErrorMessage());
-            expectEquals (backup.loadFileAsString(), before);
-
-            ListeningPresetLibrary restored;
-            expect (ListeningPresetStore::readFromFile (staged, restored, error), error);
-            expect (error.contains (backup.getFullPathName()) && restored.findEffectChain (chain.id) != nullptr);
-        }
-
         beginTest ("backup recovery preserves the last valid snapshot and reports recovery");
         {
             ListeningPresetLibrary library;

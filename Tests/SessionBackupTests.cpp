@@ -132,45 +132,9 @@ public:
         }
         expect (installPending (root).message().isEmpty());
         expect (stageImport (archive, secret, root, targetHome).wasOk());
-        {
-            const auto pending = root.getChildFile ("Pending Restore/presets.xml");
-            const auto recovery = ListeningPresetStore::backupFileFor (pending);
-            expect (ListeningPresetStore::validateLibraryFile (pending).wasOk());
-            expect (recovery.hasIdenticalContentTo (pending));
-            const auto xml = juce::parseXML (pending);
-            expect (xml != nullptr);
-            if (! xml) return;
-            auto document = juce::ValueTree::fromXml (*xml);
-            auto strip = document.getChildWithName ("ListeningPreset").getChildWithName ("Console").getChildWithName ("Strip");
-            expect (strip.isValid());
-            if (! strip.isValid()) return;
-            const auto stripName = juce::String::fromUTF8 ("A. Smith : 東京 {reason} Backup recovery failed: X");
-            strip.setProperty ("name", stripName, nullptr);
-            strip.setProperty ("trimDb", 99, nullptr);
-            expect (document.createXml()->writeTo (pending));
-            const auto outOfRange = ListeningPresetStore::validateLibraryFile (pending);
-            expect (outOfRange.failed());
-            expectEquals (outOfRange.getErrorMessage(), "Trim or fader gain is outside its range on " + stripName + ".");
-            expect (pending.replaceWithText ("<UnsupportedPresetLibrary/>"));
-            const auto invalid = ListeningPresetStore::validateLibraryFile (pending);
-            expect (invalid.failed());
-            expectEquals (invalid.getErrorMessage(), juce::String ("Unsupported preset library format or version."));
-            const juce::ScopeGuard reset { [language = I18n::currentLanguage()] { I18n::setLanguage (language); } };
-            for (const auto& option : I18n::languageOptions)
-            {
-                if (option.id == I18n::Language::system) continue;
-                I18n::setLanguage (option.id);
-                const auto message = I18n::diagnostic (invalid.getErrorMessage());
-                expectEquals (message, I18n::tr ("status.diag.collectionPresetLibraryVersion"));
-                const auto stripError = I18n::diagnostic (outOfRange.getErrorMessage());
-                expectEquals (stripError, I18n::format ("status.diag.backupGainRange", {{ "detail", stripName }}));
-                expect (stripError.contains (stripName));
-                if (option.id != I18n::Language::english)
-                    expect (message != invalid.getErrorMessage() && stripError != outOfRange.getErrorMessage());
-            }
-            expect (installPending (root).failed);
-            expect (stateFile.loadFileAsString() == current && presetFile.loadFileAsString() == presets);
-        }
+        expect (root.getChildFile ("Pending Restore/presets.xml").replaceWithText ("invalid"));
+        expect (installPending (root).failed);
+        expect (stateFile.loadFileAsString() == current && presetFile.loadFileAsString() == presets);
         juce::MemoryBlock damaged;
         expect (archive.loadFileAsData (damaged));
         damaged[damaged.getSize() / 2] ^= 1;

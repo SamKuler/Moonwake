@@ -1148,7 +1148,7 @@ juce::String AudioEngine::validateCalibrationTestSignal (const CalibrationTestSi
     if (! initialised)
         return "No audio output device is active.";
     const auto device = deviceBackend->getCurrentDeviceState();
-    if (! device.open || ! std::isfinite (device.sampleRate) || device.sampleRate <= 0.0)
+    if (! device.open)
         return "No audio output device is active.";
     if (sourcePlayer.isOutputIsolated())
         return "Restore an audio output device before starting a calibration test.";
@@ -1156,7 +1156,7 @@ juce::String AudioEngine::validateCalibrationTestSignal (const CalibrationTestSi
         || toAudioChannelSet (outputLayout).getChannelIndexForType (signal.channel) < 0
         || ! std::isfinite (signal.levelDbFS) || signal.levelDbFS < -60.0f || signal.levelDbFS > -12.0f
         || ! std::isfinite (signal.frequencyHz) || signal.frequencyHz < 20.0
-        || signal.frequencyHz > CalibrationTestSignal::maximumFrequencyHz (device.sampleRate))
+        || signal.frequencyHz > juce::jmin (20000.0, device.sampleRate * 0.45))
         return "Choose an active speaker, a -60 to -12 dBFS test level and a supported test frequency.";
     const auto logicalChannel = toAudioChannelSet (outputLayout).getChannelIndexForType (signal.channel);
     const auto physicalOutput = outputRouting[static_cast<size_t> (logicalChannel)];

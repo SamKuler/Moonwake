@@ -812,6 +812,10 @@ void OnlineMusicPanel::handleAsyncUpdate()
 
 OnlineMusicPanel::~OnlineMusicPanel()
 {
+    // A retained selection must not refresh labels after page state is gone.
+    results.rowCount = {};
+    results.selectionChanged = {};
+    results.scrolled = {};
     collectionList.getViewport()->getVerticalScrollBar().removeListener (this);
     collectionList.setRootItem (nullptr);
 }

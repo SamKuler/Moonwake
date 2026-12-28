@@ -44,7 +44,7 @@ const auto summary = I18n::format ("player.activeEffects",
 
 ## 音乐来源和媒体错误
 
-音乐来源配置的版本号只描述 XML 格式，和界面语言、应用版本、扩展版本各自独立。版本 8 可记录账号能力。使用登录按钮、扫码按钮、登录面板、资料库链接或分页控件的网页配置会写成版本 9。语言切换不会重写配置。遇到无法读取的格式时，保留原文件，并在“音乐来源”页显示原因。
+切换语言时保留“音乐来源”页的输入草稿。应用生成的校验错误由 `SourceStatus` 保存翻译键或生成文案的函数。例如，导入扩展时输入无效网址，界面可用 `library.enterDirectScript` 重新显示提示，无需重新提交网址。扩展返回的自定义错误保留原文。
 
 来源辅助进程和视频解码器返回的内置英文诊断由 `I18n::mediaError` 在显示时匹配。为这类文案维护 `status.source.*` 和 `status.movie.*` 的六语资源。英文项要与程序发出的诊断一致。保留 `{code}` 的数字和符号，重定向提示中的 `{reason}` 可包含第三方原文。不要把翻译后的文本用于重试判断、缓存键或协议交换。
 
@@ -53,6 +53,10 @@ const auto summary = I18n::format ("player.activeEffects",
 应用、辅助进程和旧会话中的已知诊断在显示时通过 `I18n::diagnostic` 转换。新增诊断放在 `status.diag.*` 下，按业务领域命名。英文模板应与程序输出的完整消息相符。使用 `{detail}` 保存文件名、设备名等原始信息，使用 `{reason}` 和 `{error}` 包装需要继续识别的错误。多个字段之间应有明确的固定文字，避免仅靠常见标点切分。未知的第三方消息保留原文。测试应从真实错误分支取得消息，并验证切换语言后仍能区分原因和恢复结果。
 
 需要随语言切换刷新的通知可以用 `MainComponent::showFormattedStatus` 保存生成文案的函数。按值捕获文件名、计数和原始错误，避免保留已结束的任务或对窗口的引用。导出成功时，用 `player.exported` 的 `{file}` 参数传入完整文件名，保留文件名里的标点和花括号。
+
+播放错误用 `remotePlaybackErrorId` 区分每次失败。切换语言只刷新仍在显示的提示，已关闭的提示保持隐藏。同样的错误再次发生时，新事件会重新显示提示。
+
+曲库筛选框的文本变更可能仍在消息队列中。同一页面切换语言时，应保留输入框内的最新文本，等待变更回调更新筛选结果。全局搜索页保留当前操作反馈，直到查询或选中项发生变化。
 
 数字显示和编辑使用 [NumberFormat.h](../Source/i18n/NumberFormat.h)。用 `I18n::decimal` 显示音量和峰值，西班牙语、法语使用小数逗号。校准和音量输入不使用千位分隔符。智能歌单条件按输入时的语言识别数字分组，输入无效时保留草稿并阻止保存。保存设置时使用数值和稳定标识。导入工作区沿用本机界面语言，恢复完整会话则使用备份中的设置。
 
@@ -78,16 +82,16 @@ ctest --test-dir build -R '^Moonwake(Bilingual|LanguageCatalogues|LanguageCatalo
 
 如需检查布局，将 `MOONWAKE_TEST_I18N_IMAGES` 设置为一个已创建的专用目录的绝对路径，再运行上述 CTest 命令。测试将以 1040×700、1240×800 两种尺寸生成离屏截图，并覆盖同名截图。重点检查外观设置、聆听、音乐库、工作室、效果器和音乐来源。
 
-在 macOS 上，构建测试程序后还可运行以下后台测试，检查版本 8 与版本 9 的读写、未知版本保护、模拟登录与分页，以及皮肤切换后的表头。测试使用临时配置和本机回环服务。
+在 macOS 上，构建测试程序后还可运行以下后台测试，检查离线任务提示以及切换语言后的表头。测试使用临时配置和本机回环服务。
 
 ```sh
 build/MoonwakeTests.app/Contents/MacOS/MoonwakeTests \
-  --background-filter MusicSource --background-filter "Playlist website" \
+  --background-filter "Music source cache settings" \
   --background-filter SkinTableListBox
 ```
 
-歌单详情页的标题和封面右键菜单依赖原生窗口焦点。在允许切换前台窗口的交互测试会话中，单独运行以下命令。保持桌面解锁，并等测试窗口关闭。测试使用独立资料，检查右键松开后的菜单内容，以及切换歌单后操作仍指向原歌单。
+音乐来源页的键盘菜单、歌单详情页的标题和封面右键菜单依赖原生窗口焦点。在允许切换前台窗口的交互测试会话中，单独运行以下命令。保持桌面解锁，并等测试窗口关闭。测试使用独立资料，检查键盘操作、右键松开后的菜单内容，以及切换歌单后操作仍指向原歌单。
 
 ```sh
-build/MoonwakeTests.app/Contents/MacOS/MoonwakeTests --filter MusicLibraryPanel
+build/MoonwakeTests.app/Contents/MacOS/MoonwakeTests --filter MusicLibraryPanel --filter "Music source pages"
 ```
