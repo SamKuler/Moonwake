@@ -1,5 +1,6 @@
 #pragma once
 
+#include "i18n/TranslationManager.h"
 #include "ui/SkinMenu.h"
 
 namespace PlaylistUpdateMenu
@@ -8,11 +9,11 @@ inline void show (juce::Component& anchor, const juce::String& name, std::functi
 {
     juce::PopupMenu menu;
     menu.addSectionHeader (name);
-    menu.addSectionHeader ("Use the tracks and order from the source?");
-    menu.addSectionHeader ("This replaces local edits and clears the undo history.");
-    menu.addItem (1, "Cancel");
-    menu.addItem (2, "Keep a copy and update");
-    menu.addItem (3, "Replace tracks");
+    menu.addSectionHeader (I18n::tr ("library.replacePlaylistOrderWarning"));
+    menu.addSectionHeader (I18n::tr ("library.playlistEditLossWarning"));
+    menu.addItem (1, I18n::tr ("library.cancel"));
+    menu.addItem (2, I18n::tr ("library.copyThenUpdatePlaylist"));
+    menu.addItem (3, I18n::tr ("library.replacePlaylistTracks"));
     SkinMenu::show (std::move (menu), juce::PopupMenu::Options().withTargetComponent (&anchor),
         [safe = juce::Component::SafePointer<juce::Component> (&anchor), callback = std::move (confirm)] (int result)
         {

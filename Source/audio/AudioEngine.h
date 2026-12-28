@@ -147,7 +147,7 @@ public:
     [[nodiscard]] LiveInputStatus getLiveInputStatus() const;
 
     bool loadFile (const juce::File& file);
-    juce::String getSongTransitionStatus() const { return playbackSource.getSongTransitionStatus(); }
+    SongTransitionReport getSongTransitionStatus() const { return playbackSource.getSongTransitionStatus(); }
     void setSongTransitionSettings (SongTransitionSettings);
     void setHighQualityResampling (bool enabled) noexcept { playbackSource.setHighQualityResampling (enabled); }
     bool getHighQualityResampling() const noexcept { return playbackSource.getHighQualityResampling(); }

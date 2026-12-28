@@ -1,3 +1,4 @@
+#include "i18n/TranslationManager.h"
 #include "VideoAssociations.h"
 #include <cmath>
 
@@ -29,7 +30,7 @@ juce::Result VideoAssociations::load()
     {
         loaded = read (backup(), entries);
         if (! loaded && (file.exists() || backup().exists()))
-            return juce::Result::fail ("Could not read video associations or their backup.");
+            return juce::Result::fail (I18n::tr ("status.couldNotReadVideoAssociationsOrTheirBackup"));
         if (! loaded) entries.clear();
         loaded = true;
     }
@@ -68,15 +69,15 @@ juce::Result VideoAssociations::save (Entries next)
     if (const auto status = file.getParentDirectory().createDirectory(); status.failed()) return status;
     juce::TemporaryFile temporary (file);
     if (! temporary.getFile().replaceWithText (juce::JSON::toString (juce::var (root.release()))))
-        return juce::Result::fail ("Could not write video associations.");
+        return juce::Result::fail (I18n::tr ("status.couldNotWriteVideoAssociations"));
     if (validPrimary)
     {
         juce::TemporaryFile copy (backup());
         if (! file.copyFileTo (copy.getFile()) || ! copy.overwriteTargetFileWithTemporary())
-            return juce::Result::fail ("Could not preserve the video associations backup.");
+            return juce::Result::fail (I18n::tr ("status.couldNotPreserveTheVideoAssociationsBackup"));
     }
     if (! temporary.overwriteTargetFileWithTemporary())
-        return juce::Result::fail ("Could not replace the video associations file.");
+        return juce::Result::fail (I18n::tr ("status.couldNotReplaceTheVideoAssociationsFile"));
     validPrimary = true;
     entries = std::move (next);
     return juce::Result::ok();
@@ -87,7 +88,7 @@ juce::Result VideoAssociations::set (const juce::String& key, const juce::File& 
     if (! loaded)
         if (auto status = load(); status.failed()) return status;
     if (key.isEmpty() || ! video.existsAsFile() || ! std::isfinite (offset))
-        return juce::Result::fail ("Select a local video for the current track.");
+        return juce::Result::fail (I18n::tr ("status.selectALocalVideoForTheCurrentTrack"));
     auto next = entries;
     next[key] = { video, offset };
     return save (std::move (next));

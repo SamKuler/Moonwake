@@ -16,6 +16,7 @@ public:
     std::function<juce::String (int)> accessibleRowName;
     void setPresentation (const juce::String&);
     void resetPresentation();
+    void setMetadataHeading (const juce::String& combined);
     void updateContent();
     void resized() override;
     void paint (juce::Graphics&) override;
@@ -48,6 +49,7 @@ private:
     };
 
     std::optional<OriginalState> originalState;
+    juce::String combinedHeading;
     juce::String presentation;
     enum class Columns { combined, split, numbered, albumTracks };
     struct TableState

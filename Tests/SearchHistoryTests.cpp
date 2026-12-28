@@ -1,4 +1,6 @@
 #include "library/SearchHistory.h"
+#include "ui/SearchHistoryEditor.h"
+#include "i18n/TranslationManager.h"
 
 class SearchHistoryTests final : public juce::UnitTest
 {
@@ -6,6 +8,20 @@ public:
     SearchHistoryTests() : UnitTest ("Search history", "library") {}
     void runTest() override
     {
+        beginTest ("Spanish search history titles use the preposition of the selected scope");
+        {
+            const auto initial = I18n::currentLanguage();
+            juce::ScopeGuard restoreLanguage { [initial] { I18n::setLanguage (initial); } };
+            I18n::setLanguage (I18n::Language::spanish);
+            SearchHistoryEditor editor;
+            editor.historyScope = "online";
+            expectEquals (editor.recentSearchesTitle(), juce::String::fromUTF8 ("Búsquedas recientes en línea"));
+            editor.historyScope = "queue";
+            expectEquals (editor.recentSearchesTitle(), juce::String::fromUTF8 ("Búsquedas recientes en la cola"));
+            editor.historyScope = "local";
+            expectEquals (editor.recentSearchesTitle(), juce::String::fromUTF8 ("Búsquedas recientes en la biblioteca"));
+        }
+
         beginTest ("Persistence, independent search contexts and recording preference");
         juce::TemporaryFile fixture;
         const auto file = fixture.getFile().getChildFile ("history.json");
@@ -57,6 +73,17 @@ public:
         SearchHistory recovered (file);
         expect (recovered.needsRepair() && recovered.entries() == std::vector<SearchHistoryEntry> { online });
         expect (recovered.remember (local).failed());
+        {
+            const juce::ScopeGuard reset { [language = I18n::currentLanguage()] { I18n::setLanguage (language); } };
+            for (const auto& option : I18n::languageOptions)
+            {
+                if (option.id == I18n::Language::system) continue;
+                I18n::setLanguage (option.id);
+                const auto instruction = I18n::diagnostic (recovered.storageError());
+                expectEquals (instruction, I18n::tr ("status.diag.libraryHistoryRepair"));
+                expect (instruction.containsIgnoreCase (I18n::tr ("library.recentSearches")));
+            }
+        }
         expectEquals (file.loadFileAsString(), juce::String ("broken primary"));
         expect (recovered.setEnabled (false).wasOk());
         SearchHistory repaired (file);
@@ -89,6 +116,15 @@ public:
         expect (result.failed());
         expect (retry.entries() == std::vector<SearchHistoryEntry> { local });
         expectEquals (retry.storageError(), result.getErrorMessage());
+        {
+            const juce::ScopeGuard reset { [language = I18n::currentLanguage()] { I18n::setLanguage (language); } };
+            I18n::setLanguage (I18n::Language::french);
+            expectEquals (I18n::diagnostic (retry.storageError()), I18n::tr ("status.diag.libraryHistoryBackup"));
+            const auto detail = failed.storageError().fromFirstOccurrenceOf ("Could not save search history. ", false, false);
+            expect (detail.isNotEmpty());
+            expectEquals (I18n::diagnostic (failed.storageError()),
+                          I18n::format ("status.diag.libraryHistorySaveDetail", {{ "detail", detail }}));
+        }
         expect (retry.remember ({ "online", "catalogue", "archive", "  ", "2" }).wasOk());
         expectEquals (retry.storageError(), result.getErrorMessage());
 

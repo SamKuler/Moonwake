@@ -32,7 +32,9 @@ public:
     void updateErrorVisibility();
     [[nodiscard]] juce::PopupMenu createActionsMenu (bool recoveryOnly, CopyDetails);
     [[nodiscard]] juce::String errorDetails() const;
+    [[nodiscard]] juce::String errorSummary() const;
     [[nodiscard]] bool hasError() const noexcept { return failure.has_value(); }
+    [[nodiscard]] uint64_t errorSequence() const noexcept { return failure ? failure->sequence : 0; }
     [[nodiscard]] juce::Component* inlineErrorControl() noexcept;
 
     [[nodiscard]] juce::Component& libraryControl() noexcept;
@@ -64,10 +66,10 @@ private:
     struct Failure
     {
         Operation operation;
-        juce::String summary;
-        juce::String details;
-        juce::String retryLabel;
+        juce::String subject, firstError, code, diagnostics;
         uint64_t sequence;
+        [[nodiscard]] juce::String actionName() const;
+        [[nodiscard]] juce::String title() const;
     };
 
     void previewSelected();
@@ -94,11 +96,11 @@ private:
     juce::Label headingLabel;
     std::unique_ptr<SkinListView> library;
     juce::Label errorLabel;
-    juce::TextButton importButton { "Import Skin" };
-    juce::TextButton removeButton { "Remove" };
-    juce::TextButton previewButton { "Preview" };
-    juce::TextButton applyButton { "Apply Preview" };
-    juce::TextButton cancelPreviewButton { "Cancel Preview" };
-    juce::TextButton actionsButton { "Skin actions" };
-    juce::TextButton reloadButton { "Developer Skin..." };
+    juce::TextButton importButton;
+    juce::TextButton removeButton;
+    juce::TextButton previewButton;
+    juce::TextButton applyButton;
+    juce::TextButton cancelPreviewButton;
+    juce::TextButton actionsButton;
+    juce::TextButton reloadButton;
 };

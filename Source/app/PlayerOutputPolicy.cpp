@@ -1,3 +1,4 @@
+#include "i18n/TranslationManager.h"
 #include "PlayerController.h"
 #include "audio/DsdAudioFormat.h"
 
@@ -31,7 +32,7 @@ void PlayerController::installPolicy (OutputPolicy policy)
 
 juce::String PlayerController::setOutputPolicy (OutputPolicy policy)
 {
-    if (restoringEffects || layoutPreparation) return "Wait for the current output change to finish.";
+    if (restoringEffects || layoutPreparation) return I18n::tr ("status.waitForTheCurrentOutputChangeToFinish");
     if (policy.mode == SampleRateMode::fixed)
         audioDevicePreferences.sampleRate = audioEngine.getCurrentAudioSampleRate();
     installPolicy (policy);
@@ -63,19 +64,19 @@ bool PlayerController::matchSourceRate()
     const auto failed = [this, id = track->id, rate] (const juce::String& reason)
     {
         if (lastRateTrack != id || ! juce::approximatelyEqual (attemptedRate, rate)) return;
-        rateFallback = "Could not match " + juce::String (rate, 0) + " Hz. " + reason;
+        rateFallback = I18n::format ("status.rateMismatch", {{ "rate", juce::String (rate, 0) }, { "reason", I18n::diagnostic (reason) }});
         lastStatusMessage = pendingDefaultOutputError = rateFallback;
         ++stateRevision;
     };
     if (! device.sampleRates.contains (rate))
     {
-        failed ("The output does not offer this rate. Using " + juce::String (device.currentSampleRate, 0) + " Hz.");
+        failed (I18n::format ("status.unsupportedRate", {{ "rate", juce::String (device.currentSampleRate, 0) }}));
         return true;
     }
     prepareOutputChange (audioEngine.getOutputLayout(), [this, rate, id = track->id, failed] (auto reader)
     {
         if (id != getSelectedTrackId() || getOutputPolicy().mode != SampleRateMode::matchSource)
-            return juce::String ("The playback source changed.");
+            return I18n::tr ("status.thePlaybackSourceChanged");
         auto error = audioEngine.automaticRateChangeError();
         if (error.isEmpty()) error = applySampleRate (rate, std::move (reader));
         if (error.isNotEmpty()) failed (error);
@@ -102,12 +103,12 @@ juce::Result PlayerController::rememberDeviceProfile()
 {
     const auto device = audioEngine.getDeviceSettings();
     if (device.currentDeviceIdentifier.isEmpty() || device.currentDevice.isEmpty() || isSystemPlaybackActive())
-        return juce::Result::fail ("Choose an active PCM output first.");
+        return juce::Result::fail (I18n::tr ("status.chooseAnActivePCMOutputFirst"));
     auto& profiles = audioDevicePreferences.profiles;
     const auto found = profileFor (profiles, device.currentDeviceIdentifier);
     const auto* existing = found != profiles.end() ? presetLibrary.findListening (found->presetId) : nullptr;
     const auto result = savePreset (PresetKind::listening,
-        existing ? existing->name : device.currentDevice + " · Output", existing ? existing->id : juce::String {});
+        existing ? existing->name : device.currentDevice + I18n::tr ("status.output"), existing ? existing->id : juce::String {});
     if (result.failed()) return result;
     const auto tracking = audioEngine.headTracking().read().state;
     DeviceProfile profile { device.currentDeviceIdentifier, activeListeningPresetId, audioEngine.getGain(),
@@ -141,7 +142,7 @@ std::optional<juce::String> PlayerController::selectDeviceProfile (const juce::S
             if (! ok) pendingDefaultOutputError = message;
         }, {}, profile, followDefault);
         if (result.failed()) return lastStatusMessage = result.getErrorMessage();
-        lastStatusMessage = "Restoring output for " + name + ".";
+        lastStatusMessage = I18n::tr ("status.restoringOutputFor") + name + ".";
         return juce::String {};
     }
     return {};

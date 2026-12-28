@@ -18,9 +18,14 @@ struct Snapshot
 
 struct StartupResult
 {
-    juce::String message;
+    enum class Status { none, interrupted, workspace, backup, rolledBack, badFolder, changed, cancelled, postponed };
+    Status status = Status::none;
     bool failed = false;
     bool canOpenSession = true;
+    juce::String previousFolder {}, diagnostic {};
+
+    // installPending runs before desktop preferences have selected a language.
+    [[nodiscard]] juce::String message() const;
 };
 
 // Export and staging run on a worker using the snapshot captured on the message thread.

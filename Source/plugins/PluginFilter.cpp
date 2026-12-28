@@ -23,7 +23,8 @@ bool PluginFilter::matches (const juce::PluginDescription& plugin) const
 {
     const auto categories = types (plugin);
     if (type.isNotEmpty() && ! categories.contains (type, true)) return false;
-    if (manufacturer.isNotEmpty() && ! manufacturerName (plugin).equalsIgnoreCase (manufacturer)) return false;
+    if (missingManufacturerOnly && plugin.manufacturerName.trim().isNotEmpty()) return false;
+    if (manufacturer.isNotEmpty() && ! plugin.manufacturerName.trim().equalsIgnoreCase (manufacturer)) return false;
     if (format.isNotEmpty() && plugin.pluginFormatName != format) return false;
     const auto text = plugin.name + " " + manufacturerName (plugin) + " "
         + plugin.category + " " + categories.joinIntoString (" ") + " " + plugin.pluginFormatName

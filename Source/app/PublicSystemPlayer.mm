@@ -1,3 +1,4 @@
+#include "i18n/TranslationManager.h"
 #include "SystemNowPlayingService.h"
 #include "PlayerAppleEvents.h"
 #import "media/MediaChangeObserver.h"
@@ -33,12 +34,12 @@ juce::String readError (Status status, const juce::String& player)
 {
     switch (status)
     {
-        case Status::notRunning: return "Open " + player + " to see song details.";
-        case Status::permissionRequired: return "Choose " + player + " in Playback > System player to allow access.";
-        case Status::denied: return "Allow Moonwake to control " + player + " in Privacy & Security > Automation.";
-        case Status::timedOut: return player + " took too long to respond.";
-        case Status::unavailable: return "Song details are unavailable from " + player + ".";
-        case Status::failed: return "Could not read song details from " + player + ".";
+        case Status::notRunning: return I18n::format ("status.systemPlayer.notRunning", {{ "player", player }});
+        case Status::permissionRequired: return I18n::format ("status.systemPlayer.permissionRequired", {{ "player", player }});
+        case Status::denied: return I18n::format ("status.systemPlayer.denied", {{ "player", player }});
+        case Status::timedOut: return I18n::format ("status.systemPlayer.timedOut", {{ "player", player }});
+        case Status::unavailable: return I18n::format ("status.systemPlayer.unavailable", {{ "player", player }});
+        case Status::failed: return I18n::format ("status.systemPlayer.failed", {{ "player", player }});
         case Status::skipped:
         case Status::noSession:
         case Status::noMedia:
@@ -269,7 +270,7 @@ public:
             if (result.diagnostics.publicPlayer == Status::skipped)
             {
                 result.diagnostics.publicPlayer = Status::unavailable;
-                result.error = "Choose an available player in Playback > System player.";
+                result.error = I18n::tr ("status.chooseAnAvailablePlayerInPlaybackSystemPlayer");
             }
             lastTrack = result.fields["bundleIdentifier"].toString() + "|" + result.fields["uniqueIdentifier"].toString();
             return result;
@@ -310,7 +311,7 @@ void SystemPlayers::requestAccess (juce::String id, std::function<void (juce::Re
                 const auto name = id == music ? "Music" : "Spotify";
                 const auto detail = readError (statusForError (status), name);
                 done (status == noErr ? juce::Result::ok() : juce::Result::fail (status == procNotFound
-                    ? "Open the player, then select it again." : detail.isNotEmpty() ? detail : "Could not authorise the player."));
+                    ? I18n::tr ("status.openThePlayerThenSelectItAgain") : detail.isNotEmpty() ? detail : I18n::tr ("status.couldNotAuthoriseThePlayer")));
             });
         }
     });

@@ -1,4 +1,5 @@
 #include "playlist/PlaylistFile.h"
+#include "i18n/LibraryDiagnostics.h"
 #include "fixtures/FileAlias.h"
 
 #include <limits>
@@ -475,6 +476,27 @@ public:
                 expect (item.groupIndex == 1 && item.beforeEntry == 0 && ! item.ambiguous);
                 expect (item.candidates && *item.candidates == std::vector<size_t> { 0 });
             }
+        }
+
+        beginTest ("Translated import and recovery diagnostics preserve data including punctuation");
+        {
+            const auto previous = I18n::currentLanguage();
+            const auto name = juce::String::fromUTF8 (u8"Rock: 2026, row 2 (live) 東京");
+            const auto path = "/A. Smith/" + name;
+            for (const auto language : { I18n::Language::simplifiedChinese, I18n::Language::japanese,
+                                         I18n::Language::korean, I18n::Language::spanish, I18n::Language::french })
+            {
+                I18n::setLanguage (language);
+                const auto row = I18n::playlistLocation (name + ", row 47");
+                expect (row.contains (name) && row.contains ("47") && ! row.endsWith (", row 47"));
+                const auto warning = I18n::libraryDiagnostic (path + " (CUE line 5: Duplicate INDEX 01.)");
+                expect (warning.contains (path) && warning.contains ("5") && ! warning.contains ("Duplicate"));
+                const auto recovery = I18n::sessionDiagnostic ("Recovered the previous session from " + path
+                    + ".\nPlayer state file was created by a newer version of Moonwake.");
+                expect (recovery.contains (path) && ! recovery.contains ("newer version"));
+                expectEquals (I18n::libraryDiagnostic (path + " (unknown external error)"), path + " (unknown external error)");
+            }
+            I18n::setLanguage (previous);
         }
 
         beginTest ("Localized text exports are parsed as tables or rejected before creating file references");

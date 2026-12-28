@@ -28,7 +28,8 @@ public:
 
 private:
     class RuleList;
-    void updatePreview();
+    bool commitEdits();
+    void updatePreview (bool recount = true);
     void saveDraft();
     void componentMovedOrResized (juce::Component&, bool, bool) override;
     void handleAsyncUpdate() override;
@@ -36,13 +37,15 @@ private:
     std::function<int(bool)> transitionDuration;
     UiValueAnimation visibilityAnimation;
     bool closing = false;
+    bool showingSaveError = false;
+    int matchingTracks = 0;
     void finishClose();
     juce::Component::SafePointer<juce::Component> host, returnFocus;
     std::unique_ptr<RuleList> rules;
     juce::Label heading, nameLabel, preview;
     juce::TextEditor name;
     juce::ComboBox match;
-    juce::TextButton add { "Add rule" }, save { "Save playlist" }, cancel { "Cancel" };
+    juce::TextButton add, save, cancel;
     SmartPlaylistRules draft;
     PreviewCount previewCount;
     Save saveCallback;

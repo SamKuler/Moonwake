@@ -1,5 +1,6 @@
 #pragma once
 
+#include "i18n/TranslationManager.h"
 #include "ConsoleMixerComponent.h"
 #include "SkinScrollViewport.h"
 
@@ -156,11 +157,11 @@ class ConsoleStripComponent final : public juce::Component, public juce::DragAnd
     Action reference{*this, "strip.route", "reference"}, phase{*this, "strip.route", "polarity", juce::String::fromUTF8("Ø")},
            route{*this, "strip.route", "output"},
            addEffect{*this, "strip.insertSlot", "addInsert"}, addSend{*this, "strip.sendSlot", "addSend"},
-           dim{*this, "strip.action", "dim", "Dim"}, mono{*this, "strip.action", "mono", "Mono"};
+           dim{*this, "strip.action", "dim"}, mono{*this, "strip.action", "mono"};
     Action rackActions{*this, "strip.route", "rackMenu", juce::String::fromUTF8("⋯")};
     Switch mute{*this, "M"}, solo{*this, "S"};
     Field gain{*this, "gain"}, pre{*this, "trim"};
-    SkinScrollViewport insertRack{"Insert slots"}, rack{"Inserts and sends"};
+    SkinScrollViewport insertRack{juce::String()}, rack{juce::String()};
     juce::Component insertContent, rackContent;
     std::vector<std::unique_ptr<InsertRow>> inserts;
     std::vector<std::unique_ptr<SendRow>> sends;

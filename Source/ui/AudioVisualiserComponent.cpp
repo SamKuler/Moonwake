@@ -1,4 +1,5 @@
 #include "AudioVisualiserComponent.h"
+#include "i18n/TranslationManager.h"
 #include "VisualiserPeakStroke.h"
 #include "VisualiserEnvelope.h"
 #include "VisualiserColourMaps.h"
@@ -23,10 +24,17 @@ AudioVisualiserComponent::AudioVisualiserComponent (AudioVisualiserDisplay& disp
     : shared (display), adapter (skin), opts (display.options()), currentPlot (plot)
 {
     shared.setSpatial (plot == VisualiserPlot::stereo);
-    setName (visualiserPlotTitles[static_cast<size_t> (plot)]);
     addAndMakeVisible (settings);
     addChildComponent (expand);
-    settings.setButtonText ("Options");
+    I18n::bind (*this, [this]
+    {
+        setName (visualiserPlotTitle (currentPlot));
+        settings.setButtonText (I18n::tr ("studio.plot.options"));
+        widestMeterLabel.reset();
+        if (getParentComponent() != nullptr) resized();
+        if (onReadoutLayoutChanged) onReadoutLayoutChanged();
+        repaint();
+    });
     settings.setExplicitFocusOrder (1);
     settings.onClick = [this] { showSettingsMenu(); };
     expand.setExplicitFocusOrder (2);
@@ -42,7 +50,7 @@ void AudioVisualiserComponent::setPlot (VisualiserPlot next)
     {
         currentPlot = next;
         shared.setSpatial (next == VisualiserPlot::stereo);
-        setName (visualiserPlotTitles[static_cast<size_t> (next)]);
+        setName (visualiserPlotTitle (next));
         releaseSpectrogram();
         sampleTraceImage = sampleClips = {};
         widestMeterLabel.reset();
@@ -96,52 +104,52 @@ void AudioVisualiserComponent::refreshStyles()
         paletteDirty = true;
     style = resolved;
     appearance = std::move (nextAppearance);
-    settings.setTitle (getName() + " options");
+    settings.setTitle (I18n::format ("studio.plot.optionsTitle", {{ "plot", getName() }}));
     auto tooltip = settings.getTitle() + "\n" + shared.sources().tapName (shared.tap()) + "  " + shared.inputCaption();
     const auto mode = shared.snapshot().inputMode;
     if (mode == VisualiserChannelMode::midSide || mode == VisualiserChannelMode::mid || mode == VisualiserChannelMode::side)
-        tooltip += "\nSource pair  " + shared.pairCaption();
+        tooltip += I18n::tr ("studio.sourcePair") + shared.pairCaption();
     if (currentPlot == VisualiserPlot::stereo && shared.signalCount() == 2)
     {
         if (opts.stereo == StereoMode::midSide || opts.stereo == StereoMode::polarSample)
         {
             tooltip += opts.stereo == StereoMode::midSide
-                ? "\nEqual signals run vertically. Opposite signals run horizontally. Positive Side points left."
-                : "\nDirection follows the channel sum and difference. Radius follows the larger channel magnitude.";
+                ? "\n" + I18n::tr ("studio.plot.midSideHint")
+                : "\n" + I18n::tr ("studio.plot.polarSampleHint");
             tooltip += opts.autoTraceScale()
-                ? "\nAuto scales each point to the recent channel peak."
-                : "\nAbsolute uses digital full scale as the outer boundary.";
-            tooltip += "\nEdge markers show channel peaks above 0 dBFS. Clear removes the history.";
+                ? "\n" + I18n::tr ("studio.plot.autoScaleHint")
+                : "\n" + I18n::tr ("studio.plot.absoluteScaleHint");
+            tooltip += "\n" + I18n::tr ("studio.plot.edgeHint");
         }
         else if (opts.stereo == StereoMode::lissajous || opts.stereo == StereoMode::trail)
         {
             tooltip += "\nX: " + shared.signalLabel (0) + ". Y: " + shared.signalLabel (1) + ".";
             tooltip += opts.stereo == StereoMode::lissajous
-                ? " Equal signals: rising diagonal. Opposite polarity: falling diagonal."
-                : " Depth: sample age.";
+                ? I18n::tr ("studio.equalSignalsRisingDiagonalOppositePolarityFalling")
+                : I18n::tr ("studio.depthSampleAge");
             if (opts.stereo == StereoMode::lissajous)
-                tooltip += opts.autoTraceScale() ? "\nAuto uses one peak for both axes over the observation window."
-                                                 : "\nAbsolute uses full scale on both axes.";
+                tooltip += opts.autoTraceScale() ? "\n" + I18n::tr ("studio.plot.xyAutoHint")
+                                                 : "\n" + I18n::tr ("studio.plot.xyAbsoluteHint");
         }
         else if (opts.stereo == StereoMode::polarLevel)
         {
             tooltip += opts.polarScale == PolarScale::relative
-                ? "\nRelative radius grows with sustained level and recedes over time."
-                : "\nEqual full-scale signals reach 0 dBFS. Inner arcs mark -6 and -12 dBFS.";
-            tooltip += "\nM marks equal signals. Rim dots mark channel peaks above 0 dBFS.";
+                ? "\n" + I18n::tr ("studio.plot.relativeRadiusHint")
+                : "\n" + I18n::tr ("studio.plot.linearRadiusHint");
+            tooltip += "\n" + I18n::tr ("studio.plot.rimHint");
         }
         else
             tooltip += opts.fanMeasure == FanMeasure::energy
-                ? "\nSector area shows energy relative to the strongest direction. The two Anti edges share one antiphase sector."
-                : "\nRadius shows level relative to the strongest direction. The two Anti edges share one antiphase sector.";
+                ? "\n" + I18n::tr ("studio.plot.sectorEnergyHint")
+                : "\n" + I18n::tr ("studio.plot.sectorLevelHint");
         if (opts.stereo == StereoMode::polarLevel)
-            tooltip += "\nOutline: current level. Fill: decaying history.";
-        tooltip += "\nCorrelation window " + juce::String (shared.observationMs()) + " ms";
+            tooltip += "\n" + I18n::tr ("studio.plot.historyHint");
+        tooltip += "\n" + I18n::format ("studio.plot.correlationDuration", {{ "duration", juce::String (shared.observationMs()) }});
     }
     settings.setTooltip (tooltip);
     adapter.applyActionIcon (settings, *this, target, "plot.options", "plot.focus", "more");
-    expand.setButtonText (expanded ? "Restore" : "Expand");
-    expand.setTitle (expand.getButtonText() + " " + getName());
+    expand.setButtonText (expanded ? I18n::tr ("studio.restore") : I18n::tr ("studio.expand"));
+    expand.setTitle (I18n::format (expanded ? "studio.plot.restoreTitle" : "studio.plot.expandTitle", {{ "plot", getName() }}));
     expand.setTooltip (expand.getTitle());
     adapter.applyActionIcon (expand, *this, target, "plot.icon", "plot.focus", expanded ? "restorePlot" : "expandPlot");
 }
@@ -246,7 +254,7 @@ juce::Point<int> AudioVisualiserComponent::minimumPlotSize()
     const auto header = plotHeader().toFloat().withSizeKeepingCentre (512, static_cast<float> (appearance.headerHeight));
     const auto title = adapter.slotTextStyleFor (*this, target, "plot.title", contextFor (header));
     const auto font = title ? title->font : getLookAndFeel().getPopupMenuFont();
-    const auto plotName = juce::String (visualiserPlotTitles[i]);
+    const auto plotName = visualiserPlotTitle (currentPlot);
     int titleWidth = juce::GlyphArrangement::getStringWidthInt (font, plotName);
     if (shared.sources().canSelectTap())
         for (auto tap : visualiserTaps)
@@ -515,9 +523,9 @@ AudioVisualiserComponent::Footer AudioVisualiserComponent::plotFooter (size_t pl
             return { lowText, visualiserFrequencyText (tick), visualiserFrequencyText (high), visualiserPosition (tick, high, f.scale) };
         }
         const auto duration = juce::String (opts.historySeconds) + " s";
-        const auto range = juce::String (-f.levelRange) + " to 0 dBFS";
+        const auto range = juce::String (-f.levelRange) + I18n::tr ("studio.to0Dbfs");
         if (opts.spectrogram == SpectrogramMode::waterfall)
-            return { {}, lowText + " to " + visualiserFrequencyText (high) + "    /    " + duration + "    /    " + range, {}, {} };
+            return { {}, lowText + I18n::tr ("studio.to") + visualiserFrequencyText (high) + "    /    " + duration + "    /    " + range, {}, {} };
         return { "-" + duration, range, "0 s", {} };
     }
     if (plot == 2)
@@ -526,12 +534,12 @@ AudioVisualiserComponent::Footer AudioVisualiserComponent::plotFooter (size_t pl
         return { "-" + juce::String (scope ? scopeDuration() : opts.overviewSeconds) + (scope ? " ms" : " s"),
                  visualiserAmplitudeLabel (waveformRange()) + " FS", scope ? "0 ms" : "0 s", {} };
     }
-    static constexpr std::array fanLabels { "Relative energy", "Relative peak", "Relative RMS" };
-    static constexpr std::array polarLabels { "Polar level (peak)", "Polar level (RMS)", "Polar level (envelope)" };
-    const std::array descriptions { "M/S vectorscope", "XY", fanLabels[static_cast<size_t> (opts.fanMeasure)],
-                                    "XY / time", "Polar sample", polarLabels[static_cast<size_t> (opts.polarDetection)] };
-    return { descriptions[static_cast<size_t> (opts.stereo)], {},
-             data.channelLabels.size() == 1 ? juce::String ("Mono") : "Correlation  " + juce::String (shared.correlation(), 2), {} };
+    static constexpr std::array fanLabels { "studio.plot.relativeEnergy", "studio.plot.relativePeak", "studio.plot.relativeRms" };
+    static constexpr std::array polarLabels { "studio.plot.polarPeakLevel", "studio.plot.polarRmsLevel", "studio.plot.polarEnvelopeLevel" };
+    const std::array descriptions { "studio.mSVectorscope", "studio.plot.xy", fanLabels[static_cast<size_t> (opts.fanMeasure)],
+                                    "studio.xyTime", "studio.polarSample", polarLabels[static_cast<size_t> (opts.polarDetection)] };
+    return { I18n::tr (descriptions[static_cast<size_t> (opts.stereo)]), {},
+             data.channelLabels.size() == 1 ? I18n::tr ("studio.mono") : I18n::tr ("studio.correlation") + juce::String (shared.correlation(), 2), {} };
 }
 
 float AudioVisualiserComponent::minimumFooterWidth (size_t plot)
@@ -548,9 +556,9 @@ float AudioVisualiserComponent::minimumFooterWidth (size_t plot)
     {
         if (! widestMeterLabel)
         {
-            float width = axisTextWidth ("Correlation  -0.00");
+            float width = axisTextWidth (I18n::tr ("studio.plot.correlationWidth"));
             for (int hundredths = -100; hundredths <= 100; ++hundredths)
-                width = std::max (width, axisTextWidth ("Correlation  " + juce::String (hundredths / 100.0, 2)));
+                width = std::max (width, axisTextWidth (I18n::tr ("studio.correlation") + juce::String (hundredths / 100.0, 2)));
             widestMeterLabel = width;
         }
         right = *widestMeterLabel;
@@ -578,12 +586,12 @@ void AudioVisualiserComponent::drawPanel (juce::Graphics& g, int id)
 {
     const size_t i = static_cast<size_t> (id);
     auto area = getLocalBounds().toFloat();
-    adapter.drawCustomSlot (g, *this, target, "plot.surface", SkinRenderTarget::surface, contextFor (area), visualiserPlotTitles[i]);
+    auto title = visualiserPlotTitle (currentPlot);
+    adapter.drawCustomSlot (g, *this, target, "plot.surface", SkinRenderTarget::surface, contextFor (area), title);
     const auto header = plotHeader().toFloat();
     const auto padding = style.padding.value_or (10);
     area = area.reduced (padding, 0).withTrimmedBottom (padding);
     area.removeFromTop (header.getHeight());
-    auto title = juce::String (visualiserPlotTitles[i]);
     if (shared.sources().canSelectTap())
         title << " / " << shared.sources().tapName (shared.tap());
     drawCaption (g, "plot.title", title, header.withRight (static_cast<float> (settings.getX() - appearance.titleGap)));
@@ -708,7 +716,7 @@ void AudioVisualiserComponent::drawPanel (juce::Graphics& g, int id)
                                                        lane.getWidth(), lineHeight);
             const auto labelWidth = axisTextWidth (plottedSignalLabel (channel)) + 24;
             drawSignalLegend (g, labelBounds.removeFromLeft (labelWidth), channel);
-            const auto range = juce::String (-f.levelRange) + " to 0 dBFS";
+            const auto range = juce::String (-f.levelRange) + I18n::tr ("studio.to0Dbfs");
             if (labelBounds.getWidth() >= axisTextWidth (range)) caption (range, labelBounds);
         }
     }
@@ -777,13 +785,13 @@ void AudioVisualiserComponent::drawPanel (juce::Graphics& g, int id)
     if (! shared.snapshot().inputAvailable)
     {
         caption (shared.snapshot().channelLabels.isEmpty()
-                     ? "Waiting for " + juce::String (shared.sources().tapName (shared.tap())).toLowerCase()
-                     : "Channel unavailable", area.withHeight (lineHeight).withCentre (area.getCentre()));
+                     ? I18n::format ("studio.plot.waitingTap", {{ "source", shared.sources().tapName (shared.tap()).toLowerCase() }})
+                     : I18n::tr ("studio.channelUnavailable"), area.withHeight (lineHeight).withCentre (area.getCentre()));
         return;
     }
     if (currentPlot == VisualiserPlot::stereo && shared.signalCount() != 2)
     {
-        caption ("Two channels required", area.withHeight (lineHeight).withCentre (area.getCentre()));
+        caption (I18n::tr ("studio.twoChannelsRequired"), area.withHeight (lineHeight).withCentre (area.getCentre()));
         return;
     }
     const bool usesSamples = currentPlot == VisualiserPlot::stereo
@@ -792,7 +800,7 @@ void AudioVisualiserComponent::drawPanel (juce::Graphics& g, int id)
                      : currentPlot == VisualiserPlot::waveform ? shared.waveform().rows.empty() : shared.history().empty();
     if (empty)
     {
-        caption (shared.isFrozen() ? "Resume to collect audio" : "Waiting for audio", area.withHeight (lineHeight).withCentre (area.getCentre()));
+        caption (shared.isFrozen() ? I18n::tr ("studio.resumeToCollectAudio") : I18n::tr ("studio.waitingForAudio"), area.withHeight (lineHeight).withCentre (area.getCentre()));
         return;
     }
     if (i == 0 && threeD)
@@ -820,7 +828,8 @@ int AudioVisualiserComponent::plottedSignalCount() const
 
 juce::String AudioVisualiserComponent::plottedSignalLabel (int channel) const
 {
-    if (plottedSignalCount() == 1 && shared.signalCount() == 2) return shared.inputCaption() + " energy";
+    if (plottedSignalCount() == 1 && shared.signalCount() == 2)
+        return I18n::format ("studio.plot.energyCaption", {{ "pair", shared.inputCaption() }});
     return shared.signalLabel (channel);
 }
 

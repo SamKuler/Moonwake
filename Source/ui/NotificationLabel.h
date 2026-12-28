@@ -1,6 +1,7 @@
 #pragma once
 
 #include "JuceSkinAdapter.h"
+#include "i18n/TranslationManager.h"
 
 #include <cmath>
 
@@ -9,11 +10,26 @@ class NotificationLabel final : public juce::Label
 public:
     NotificationLabel() { setRepaintsOnMouseActivity (true); }
 
+    void setSeverity (bool isError)
+    {
+        // These tokens are part of the skin contract, independent of the spoken description.
+        severity = isError ? "Error" : "Success";
+        refreshDescription();
+    }
+
+    void clearSeverity() { severity.clear(); setDescription ({}); }
+    const juce::String& skinSeverity() const noexcept { return severity; }
+    void refreshDescription()
+    {
+        if (severity.isNotEmpty())
+            setDescription (severity == "Error" ? I18n::tr ("player.error") : I18n::tr ("player.success"));
+    }
+
     juce::Point<int> fit (const JuceSkinAdapter& skin, juce::Point<int> base, juce::Point<int> limit)
     {
         SkinRenderContext context;
         context.primaryText = getText();
-        context.secondaryText = getDescription();
+        context.secondaryText = skinSeverity();
         const auto content = [&] (juce::Point<int> size)
         {
             return getBorderSize().subtractedFrom (juce::Rectangle<int> (size.x, size.y)).toFloat();
@@ -28,7 +44,7 @@ public:
         lines.clear();
         if (! style || style->bounds.isEmpty())
         {
-            setTooltip (getText() + "\nClick to copy.");
+            setTooltip (getText() + "\n" + I18n::tr ("player.clickToCopy"));
             return base;
         }
 
@@ -79,7 +95,7 @@ public:
         textRight = textArea.getRight();
         thumbArea = juce::Rectangle<float> (textRight + gap, textArea.getY(), width, textArea.getHeight())
                         .getIntersection (content (size));
-        setTooltip (lastStart() > 0 ? "Scroll to read. Click to copy the full message." : "Click to copy.");
+        setTooltip (lastStart() > 0 ? I18n::tr ("player.scrollToRead") : I18n::tr ("player.clickToCopy"));
         repaint();
         return size;
     }
@@ -135,6 +151,7 @@ private:
     }
     int lastStart() const { return juce::jmax (0, lines.size() - pageSize); }
     bool hasThumb() const { return lastStart() > 0 && ! thumbArea.isEmpty(); }
+    juce::String severity;
     juce::StringArray lines;
     juce::Rectangle<float> thumbArea;
     float textRight = 0;

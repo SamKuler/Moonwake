@@ -80,7 +80,7 @@
       },
       "align": "center",
       "maxLines": 1,
-      "overflow": "ellipsis"
+      "overflow": "shrink"
     },
     {
       "id": "active",

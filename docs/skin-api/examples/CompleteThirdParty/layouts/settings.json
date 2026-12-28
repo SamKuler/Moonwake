@@ -1452,6 +1452,33 @@
                                     }
                                   ],
                                   "minWidth": 132
+                                },
+                                {
+                                  "id": "room-settings-74-theme-field-0-language",
+                                  "type": "column",
+                                  "gap": 6,
+                                  "grow": 1,
+                                  "children": [
+                                    {
+                                      "id": "room-settings-74-theme-field-0-languageLabel-field",
+                                      "type": "component",
+                                      "component": "settings.appearance.languageLabel",
+                                      "style": "label.default",
+                                      "height": 16,
+                                      "shrink": 0
+                                    },
+                                    {
+                                      "id": "room-settings-74-theme-field-0-language-field",
+                                      "type": "component",
+                                      "component": "settings.appearance.language",
+                                      "style": "comboBox.default",
+                                      "height": 32,
+                                      "shrink": 0,
+                                      "focusOrder": 179,
+                                      "grow": 1
+                                    }
+                                  ],
+                                  "minWidth": 136
                                 }
                               ],
                               "height": 54,
@@ -4356,6 +4383,33 @@
                                         }
                                       ],
                                       "minWidth": 132
+                                    },
+                                    {
+                                      "id": "room-settings-181-theme-field-0-language",
+                                      "type": "column",
+                                      "gap": 6,
+                                      "grow": 1,
+                                      "children": [
+                                        {
+                                          "id": "room-settings-181-theme-field-0-languageLabel-field",
+                                          "type": "component",
+                                          "component": "settings.appearance.languageLabel",
+                                          "style": "label.default",
+                                          "height": 16,
+                                          "shrink": 0
+                                        },
+                                        {
+                                          "id": "room-settings-181-theme-field-0-language-field",
+                                          "type": "component",
+                                          "component": "settings.appearance.language",
+                                          "style": "comboBox.default",
+                                          "height": 32,
+                                          "shrink": 0,
+                                          "focusOrder": 179,
+                                          "grow": 1
+                                        }
+                                      ],
+                                      "minWidth": 136
                                     }
                                   ],
                                   "height": 54,

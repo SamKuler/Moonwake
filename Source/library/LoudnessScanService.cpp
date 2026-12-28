@@ -186,7 +186,12 @@ void LoudnessScanService::run()
             {
                 const std::lock_guard lock (mutex);
                 ++pending.completed;
-                if (error.isNotEmpty()) { ++pending.failed; pending.error = track.file.getFileName() + ": " + error; }
+                if (error.isNotEmpty())
+                {
+                    ++pending.failed;
+                    pending.errorFile = track.file.getFileName();
+                    pending.error = error;
+                }
                 else pending.tracks.push_back (track);
             }
             if (error.isEmpty()) states.push_back (std::move (state));

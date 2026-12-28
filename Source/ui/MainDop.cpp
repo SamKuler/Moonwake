@@ -1,3 +1,5 @@
+#include "i18n/NumberFormat.h"
+#include "i18n/TranslationManager.h"
 #include "MainComponent.h"
 #include "ui/SkinMenu.h"
 #include "SignalPath.h"
@@ -20,7 +22,7 @@ DopOutput::Progress MainComponent::pollDop (PlayerViewState& state)
     {
         error = dop.stop();
         progress = {};
-        if (error.isEmpty()) showStatus ("DoP playback finished");
+        if (error.isEmpty()) showStatus (I18n::tr ("player.dopPlaybackFinished"));
     }
     if (error.isNotEmpty()) showStatus (error, true);
     if (progress.carrierRate == 0)
@@ -45,14 +47,14 @@ void MainComponent::appendDopActions (juce::PopupMenu& menu, juce::Component& an
     if (const auto status = controller.singleTrackDop().progress(); status.carrierRate > 0)
     {
         menu.addSeparator();
-        SkinMenu::add (menu, status.playing ? "pause" : "play", status.playing ? "Pause DoP" : "Resume DoP", [safe, playing = status.playing]
+        SkinMenu::add (menu, status.playing ? "pause" : "play", status.playing ? I18n::tr ("player.pauseDoP") : I18n::tr ("player.resumeDoP"), [safe, playing = status.playing]
         {
             if (! safe) return;
             auto& dop = safe->controller.singleTrackDop();
             safe->reportDopAction (playing ? dop.pause() : dop.resume());
         });
         for (const auto seconds : { -10, 10 })
-            SkinMenu::add (menu, seconds < 0 ? "back" : "forward", seconds < 0 ? "Back 10 seconds" : "Forward 10 seconds",
+            SkinMenu::add (menu, seconds < 0 ? "back" : "forward", seconds < 0 ? I18n::tr ("player.back10Seconds") : I18n::tr ("player.forward10Seconds"),
                           seconds < 0 ? status.positionSeconds > 0 : status.positionSeconds + seconds < status.lengthSeconds,
                           false, [safe, seconds]
             {
@@ -60,7 +62,7 @@ void MainComponent::appendDopActions (juce::PopupMenu& menu, juce::Component& an
                 auto& dop = safe->controller.singleTrackDop();
                 safe->reportDopAction (dop.seek (juce::jmax (0.0, dop.progress().positionSeconds + seconds)));
             });
-        SkinMenu::add (menu, "stop", "Stop DoP", [safe] { if (safe) safe->reportDopAction (safe->controller.singleTrackDop().stop()); });
+        SkinMenu::add (menu, "stop", I18n::tr ("player.stopDoP"), [safe] { if (safe) safe->reportDopAction (safe->controller.singleTrackDop().stop()); });
         return;
     }
    #if JUCE_MAC
@@ -78,13 +80,13 @@ void MainComponent::appendDopActions (juce::PopupMenu& menu, juce::Component& an
         });
     }
     menu.addSeparator();
-    if (devices.getNumItems() > 0) SkinMenu::subMenu (menu, "play", "Play this track via DoP", devices);
+    if (devices.getNumItems() > 0) SkinMenu::subMenu (menu, "play", I18n::tr ("player.playThisTrackViaDoP"), devices);
     else
     {
-        menu.addSectionHeader ("DoP requires a separate, idle USB DAC");
-        menu.addItem (4, "Fixed level, non-mixing 24-bit stereo at "
-            + juce::String (track->sampleRate / 16000.0, 1) + " kHz", false);
-        menu.addItem (5, "Use other outputs for Moonwake, system audio and alerts.", false);
+        menu.addSectionHeader (I18n::tr ("player.dopRequiresASeparateIdleUSBDAC"));
+        menu.addItem (4, I18n::tr ("player.fixedLevelNonMixing24BitStereo")
+            + I18n::sampleRateText (track->sampleRate / 16.0), false);
+        menu.addItem (5, I18n::tr ("player.useOtherOutputsForMoonwakeSystemAudio"), false);
     }
    #else
     juce::ignoreUnused (anchor, state, track);
@@ -95,13 +97,13 @@ void MainComponent::confirmDop (juce::Component& anchor, const DopOutput::Device
 {
     juce::PopupMenu menu;
     menu.addSectionHeader ("DSD over PCM  /  " + device.name);
-    SkinMenu::add (menu, "close", 1, "Cancel");
+    SkinMenu::add (menu, "close", 1, I18n::tr ("player.cancel"));
     menu.addSeparator();
-    menu.addItem (2, "An incompatible DAC may play loud noise.", false);
-    menu.addItem (3, "DoP bypasses software volume, EQ and all DSP.", false);
-    menu.addItem (4, "Turn down the hardware volume before playback.", false);
+    menu.addItem (2, I18n::tr ("player.anIncompatibleDACMayPlayLoudNoise"), false);
+    menu.addItem (3, I18n::tr ("player.dopBypassesSoftwareVolumeEQAndAll"), false);
+    menu.addItem (4, I18n::tr ("player.turnDownTheHardwareVolumeBeforePlayback"), false);
     menu.addSeparator();
-    SkinMenu::add (menu, "play", 5, "My DAC supports DoP and hardware volume is low. Play this track.");
+    SkinMenu::add (menu, "play", 5, I18n::tr ("player.myDACSupportsDoPAndHardwareVolume"));
     SkinMenu::show (std::move (menu), juce::PopupMenu::Options().withTargetComponent (&anchor).withInitiallySelectedItem (1),
         [safe = juce::Component::SafePointer<MainComponent> (this), device, id] (int action)
         {
@@ -115,12 +117,12 @@ void MainComponent::confirmDop (juce::Component& anchor, const DopOutput::Device
             });
             if (! SignalPath::canUseDop (player.getViewState(), selected) || selected->id != id
                 || available == devices.end() || player.getAudioDeviceSettings().currentDeviceIdentifier == device.uid)
-                return safe->showStatus ("The selected track or output changed. Choose the DoP device again.", true);
+                return safe->showStatus (I18n::tr ("player.theSelectedTrackOrOutputChangedChoose"), true);
             player.stopCalibrationTestSignal();
             if (! player.setPlaying (false)) return safe->showStatus (player.getLastStatusMessage(), true);
             selected = player.getPlaylist().getSelectedTrack();
             if (! selected || selected->id != id || player.isPlaying())
-                return safe->showStatus ("The playback source changed. Choose the DoP device again.", true);
+                return safe->showStatus (I18n::tr ("player.thePlaybackSourceChangedChooseTheDoP"), true);
             auto error = player.singleTrackDop().start (selected->file, available->uid, device.uid);
             if (error.isEmpty())
             {

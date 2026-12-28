@@ -1,4 +1,5 @@
 #include "ui/OutputCalibrationComponent.h"
+#include "i18n/TranslationManager.h"
 #include "ui/JuceSkinAdapter.h"
 #include "skin/SkinBuiltInPackages.h"
 #include "skin/SkinCompiler.h"
@@ -79,6 +80,109 @@ public:
             expectEquals (tests, 0);
         }
         channel->setSelectedItemIndex (0, juce::sendNotificationSync);
+
+        beginTest ("Test frequency limits follow the device and backend errors follow the interface language");
+        {
+            const auto previous = I18n::currentLanguage();
+            juce::ScopeGuard language { [previous] { I18n::setLanguage (previous); } };
+            OutputCalibrationComponent form;
+            form.setState (OutputLayout::stereo, settings, {}, 44100);
+            auto* frequency = calibrationControl<juce::TextEditor> (form, "Sine frequency in hertz");
+            auto* kind = calibrationControl<juce::ComboBox> (form, "Calibration test signal");
+            auto* testButton = calibrationControl<juce::TextButton> (form, "Start or stop calibration test signal");
+            int attempts = 0;
+            form.onTestChange = [&] (auto&, bool)
+            {
+                ++attempts;
+                return juce::Result::fail ("This speaker has no physical output. Connect it to an output port in Settings before starting a test.");
+            };
+            expect (frequency && kind && testButton);
+            if (frequency && kind && testButton)
+            {
+                kind->setSelectedId (2, juce::sendNotificationSync);
+                expect (frequency->getTooltip().contains ("19845"));
+                frequency->setText ("20000", false);
+                testButton->onClick();
+                expectEquals (attempts, 0);
+                form.setState (OutputLayout::stereo, settings, {}, 48000);
+                expect (frequency->getTooltip().contains ("20000"));
+                expect (calibrationControl<juce::Label> (form, I18n::tr ("studio.calibrationError")
+                    + I18n::format ("studio.frequencyEnter20To20000Hz", {{ "max", "20000" }})) == nullptr);
+                testButton->onClick();
+                expectEquals (attempts, 1);
+                I18n::setLanguage (I18n::Language::simplifiedChinese);
+                expect (calibrationControl<juce::Label> (form, I18n::tr ("studio.calibrationError")
+                    + I18n::tr ("status.diag.audioUnrouted")) != nullptr);
+                expectEquals (attempts, 1);
+                kind->setSelectedId (1, juce::sendNotificationSync);
+                form.setState (OutputLayout::stereo, settings, {}, 44100);
+                expect (! frequency->isEnabled());
+                expectEquals (frequency->getText(), juce::String ("1000"));
+                testButton->onClick();
+                expectEquals (attempts, 2);
+            }
+        }
+
+        beginTest ("Calibration accepts localized trim, Q and test levels without weakening range checks");
+        {
+            const auto previous = I18n::currentLanguage();
+            juce::ScopeGuard restore { [previous] { I18n::setLanguage (previous); } };
+            I18n::setLanguage (I18n::Language::spanish);
+            OutputChannelCalibration accepted;
+            CalibrationTestSignal requested;
+            int starts = 0;
+            OutputCalibrationComponent form;
+            form.setState (OutputLayout::stereo, settings, {});
+            form.onChange = [&] (const auto& next) { accepted = next; return juce::Result::ok(); };
+            form.onTestChange = [&] (auto& next, bool starting)
+            {
+                if (starting) { requested = next; ++starts; }
+                return juce::Result::ok();
+            };
+            auto* trimBox = calibrationControl<juce::TextEditor> (form, I18n::tr ("studio.speakerTrimInDecibels"));
+            auto* qBox = calibrationControl<juce::TextEditor> (form, I18n::tr ("studio.equalizerQ"));
+            auto* levelBox = calibrationControl<juce::TextEditor> (form, I18n::tr ("studio.testSignalLevelInDbfs"));
+            auto* testButton = calibrationControl<juce::TextButton> (form, I18n::tr ("studio.startOrStopCalibrationTestSignal"));
+            expect (trimBox && qBox && levelBox && testButton);
+            if (trimBox && qBox && levelBox && testButton)
+            {
+                for (const auto& [entry, expected] : std::initializer_list<std::pair<const char*, float>> {
+                        { "−24", -24.f }, { "-1,5", -1.5f }, { "-2.5", -2.5f }, { "−24,1", -2.5f } })
+                {
+                    trimBox->setText (juce::String::fromUTF8 (entry), false);
+                    trimBox->onReturnKey();
+                    expectEquals (accepted.trimDb, expected);
+                }
+                trimBox->setText ("-1.5", false);
+                trimBox->onReturnKey();
+                expectEquals (accepted.trimDb, -1.5f);
+                qBox->setText ("0,", false);
+                I18n::setLanguage (I18n::Language::english);
+                expectEquals (qBox->getText(), juce::String ("0,"));
+                I18n::setLanguage (I18n::Language::french);
+                expectEquals (trimBox->getText(), juce::String ("-1,5"));
+                qBox->setText ("0,7", false);
+                qBox->onReturnKey();
+                expectWithinAbsoluteError (accepted.equalizer.bands[2].q, 0.7, 1e-8);
+                qBox->setText ("0.8", false);
+                qBox->onReturnKey();
+                expectWithinAbsoluteError (accepted.equalizer.bands[2].q, 0.8, 1e-8);
+                levelBox->setText (juce::String::fromUTF8 ("−60"), false);
+                testButton->onClick();
+                expectEquals (requested.levelDbFS, -60.0f);
+                testButton->onClick();
+                levelBox->setText (juce::String::fromUTF8 ("−12"), false);
+                testButton->onClick();
+                expectEquals (requested.levelDbFS, -12.0f);
+                testButton->onClick();
+                for (const auto* invalid : { "−11,9", "−60,1", "−12oops" })
+                {
+                    levelBox->setText (juce::String::fromUTF8 (invalid), false);
+                    testButton->onClick();
+                }
+                expectEquals (starts, 2);
+            }
+        }
 
         beginTest ("invalid numeric drafts remain visible and never turn into zero");
         trim->setText ("not a number", false);
@@ -529,7 +633,13 @@ public:
                 return juce::Result::ok();
             };
 
-            band->setSelectedItemIndex (7, juce::sendNotificationSync);
+            const auto initialLanguage = I18n::currentLanguage();
+            band->setSelectedItemIndex (7, juce::sendNotificationAsync);
+            I18n::setLanguage (I18n::Language::simplifiedChinese);
+            expectEquals (band->getSelectedItemIndex(), 7);
+            I18n::setLanguage (initialLanguage);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+            expectEquals (band->getSelectedItemIndex(), 7);
             hz->setText ("9800", false);
             gain->setText ("-4.5", false);
             q->setText ("0.8", false);

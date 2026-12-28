@@ -401,7 +401,7 @@ public:
                 incomingLevel = std::max (incomingLevel, output.getRMSLevel (rearChannel, 0, 256));
             juce::Thread::sleep (1);
         }
-        expect (incomingLevel > .06f, source.getSongTransitionStatus());
+        expect (incomingLevel > .06f, source.getSongTransitionStatus().previous.decision);
         source.clear();
     }
 };

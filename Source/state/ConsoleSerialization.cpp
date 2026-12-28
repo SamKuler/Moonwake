@@ -331,7 +331,7 @@ Result validateConsoleState (const ConsoleState& state, OutputLayout layout)
             const int to = dormant && target->busFormat == ConsoleBusFormat::outputLayout
                 ? maximumOutputChannels : consoleChannelWidth (*target, layout);
             if (from > to)
-                return Result::fail ("Cannot route " + source.name + " to " + target->name
+                return Result::fail ("Cannot route " + source.name + juce::String::fromUTF8 (" → ") + target->name
                                      + ": choose a bus with at least " + juce::String (from) + " channels.");
             const auto resolve = [&] (int slot)
             {
@@ -380,7 +380,7 @@ Result validateConsoleState (const ConsoleState& state, OutputLayout layout)
         for (const auto j : edges[i])
         {
             if (marks[j] == visiting)
-                return Result::fail ("Cannot route " + state.channels[i].name + " to " + state.channels[j].name
+                return Result::fail ("Cannot route " + state.channels[i].name + juce::String::fromUTF8 (" → ") + state.channels[j].name
                                      + ": this would create a feedback loop.");
             if (marks[j] == unseen)
                 if (auto status = self (self, j); status.failed()) return status;

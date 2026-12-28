@@ -1,3 +1,4 @@
+#include "i18n/TranslationManager.h"
 #include "MainComponent.h"
 #include "app/SupportDiagnostics.h"
 
@@ -34,7 +35,7 @@ void MainComponent::performHelpAction (HelpPanel::Action action)
             const auto suggested = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory)
                 .getChildFile (file.getFileName());
             sourceGuideChooser = std::make_unique<juce::FileChooser> (
-                example ? "Save extension example" : "Save Source API guide", suggested, "*" + file.getFileExtension());
+                example ? I18n::tr ("player.saveExtensionExample") : I18n::tr ("player.saveSourceAPIGuide"), suggested, "*" + file.getFileExtension());
             using Browser = juce::FileBrowserComponent;
             sourceGuideChooser->launchAsync (Browser::saveMode | Browser::canSelectFiles | Browser::warnAboutOverwriting,
                 [safe = juce::Component::SafePointer<MainComponent> (this), file] (const juce::FileChooser& chooser)
@@ -42,11 +43,11 @@ void MainComponent::performHelpAction (HelpPanel::Action action)
                     const auto destination = chooser.getResult();
                     if (! safe || destination == juce::File{}) return;
                     if (! destination.hasFileExtension (file.getFileExtension()))
-                        return safe->showStatus ("Save the file with the " + file.getFileExtension() + " extension.", true);
+                        return safe->showStatus (I18n::format ("player.saveWithExtension", {{ "extension", file.getFileExtension() }}), true);
                     juce::TemporaryFile temporary (destination);
                     if (! file.copyFileTo (temporary.getFile()) || ! temporary.overwriteTargetFileWithTemporary())
-                        safe->showStatus ("Could not save " + file.getFileName() + ".", true);
-                    else safe->showStatus ("Saved " + destination.getFileName() + ".");
+                        safe->showStatus (I18n::tr ("player.couldNotSave") + file.getFileName() + ".", true);
+                    else safe->showStatus (I18n::tr ("player.saved") + destination.getFileName() + ".");
                 });
            #endif
             break;
@@ -55,7 +56,7 @@ void MainComponent::performHelpAction (HelpPanel::Action action)
         {
             if (! juce::URL ("https://github.com/SamKuler/Moonwake/issues/new").launchInDefaultBrowser())
             {
-                showStatus ("Could not open GitHub. Visit github.com/SamKuler/Moonwake/issues.", true);
+                showStatus (I18n::tr ("player.couldNotOpenGitHubVisitGithubCom"), true);
             }
             break;
         }
@@ -65,9 +66,9 @@ void MainComponent::performHelpAction (HelpPanel::Action action)
         {
             const auto folder = HelpTopics::licenceDirectory();
             if (! folder.isDirectory())
-                showStatus ("The licence folder is missing from this installation.", true);
+                showStatus (I18n::tr ("player.theLicenceFolderIsMissingFromThis"), true);
             else if (! folder.startAsProcess())
-                showStatus ("Could not open the licence folder.", true);
+                showStatus (I18n::tr ("player.couldNotOpenTheLicenceFolder"), true);
             break;
         }
         case Action::addMusic: chooseFiles(); break;
@@ -103,12 +104,12 @@ void MainComponent::exportDiagnostics()
 {
     if (diagnosticsBusy)
     {
-        showStatus ("A diagnostics export is already in progress.");
+        showStatus (I18n::tr ("player.aDiagnosticsExportIsAlreadyInProgress"));
         return;
     }
     const auto suggested = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory)
                                .getChildFile ("Moonwake Diagnostics.json");
-    diagnosticsChooser = std::make_unique<juce::FileChooser> ("Export Diagnostics", suggested, "*.json");
+    diagnosticsChooser = std::make_unique<juce::FileChooser> (I18n::tr ("player.exportDiagnosticsLabel"), suggested, "*.json");
     using Browser = juce::FileBrowserComponent;
     diagnosticsBusy = true;
     diagnosticsChooser->launchAsync (Browser::saveMode | Browser::canSelectFiles | Browser::warnAboutOverwriting,
@@ -120,7 +121,7 @@ void MainComponent::exportDiagnostics()
             if (! file.hasFileExtension ("json"))
             {
                 safe->diagnosticsBusy = false;
-                safe->showStatus ("Save diagnostics as a .json file.", true);
+                safe->showStatus (I18n::tr ("player.saveDiagnosticsAsAJsonFile"), true);
                 return;
             }
             const auto snapshot = SupportDiagnostics::capture (safe->controller.getViewState(),
@@ -132,7 +133,7 @@ void MainComponent::exportDiagnostics()
                 {
                     if (! safe) return;
                     safe->diagnosticsBusy = false;
-                    safe->showStatus (result.failed() ? result.getErrorMessage() : "Diagnostics saved locally.", result.failed());
+                    safe->showStatus (result.failed() ? result.getErrorMessage() : I18n::tr ("player.diagnosticsSavedLocally"), result.failed());
                 });
             });
         });

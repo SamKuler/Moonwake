@@ -34,6 +34,20 @@ struct TransitionFeatures
     std::vector<double> onsets;
 };
 
+// Keep the render decision, duration and preparation phase separate. The UI
+// formats them in the active language after releasing the audio status lock.
+struct SongTransitionStatus
+{
+    juce::String decision;
+    double seconds = 0;
+    bool gapless = false, prepared = false;
+};
+
+struct SongTransitionReport
+{
+    SongTransitionStatus previous, next;
+};
+
 struct SongTransitionPlan
 {
     double seconds = 0, incomingSpeed = 1, restoreStart = 0, restoreEnd = 0;
@@ -68,7 +82,7 @@ public:
     void request (const AudioPlaybackItem&, const AudioPlaybackItem&, juce::AudioChannelSet,
                   SongTransitionSettings, double outputRate, bool highQualityResampling = false);
     void cancel();
-    juce::String status() const;
+    SongTransitionStatus status() const;
     std::shared_ptr<const RenderedSongTransition> ready() const;
 private:
     struct Impl;

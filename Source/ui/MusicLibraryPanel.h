@@ -76,8 +76,11 @@ public:
    #endif
     std::function<void(const juce::String&)> onRelocateTrack;
     std::function<void(const juce::String&, bool)> onStatus;
+    PlayerMusicSources::DownloadCompletion onOfflineStatus;
 
 private:
+    friend class ConsoleMixerTests;
+    friend class TranslationTests;
     class TrackTable;
     int getNumRows() override;
     void paintRowBackground (juce::Graphics&, int, int, int, bool) override;
@@ -143,18 +146,18 @@ private:
     std::unique_ptr<juce::FileChooser> relocationChooser;
     std::unique_ptr<juce::ThreadPool> relocationJobs;
     std::shared_ptr<std::atomic_bool> cancelRelocation;
-    juce::TextButton onlineOpen { "Online" };
-    juce::TextButton libraryOpen { "Library" }, playerOpen { "Now Playing" }, back { "Back" }, forward { "Forward" };
-    juce::TextButton browsePlaylists { "Playlists" }, browseAlbums { "Albums" }, browseArtists { "Artists" }, browseFolders { "Folders" };
-    juce::TextButton browseSongs { "Songs" }, browseFavourites { "Favourites" }, browseQueue { "Play Queue" };
-    juce::TextButton changeArtwork { "Change cover" };
-    juce::TextButton play { "Play" }, shufflePlay { "Shuffle" };
+    juce::TextButton onlineOpen;
+    juce::TextButton libraryOpen, playerOpen, back, forward;
+    juce::TextButton browsePlaylists, browseAlbums, browseArtists, browseFolders;
+    juce::TextButton browseSongs, browseFavourites, browseQueue;
+    juce::TextButton changeArtwork;
+    juce::TextButton play, shufflePlay;
     juce::TextButton emptyAction, overviewHistory;
     SearchHistoryEditor gridSearch;
     juce::Component::SafePointer<SearchHistoryEditor> collectionSearch;
     juce::Label description, breadcrumb;
     juce::ComboBox collections;
-    juce::TextButton actions { "Actions" }, create { "New playlist" };
+    juce::TextButton actions, create;
     juce::Label title, count, empty;
     LibraryFilter filter;
     std::vector<LibraryCollection> collectionItems;
@@ -162,7 +165,7 @@ private:
     std::map<juce::String, std::vector<juce::String>> selectionByCollection;
     std::map<juce::String, int> scrollByCollection;
     std::map<juce::String, std::pair<int, bool>> viewSorts;
-    juce::String collectionId, renameId, playingQueueId, playingLibraryId, latestHistoryId;
+    juce::String collectionId, renameId, initialRenameText, playingQueueId, playingLibraryId, latestHistoryId;
     bool indicatorPlaybackActive = false;
     uint64_t renameGeneration = 0;
     struct PlaybackOrigin

@@ -1,4 +1,5 @@
 #include "OnlineMusicPanel.h"
+#include "i18n/TranslationManager.h"
 #include "PlaylistWebsite_mac.h"
 #include "app/PlayerController.h"
 #include "skin/SkinSession.h"
@@ -18,7 +19,7 @@ void WebsiteSession::remove (const juce::String& profileID, std::function<void (
         NSUUID* identifier = [[NSUUID alloc] initWithUUIDBytes:juce::Uuid (profileID).getRawData()];
         [WKWebsiteDataStore removeDataStoreForIdentifier:identifier completionHandler:^(NSError* error)
         {
-            completion (error ? juce::Result::fail ("WebKit could not remove the saved website data.") : juce::Result::ok());
+            completion (error ? juce::Result::fail (I18n::tr ("library.webkitDataRemovalFailed")) : juce::Result::ok());
         }];
         return;
     }
@@ -490,7 +491,7 @@ bool PlaylistWebsite::Selection::needsReview (const WebsitePlaylists::Items& sav
     spinner.style = NSProgressIndicatorStyleSpinning;
     spinner.displayedWhenStopped = NO;
     [self addSubview:spinner];
-    heading = [NSTextField labelWithString:@"Scan to sign in"];
+    heading = [NSTextField labelWithString:native (I18n::tr ("library.scanToSignIn"))];
     heading.font = [NSFont preferredFontForTextStyle:NSFontTextStyleTitle2 options:@{}];
     heading.alignment = NSTextAlignmentCenter;
     [self addSubview:heading];
@@ -563,9 +564,9 @@ bool PlaylistWebsite::Selection::needsReview (const WebsitePlaylists::Items& sav
     _page = [[WKWebView alloc] initWithFrame:NSZeroRect configuration:config];
     _page.navigationDelegate = self;
     _page.UIDelegate = self;
-    address = [NSTextField labelWithString:@"Loading…"];
+    address = [NSTextField labelWithString:native (I18n::tr ("library.loadingAction"))];
     address.lineBreakMode = NSLineBreakByTruncatingMiddle;
-    auto* cancel = [NSButton buttonWithTitle:@"Close" target:self action:@selector(dismissSignIn:)];
+    auto* cancel = [NSButton buttonWithTitle:native (I18n::tr ("player.close")) target:self action:@selector(dismissSignIn:)];
     cancel.keyEquivalent = @"\033";
     auto* bar = [NSStackView stackViewWithViews:@[address, cancel]];
     bar.edgeInsets = NSEdgeInsetsMake (0, 12, 0, 12);
@@ -601,7 +602,7 @@ bool PlaylistWebsite::Selection::needsReview (const WebsitePlaylists::Items& sav
 }
 - (void)webView:(WKWebView*)view didCommitNavigation:(WKNavigation*)navigation
 {
-    address.stringValue = view.URL.host ? view.URL.host : @"Loading…";
+    address.stringValue = view.URL.host ? view.URL.host : native (I18n::tr ("library.loadingAction"));
 }
 - (void)webView:(WKWebView*)view requestMediaCapturePermissionForOrigin:(WKSecurityOrigin*)origin
     initiatedByFrame:(WKFrameInfo*)frame type:(WKMediaCaptureType)type decisionHandler:(void (^)(WKPermissionDecision))decision
@@ -660,7 +661,7 @@ bool PlaylistWebsite::Selection::needsReview (const WebsitePlaylists::Items& sav
     const auto sheetSize = compact ? NSMakeSize (std::min (width, 526.0), std::min (height, 438.0)) : expandedSize;
     sheet = [[NSPanel alloc] initWithContentRect:NSMakeRect (0, 0, sheetSize.width, sheetSize.height)
         styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];
-    sheet.title = native (juce::String::fromUTF8 ("My playlists   ·   ") + settings.serviceUrl);
+    sheet.title = native (I18n::tr ("library.myPlaylistsTitle") + settings.serviceUrl);
     auto* config = [WKWebViewConfiguration new];
     config.websiteDataStore = [WKWebsiteDataStore nonPersistentDataStore];
     if (@available (macOS 14.0, *))
@@ -687,21 +688,21 @@ bool PlaylistWebsite::Selection::needsReview (const WebsitePlaylists::Items& sav
     status = content.status;
     if (mode != PlaylistWebsite::Mode::browse)
     {
-        add.title = @"Browse manually";
-        add.toolTip = @"Open the library and select pages yourself";
+        add.title = native (I18n::tr ("library.browseManually"));
+        add.toolTip = native (I18n::tr ("library.openTheLibraryAndSelectPagesYourself"));
         done.hidden = YES;
-        status.stringValue = @"Sign in on the website. Your playlists will load automatically.";
+        status.stringValue = native (I18n::tr ("library.websiteAutoLoadPrompt"));
     }
     if (compact)
     {
         back.hidden = YES;
-        content.startPage.title = web.loginPanelClass.isEmpty() ? @"Refresh code" : @"Restart sign-in";
-        content.startPage.toolTip = web.loginPanelClass.isEmpty() ? @"Request a new sign-in code from the website"
-                                                                : @"Reopen the website's sign-in page";
+        content.startPage.title = web.loginPanelClass.isEmpty() ? native (I18n::tr ("library.refreshSignInCode")) : native (I18n::tr ("library.restartSignIn"));
+        content.startPage.toolTip = web.loginPanelClass.isEmpty() ? native (I18n::tr ("library.requestCode"))
+                                                                : native (I18n::tr ("library.restartSignInHint"));
         content.startPage.hidden = YES;
-        add.title = @"Open website";
-        add.toolTip = @"Continue in the full sign-in page";
-        status.stringValue = @"Loading sign-in…";
+        add.title = native (I18n::tr ("library.openWebsite"));
+        add.toolTip = native (I18n::tr ("library.continueSignIn"));
+        status.stringValue = native (I18n::tr ("library.loadingSignIn"));
     }
     [content layoutSubtreeIfNeeded];
     [window beginSheet:sheet completionHandler:^(NSModalResponse response)
@@ -742,7 +743,7 @@ bool PlaylistWebsite::Selection::needsReview (const WebsitePlaylists::Items& sav
         waiting = 0;
         ((MWPlaylistWebsiteView*) sheet.contentView).startPage.hidden = YES;
         [login showCode:NSZeroRect];
-        status.stringValue = @"Loading sign-in…";
+        status.stringValue = native (I18n::tr ("library.loadingSignIn"));
         if ([browser.URL.absoluteString isEqualToString:native (account.serviceUrl + account.website.page)])
             [browser reload];
         else [self loadPath:account.website.page];
@@ -759,13 +760,13 @@ bool PlaylistWebsite::Selection::needsReview (const WebsitePlaylists::Items& sav
     back.hidden = NO;
     auto* startPage = ((MWPlaylistWebsiteView*) sheet.contentView).startPage;
     startPage.hidden = NO;
-    startPage.title = @"Start page";
-    startPage.toolTip = @"Return to the website’s sign-in page";
+    startPage.title = native (I18n::tr ("library.startPage"));
+    startPage.toolTip = native (I18n::tr ("library.returnToTheWebsiteSSignInPage"));
     browser.pageZoom = std::min (1.0, expandedSize.width / 1140.0);
     [sheet setContentSize:expandedSize];
-    add.title = @"Browse manually";
-    add.toolTip = @"Select playlist pages yourself";
-    status.stringValue = @"Sign in to load your playlists automatically.";
+    add.title = native (I18n::tr ("library.browseManually"));
+    add.toolTip = native (I18n::tr ("library.selectPages"));
+    status.stringValue = native (I18n::tr ("library.websiteAutoLoadPrompt"));
 }
 
 - (void)setReadingPage:(BOOL)pending
@@ -780,11 +781,11 @@ bool PlaylistWebsite::Selection::needsReview (const WebsitePlaylists::Items& sav
     [self expandWebsite];
     ++generation;
     mode = PlaylistWebsite::Mode::browse;
-    add.title = @"Add playlists from page";
-    add.toolTip = @"Add visible playlists. Visit other pages to include more.";
+    add.title = native (I18n::tr ("library.addPlaylistsFromPage"));
+    add.toolTip = native (I18n::tr ("library.websiteCollectVisible"));
     done.hidden = NO;
     [self setReadingPage:NO];
-    status.stringValue = @"Open your playlists on the website, then add this page.";
+    status.stringValue = native (I18n::tr ("library.websiteCollectPrompt"));
 }
 
 - (void)cancel:(id)sender { [sheet.sheetParent endSheet:sheet returnCode:NSModalResponseCancel]; }
@@ -796,12 +797,12 @@ bool PlaylistWebsite::Selection::needsReview (const WebsitePlaylists::Items& sav
     if (review || replacingProfile)
     {
         NSAlert* alert = [NSAlert new];
-        alert.messageText = replacingProfile && ! review ? @"Replace the website playlists on this device?"
-                                                         : @"Some tracks or pages may be missing. Check before saving.";
-        alert.informativeText = replacingProfile ? @"Saving replaces this website’s playlist links and track lists on this device. Only those in the new selection will remain. You can’t undo this."
-                                                 : @"Saving will replace the tracks in these local playlists with the tracks found on the website. You can’t undo this. Cancel to check more pages.";
-        [alert addButtonWithTitle:@"Cancel"];
-        [alert addButtonWithTitle:@"Save"];
+        alert.messageText = replacingProfile && ! review ? native (I18n::tr ("library.websiteReplaceProfile"))
+                                                         : native (I18n::tr ("library.websiteReviewPages"));
+        alert.informativeText = replacingProfile ? native (I18n::tr ("library.websiteReplaceProfileWarning"))
+                                                 : native (I18n::tr ("library.websiteReplaceWarning"));
+        [alert addButtonWithTitle:native (I18n::tr ("library.cancel"))];
+        [alert addButtonWithTitle:native (I18n::tr ("library.save"))];
         [alert beginSheetModalForWindow:sheet completionHandler:^(NSModalResponse response)
         {
             if (response == NSAlertSecondButtonReturn)
@@ -817,7 +818,7 @@ bool PlaylistWebsite::Selection::needsReview (const WebsitePlaylists::Items& sav
 {
     selection.merge (std::move (page), mode);
     done.enabled = ! selection.items.empty();
-    done.title = [NSString stringWithFormat:@"Done (%lu)", static_cast<unsigned long> (selection.items.size())];
+    done.title = native (I18n::format ("library.webDoneCount", {{ "count", juce::String (selection.items.size()) }}));
 }
 
 - (void)addPage:(id)sender
@@ -839,14 +840,14 @@ bool PlaylistWebsite::Selection::needsReview (const WebsitePlaylists::Items& sav
         if (page.entries.empty())
         {
             self->selection.partial = self->selection.partial || page.incomplete;
-            self->status.stringValue = page.incomplete ? @"Some pages are incomplete. Add more playlists or save the ones found."
-                                                       : @"No playlists here. Open your profile or a playlist and try again.";
+            self->status.stringValue = page.incomplete ? native (I18n::tr ("library.websitePartialPages"))
+                                                       : native (I18n::tr ("library.websiteNoPlaylists"));
             return;
         }
         [self merge:std::move (page)];
         self->status.stringValue = self->selection.needsReview (self->account.website.saved)
-            ? @"Some tracks or pages may be missing. Check before saving."
-            : @"Add another page, or choose Done to save these playlists.";
+            ? native (I18n::tr ("library.websiteReviewPages"))
+            : native (I18n::tr ("library.addAnotherPageOrChooseDoneToSaveMessage"));
     });
 }
 
@@ -863,15 +864,15 @@ bool PlaylistWebsite::Selection::needsReview (const WebsitePlaylists::Items& sav
         if (selection.items.empty() || selection.partial || shorter)
         {
             [self browseManually];
-            status.stringValue = selection.items.empty() ? @"No playlists found yet. Open your library and add a page."
-                : shorter ? @"Some tracks or pages may be missing. Check before saving." : @"Some pages are incomplete. Add more playlists or save the ones found.";
+            status.stringValue = selection.items.empty() ? native (I18n::tr ("library.websiteAddPageHint"))
+                : shorter ? native (I18n::tr ("library.websiteReviewPages")) : native (I18n::tr ("library.websitePartialPages"));
         }
         else [self save:nil];
         return;
     }
-    if (pages[step] == account.website.dailyPage) status.stringValue = @"Loading daily picks…";
-    else if (pages[step] == account.website.likedPage) status.stringValue = @"Loading liked songs…";
-    else status.stringValue = @"Loading playlists…";
+    if (pages[step] == account.website.dailyPage) status.stringValue = native (I18n::tr ("library.loadingDailyPicksAction"));
+    else if (pages[step] == account.website.likedPage) status.stringValue = native (I18n::tr ("library.loadingLikedSongsAction"));
+    else status.stringValue = native (I18n::tr ("library.loadingPlaylistsAction"));
     [self loadPath:pages[step]];
 }
 
@@ -914,8 +915,8 @@ bool PlaylistWebsite::Selection::needsReview (const WebsitePlaylists::Items& sav
         {
             waiting = 0;
             showingPanel = page.loginPanel;
-            startPage.title = showingPanel ? @"Restart sign-in" : @"Refresh code";
-            startPage.toolTip = showingPanel ? @"Reopen the website's sign-in page" : @"Request a new sign-in code from the website";
+            startPage.title = showingPanel ? native (I18n::tr ("library.restartSignIn")) : native (I18n::tr ("library.refreshSignInCode"));
+            startPage.toolTip = showingPanel ? native (I18n::tr ("library.restartSignInHint")) : native (I18n::tr ("library.requestCode"));
             if (page.loginPanel)
             {
                 const auto rect = NSIntegralRect (page.signInCode);
@@ -926,8 +927,8 @@ bool PlaylistWebsite::Selection::needsReview (const WebsitePlaylists::Items& sav
             }
             else [login showCode:page.signInCode];
             startPage.hidden = NO;
-            status.stringValue = page.loginPanel ? @"Sign in here to sync your playlists."
-                                                  : @"Scan with your music app and confirm on your phone.";
+            status.stringValue = page.loginPanel ? native (I18n::tr ("library.signInSync"))
+                                                  : native (I18n::tr ("library.scanWithApp"));
             [self checkLibrary];
             return;
         }
@@ -941,19 +942,19 @@ bool PlaylistWebsite::Selection::needsReview (const WebsitePlaylists::Items& sav
             if (login.compact && ! startPage.hidden)
             {
                 [login showCode:NSZeroRect];
-                status.stringValue = showingPanel ? @"Follow the instructions on the music website to finish signing in."
-                                                 : @"Confirm on your phone to continue.";
+                status.stringValue = showingPanel ? native (I18n::tr ("library.followWebsiteSignIn"))
+                                                 : native (I18n::tr ("library.confirmContinue"));
                 if (account.website.libraryLinkClass.isNotEmpty() && ++waiting >= 16)
                 {
                     [self browseManually];
-                    status.stringValue = @"Open your personal playlists to add them from the website.";
+                    status.stringValue = native (I18n::tr ("library.openPlaylists"));
                     return;
                 }
             }
             else if (login.compact && ++waiting >= 12)
             {
                 [self expandWebsite];
-                status.stringValue = @"Sign in on the website, then open your playlists manually.";
+                status.stringValue = native (I18n::tr ("library.websiteManualSignIn"));
             }
             [self checkLibrary];
             return;
@@ -997,7 +998,7 @@ bool PlaylistWebsite::Selection::needsReview (const WebsitePlaylists::Items& sav
                 advancing = true;
                 waiting = 0;
                 previous.clear();
-                status.stringValue = [NSString stringWithFormat:@"Loading page %d…", visited.size() + 1];
+                status.stringValue = native (I18n::format ("library.loadingPage", {{ "page", juce::String (visited.size() + 1) }}));
                 [self checkLibrary];
                 return;
             }
@@ -1019,7 +1020,7 @@ bool PlaylistWebsite::Selection::needsReview (const WebsitePlaylists::Items& sav
             mode = PlaylistWebsite::Mode::signIn;
             step = 0;
             waiting = 0;
-            status.stringValue = @"Sign in to update your playlists.";
+            status.stringValue = native (I18n::tr ("library.signInToUpdateYourPlaylistsMessage"));
             [self loadPath:account.website.page];
             return;
         }
@@ -1072,7 +1073,7 @@ bool PlaylistWebsite::Selection::needsReview (const WebsitePlaylists::Items& sav
     if (! trusted)
     {
         decision (WKNavigationActionPolicyCancel);
-        status.stringValue = @"Stay on the music website and use its QR sign-in.";
+        status.stringValue = native (I18n::tr ("library.stayOnTheMusicWebsiteAndUseItsMessage"));
         return;
     }
     if (! action.targetFrame)
@@ -1108,7 +1109,7 @@ bool PlaylistWebsite::Selection::needsReview (const WebsitePlaylists::Items& sav
     }
     [self browseManually];
     add.enabled = YES;
-    status.stringValue = @"Could not load the website. Choose Start page to retry.";
+    status.stringValue = native (I18n::tr ("library.websiteLoadFailure"));
     back.enabled = view.canGoBack;
 }
 - (void)webView:(WKWebView*)view didFailNavigation:(WKNavigation*)navigation withError:(NSError*)error
@@ -1158,34 +1159,34 @@ NSFont* websiteFont (const SkinFontValue* font, CGFloat size)
 {
     self = [super initWithFrame:frame];
     if (! self) return nil;
-    _back = [NSButton buttonWithTitle:@"Back" target:target action:@selector(goBack:)];
+    _back = [NSButton buttonWithTitle:native (I18n::tr ("library.back")) target:target action:@selector(goBack:)];
     _back.enabled = NO;
-    _back.toolTip = @"Back";
-    library = [NSButton buttonWithTitle:@"Start page" target:target action:@selector(loadLibrary:)];
-    library.toolTip = @"Return to the website’s sign-in page";
+    _back.toolTip = native (I18n::tr ("library.back"));
+    library = [NSButton buttonWithTitle:native (I18n::tr ("library.startPage")) target:target action:@selector(loadLibrary:)];
+    library.toolTip = native (I18n::tr ("library.returnToTheWebsiteSSignInPage"));
     address = [NSTextField labelWithString:origin];
     address.toolTip = origin;
     address.alignment = NSTextAlignmentCenter;
     address.lineBreakMode = NSLineBreakByTruncatingMiddle;
     [address setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow forOrientation:NSLayoutConstraintOrientationHorizontal];
-    privacy = [NSTextField labelWithString:persistent ? @"Remembered on this Mac" : @"Temporary session"];
-    privacy.toolTip = persistent ? @"Use Sign out to remove this account’s local website data."
-                                 : @"Website data is discarded when this sheet closes.";
+    privacy = [NSTextField labelWithString:persistent ? native (I18n::tr ("library.rememberedOnThisMac")) : native (I18n::tr ("library.temporarySession"))];
+    privacy.toolTip = persistent ? native (I18n::tr ("library.useSignOutToRemoveThisAccountSMessage"))
+                                 : native (I18n::tr ("library.websiteTemporarySessionHint"));
     toolbar = [NSStackView stackViewWithViews:@[_back, library]];
     [toolbar addView:address inGravity:NSStackViewGravityCenter];
     [toolbar addView:privacy inGravity:NSStackViewGravityTrailing];
 
-    _status = [NSTextField wrappingLabelWithString:@"After signing in, open My music on the website and add the page showing your playlists."];
+    _status = [NSTextField wrappingLabelWithString:native (I18n::tr ("library.afterSigningInOpenMyMusicOnTheMessage"))];
     _status.maximumNumberOfLines = 2;
     _status.lineBreakMode = NSLineBreakByWordWrapping;
     [_status setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow forOrientation:NSLayoutConstraintOrientationHorizontal];
     [_status setContentHuggingPriority:NSLayoutPriorityDefaultLow forOrientation:NSLayoutConstraintOrientationHorizontal];
-    cancel = [NSButton buttonWithTitle:@"Cancel" target:target action:@selector(cancel:)];
+    cancel = [NSButton buttonWithTitle:native (I18n::tr ("library.cancel")) target:target action:@selector(cancel:)];
     cancel.keyEquivalent = @"\033";
-    _add = [NSButton buttonWithTitle:@"Add playlists from page" target:target action:@selector(addPage:)];
-    _add.toolTip = @"Collect the playlist links displayed on this page";
+    _add = [NSButton buttonWithTitle:native (I18n::tr ("library.addPlaylistsFromPage")) target:target action:@selector(addPage:)];
+    _add.toolTip = native (I18n::tr ("library.collectPageHint"));
     _add.enabled = NO;
-    _done = [NSButton buttonWithTitle:@"Done" target:target action:@selector(save:)];
+    _done = [NSButton buttonWithTitle:native (I18n::tr ("library.done")) target:target action:@selector(save:)];
     _done.enabled = NO;
     footer = [NSStackView stackViewWithViews:@[_status, cancel, _add, _done]];
     footer.distribution = NSStackViewDistributionFill;
@@ -1325,7 +1326,8 @@ void OnlineMusicPanel::openPlaylistWebsite (bool switchAccount, bool manual)
                     if (result.wasOk())
                     {
                         if (safe && safe->onNotice)
-                            safe->onNotice ("Synced " + juce::String (count) + (count == 1 ? " playlist" : " playlists"));
+                            safe->onNotice (I18n::format (count == 1 ? "library.syncedOne" : "library.syncedMany",
+                                                         {{ "count", juce::String (count) }}));
                         return;
                     }
                 }

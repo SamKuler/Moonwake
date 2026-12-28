@@ -786,6 +786,8 @@ const std::vector<SkinComponentDescriptor>& catalog()
         makeViewDescriptor ("settings.appearance.mode", Kind::comboBox),
         version014Descriptor (makeLabelDescriptor ("settings.appearance.collectionLayoutLabel"), { 110, 16, 160, 16 }),
         version014Descriptor (makeDescriptor ("settings.appearance.collectionLayout", Kind::comboBox), { 128, 28, 168, 32 }),
+        version014Descriptor (makeLabelDescriptor ("settings.appearance.languageLabel"), { 80, 16, 140, 16 }),
+        version014Descriptor (makeDescriptor ("settings.appearance.language", Kind::comboBox), { 128, 28, 168, 32 }),
         makeViewDescriptor ("settings.appearance.accentLabel", Kind::label),
         makeViewDescriptor ("settings.appearance.accent", Kind::comboBox),
         [] { auto value = makeViewDescriptor ("settings.appearance.accentCustom", Kind::textButton);

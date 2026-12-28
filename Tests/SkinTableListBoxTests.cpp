@@ -147,6 +147,20 @@ public:
             table.setLookAndFeel (nullptr);
         }
 
+        beginTest ("changing language in a skinned list also updates the restored heading");
+        {
+            QueueRows rows;
+            SkinTableListBox table;
+            configureQueue (table, rows);
+            table.setLookAndFeel (&adapter);
+            setQueuePresentation (table, "list");
+            table.setMetadataHeading ("Artist / Album (updated)");
+            setQueuePresentation (table, "table");
+            table.resetPresentation();
+            expectEquals (table.getHeader().getColumnName (2), juce::String ("Artist / Album (updated)"));
+            table.setLookAndFeel (nullptr);
+        }
+
         beginTest ("explicit narrow duration width survives zero bounds and list transitions");
         {
             QueueRows rows;
@@ -370,11 +384,12 @@ public:
                     target == SkinRenderTarget::table ? &style
                     : target == SkinRenderTarget::surface ? nullptr : skin->resolveStyle (target, name) };
             }, renderer);
+            // JUCE may query the row count while detaching the model.
+            int count = 1;
             SourceItemTable table (online, "Title", "Artist", "Time");
             auto& header = table.getHeader();
             header.addColumn ("Album", 4, 160, 70, -1);
             table.showPageRowNumbers();
-            int count = 1;
             table.rowCount = [&] { return count; };
             table.row = [] (int) { return SourceItemTable::Row { "Track", "Quartet", "3:10", "Live", {} }; };
             table.isLink = [] (int, int column) { return column == 2; };
