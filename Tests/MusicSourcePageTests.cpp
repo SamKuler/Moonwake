@@ -880,6 +880,8 @@ public:
         openPlaylist ("field"); click (online, "Save playlist");
         expect (player.getLibrary().getPlaylists().size() == 1 && player.getLibrary().getPlaylists().front().entries.size() == 3);
         click (online, "Update playlist");
+        chooseAction ("Replace tracks");
+        completed();
         expect (player.getLibrary().getPlaylists().size() == 1);
         beginTest ("Playlist updates select only saved copies from the current extension");
         const auto firstId = service.view().configuration.importedSources.front().id;
@@ -907,6 +909,8 @@ public:
         click (online, "Save playlist");
         expect (player.renameSavedPlaylist (player.getLibrary().getPlaylists().back().id, "Second A"));
         click (online, "Update playlist");
+        chooseAction ("Replace tracks");
+        completed();
         expect (service.view().error.isEmpty(), service.view().error);
         click (online, "Save a copy");
         expect (player.renameSavedPlaylist (player.getLibrary().getPlaylists().back().id, "Second B"));
@@ -924,6 +928,7 @@ public:
                     menuNames.joinIntoString (", "));
             choices->exitModalState (2);
             juce::MessageManager::getInstance()->runDispatchLoopUntil (70);
+            chooseAction ("Replace tracks");
             completed();
             expect (service.view().error.isEmpty(), service.view().error);
         }
@@ -1051,14 +1056,17 @@ lx.send(lx.EVENT_NAMES.inited, {sources:{performances:{type:'music',name:'Record
         bool error = false;
         int statusMessages = 0;
         library.onStatus = [&] (auto message, bool failed) { notice = message; error = failed; ++statusMessages; };
-        const auto refreshFromMenu = [&]
+        const auto refreshFromMenu = [&] (const char* choice = "Replace tracks")
         {
             auto* anchor = bindings.find ("library.actions");
             auto* menu = openKeyboardMenu (*anchor);
             if (! menu) return;
             chooseAction ("Refresh from catalogue");
+            chooseAction (choice);
             waitForService();
         };
+        refreshFromMenu ("Cancel");
+        expect (player.getLibrary().getPlaylist (original)->entries.size() == 2 && player.canUndoCollectionEdit ("playlist:" + original));
         refreshFromMenu();
         expect (! error && notice.isEmpty() && statusMessages == 0 && service.view().error.isEmpty()
                 && player.getLibrary().getPlaylist (original)->entries.size() == 3, notice);

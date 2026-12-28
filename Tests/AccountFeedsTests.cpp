@@ -91,14 +91,37 @@ public:
         if (! done() || ! checked (library.getPlaylists().size() == 1)) return;
         const auto saved = library.getPlaylists().front();
         if (! checked (saved.catalogAccountBinding == binding && saved.catalogPlaylistId == daily && saved.entries.size() == 2)) return;
+        expect (player.renameSavedPlaylist (saved.id, "Personal name"));
         service->updated = true;
-        api.refreshPlaylist (saved.id);
+        api.refreshPlaylist (saved.id, {}, true);
         if (! done()) return;
         const auto* refreshed = library.getPlaylist (saved.id);
         if (! checked (refreshed && refreshed->entries.size() == 2)) return;
+        expect (refreshed->name == "Personal name" && library.getPlaylists().size() == 2);
+        const auto backup = library.getPlaylists().back();
+        expect (backup.id != saved.id && backup.entries.size() == 2
+                && backup.entries[0].trackId == saved.entries[0].trackId && backup.entries[1].trackId == saved.entries[1].trackId);
+        expect (backup.catalogPlaylistId.isEmpty() && backup.catalogSourceId.isEmpty()
+                && backup.catalogProvider.isEmpty() && backup.catalogAccountBinding.isEmpty());
         const auto entries = refreshed->entries;
         const auto* track = library.getTrack (entries.front().trackId);
         expect (track && track->source.itemId == "tomorrow" && entries.back() == saved.entries.back());
+
+        beginTest ("Changes made during a refresh remain undoable without creating a backup or replacing entries");
+        const auto collectionId = "playlist:" + saved.id;
+        api.refreshPlaylist (saved.id, {}, true);
+        expect (player.removeCollectionEntries (collectionId, { entries.front().id }));
+        if (! done (false)) return;
+        expect (view.error == "The destination playlist changed.");
+        expect (library.getPlaylists().size() == 2 && library.getPlaylist (saved.id)->entries.size() == 1);
+        expect (player.undoCollectionEdit (collectionId) && library.getPlaylist (saved.id)->entries == entries);
+
+        beginTest ("Keeping another copy leaves the earlier backup separate and independently named");
+        api.refreshPlaylist (saved.id, {}, true);
+        if (! done()) return;
+        expect (library.getPlaylists().size() == 3 && library.getPlaylists().back().name != backup.name
+                && library.getPlaylists().back().catalogPlaylistId.isEmpty());
+        expect (library.getPlaylist (backup.id) && library.getPlaylist (backup.id)->entries == backup.entries);
 
         beginTest ("A directory outage keeps declared feeds usable and drops stale playlists until refresh");
         service->playlistsOffline = true;
@@ -123,9 +146,9 @@ public:
         service->dailyOffline = true;
         api.accountPlaylist (id, provider, daily);
         if (! done (false) || ! open (liked, "favourite")) return;
-        api.refreshPlaylist (saved.id);
+        api.refreshPlaylist (saved.id, {}, true);
         if (! done (false)) return;
-        expect (library.getPlaylist (saved.id) && library.getPlaylist (saved.id)->entries == entries);
+        expect (library.getPlaylists().size() == 3 && library.getPlaylist (saved.id) && library.getPlaylist (saved.id)->entries == entries);
         service->profileOffline = false;
         service->dailyOffline = false;
         api.accountPlaylists (id, provider);
