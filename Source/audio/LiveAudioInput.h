@@ -23,6 +23,7 @@ struct LiveInputStatus
     int channels = 0;
     uint64_t underruns = 0, overruns = 0;
     bool waitingForInput = false;
+    bool cleanupErrorPending = false;
 };
 
 // Control methods and status snapshots run on the message thread. AudioSource
@@ -36,6 +37,8 @@ public:
     static std::vector<LiveInputDevice> availableDevices();
     juce::String start (const juce::String& id, const juce::AudioChannelSet& outputLayout);
     void stop();
+    // Survives changes to the selected input. Only consumed on the control thread.
+    juce::String takeCleanupError();
     void setInputTap (PlaybackInputTap*) noexcept;
     void setOutputLayout (const juce::AudioChannelSet&);
     bool isActive() const noexcept;

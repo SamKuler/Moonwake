@@ -99,6 +99,8 @@ public:
         attachedCallback->audioDeviceAboutToStart (this);
     }
 
+    void reportSampleRate (double sampleRate) { setup.sampleRate = sampleRate; }
+
     void restartAt (double sampleRate)
     {
         attachedCallback->audioDeviceStopped();
@@ -1123,6 +1125,26 @@ public:
             expect (saved != calibration.end() && saved->inverted);
             expect (engine.setCalibrationTestSignal ({ CalibrationTestSignal::Kind::sine, juce::AudioChannelSet::unknown, -30.0f, 1000.0 }).isNotEmpty());
             expect (engine.setCalibrationTestSignal ({ CalibrationTestSignal::Kind::sine, testSpeaker, 0.0f, 1000.0 }).isNotEmpty());
+        }
+
+        beginTest ("calibration rejects invalid device rates before starting the signal");
+        {
+            auto backend = std::make_unique<OfflineAudioDeviceBackend>();
+            auto* device = backend.get();
+            AudioEngine engine (std::move (backend));
+            expect (engine.initialise().isEmpty());
+            const CalibrationTestSignal signal { CalibrationTestSignal::Kind::sine,
+                juce::AudioChannelSet::left, -30.0f, 1000.0 };
+            expect (engine.validateCalibrationTestSignal (signal).isEmpty());
+            for (const auto invalid : { 0.0, -1.0, std::numeric_limits<double>::quiet_NaN(),
+                                        std::numeric_limits<double>::infinity() })
+            {
+                device->reportSampleRate (invalid);
+                expect (engine.validateCalibrationTestSignal (signal).isNotEmpty());
+                expect (engine.setCalibrationTestSignal (signal).isNotEmpty());
+                expect (engine.getCalibrationTestSignal().kind == CalibrationTestSignal::Kind::off);
+            }
+            device->reportSampleRate (48000.0);
         }
 
         beginTest ("a disconnected speaker cannot start a calibration test");

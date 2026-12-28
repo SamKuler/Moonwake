@@ -128,6 +128,26 @@ public:
         expectWithinAbsoluteError (player.getCurrentPositionSeconds(), 4.0, 0.0001);
         expect (! player.isPlaying());
 
+        beginTest ("Capture cleanup errors survive input changes and are consumed once on the control thread");
+        for (const auto stopFirst : { false, true })
+        {
+            SystemAudioFeed feed;
+            PlayerController live (std::make_unique<LibraryAudioBackend>());
+            expect (live.selectAudioInput (moonwake::live::systemAudioDeviceID).isEmpty());
+            expect (live.setPlaying (true));
+            const juce::String message = "System audio did not stop completely (Core Audio -50). "
+                                         "Quit Moonwake to release the audio capture and restore source sound.";
+            feed.failOnStop (message);
+            if (stopFirst) expect (! live.setPlaying (false));
+            expectEquals (live.selectAudioInput ({}), message);
+            expectEquals (live.getLastStatusMessage(), message);
+            expect (! live.isLiveInputSelected());
+            live.synchronizePlayback();
+            const auto error = live.takeAudioOutputError();
+            expectEquals (error, message);
+            expect (live.takeAudioOutputError().isEmpty());
+        }
+
         beginTest ("Switching a saved loop follows the system input clock and a spatial reset keeps its library");
         {
             SystemAudioFeed feed;
