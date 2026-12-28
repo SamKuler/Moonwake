@@ -2240,7 +2240,7 @@ juce::String AudioEngine::restoreOutputRouting (const std::vector<AudioOutputRou
     deviceOutputSource.setRouting (outputRouting);
     updateOutputChannelMixTargets();
     return "Could not restore output routing. Outputs are disconnected; choose available ports in Settings. "
-        + error + (fallbackError.isNotEmpty() ? " " + fallbackError : juce::String {});
+        + error + (fallbackError.isNotEmpty() ? " Fallback routing failed: " + fallbackError : juce::String {});
 }
 
 juce::String AudioEngine::openDeviceConfiguration()
@@ -2807,11 +2807,7 @@ bool AudioEngine::addChannelEffectPlugin (const ConsoleChannelId& id, int slot, 
                                            juce::String& error, EffectScope scope)
 {
     if (auto* graph = effectProcessingSource.chainFor (id))
-    {
-        if (graph->addProcessor (slot, std::move (plugin), error, std::move (scope))) return true;
-        if (id != "master") error += " Choose a plug-in supporting this channel width, or use a compatible bus.";
-        return false;
-    }
+        return graph->addProcessor (slot, std::move (plugin), error, std::move (scope));
     std::vector<PreparedEffect> effects;
     effects.push_back ({ slot, std::move (plugin), std::move (scope), false, id });
     error = replaceChannelEffectPlugins (id, std::move (effects));
@@ -2829,7 +2825,7 @@ juce::String AudioEngine::replaceChannelEffectPlugins (const ConsoleChannelId& i
     const auto layout = stripLayout (*strip, outputLayout);
     juce::String error;
     auto candidate = prepareEffectGraph (std::move (effects), layout, source.consoleRate, source.consoleBlock, error);
-    if (! candidate) return error + " Choose a plug-in supporting " + layout.getDescription() + " or a compatible bus.";
+    if (! candidate) return error;
     auto graph = source.ownStripGraph (std::move (candidate));
     auto old = source.stripInserts;
     source.stripInserts[id] = graph;

@@ -16,7 +16,8 @@ using StagedFileWriter = std::function<juce::Result (const juce::File&)>;
     juce::TemporaryFile temporary (file, temporaryFlags);
     if (auto result = write (temporary.getFile()); result.failed()) return result;
     return temporary.overwriteTargetFileWithTemporary() ? juce::Result::ok()
-        : juce::Result::fail ("Could not replace " + file.getFileName() + ".");
+        : juce::Result::fail (juce::String::fromUTF8 ("Could not replace the destination file “")
+                              + file.getFileName() + juce::String::fromUTF8 ("”."));
 }
 #endif
 

@@ -1,3 +1,4 @@
+#include "i18n/TranslationManager.h"
 #include "SkinFallbackDiagnostic.h"
 
 SkinFallbackDiagnostic::SkinFallbackDiagnostic()
@@ -14,7 +15,7 @@ SkinFallbackDiagnostic::~SkinFallbackDiagnostic()
 
 void SkinFallbackDiagnostic::setMessage (const juce::String& message)
 {
-    messageLabel.setText ("The player skin could not be loaded.\n\n" + message,
+    messageLabel.setText (I18n::tr ("player.thePlayerSkinCouldNotBeLoaded") + message,
                           juce::dontSendNotification);
 }
 
@@ -26,10 +27,10 @@ juce::String SkinFallbackDiagnostic::makeStartupStatusText (
 
     for (const auto& diagnostic : report.getDiagnostics())
         if (diagnostic.severity == SkinDiagnosticSeverity::error)
-            return "Skin fallback active: " + diagnostic.message
+            return I18n::tr ("player.skinFallbackActive") + diagnostic.message
                  + " [" + diagnostic.code + "]";
 
-    return "Skin fallback active.";
+    return I18n::tr ("player.skinFallbackActiveLabel");
 }
 
 void SkinFallbackDiagnostic::paint (juce::Graphics& graphics)

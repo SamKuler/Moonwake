@@ -1,4 +1,6 @@
 #include "AudioVisualiserFeed.h"
+#include "i18n/TranslationManager.h"
+#include "OutputLayoutMenu.h"
 #include "SignalPath.h"
 
 AudioVisualiserFeed::Stream::Stream (AudioVisualiser& source) : analyser (source)
@@ -24,11 +26,11 @@ AudioVisualiserFeed::AudioVisualiserFeed (AudioVisualiser& master, AudioVisualis
     if (monitor) streams.try_emplace (VisualiserTap::monitor, *monitor);
 }
 
-const char* AudioVisualiserFeed::tapName (VisualiserTap tap) const
+juce::String AudioVisualiserFeed::tapName (VisualiserTap tap) const
 {
-    if (tap == VisualiserTap::input) return "Input";
-    if (tap == VisualiserTap::monitor) return "Monitor";
-    return hasTap (VisualiserTap::monitor) ? "Master" : "Output";
+    if (tap == VisualiserTap::input) return I18n::tr ("studio.input");
+    if (tap == VisualiserTap::monitor) return I18n::tr ("studio.monitor");
+    return hasTap (VisualiserTap::monitor) ? I18n::tr ("studio.master") : I18n::tr ("studio.output");
 }
 
 void AudioVisualiserFeed::setSignalPath (const SignalPath::Overview& path, OutputLayout output)
@@ -36,15 +38,15 @@ void AudioVisualiserFeed::setSignalPath (const SignalPath::Overview& path, Outpu
     tapDetails[static_cast<size_t> (VisualiserTap::input)] = path.input.name;
     tapDetails[static_cast<size_t> (VisualiserTap::output)] = path.mix.name;
     auto& monitor = tapDetails[static_cast<size_t> (VisualiserTap::monitor)];
-    monitor = path.mix.name.isNotEmpty() ? outputLayoutDisplayName (output) : juce::String();
+    monitor = path.mix.name.isNotEmpty() ? localisedOutputLayoutName (output) : juce::String();
     if (monitor.isNotEmpty() && path.correction.name.isNotEmpty()) monitor << " / " << path.correction.name;
 }
 
 juce::String AudioVisualiserFeed::tapDescription (VisualiserTap tap) const
 {
     const auto& detail = tapDetails[static_cast<size_t> (tap)];
-    const auto label = tap == VisualiserTap::input ? "Input before processing"
-                     : tap == VisualiserTap::monitor ? "Monitor output" : "Master output";
+    const auto label = tap == VisualiserTap::input ? I18n::tr ("studio.inputBeforeProcessing")
+                     : tap == VisualiserTap::monitor ? I18n::tr ("studio.monitorOutput") : I18n::tr ("studio.masterOutput");
     return detail.isEmpty() ? juce::String (label) : label + juce::String::fromUTF8 ("  ·  ") + detail;
 }
 

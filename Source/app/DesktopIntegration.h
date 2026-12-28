@@ -1,5 +1,6 @@
 #pragma once
 #include "UpdateService.h"
+#include "i18n/TranslationManager.h"
 #include <array>
 #include <optional>
 
@@ -29,6 +30,7 @@ struct MenuBarAppearance
 struct DesktopPreferences
 {
     enum class Caption { icon, song, lyric };
+    I18n::Language language = I18n::Language::system;
     Caption caption = Caption::icon;
     int captionWidth = 210;
     bool weekly = ! UpdateService::managedByStore, menuBar = true;

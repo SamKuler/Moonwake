@@ -1,4 +1,6 @@
 #include "InteractiveEqDisplay.h"
+#include "i18n/NumberFormat.h"
+#include "i18n/TranslationManager.h"
 #include "JuceSkinAdapter.h"
 #include "ConsolePalette.h"
 #include "EqControls.h"
@@ -102,8 +104,12 @@ void EqPlotStyle::drawVerticalLine (juce::Graphics& g, float x, float top, float
 
 InteractiveEqDisplay::InteractiveEqDisplay()
 {
-    setTitle ("Equalizer response");
-    setDescription (juce::String::fromUTF8 ("Keys 1–8 select bands. Drag to change frequency and gain, or resonance for a pass filter. Option-drag or scroll to adjust Q. Shift for fine adjustment."));
+    I18n::bind (*this, [this]
+    {
+        setTitle (I18n::tr ("studio.equalizerResponse"));
+        setDescription (I18n::tr ("studio.consoleEqKeys"));
+        repaint();
+    });
     setWantsKeyboardFocus (true);
     setRepaintsOnMouseActivity (true);
     setEqualizer ({}, 48000.0);
@@ -357,15 +363,15 @@ void InteractiveEqDisplay::paint (juce::Graphics& g)
     if (header.isEmpty()) return;
     g.setFont (plotFont ("fonts.eq.readout", "readoutSize", font));
     const auto& band = eq.bands[static_cast<size_t> (selected)];
-    const auto hz = band.frequencyHz >= 1000.0 ? juce::String (band.frequencyHz / 1000, 2) + " kHz" : juce::String (band.frequencyHz, 0) + " Hz";
-    const auto value = band.usesGain() ? (band.gainDb > 0 ? "+" : "") + juce::String (band.gainDb, 1) + " dB"
+    const auto hz = band.frequencyHz >= 1000.0 ? I18n::decimal (band.frequencyHz / 1000, 2) + " kHz" : juce::String (band.frequencyHz, 0) + " Hz";
+    const auto value = band.usesGain() ? (band.gainDb > 0 ? "+" : "") + I18n::decimal (band.gainDb, 1) + " dB"
                                        : juce::String (band.slopeDbPerOctave) + " dB/oct";
     const auto text = EqControls::typeName (band.type) + "   " + hz + "   " + value
-                    + (band.usesQ() ? "   Q " + juce::String (band.q, 2) : juce::String());
+                    + (band.usesQ() ? "   Q " + I18n::decimal (band.q, 2) : juce::String());
     if (eq.bypassed || band.bypassed)
     {
         g.setColour (style.colour ("bypassText", ink.withMultipliedAlpha (.65f)));
-        g.drawFittedText (eq.bypassed ? "EQ OFF" : "BAND OFF", header.removeFromRight (juce::roundToInt (style.metric ("bypassTextWidth", 48))),
+        g.drawFittedText (eq.bypassed ? I18n::tr ("studio.eqOff") : I18n::tr ("studio.bandOff"), header.removeFromRight (juce::roundToInt (style.metric ("bypassTextWidth", 48))),
                           juce::Justification::centredRight, 1);
     }
     g.setColour (palette[static_cast<size_t> (selected)]);

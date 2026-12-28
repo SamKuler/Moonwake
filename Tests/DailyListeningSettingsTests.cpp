@@ -1,4 +1,5 @@
 #include "ui/settings/DailyListeningSettingsPanel.h"
+#include "i18n/TranslationManager.h"
 #include "ui/settings/LyricsFontPreview.h"
 #include "fixtures/LibraryAudioBackend.h"
 #include "fixtures/TestComponentPeer.h"
@@ -14,7 +15,8 @@ public:
     bool install (int, DesktopShortcut key) override { return key.key != 12; }
     void remove (int) override {}
     void refresh() override {}
-    bool supportsRecording() const override { return true; }
+    bool supported = true;
+    bool supportsRecording() const override { return supported; }
     bool beginCapture (std::function<void(std::optional<DesktopShortcut>)> callback) override
     {
         capture = std::move (callback);
@@ -44,6 +46,20 @@ public:
 
     void runTest() override
     {
+        beginTest ("Transition display formats the same render decisions after a language change");
+        const SongTransitionReport report { { "Crossfade: analysis unavailable", 1.5 }, { "Beat-aligned overlap", 0, false, true } };
+        const auto initialLanguage = I18n::currentLanguage();
+        I18n::setLanguage (I18n::Language::french);
+        const auto french = DailyListeningSettingsPanel::transitionDescription (report);
+        expect (french.contains ("1,5") && ! french.contains ("Crossfade") && ! french.contains ("Beat-aligned"));
+        I18n::setLanguage (I18n::Language::japanese);
+        const auto japanese = DailyListeningSettingsPanel::transitionDescription (report);
+        expect (japanese.contains ("1.5") && japanese != french && ! japanese.contains ("Crossfade"));
+        const auto gapless = DailyListeningSettingsPanel::transitionDescription (
+            { { "Preparation failed: Example (0x20)", 0, true }, { "Keeping album continuity" } });
+        expect (gapless.contains ("Example (0x20)") && ! gapless.contains ("Preparation failed")
+                && ! gapless.contains ("Keeping album continuity"));
+        I18n::setLanguage (initialLanguage);
         beginTest ("Create isolated settings fixtures");
         SkinValidationReport skinReport;
         const auto foundation = SkinBuiltInPackages::create (SkinBuiltInPackages::Package::foundation, skinReport);
@@ -364,6 +380,16 @@ public:
                                    "settings.about.release", "settings.about.download" })
                 expect (button (id).getTooltip().isNotEmpty() && button (id).getTitle().isNotEmpty());
 
+            beginTest ("Unsupported platforms keep preferences and do not report conflicts");
+            backend->supported = false;
+            panel.refresh();
+            expectEquals (label ("settings.shortcuts.status").getText(), I18n::tr ("help.settings.noShortcuts"));
+            expectEquals (label ("settings.shortcuts.playPauseValue").getText(), I18n::tr ("studio.unavailableLabel"));
+            for (const auto* id : { "settings.shortcuts.playPause", "settings.shortcuts.playPauseClear", "settings.shortcuts.defaults" })
+                expect (! button (id).isEnabled());
+            expect (desktop.preferences().shortcuts == DesktopPreferences::defaults);
+            backend->supported = true;
+            panel.refresh();
             beginTest ("Shortcut recording retains existing binding on invalid input and shows registration failures");
             panel.setActiveSection (SettingsSection::shortcuts);
             const auto prior = desktop.preferences().shortcuts[0];

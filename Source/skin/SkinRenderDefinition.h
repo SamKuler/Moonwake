@@ -188,6 +188,7 @@ struct SkinRenderProgram
     std::optional<SkinControlStyleDefinition> controlStyle;
     juce::String contentClip;
     bool ownsRotaryIndicator = false;
+    bool localiseCaptions = false;
 };
 
 struct SkinRenderStyleEntry

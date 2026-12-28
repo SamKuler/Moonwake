@@ -47,6 +47,8 @@ private:
     enum class Panel { rendering, monitoring, sources, setup };
     void toggleControls();
     void setPanel (Panel, bool open = true);
+    void refreshPanelText();
+    void refreshSpeakerText();
     void goBack();
     void resetCamera();
     void syncEditor();
@@ -62,9 +64,9 @@ private:
     ConsoleMixerComponent& mixer;
     juce::Component::SafePointer<juce::Component> inspectorStyleSource;
     juce::Component::SafePointer<juce::Component> opener;
-    juce::TextButton speakers { "Speakers" }, objects { "Objects" }, combined { "Combined" };
-    juce::TextButton spatialTab { "Scene" }, monitorTab { "Monitor" }, panner { "Show" }, objectList { "Object list" };
-    juce::TextButton reset { "Reset view" }, bypass { "Bypass spatial" };
+    juce::TextButton speakers, objects, combined;
+    juce::TextButton spatialTab, monitorTab, panner, objectList;
+    juce::TextButton reset, bypass;
     bool showControls = false;
     Panel activePanel = Panel::rendering, primaryPanel = Panel::rendering, previousPanel = Panel::rendering;
     juce::Rectangle<int> scene, summary;

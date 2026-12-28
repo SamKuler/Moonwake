@@ -368,6 +368,7 @@ bool restoreLibrary (const juce::ValueTree& root, MusicLibrary& library)
         SavedPlaylist playlist;
         playlist.id = child.getProperty (idProperty).toString();
         playlist.name = child.getProperty ("name").toString();
+        playlist.usesImportedQueueName = playlist.name == "Imported queue" && static_cast<bool> (child.getProperty ("usesImportedQueueName", false));
         playlist.catalogSourceId = child.getProperty ("catalogSourceId").toString();
         playlist.catalogProvider = child.getProperty ("catalogProvider").toString();
         playlist.catalogPlaylistId = child.getProperty ("catalogPlaylistId").toString();
@@ -782,6 +783,7 @@ juce::ValueTree AppStateStore::toValueTree (const PlayerAppState& state)
         juce::ValueTree saved ("SavedPlaylist");
         saved.setProperty (idProperty, playlist.id, nullptr);
         saved.setProperty ("name", playlist.name, nullptr);
+        if (playlist.usesImportedQueueName) saved.setProperty ("usesImportedQueueName", true, nullptr);
         saved.setProperty (artworkCacheKeyProperty, playlist.artworkCacheKey, nullptr);
         saved.setProperty ("createdAtMs", playlist.createdAtMs, nullptr);
         saved.setProperty ("updatedAtMs", playlist.updatedAtMs, nullptr);
@@ -1041,6 +1043,7 @@ std::optional<PlayerAppState> restoreSession (const juce::ValueTree& tree, Conso
     {
         SavedPlaylist imported;
         imported.name = "Imported queue";
+        imported.usesImportedQueueName = true;
         for (const auto& id : migratedIds) imported.entries.push_back ({ juce::Uuid().toString(), id });
         // Legacy queue files contain no playlist creation or modification timestamps.
         auto migratedTracks = state.library.getTracks();
@@ -1113,7 +1116,8 @@ bool AppStateStore::writeAtomically (const PlayerAppState& state,
             juce::String backupError;
             if (! backup.existsAsFile() || readStateFile (backup, backupError) != ReadStatus::loaded)
             {
-                errorMessage = "Existing state was preserved. " + errorMessage + " " + backupError;
+                errorMessage = "Existing state was preserved. " + errorMessage;
+                if (backupError.isNotEmpty()) errorMessage += " Backup recovery failed: " + backupError;
                 return false;
             }
             if (targetFile.exists())
@@ -1195,6 +1199,6 @@ bool AppStateStore::readWithRecovery (const juce::File& file, PlayerAppState& st
         message += " Backup recovery failed: " + backupError;
         return false;
     }
-    message = "Recovered the previous session from " + backup.getFullPathName() + ". " + message;
+    message = "Recovered the previous session from " + backup.getFullPathName() + ".\n" + message;
     return true;
 }

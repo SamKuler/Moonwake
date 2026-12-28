@@ -1,4 +1,5 @@
 #include "ui/LyricsComponent.h"
+#include "i18n/TranslationManager.h"
 #include "ui/AlbumArtworkComponent.h"
 #include "ui/JuceSkinAdapter.h"
 #include "skin/SkinBuiltInPackages.h"
@@ -14,6 +15,28 @@ public:
 
     void runTest() override
     {
+        beginTest ("Stored lyrics failures follow language changes and preserve file names and provider data");
+        {
+            const juce::ScopeGuard reset { [language = I18n::currentLanguage()] { I18n::setLanguage (language); } };
+            I18n::setLanguage (I18n::Language::english);
+            LyricsComponent view;
+            view.setTranslatedStatus ("player.lyricsUnavailable", [detail = I18n::tr ("help.document.empty")]
+            {
+                return I18n::lyricsError (detail);
+            });
+            I18n::setLanguage (I18n::Language::simplifiedChinese);
+            expectEquals (view.getStatusTitle(), I18n::tr ("player.lyricsUnavailable"));
+            expectEquals (view.getStatusDetail(), I18n::tr ("help.document.empty"));
+            const auto filename = juce::String::fromUTF8 ("青空 {code}.lrc");
+            const auto readError = I18n::format ("help.provider.file", {{ "file", filename }});
+            const auto httpError = I18n::format ("help.provider.http", {{ "code", "429" }});
+            view.setTranslatedStatus ("player.lyricsUnavailable", [readError] { return I18n::lyricsError (readError); });
+            I18n::setLanguage (I18n::Language::french);
+            expectEquals (view.getStatusDetail(), I18n::format ("help.provider.file", {{ "file", filename }}));
+            expectEquals (I18n::lyricsError (httpError), I18n::format ("help.provider.http", {{ "code", "429" }}));
+            expectEquals (I18n::lyricsError ("Vendor detail {code}"), juce::String ("Vendor detail {code}"));
+        }
+
         SkinValidationReport report;
         const auto foundationPackage = SkinBuiltInPackages::create (SkinBuiltInPackages::Package::foundation, report);
         const auto foundation = foundationPackage ? SkinCompiler::compile (*foundationPackage, {}, report) : nullptr;

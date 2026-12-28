@@ -1,4 +1,5 @@
 #include "HelpPanel.h"
+#include "i18n/TranslationManager.h"
 #include "NativeWindowAppearance.h"
 #include "skin/SkinHelpStyles.h"
 #include <algorithm>
@@ -13,7 +14,6 @@ HelpPanel::HelpPanel (JuceSkinAdapter& skin, Section page, std::function<void (A
 {
     setComponentID ("help");
     windowSize = { section == Section::privacy ? 720 : 880, 600 };
-    setTitle (section == Section::guide ? "Moonwake Help" : section == Section::privacy ? "Privacy Policy" : "Third-Party Licences");
     setOpaque (true);
     setFocusContainerType (FocusContainerType::keyboardFocusContainer);
     const auto add = [this] (juce::Component& item, const char* name, int order)
@@ -29,7 +29,17 @@ HelpPanel::HelpPanel (JuceSkinAdapter& skin, Section page, std::function<void (A
     reading.setScrollOnDragMode (juce::Viewport::ScrollOnDragMode::never);
     if (section == Section::privacy)
     {
-        results = { &HelpTopics::privacyPolicy() };
+        I18n::bind (*this, [this]
+        {
+            results = { &HelpTopics::privacyPolicy() };
+            setTitle (results.front()->title);
+            if (selection >= 0)
+            {
+                const auto scroll = reading.getViewPosition();
+                select (0);
+                reading.setViewPosition (scroll);
+            }
+        });
         return;
     }
 
@@ -39,32 +49,23 @@ HelpPanel::HelpPanel (JuceSkinAdapter& skin, Section page, std::function<void (A
     topics.setViewedComponent (&navigation, false);
     topics.setScrollBarsShown (true, false);
     topics.setScrollOnDragMode (juce::Viewport::ScrollOnDragMode::never);
-    topics.setTitle (components ? "Licence components" : "Help topics");
-    search.setTitle (components ? "Search components" : "Search help");
-    search.setTextToShowWhenEmpty (search.getTitle(), juce::Colours::transparentBlack);
     if (components)
     {
-        licenceTopics = HelpTopics::licenceCatalogue (directory);
-        catalogue = licenceTopics;
         add (licence, "licence", 3);
         licence.setMultiLine (true);
         licence.setReadOnly (true);
         licence.setCaretVisible (false);
         add (secondary, "files", 4);
-        setAction (secondary, Action::showLicenceFiles, "Show original files");
         secondary.setEnabled (directory.isDirectory());
     }
     else
     {
-        catalogue = HelpTopics::guides();
         add (primary, "primary", 4);
         add (secondary, "secondary", 5);
        #if ! JUCE_MAC
         // Without the macOS Help menu these links remain available with older skins.
         add (privacyLink, "privacy", 6);
         add (licencesLink, "licences", 7);
-        setAction (privacyLink, Action::privacy, "Privacy");
-        setAction (licencesLink, Action::licences, "Licences");
        #endif
     }
     search.setSelectAllWhenFocused (true);
@@ -90,6 +91,51 @@ HelpPanel::HelpPanel (JuceSkinAdapter& skin, Section page, std::function<void (A
         if (licence.isVisible()) licence.grabKeyboardFocus();
         else reading.grabKeyboardFocus();
     };
+    I18n::bind (*this, [this, directory] { refreshLanguage (directory); });
+}
+
+void HelpPanel::refreshLanguage (const juce::File& directory)
+{
+    const bool components = section == Section::licences;
+    setTitle (components ? I18n::tr ("help.licence.title") : I18n::tr ("help.panel.help"));
+    topics.setTitle (components ? I18n::tr ("help.panel.components") : I18n::tr ("help.panel.topics"));
+    search.setTitle (components ? I18n::tr ("help.panel.searchComponents") : I18n::tr ("help.panel.searchHelp"));
+    search.setTextToShowWhenEmpty (search.getTitle(), juce::Colours::transparentBlack);
+
+    // Search results borrow their catalogue entries. Save the selected topic
+    // before replacing the catalogue, then filter again using the same query.
+    std::optional<Id> previous;
+    juce::String licenceName;
+    const auto scroll = reading.getViewPosition();
+    const auto navigationScroll = topics.getViewPosition();
+    juce::String focusedRow;
+    for (auto* row : visibleRows)
+        if (row->hasKeyboardFocus (true)) focusedRow = row->getComponentID();
+    if (selection >= 0)
+    {
+        const auto& current = *results[static_cast<size_t> (selection)];
+        if (components) licenceName = current.title;
+        else previous = current.id;
+    }
+    selection = -1;
+    results.clear();
+    visibleRows.clear();
+    rows.clear();
+    headings.clear();
+    if (components)
+    {
+        licenceTopics = HelpTopics::licenceCatalogue (directory);
+        catalogue = licenceTopics;
+        setAction (secondary, Action::showLicenceFiles, I18n::tr ("help.panel.files"));
+    }
+    else
+    {
+        catalogue = HelpTopics::guides();
+       #if ! JUCE_MAC
+        setAction (privacyLink, Action::privacy, I18n::tr ("help.panel.privacy"));
+        setAction (licencesLink, Action::licences, I18n::tr ("help.panel.licences"));
+       #endif
+    }
     for (const auto& topic : catalogue)
     {
         if (! components && (headings.empty() || headings.back()->getText() != topic.group))
@@ -109,6 +155,28 @@ HelpPanel::HelpPanel (JuceSkinAdapter& skin, Section page, std::function<void (A
         };
         navigation.addChildComponent (row);
     }
+    applyNavigationStyles();
+    filter (previous, licenceName);
+    if (previous && selection >= 0 && results[static_cast<size_t> (selection)]->id == *previous)
+        reading.setViewPosition (scroll);
+    topics.setViewPosition (navigationScroll);
+    if (focusedRow.isNotEmpty() && isShowing())
+    {
+        const auto match = std::find_if (visibleRows.begin(), visibleRows.end(),
+            [&] (auto* row) { return row->getComponentID() == focusedRow; });
+        if (match != visibleRows.end()) (*match)->grabKeyboardFocus();
+        else search.grabKeyboardFocus();
+    }
+}
+
+void HelpPanel::applyNavigationStyles()
+{
+    if (! session) return;
+    const auto skin = session->compiledSkin();
+    const auto sectionStyle = SkinHelpStyles::section.resolve (*skin, isDark);
+    const auto topicStyle = SkinHelpStyles::topic.resolve (*skin, isDark);
+    for (auto& label : headings) label->getProperties().set (JuceSkinAdapter::styleProperty, sectionStyle);
+    for (auto& row : rows) row->getProperties().set (JuceSkinAdapter::styleProperty, topicStyle);
 }
 
 void HelpPanel::applySkin (const std::shared_ptr<SkinSession>& next, bool dark)
@@ -184,8 +252,7 @@ void HelpPanel::applySkin (const std::shared_ptr<SkinSession>& next, bool dark)
     adapter.configureTextEditor (search);
     style (licence, SkinHelpStyles::licence);
     adapter.configureTextEditor (licence);
-    for (auto& label : headings) style (*label, SkinHelpStyles::section);
-    for (auto& row : rows) style (*row, SkinHelpStyles::topic);
+    applyNavigationStyles();
     style (primary, SkinHelpStyles::primary);
     style (secondary, SkinHelpStyles::secondary);
    #if ! JUCE_MAC
@@ -226,7 +293,7 @@ void HelpPanel::focusSearch()
     search.selectAll();
 }
 
-void HelpPanel::filter (std::optional<Id> id)
+void HelpPanel::filter (std::optional<Id> id, const juce::String& licenceName)
 {
     appliedQuery = search.getText();
     results = HelpTopics::search (appliedQuery, catalogue);
@@ -240,7 +307,8 @@ void HelpPanel::filter (std::optional<Id> id)
     for (const auto* item : results)
     {
         auto& row = *rows[static_cast<size_t> (item - catalogue.data())];
-        if (item->id == id) index = static_cast<int> (visibleRows.size());
+        if (item->id == id || (licenceName.isNotEmpty() && item->title == licenceName))
+            index = static_cast<int> (visibleRows.size());
         visibleRows.push_back (&row);
         row.setExplicitFocusOrder (static_cast<int> (visibleRows.size()));
         row.setVisible (true);
@@ -273,41 +341,41 @@ void HelpPanel::select (int index)
         switch (selected->id)
         {
             case Id::gettingStarted: case Id::playing:
-                setAction (primary, Action::addMusic, juce::String::fromUTF8 ("Add music…"));
-                setAction (secondary, Action::audio, "Audio settings");
+                setAction (primary, Action::addMusic, I18n::tr ("help.panel.add"));
+                setAction (secondary, Action::audio, I18n::tr ("help.panel.audio"));
                 break;
-            case Id::audioSetup: case Id::permissions: setAction (primary, Action::audio, "Audio settings"); break;
-            case Id::musicSources: setAction (primary, Action::sources, "Music sources"); break;
+            case Id::audioSetup: case Id::permissions: setAction (primary, Action::audio, I18n::tr ("help.panel.audio")); break;
+            case Id::musicSources: setAction (primary, Action::sources, I18n::tr ("help.panel.sources")); break;
             case Id::mixerFlow: case Id::masterMonitoring:
-                setAction (primary, Action::signalPath, "Check signal path");
+                setAction (primary, Action::signalPath, I18n::tr ("help.panel.signalPath"));
                 break;
             case Id::metering: case Id::vuCalibration: case Id::sendsAndBuses: break;
             case Id::noSound: case Id::spatialAudio:
-                setAction (primary, Action::signalPath, "Check signal path");
-                setAction (secondary, Action::audio, "Audio settings");
+                setAction (primary, Action::signalPath, I18n::tr ("help.panel.signalPath"));
+                setAction (secondary, Action::audio, I18n::tr ("help.panel.audio"));
                 break;
-            case Id::plugins: setAction (primary, Action::plugins, "Plug-in settings"); break;
+            case Id::plugins: setAction (primary, Action::plugins, I18n::tr ("help.panel.plugins")); break;
             case Id::shortcuts:
                #if JUCE_MAC
-                setAction (primary, Action::shortcuts, "Edit shortcuts");
+                setAction (primary, Action::shortcuts, I18n::tr ("help.panel.shortcuts"));
                #endif
                 break;
             case Id::support:
-                setAction (primary, Action::feedback, "Open GitHub");
-                setAction (secondary, Action::diagnostics, juce::String::fromUTF8 ("Export diagnostics…"));
+                setAction (primary, Action::feedback, I18n::tr ("help.panel.github"));
+                setAction (secondary, Action::diagnostics, I18n::tr ("help.panel.diagnostics"));
                 break;
             case Id::workspace:
-                setAction (primary, Action::exportWorkspace, juce::String::fromUTF8 ("Export workspace…"));
-                setAction (secondary, Action::importWorkspace, juce::String::fromUTF8 ("Import workspace…"));
+                setAction (primary, Action::exportWorkspace, I18n::tr ("help.panel.exportWorkspace"));
+                setAction (secondary, Action::importWorkspace, I18n::tr ("help.panel.importWorkspace"));
                 break;
             case Id::backup:
-                setAction (primary, Action::backup, juce::String::fromUTF8 ("Export backup…"));
-                setAction (secondary, Action::restore, juce::String::fromUTF8 ("Restore backup…"));
+                setAction (primary, Action::backup, I18n::tr ("help.panel.backup"));
+                setAction (secondary, Action::restore, I18n::tr ("help.panel.restore"));
                 break;
             case Id::extensions:
                #if JUCE_MAC && ! MOONWAKE_DISTRIBUTION_APPSTORE
-                setAction (primary, Action::saveSourceExample, juce::String::fromUTF8 ("Save example…"));
-                setAction (secondary, Action::saveSourceReference, juce::String::fromUTF8 ("Save API guide…"));
+                setAction (primary, Action::saveSourceExample, I18n::tr ("help.panel.saveExample"));
+                setAction (secondary, Action::saveSourceReference, I18n::tr ("help.panel.saveGuide"));
                #endif
                 break;
             case Id::privacy: case Id::licences: break;
@@ -316,13 +384,18 @@ void HelpPanel::select (int index)
     licence.setVisible (selected && ! selected->documents.empty());
     if (licence.isVisible())
     {
-        licence.setTitle (selected->title);
-        licence.setText (HelpTopics::licenceText (*selected), false);
-        licence.setCaretPosition (0);
-        licence.scrollEditorToPositionCaret (0, 0);
+        // Replacing unchanged licence text would reset scrolling and selection.
+        const auto notice = HelpTopics::licenceText (*selected);
+        if (licence.getTitle() != selected->title || licence.getText() != notice)
+        {
+            licence.setTitle (selected->title);
+            licence.setText (notice, false);
+            licence.setCaretPosition (0);
+            licence.scrollEditorToPositionCaret (0, 0);
+        }
     }
     reading.setVisible (selected && ! licence.isVisible());
-    reading.setTitle (selected ? selected->title : "No results");
+    reading.setTitle (selected ? selected->title : I18n::tr ("help.panel.noResults"));
     reading.setDescription (selected ? selected->body : juce::String{});
     reading.setViewPosition (0, 0);
     resized();
@@ -482,13 +555,13 @@ void HelpPanel::paint (juce::Graphics& g)
     {
         g.setColour (muted);
         g.setFont (medium);
-        g.drawText (current ? current->group : "Search", title.removeFromTop (captionHeight), juce::Justification::centredLeft);
+        g.drawText (current ? current->group : I18n::tr ("help.panel.search"), title.removeFromTop (captionHeight), juce::Justification::centredLeft);
     }
     g.setColour (titleColour);
     g.setFont (heading);
-    const auto name = current && introduction && current->id == Id::gettingStarted ? "Welcome to Moonwake"
-                    : current ? current->title : section != Section::licences ? "No matching topics"
-                    : catalogue.empty() ? "Licences unavailable" : "No matching components";
+    const auto name = current && introduction && current->id == Id::gettingStarted ? I18n::tr ("help.panel.welcome")
+                    : current ? current->title : section != Section::licences ? I18n::tr ("help.panel.noTopics")
+                    : catalogue.empty() ? I18n::tr ("help.panel.unavailable") : I18n::tr ("help.panel.noComponents");
     g.drawText (name, title.removeFromTop (titleHeight), juce::Justification::centredLeft);
     if (current && section == Section::licences)
     {
@@ -500,8 +573,8 @@ void HelpPanel::paint (juce::Graphics& g)
     {
         g.setColour (muted);
         g.setFont (body);
-        g.drawText (catalogue.empty() ? "This installation has no readable licence files."
-                                      : "Try a shorter search or clear the search field.",
+        g.drawText (catalogue.empty() ? I18n::tr ("help.panel.noFiles")
+                                      : I18n::tr ("help.panel.tryAgain"),
                     title.removeFromTop (juce::jmax (buttonHeight, captionHeight)), juce::Justification::centredLeft);
     }
     if (primary.isVisible())
@@ -543,10 +616,10 @@ bool HelpPanel::keyPressed (const juce::KeyPress& key)
 }
 
 HelpWindow::HelpWindow (JuceSkinAdapter& skin, HelpPanel::Section section, std::function<void (HelpPanel::Action)> action)
-    : DocumentWindow ("Moonwake Help", juce::Colours::black, allButtons, false),
+    : DocumentWindow (I18n::tr ("help.panel.help"), juce::Colours::black, allButtons, false),
       panel (skin, section, std::move (action))
 {
-    setName (panel.getTitle());
+    I18n::bind (*this, [this] { setName (panel.getTitle()); });
     panel.onClose = [this] { closeButtonPressed(); };
     setUsingNativeTitleBar (true);
     setResizable (true, false);

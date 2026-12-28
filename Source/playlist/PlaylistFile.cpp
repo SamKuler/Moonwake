@@ -582,7 +582,7 @@ PlaylistFileReadResult readCsv (const juce::File& source, std::string_view text,
     }
     catch (const Csv::ParseError& error)
     {
-        return failedPlaylist (error.what());
+        return failedPlaylist ("Invalid CSV playlist. " + juce::String (error.what()));
     }
     catch (const CsvImportError& error)
     {

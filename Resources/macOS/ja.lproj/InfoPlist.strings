@@ -1,0 +1,5 @@
+"NSMicrophoneUsageDescription" = "Moonwake はマイクまたはオーディオインターフェイスからの入力音をリアルタイムでモニターし、エフェクトをかけるためにマイクへのアクセスを必要とします。";
+"NSMotionUsageDescription" = "Moonwake は、顔の向きを変えても音場の位置を固定できるように、ヘッドフォンのモーションデータを使用します。";
+"NSAudioCaptureUsageDescription" = "Moonwake はシステムオーディオを取り込み、エフェクトチェーンで処理してから選択した出力先で再生します。";
+"NSLocalNetworkUsageDescription" = "Moonwake はローカルネットワーク上で設定した WebDAV 音楽サーバに接続します。";
+"NSAppleEventsUsageDescription" = "システムオーディオの使用時に、Moonwake は選択した音楽プレーヤーから曲の情報、再生位置、歌詞を読み取り、再生を制御します。";

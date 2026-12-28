@@ -1,4 +1,5 @@
 #include "DesktopIntegration.h"
+#include "i18n/TranslationManager.h"
 #if defined(MOONWAKE_USE_SPARKLE)
  #include "app/MacUpdater.h"
 #endif
@@ -30,6 +31,7 @@ std::optional<DesktopPreferences> DesktopPreferences::read (const juce::File& so
     if (xml->hasAttribute ("captionWidth")
         && (! readNumber (*xml, "captionWidth", prefs.captionWidth) || prefs.captionWidth < 80 || prefs.captionWidth > 360))
         return {};
+    prefs.language = I18n::fromTag (xml->getStringAttribute ("language"));
     prefs.weekly = weekly != 0 && ! UpdateService::managedByStore;
     prefs.retryPending = xml->getBoolAttribute ("retryPending");
     prefs.menuBar = menuBar != 0;
@@ -91,16 +93,17 @@ void DesktopIntegration::load()
     if (auto recovered = DesktopPreferences::read (backup))
     {
         prefs = *recovered;
-        storageError = "Desktop preferences recovered from backup. Change a setting to save.";
+        storageError = I18n::tr ("help.desktop.recovered");
         return;
     }
     prefs.weekly = false;
     prefs.shortcuts.fill (DesktopShortcut{});
-    storageError = "Could not read desktop preferences. Automatic checks and shortcuts are off.";
+    storageError = I18n::tr ("help.desktop.corrupt");
 }
 juce::XmlElement DesktopPreferences::toXml() const
 {
     juce::XmlElement xml ("DesktopPreferences");
+    xml.setAttribute ("language", I18n::tag (language));
     xml.setAttribute ("captionWidth", captionWidth);
     xml.setAttribute ("weekly", weekly);
     xml.setAttribute ("menuBar", menuBar);
@@ -120,14 +123,14 @@ void DesktopIntegration::save()
 {
     const auto xml = prefs.toXml();
     juce::TemporaryFile temporary (file);
-    storageError = "Could not save " + file.getFullPathName();
+    storageError = I18n::format ("help.desktop.saveFailed", {{"path", file.getFullPathName()}});
     if (file.getParentDirectory().createDirectory().failed() || ! xml.writeTo (temporary.getFile())) return;
     if (recoveryPending && file.exists())
     {
         const auto archive = file.getParentDirectory().getNonexistentChildFile (file.getFileName(), ".corrupt");
         if (! writeCopy (file, archive))
         {
-            storageError = "Could not archive damaged desktop preferences.";
+            storageError = I18n::tr ("help.desktop.archiveFailed");
             return;
         }
     }
@@ -135,7 +138,7 @@ void DesktopIntegration::save()
     recoveryPending = false;
     if (! writeCopy (file, backupOf (file)))
     {
-        storageError = "Desktop preferences saved. Could not refresh the backup.";
+        storageError = I18n::tr ("help.desktop.backupFailed");
         return;
     }
     storageError.clear();
@@ -210,7 +213,7 @@ void DesktopIntegration::startShortcutRecording (int index)
         if (! key) { cancelShortcutRecording(); return; }
         if (key->key < 0 || key->key > 127 || !(key->mods & 7) || (key->mods & ~15))
         {
-            captureError = "Include Command, Option or Control.";
+            captureError = I18n::tr ("help.desktop.modifier");
             return;
         }
         auto next = prefs;
@@ -221,7 +224,7 @@ void DesktopIntegration::startShortcutRecording (int index)
     if (! started)
     {
         recording = -1;
-        captureError = "Shortcut recording is unavailable.";
+        captureError = I18n::tr ("help.desktop.unavailable");
     }
 }
 

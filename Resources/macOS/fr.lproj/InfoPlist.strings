@@ -1,0 +1,5 @@
+"NSMicrophoneUsageDescription" = "Moonwake utilise votre micro ou votre interface audio pour vous permettre d’écouter le signal d’entrée et d’y appliquer des effets en temps réel.";
+"NSMotionUsageDescription" = "Moonwake utilise les données de mouvement de vos écouteurs ou de votre casque pour maintenir le champ sonore en place lorsque vous tournez la tête.";
+"NSAudioCaptureUsageDescription" = "Moonwake capture le son du système, le traite avec votre chaîne d’effets et le diffuse sur la sortie de votre choix.";
+"NSLocalNetworkUsageDescription" = "Moonwake se connecte aux serveurs de musique WebDAV que vous configurez sur votre réseau local.";
+"NSAppleEventsUsageDescription" = "Lorsque vous utilisez le son du système, Moonwake lit les informations du morceau, la position de lecture et les paroles dans le lecteur de votre choix et lui envoie des commandes de lecture.";

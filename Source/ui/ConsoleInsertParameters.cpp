@@ -1,6 +1,7 @@
 #include "ConsoleInsertParameters.h"
 #include "ConsoleInspectorComponent.h"
 #include "ConsoleKnob.h"
+#include "i18n/TranslationManager.h"
 #include "ConsolePalette.h"
 #include "JuceSkinAdapter.h"
 #include "app/PlayerController.h"
@@ -16,7 +17,7 @@ using Parameter = juce::AudioProcessorParameter;
 struct ParameterControl
 {
     ParameterControl (Parameter& p, bool isolated)
-        : parameter (p), knob (p.getName (18), 0, 1, p.getDefaultValue(), ConsoleKnob::Scale::linear, {}, 3)
+        : parameter (p), knob (p.getName (18), 0, 1, p.getDefaultValue(), ConsoleKnob::Scale::linear, {}, 3, true, ConsoleKnob::NameMode::literal)
     {
         knob.setHelp (p.getName (100));
         auto& slider = knob.slider();
@@ -32,7 +33,7 @@ struct ParameterControl
             return unit.isEmpty() || text.endsWithIgnoreCase (unit) ? text : text + " " + unit;
         };
         if (isolated)
-            knob.makeReadoutReadOnly ("Isolated plug-in. Drag the dial or open the floating editor to adjust this value.");
+            I18n::bind (knob, [this] { knob.makeReadoutReadOnly (I18n::tr ("studio.isolatedDial")); });
         else
             slider.valueFromTextFunction = [this] (const juce::String& text)
             {
@@ -86,7 +87,7 @@ public:
                       const ConsoleChannelId& channel, int slot)
         : controller (player), owner (inspector), channelId (channel), slotId (slot)
     {
-        setTitle ("Insert parameters");
+        I18n::bind (*this, [this] { setTitle (I18n::tr ("studio.consoleInsertParameters")); repaint(); });
         updateProcessor();
         startTimerHz (15);
     }
@@ -136,7 +137,7 @@ public:
     void paint (juce::Graphics& g) override
     {
         if (! controls.empty()) return;
-        const auto* message = node ? "No automatable parameters" : "Plug-in unavailable";
+        const auto message = node ? I18n::tr ("studio.consoleNoAutomation") : I18n::tr ("studio.consolePluginUnavailable");
         if (auto* skin = dynamic_cast<JuceSkinAdapter*> (&owner.getLookAndFeel()))
         {
             SkinRenderContext context;

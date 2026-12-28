@@ -1,0 +1,5 @@
+"NSMicrophoneUsageDescription" = "Moonwake usa el micrófono o la interfaz de audio para que puedas escuchar la entrada y aplicarle efectos en tiempo real.";
+"NSMotionUsageDescription" = "Moonwake usa los datos de movimiento de los auriculares para mantener el campo sonoro en su sitio cuando giras la cabeza.";
+"NSAudioCaptureUsageDescription" = "Moonwake captura el audio del sistema, lo procesa con tu cadena de efectos y lo reproduce por la salida que elijas.";
+"NSLocalNetworkUsageDescription" = "Moonwake se conecta a los servidores de música WebDAV que configures en tu red local.";
+"NSAppleEventsUsageDescription" = "Al usar el audio del sistema, Moonwake obtiene los datos de la canción, la posición de reproducción y la letra del reproductor de música que elijas y le envía órdenes de reproducción.";

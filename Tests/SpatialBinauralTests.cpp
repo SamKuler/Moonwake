@@ -157,6 +157,11 @@ public:
         expect (root.createDirectory().wasOk());
         const auto fixture = juce::File (MOONWAKE_SOURCE_DIR).getChildFile ("Tests/fixtures/Hrtf/asymmetric.sofa");
         const auto file = root.getChildFile ("Listener.sofa");
+        const auto empty = root.getChildFile ("Empty.sofa");
+        expect (empty.create().wasOk());
+        Settings emptySettings;
+        expectEquals (HrtfProfile::install (root, empty, emptySettings).getErrorMessage(),
+                      juce::String ("The SOFA file is empty."));
         expect (fixture.copyFileTo (file));
         Settings original;
         const auto result = HrtfProfile::install (root, file, original);

@@ -1,5 +1,6 @@
 #include "audio/AudioEngine.h"
 #include "app/PlayerController.h"
+#include "i18n/TranslationManager.h"
 #include "skin/SkinBuiltInPackages.h"
 #include "skin/SkinCompiler.h"
 #include "skin/SkinSession.h"
@@ -137,7 +138,7 @@ public:
         scannedDefaultDevice = defaultDevice;
     }
 
-    bool supportsSystemDefaultOutput() const override { return true; }
+    bool supportsSystemDefaultOutput() const override { return defaultOutputSupported; }
     juce::String getSystemDefaultOutputDevice() const override { return defaultDevice; }
     bool takeSystemDefaultOutputChange() override { return std::exchange (defaultChanged, false); }
     void changeDefault (juce::String name) { defaultDevice = std::move (name); defaultChanged = true; }
@@ -241,6 +242,7 @@ public:
     }
 
     juce::String defaultDevice { "Built-in Output" };
+    bool defaultOutputSupported = true;
     mutable bool defaultChanged = false;
     bool delayedDefaultNotification = false;
     mutable juce::String scannedDefaultDevice { "Built-in Output" };
@@ -623,6 +625,69 @@ public:
             const auto wrongDevice = engine.selectOutputDevice ("Aggregate 10ch");
             expect (wrongDevice.isNotEmpty(), wrongDevice);
             expect (fake->setup == builtInSetup);
+        }
+
+        beginTest ("Device diagnostics follow the display language and preserve driver details");
+        {
+            const juce::ScopeGuard restoreLanguage ([previous = I18n::currentLanguage()] { I18n::setLanguage (previous); });
+            auto backend = std::make_unique<FakeAudioDeviceBackend>();
+            auto* fake = backend.get();
+            // Exercise PCM restoration without opening a native playback session.
+            AudioEngine engine (std::move (backend), [] { return std::unique_ptr<SystemPlaybackBackend> {}; });
+            expect (engine.initialise().isEmpty());
+            expect (engine.setSystemPlaybackEnabled (true).isEmpty());
+            fake->defaultDevice.clear();
+            const auto unavailable = engine.setSystemPlaybackEnabled (false);
+            fake->defaultDevice = "Aggregate 10ch";
+            fake->keepPreviousDeviceNameOnSuccess = true;
+            const auto restoreFailed = engine.setSystemPlaybackEnabled (false);
+            fake->keepPreviousDeviceNameOnSuccess = false;
+            expect (engine.setSystemPlaybackEnabled (false).isEmpty());
+
+            fake->narrowOutputMaskOnSuccess = true;
+            const auto narrowed = engine.setOutputLayout (OutputLayout::sevenOneTwo);
+            const auto layout = toAudioChannelSet (OutputLayout::sevenOneTwo).getDescription();
+            const juce::String driver = "Driver: clock unavailable (OSStatus -50) {reason}";
+            fake->nextSetupError = driver;
+            const auto rateFailed = engine.setSampleRate (96000.0);
+            fake->defaultOutputSupported = false;
+            const auto noDefault = engine.selectSystemDefaultOutput();
+            const auto noSettings = fake->IAudioDeviceBackend::openDeviceConfiguration();
+            I18n::setLanguage (I18n::Language::simplifiedChinese);
+            auto missingBackend = std::make_unique<FakeAudioDeviceBackend>();
+            missingBackend->initialiseError = "Audio device backend is unavailable.";
+            PlayerController startup (std::move (missingBackend));
+            const auto startupError = startup.getLastStatusMessage();
+            expectEquals (startupError, I18n::tr ("status.audioDeviceError") + I18n::tr ("status.diag.audioBackendUnavailable"));
+            const auto driverError = I18n::tr ("player.audioDeviceError") + driver;
+            for (const auto& option : I18n::languageOptions)
+            {
+                if (option.id == I18n::Language::system) continue;
+                I18n::setLanguage (option.id);
+                const auto check = [&] (const juce::String& raw, const char* key)
+                {
+                    const auto translated = I18n::diagnostic (raw);
+                    expectEquals (translated, I18n::tr (key));
+                    expect ((translated == raw) == (option.id == I18n::Language::english), key);
+                };
+                check (unavailable, "status.diag.audioOutputUnavailable");
+                check (restoreFailed, "status.diag.audioOutputRestore");
+                check (noDefault, "status.diag.audioBackendDefault");
+                check (noSettings, "status.diag.audioBackendSettings");
+                check (startup.getAudioInitialisationError(), "status.diag.audioBackendUnavailable");
+                expectEquals (I18n::diagnostic (startupError),
+                              I18n::tr ("status.audioDeviceError") + I18n::tr ("status.diag.audioBackendUnavailable"));
+                expectEquals (I18n::diagnostic (driverError), I18n::tr ("player.audioDeviceError") + driver);
+                check ("Could not open the device configuration application or Audio MIDI Setup.",
+                       "status.diag.audioDeviceConfigurationMac");
+                check ("Could not open Windows sound settings.", "status.diag.audioDeviceConfigurationWindows");
+                check ("the applied audio device setup did not match the request", "status.diag.audioAppliedSetup");
+                expectEquals (I18n::diagnostic (narrowed), I18n::format ("status.diag.audioLayoutRejected",
+                    {{ "detail", layout }, { "reason", I18n::tr ("status.diag.audioAppliedSetup") }}));
+                expectEquals (I18n::diagnostic (driver), driver);
+                expectEquals (I18n::diagnostic (rateFailed), I18n::format ("status.diag.audioRateRejected",
+                    {{ "count", "96000" }, { "reason", driver }}));
+            }
         }
 
         beginTest ("rate and buffer changes preserve a non-contiguous aggregate route");

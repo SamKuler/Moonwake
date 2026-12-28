@@ -1,4 +1,5 @@
 #include "AudioVisualiserDashboard.h"
+#include "i18n/TranslationManager.h"
 #include "PointerTooltipClient.h"
 #include "SourcePanelActions.h"
 #include "VisualiserSkin.h"
@@ -29,8 +30,11 @@ struct AudioVisualiserDashboard::Divider final : juce::StretchableLayoutResizerB
     Divider (AudioVisualiserDashboard& dashboard, bool vertical)
         : StretchableLayoutResizerBar (&manager, 1, vertical), owner (dashboard), isVertical (vertical)
     {
-        setTitle (vertical ? "Resize panel columns" : "Resize panel rows");
-        setTooltip ("Drag to resize panels. Arrow keys adjust the split; double-click resets it.");
+        I18n::bind (*this, [this]
+        {
+            setTitle (isVertical ? I18n::tr ("studio.resizePanelColumns") : I18n::tr ("studio.resizePanelRows"));
+            setTooltip (I18n::tr ("studio.dragToResizePanelsArrowKeysAdjust"));
+        });
         setWantsKeyboardFocus (true);
     }
     juce::Rectangle<int> tooltipArea() const override { return getLocalArea (&owner, owner.getLocalBounds()); }
@@ -136,7 +140,6 @@ AudioVisualiserDashboard::AudioVisualiserDashboard (AudioVisualiserFeed& source,
                                                     AudioVisualiserToolbar* navigation)
     : feed (source), adapter (skin), navigationTools (navigation)
 {
-    setName ("Audio visualizer");
     setRepaintsOnMouseActivity (true);
     setFocusContainerType (FocusContainerType::focusContainer);
     content.setFocusContainerType (FocusContainerType::focusContainer);
@@ -146,8 +149,14 @@ AudioVisualiserDashboard::AudioVisualiserDashboard (AudioVisualiserFeed& source,
     viewport.setScrollOnDragMode (juce::Viewport::ScrollOnDragMode::never);
     content.addComponentListener (this);
     addChildComponent (emptyAdd);
-    emptyAdd.setTitle ("Add analysis panel");
-    emptyAdd.setTooltip ("Choose a chart to add to this page");
+    I18n::bind (*this, [this]
+    {
+        emptyAdd.setButtonText (I18n::tr ("studio.addPanel"));
+        viewport.setName (I18n::tr ("studio.analysisPanels"));
+        setName (I18n::tr ("studio.audioVisualizer"));
+        emptyAdd.setTitle (I18n::tr ("studio.addAnalysisPanel"));
+        emptyAdd.setTooltip (I18n::tr ("studio.chooseAChartToAddToThis"));
+    });
     emptyAdd.onClick = [this] { if (auto* tools = toolbar()) tools->showAddPanelMenu (&emptyAdd); };
     localTools = std::make_unique<AudioVisualiserToolbar> (feed, adapter, this, true);
     addAndMakeVisible (*localTools);

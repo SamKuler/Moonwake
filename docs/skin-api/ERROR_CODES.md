@@ -37,7 +37,7 @@
 | COMPAT002 | error | minAppVersion 高于当前应用 |
 | COMPAT003 | error | capability 未被当前应用识别 |
 | COMPAT004 | error | 没有可用的显式 API 迁移路径 |
-| COMPAT005 | error | 包声明的 minAppVersion 低于所用字段、组件、renderer 或布局能力要求的最低版本。包含 `ownsRotaryIndicator`、音源面板的 `action.disclosure`、`action.update` 及 Spatial 工具栏的 `view.power`（0.14.0 起）、弹出菜单的 `icon.path`、`menu.leadingWidth` 和 `menu.hasSubMenu`（0.14.0 起）、控件度量中的 `rotary.*`、基础或断点行布局中的新槽位。例如 `effects.browser.list` 的 `popover` 呈现、`settings.about.privacy`、`settings.about.licences`、`view.compactCollection`、`library.online.toolbar`、`settings.appearance.collectionLayout`、`output.formatText`、`vuDb`、`vuRatio`、`meter.view` 和扬声器空间图、分组表字段及 `master.expand`、`master.speakers`、`master.objects`、`master.combined` 等调音台槽位要求 0.14.0。具体版本要求见[开发者指南](SKIN_DEVELOPER_GUIDE.md)中对应字段或组件的说明 |
+| COMPAT005 | error | 包声明的 minAppVersion 低于所用字段、组件、renderer 或布局能力要求的最低版本。包含 `ownsRotaryIndicator`、音源面板的 `action.disclosure`、`action.update` 及 Spatial 工具栏的 `view.power`（0.14.0 起）、弹出菜单的 `icon.path`、`menu.leadingWidth` 和 `menu.hasSubMenu`（0.14.0 起）、控件度量中的 `rotary.*`、基础或断点行布局中的新槽位。例如 `effects.browser.list` 的 `popover` 呈现、`settings.about.privacy`、`settings.about.licences`、`view.compactCollection`、`library.online.toolbar`、`settings.appearance.collectionLayout`、`settings.appearance.language`、`output.formatText`、`vuDb`、`vuRatio`、`meter.view` 和扬声器空间图、分组表字段及 `master.expand`、`master.speakers`、`master.objects`、`master.combined` 等调音台槽位要求 0.14.0。具体版本要求见[开发者指南](SKIN_DEVELOPER_GUIDE.md)中对应字段或组件的说明 |
 
 ## Schema
 

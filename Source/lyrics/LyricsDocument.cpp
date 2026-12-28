@@ -1,4 +1,5 @@
 #include "LyricsDocument.h"
+#include "i18n/TranslationManager.h"
 
 #include <algorithm>
 #include <cmath>
@@ -123,18 +124,18 @@ juce::Result parseStream (const juce::String& input, LyricsDocument& document, b
 {
     document = {};
     if (input.getNumBytesAsUTF8() > 1024 * 1024)
-        return juce::Result::fail ("Lyrics exceed the 1 MiB limit.");
+        return juce::Result::fail (I18n::tr ("help.document.size"));
     auto text = input.replace ("\r\n", "\n").replaceCharacter ('\r', '\n');
     if (text.startsWithChar (0xfeff)) text = text.substring (1);
     const auto rows = juce::StringArray::fromLines (text);
-    if (rows.size() > 20000) return juce::Result::fail ("Lyrics contain too many lines.");
+    if (rows.size() > 20000) return juce::Result::fail (I18n::tr ("help.document.lines"));
     LyricsDocument parsed;
     juce::StringArray plain, untimedRows;
     double offsetSeconds = 0.0;
     bool malformedTiming = false;
     for (auto row : rows)
     {
-        if (row.length() > 16384) return juce::Result::fail ("A lyric line is too long.");
+        if (row.length() > 16384) return juce::Result::fail (I18n::tr ("help.document.length"));
         row = row.trim();
         std::vector<double> times;
         bool metadata = false, badTiming = false;
@@ -155,7 +156,7 @@ juce::Result parseStream (const juce::String& input, LyricsDocument& document, b
                 const auto value = tag.substring (7).trim();
                 const auto digits = value.startsWithChar ('-') || value.startsWithChar ('+') ? value.substring (1) : value;
                 if (! decimal (digits) || digits.length() > 8)
-                    return juce::Result::fail ("Invalid lyric offset.");
+                    return juce::Result::fail (I18n::tr ("help.document.offset"));
                 offsetSeconds = static_cast<double> (value.getIntValue()) / 1000.0;
                 metadata = true;
             }
@@ -174,7 +175,7 @@ juce::Result parseStream (const juce::String& input, LyricsDocument& document, b
         if (times.empty()) untimedRows.add (parsedRow.text);
         for (const auto time : times)
         {
-            if (parsed.lines.size() >= 20000) return juce::Result::fail ("Lyrics contain too many timestamps.");
+            if (parsed.lines.size() >= 20000) return juce::Result::fail (I18n::tr ("help.document.timestamps"));
             auto line = parsedRow;
             line.timeSeconds = time;
             for (auto& word : line.words)
@@ -187,7 +188,7 @@ juce::Result parseStream (const juce::String& input, LyricsDocument& document, b
     }
     parsed.plainText = plain.joinIntoString ("\n").trim();
     if ((! allowEmpty && parsed.plainText.isEmpty()) || (malformedTiming && parsed.lines.empty()))
-        return juce::Result::fail ("No readable lyrics were found.");
+        return juce::Result::fail (I18n::tr ("help.document.empty"));
     std::stable_sort (parsed.lines.begin(), parsed.lines.end(),
         [] (const auto& a, const auto& b) { return a.timeSeconds < b.timeSeconds; });
     std::vector<LyricLine> grouped;
@@ -259,7 +260,7 @@ juce::Result parseLyricsBundle (const LyricsBundle& bundle, LyricsDocument& docu
     if (auto status = parseStream (bundle.tlyric, translation, true); status.failed()) return status;
 
     if (original.plainText.isEmpty() && reading.plainText.isEmpty() && translation.plainText.isEmpty())
-        return juce::Result::fail ("No readable lyrics were found.");
+        return juce::Result::fail (I18n::tr ("help.document.empty"));
 
     if (! original.isSynced() && original.plainText.isNotEmpty())
     {

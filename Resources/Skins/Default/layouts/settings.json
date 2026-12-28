@@ -1124,6 +1124,17 @@
                                         { "id": "room-complete-4-layout-field", "type": "component", "component": "settings.appearance.collectionLayout", "style": "comboBox.listening", "height": 32, "shrink": 0, "focusOrder": 178, "grow": 1 }
                                       ],
                                       "minWidth": 132
+                                    },
+                                    {
+                                      "id": "room-complete-4-language",
+                                      "type": "column",
+                                      "gap": 6,
+                                      "grow": 1,
+                                      "children": [
+                                        { "id": "room-complete-4-languageLabel-field", "type": "component", "component": "settings.appearance.languageLabel", "style": "label.listeningFieldLabel", "height": 16, "shrink": 0 },
+                                        { "id": "room-complete-4-language-field", "type": "component", "component": "settings.appearance.language", "style": "comboBox.listening", "height": 32, "shrink": 0, "focusOrder": 179, "grow": 1 }
+                                      ],
+                                      "minWidth": 136
                                     }
                                   ],
                                   "height": 54,
@@ -4008,6 +4019,17 @@
                                             { "id": "system-live-branch-00--room-complete-8-layout-field", "type": "component", "component": "settings.appearance.collectionLayout", "style": "comboBox.listening", "height": 32, "shrink": 0, "focusOrder": 178, "grow": 1 }
                                           ],
                                           "minWidth": 132
+                                        },
+                                        {
+                                          "id": "system-live-branch-00--room-complete-8-language",
+                                          "type": "column",
+                                          "gap": 6,
+                                          "grow": 1,
+                                          "children": [
+                                            { "id": "system-live-branch-00--room-complete-8-languageLabel-field", "type": "component", "component": "settings.appearance.languageLabel", "style": "label.listeningFieldLabel", "height": 16, "shrink": 0 },
+                                            { "id": "system-live-branch-00--room-complete-8-language-field", "type": "component", "component": "settings.appearance.language", "style": "comboBox.listening", "height": 32, "shrink": 0, "focusOrder": 179, "grow": 1 }
+                                          ],
+                                          "minWidth": 136
                                         }
                                       ],
                                       "height": 54,
@@ -6900,6 +6922,17 @@
                                             { "id": "live-branch-00--room-complete-8-layout-field", "type": "component", "component": "settings.appearance.collectionLayout", "style": "comboBox.listening", "height": 32, "shrink": 0, "focusOrder": 178, "grow": 1 }
                                           ],
                                           "minWidth": 132
+                                        },
+                                        {
+                                          "id": "live-branch-00--room-complete-8-language",
+                                          "type": "column",
+                                          "gap": 6,
+                                          "grow": 1,
+                                          "children": [
+                                            { "id": "live-branch-00--room-complete-8-languageLabel-field", "type": "component", "component": "settings.appearance.languageLabel", "style": "label.listeningFieldLabel", "height": 16, "shrink": 0 },
+                                            { "id": "live-branch-00--room-complete-8-language-field", "type": "component", "component": "settings.appearance.language", "style": "comboBox.listening", "height": 32, "shrink": 0, "focusOrder": 179, "grow": 1 }
+                                          ],
+                                          "minWidth": 136
                                         }
                                       ],
                                       "height": 54,
@@ -9647,6 +9680,17 @@
                                             { "id": "room-complete-8-layout-field", "type": "component", "component": "settings.appearance.collectionLayout", "style": "comboBox.listening", "height": 32, "shrink": 0, "focusOrder": 178, "grow": 1 }
                                           ],
                                           "minWidth": 132
+                                        },
+                                        {
+                                          "id": "room-complete-8-language",
+                                          "type": "column",
+                                          "gap": 6,
+                                          "grow": 1,
+                                          "children": [
+                                            { "id": "room-complete-8-languageLabel-field", "type": "component", "component": "settings.appearance.languageLabel", "style": "label.listeningFieldLabel", "height": 16, "shrink": 0 },
+                                            { "id": "room-complete-8-language-field", "type": "component", "component": "settings.appearance.language", "style": "comboBox.listening", "height": 32, "shrink": 0, "focusOrder": 179, "grow": 1 }
+                                          ],
+                                          "minWidth": 136
                                         }
                                       ],
                                       "height": 54,
@@ -12525,6 +12569,17 @@
                                             { "id": "system-live-branch-02--room-complete-12-layout-field", "type": "component", "component": "settings.appearance.collectionLayout", "style": "comboBox.studio", "height": 32, "shrink": 0, "focusOrder": 178, "grow": 1 }
                                           ],
                                           "minWidth": 132
+                                        },
+                                        {
+                                          "id": "system-live-branch-02--room-complete-12-language",
+                                          "type": "column",
+                                          "gap": 6,
+                                          "grow": 1,
+                                          "children": [
+                                            { "id": "system-live-branch-02--room-complete-12-languageLabel-field", "type": "component", "component": "settings.appearance.languageLabel", "style": "label.studioFieldLabel", "height": 16, "shrink": 0 },
+                                            { "id": "system-live-branch-02--room-complete-12-language-field", "type": "component", "component": "settings.appearance.language", "style": "comboBox.studio", "height": 32, "shrink": 0, "focusOrder": 179, "grow": 1 }
+                                          ],
+                                          "minWidth": 136
                                         }
                                       ],
                                       "height": 54,
@@ -15417,6 +15472,17 @@
                                             { "id": "live-branch-02--room-complete-12-layout-field", "type": "component", "component": "settings.appearance.collectionLayout", "style": "comboBox.studio", "height": 32, "shrink": 0, "focusOrder": 178, "grow": 1 }
                                           ],
                                           "minWidth": 132
+                                        },
+                                        {
+                                          "id": "live-branch-02--room-complete-12-language",
+                                          "type": "column",
+                                          "gap": 6,
+                                          "grow": 1,
+                                          "children": [
+                                            { "id": "live-branch-02--room-complete-12-languageLabel-field", "type": "component", "component": "settings.appearance.languageLabel", "style": "label.studioFieldLabel", "height": 16, "shrink": 0 },
+                                            { "id": "live-branch-02--room-complete-12-language-field", "type": "component", "component": "settings.appearance.language", "style": "comboBox.studio", "height": 32, "shrink": 0, "focusOrder": 179, "grow": 1 }
+                                          ],
+                                          "minWidth": 136
                                         }
                                       ],
                                       "height": 54,
@@ -18164,6 +18230,17 @@
                                             { "id": "room-complete-12-layout-field", "type": "component", "component": "settings.appearance.collectionLayout", "style": "comboBox.studio", "height": 32, "shrink": 0, "focusOrder": 178, "grow": 1 }
                                           ],
                                           "minWidth": 132
+                                        },
+                                        {
+                                          "id": "room-complete-12-language",
+                                          "type": "column",
+                                          "gap": 6,
+                                          "grow": 1,
+                                          "children": [
+                                            { "id": "room-complete-12-languageLabel-field", "type": "component", "component": "settings.appearance.languageLabel", "style": "label.studioFieldLabel", "height": 16, "shrink": 0 },
+                                            { "id": "room-complete-12-language-field", "type": "component", "component": "settings.appearance.language", "style": "comboBox.studio", "height": 32, "shrink": 0, "focusOrder": 179, "grow": 1 }
+                                          ],
+                                          "minWidth": 136
                                         }
                                       ],
                                       "height": 54,
@@ -21041,6 +21118,17 @@
                                             { "id": "system-live-branch-04--room-complete-16-layout-field", "type": "component", "component": "settings.appearance.collectionLayout", "style": "comboBox.studio", "height": 32, "shrink": 0, "focusOrder": 178, "grow": 1 }
                                           ],
                                           "minWidth": 132
+                                        },
+                                        {
+                                          "id": "system-live-branch-04--room-complete-16-language",
+                                          "type": "column",
+                                          "gap": 6,
+                                          "grow": 1,
+                                          "children": [
+                                            { "id": "system-live-branch-04--room-complete-16-languageLabel-field", "type": "component", "component": "settings.appearance.languageLabel", "style": "label.studioFieldLabel", "height": 16, "shrink": 0 },
+                                            { "id": "system-live-branch-04--room-complete-16-language-field", "type": "component", "component": "settings.appearance.language", "style": "comboBox.studio", "height": 32, "shrink": 0, "focusOrder": 179, "grow": 1 }
+                                          ],
+                                          "minWidth": 136
                                         }
                                       ],
                                       "height": 54,
@@ -23932,6 +24020,17 @@
                                             { "id": "live-branch-04--room-complete-16-layout-field", "type": "component", "component": "settings.appearance.collectionLayout", "style": "comboBox.studio", "height": 32, "shrink": 0, "focusOrder": 178, "grow": 1 }
                                           ],
                                           "minWidth": 132
+                                        },
+                                        {
+                                          "id": "live-branch-04--room-complete-16-language",
+                                          "type": "column",
+                                          "gap": 6,
+                                          "grow": 1,
+                                          "children": [
+                                            { "id": "live-branch-04--room-complete-16-languageLabel-field", "type": "component", "component": "settings.appearance.languageLabel", "style": "label.studioFieldLabel", "height": 16, "shrink": 0 },
+                                            { "id": "live-branch-04--room-complete-16-language-field", "type": "component", "component": "settings.appearance.language", "style": "comboBox.studio", "height": 32, "shrink": 0, "focusOrder": 179, "grow": 1 }
+                                          ],
+                                          "minWidth": 136
                                         }
                                       ],
                                       "height": 54,
@@ -26678,6 +26777,17 @@
                                             { "id": "room-complete-16-layout-field", "type": "component", "component": "settings.appearance.collectionLayout", "style": "comboBox.studio", "height": 32, "shrink": 0, "focusOrder": 178, "grow": 1 }
                                           ],
                                           "minWidth": 132
+                                        },
+                                        {
+                                          "id": "room-complete-16-language",
+                                          "type": "column",
+                                          "gap": 6,
+                                          "grow": 1,
+                                          "children": [
+                                            { "id": "room-complete-16-languageLabel-field", "type": "component", "component": "settings.appearance.languageLabel", "style": "label.studioFieldLabel", "height": 16, "shrink": 0 },
+                                            { "id": "room-complete-16-language-field", "type": "component", "component": "settings.appearance.language", "style": "comboBox.studio", "height": 32, "shrink": 0, "focusOrder": 179, "grow": 1 }
+                                          ],
+                                          "minWidth": 136
                                         }
                                       ],
                                       "height": 54,
@@ -29555,6 +29665,17 @@
                                             { "id": "system-live-branch-06--room-complete-4-layout-field", "type": "component", "component": "settings.appearance.collectionLayout", "style": "comboBox.listening", "height": 32, "shrink": 0, "focusOrder": 178, "grow": 1 }
                                           ],
                                           "minWidth": 132
+                                        },
+                                        {
+                                          "id": "system-live-branch-06--room-complete-4-language",
+                                          "type": "column",
+                                          "gap": 6,
+                                          "grow": 1,
+                                          "children": [
+                                            { "id": "system-live-branch-06--room-complete-4-languageLabel-field", "type": "component", "component": "settings.appearance.languageLabel", "style": "label.listeningFieldLabel", "height": 16, "shrink": 0 },
+                                            { "id": "system-live-branch-06--room-complete-4-language-field", "type": "component", "component": "settings.appearance.language", "style": "comboBox.listening", "height": 32, "shrink": 0, "focusOrder": 179, "grow": 1 }
+                                          ],
+                                          "minWidth": 136
                                         }
                                       ],
                                       "height": 54,
@@ -32439,6 +32560,17 @@
                                             { "id": "live-branch-06--room-complete-4-layout-field", "type": "component", "component": "settings.appearance.collectionLayout", "style": "comboBox.listening", "height": 32, "shrink": 0, "focusOrder": 178, "grow": 1 }
                                           ],
                                           "minWidth": 132
+                                        },
+                                        {
+                                          "id": "live-branch-06--room-complete-4-language",
+                                          "type": "column",
+                                          "gap": 6,
+                                          "grow": 1,
+                                          "children": [
+                                            { "id": "live-branch-06--room-complete-4-languageLabel-field", "type": "component", "component": "settings.appearance.languageLabel", "style": "label.listeningFieldLabel", "height": 16, "shrink": 0 },
+                                            { "id": "live-branch-06--room-complete-4-language-field", "type": "component", "component": "settings.appearance.language", "style": "comboBox.listening", "height": 32, "shrink": 0, "focusOrder": 179, "grow": 1 }
+                                          ],
+                                          "minWidth": 136
                                         }
                                       ],
                                       "height": 54,

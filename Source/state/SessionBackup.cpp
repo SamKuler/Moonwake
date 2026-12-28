@@ -5,6 +5,7 @@
 #include "BoundedXml.h"
 #include "ListeningPresetStore.h"
 #include "app/ProductIdentity.h"
+#include "i18n/LibraryDiagnostics.h"
 #include "platform/StrictUtf8.h"
 
 #include <juce_cryptography/juce_cryptography.h>
@@ -227,31 +228,32 @@ Result prepareDocuments (const Documents& documents, const File& directory, cons
     if (! xml || ! xml->hasTagName (MoonwakeIdentity::stateRootType) || xml->getIntAttribute ("schemaVersion") <= 0
         || ! xml->getChildByName ("MusicLibrary") || ! xml->getChildByName ("Playlist")
         || ! xml->getChildByName ("Console") || xml->getChildByName ("EffectChain"))
-        return Result::fail ("Backup session is incomplete or unsupported.");
+        return Result::fail ("The imported session is incomplete or unsupported.");
     auto tree = ValueTree::fromXml (*xml);
     if (! preparePortableState (tree, home, true))
-        return Result::fail ("Backup contains an invalid local music path.");
+        return Result::fail ("The selected file contains an invalid local music path.");
 
     const auto session = directory.getChildFile (stateName);
     const auto presets = directory.getChildFile (presetName);
     const auto desktop = directory.getChildFile (desktopName);
     if (! tree.createXml()->writeTo (session) || ! Moonwake::writeTextAtomically (desktop, documents.entries.back())
         || (scope == Scope::session && ! Moonwake::writeTextAtomically (presets, documents.entries[1])))
-        return Result::fail ("Could not prepare the backup. Check available disk space.");
+        return Result::fail ("Could not prepare the import. Check available disk space.");
 
     Snapshot candidate;
     String error;
     if (! AppStateStore::readFromFile (session, candidate.state, error)
         || (scope == Scope::session && ! ListeningPresetStore::readFromFile (presets, candidate.presets, error)))
         return Result::fail (error);
-    if (! DesktopPreferences::read (desktop)) return Result::fail ("Backup desktop preferences are invalid.");
+    if (! DesktopPreferences::read (desktop)) return Result::fail ("The imported desktop preferences are invalid.");
     if ((scope == Scope::session && ! presets.copyFileTo (ListeningPresetStore::backupFileFor (presets)))
         || ! desktop.copyFileTo (directory.getChildFile (desktopBackupName)))
         return Result::fail ("Could not prepare recovery copies of the imported settings.");
     return Result::ok();
 }
 
-Result mergeWorkspace (const File& pending, const File& root, const File& merged, String& recoveryNotice)
+Result mergeWorkspace (const File& pending, const File& root, const File& merged, const File& mergedDesktop,
+                       String& recoveryNotice)
 {
     PlayerAppState workspace, current;
     String error;
@@ -262,6 +264,24 @@ Result mergeWorkspace (const File& pending, const File& root, const File& merged
         return Result::fail (recoveryNotice);
     copyWorkspace (workspace, current);
     if (! AppStateStore::writeAtomically (current, merged, error)) return Result::fail (error);
+
+    // Keep the destination's final language choice, even for older workspaces
+    // that include one. Do not change the validated staging files or the originals.
+    auto preferences = DesktopPreferences::read (pending.getChildFile (desktopName));
+    if (! preferences) return Result::fail ("The imported desktop preferences are invalid.");
+    preferences->language = I18n::Language::system;
+    for (const auto* name : { desktopName, desktopBackupName })
+    {
+        const auto local = root.getChildFile (name);
+        if (local.isSymbolicLink()) continue;
+        if (const auto saved = DesktopPreferences::read (local))
+        {
+            preferences->language = saved->language;
+            break;
+        }
+    }
+    if (! Moonwake::writeTextAtomically (mergedDesktop, preferences->toXml().toString()))
+        return Result::fail ("Could not save the merged desktop preferences.");
     return Result::ok();
 }
 
@@ -285,14 +305,16 @@ String fingerprint (const File& directory, RestoreSet set, bool original = false
     return result;
 }
 
-bool installFiles (const File& source, const File& root, RestoreSet set, const File& replacementState = {})
+bool installFiles (const File& source, const File& root, RestoreSet set, const File& replacementState = {},
+                   const File& replacementDesktop = {})
 {
     const bool rollback = replacementState == File {};
     for (const auto* name : set.files)
     {
         const auto entry = std::string_view (name);
         const bool useReplacement = ! rollback && (entry == stateName || entry == stateBackupName);
-        const auto from = useReplacement ? replacementState : source.getChildFile (name);
+        const auto useDesktop = ! rollback && set.scope == Scope::workspace && (entry == desktopName || entry == desktopBackupName);
+        const auto from = useReplacement ? replacementState : useDesktop ? replacementDesktop : source.getChildFile (name);
         const auto to = root.getChildFile (name);
         if (rollback && ! from.exists())
         {
@@ -309,8 +331,7 @@ StartupResult finishTransaction (const File& root)
 {
     const auto previous = root.getChildFile (transactionName);
     const auto pending = root.getChildFile (pendingName);
-    const StartupResult interrupted {
-        "Could not finish the restore. Check disk space and folder permissions, then reopen Moonwake.", true, false };
+    const StartupResult interrupted { StartupResult::Status::interrupted, true, false };
     const auto checksum = previous.getChildFile ("checksum").loadFileAsString();
     const auto set = restoreSet (checksum);
     // Moving the validated folder inside the transaction commits all replacements together.
@@ -319,8 +340,8 @@ StartupResult finishTransaction (const File& root)
         const auto retained = root.getNonexistentChildFile ("Before Restore", "");
         if (! renameDirectory (previous, retained)) return interrupted;
         retained.getChildFile ("Applied").deleteRecursively();
-        const String message = set.scope == Scope::workspace ? "Workspace restored." : "Backup restored.";
-        return { message + " Previous settings saved in " + retained.getFullPathName() + "." };
+        return { set.scope == Scope::workspace ? StartupResult::Status::workspace : StartupResult::Status::backup,
+                 false, true, retained.getFullPathName() };
     }
 
     const auto original = fingerprint (previous, set, true);
@@ -329,14 +350,14 @@ StartupResult finishTransaction (const File& root)
         || ! installFiles (previous, root, set) || ! pending.deleteRecursively()
         || ! renameDirectory (previous, retired)) return interrupted;
     retired.deleteRecursively();
-    return { "The backup could not be installed. Your previous session has been restored.", true };
+    return { StartupResult::Status::rolledBack, true };
 }
 }
 
 juce::Result exportFile (const Snapshot& snapshot, const juce::File& destination,
                          const juce::String& password, const juce::File& home, Scope scope)
 {
-    if (password.length() < 8) return Result::fail ("Use at least eight characters for your backup password.");
+    if (password.length() < 8) return Result::fail ("Use at least eight characters for the export password.");
     PlayerAppState workspace;
     if (scope == Scope::workspace) copyWorkspace (snapshot.state, workspace);
     auto state = AppStateStore::toValueTree (scope == Scope::session ? snapshot.state : workspace);
@@ -351,14 +372,15 @@ juce::Result exportFile (const Snapshot& snapshot, const juce::File& destination
         return Result::fail (error);
     auto preferences = snapshot.desktop;
     preferences.lastCheck = 0;
+    if (scope == Scope::workspace) preferences.language = I18n::Language::system;
     documents.entries.back() = preferences.toXml().toString();
     if (session.getNumBytesAsUTF8() > documentLimit || ! Moonwake::boundedXml (session, nodeLimit, sessionDepthLimit))
-        return Result::fail ("The session exceeds the backup size or XML structure limits.");
+        return Result::fail ("The session exceeds the export size or XML structure limits.");
 
     return Moonwake::writeFileAtomically (destination, [&] (const File& staged)
     {
         return encrypt (staged, password, documents) ? Result::ok()
-            : Result::fail ("Could not write the encrypted backup. Check available disk space and permissions.");
+            : Result::fail ("Could not write the encrypted file. Check available disk space and permissions.");
     });
 }
 
@@ -367,17 +389,37 @@ juce::Result stageImport (const juce::File& source, const juce::String& password
 {
     Documents documents (scope);
     if (! decrypt (source, password, documents))
-        return Result::fail ("Check the backup password and file. Moonwake could not verify this backup.");
+        return Result::fail (scope == Scope::workspace ? "Could not verify the workspace. Check the password and file."
+                                                       : "Check the backup password and file. Moonwake could not verify this backup.");
     if (root.createDirectory().failed()) return Result::fail ("Could not create the settings folder.");
     PrivateDirectory staging (root);
     if (! staging.created) return Result::fail ("Could not create a private restore folder.");
     if (const auto prepared = prepareDocuments (documents, staging.path, home, scope); prepared.failed()) return prepared;
     const auto checksum = fingerprint (staging.path, scope == Scope::workspace ? workspaceSet : sessionSet);
     if (checksum.isEmpty() || ! Moonwake::writeTextAtomically (staging.path.getChildFile ("checksum"), checksum))
-        return Result::fail ("Could not verify the staged backup.");
+        return Result::fail ("Could not verify the files prepared for import.");
     if (! staging.publish (root.getChildFile (pendingName)))
-        return Result::fail ("Could not stage the backup. Check permissions or restart to finish a pending restore.");
+        return Result::fail ("Could not prepare the import. Check permissions or restart Moonwake to finish a pending restore.");
     return Result::ok();
+}
+
+juce::String StartupResult::message() const
+{
+    juce::String text;
+    switch (status)
+    {
+        case Status::none: return {};
+        case Status::interrupted: return I18n::tr ("status.restoreInterrupted");
+        case Status::workspace: text = I18n::format ("status.restoredWorkspace", {{"path", previousFolder}}); break;
+        case Status::backup: text = I18n::format ("status.restoredBackup", {{"path", previousFolder}}); break;
+        case Status::rolledBack: return I18n::tr ("status.restoreRolledBack");
+        case Status::badFolder: return I18n::tr ("status.restoreBadFolder");
+        case Status::changed: return I18n::tr ("status.restoreChanged");
+        case Status::cancelled: text = I18n::tr ("status.restoreCancelled"); break;
+        case Status::postponed: return I18n::tr ("status.restorePostponed");
+    }
+    if (diagnostic.isNotEmpty()) text += " " + I18n::sessionDiagnostic (diagnostic);
+    return text;
 }
 
 StartupResult installPending (const juce::File& root)
@@ -385,7 +427,7 @@ StartupResult installPending (const juce::File& root)
     const auto pending = root.getChildFile (pendingName);
     const auto previous = root.getChildFile (transactionName);
     if (pending.isSymbolicLink() || previous.isSymbolicLink())
-        return { "Restore folders must be local directories. Check Moonwake's Application Support folder.", true, false };
+        return { StartupResult::Status::badFolder, true, false };
     if (previous.isDirectory()) return finishTransaction (root);
     if (! pending.isDirectory()) return {};
 
@@ -394,20 +436,21 @@ StartupResult installPending (const juce::File& root)
     if (checksum.isEmpty() || checksum != fingerprint (pending, staged))
     {
         pending.deleteRecursively();
-        return { "The staged backup changed after validation. Your current session was preserved.", true };
+        return { StartupResult::Status::changed, true };
     }
     // The app can still save while an import is pending. Merge the final local session at launch.
     const auto set = staged.scope == Scope::workspace ? workspaceSet : sessionSet;
     TemporaryFile merged (pending.getChildFile (stateName));
+    TemporaryFile mergedDesktop (pending.getChildFile (desktopName));
     String recoveryNotice;
     if (set.scope == Scope::workspace)
-        if (const auto result = mergeWorkspace (pending, root, merged.getFile(), recoveryNotice); result.failed())
+        if (const auto result = mergeWorkspace (pending, root, merged.getFile(), mergedDesktop.getFile(), recoveryNotice); result.failed())
         {
             pending.deleteRecursively();
-            return { "Workspace import cancelled. Your session was preserved. " + result.getErrorMessage(), true };
+            return { StartupResult::Status::cancelled, true, true, {}, result.getErrorMessage() };
         }
     PrivateDirectory original (root);
-    const StartupResult preservationFailed { "Could not preserve the original session. Restore postponed until next launch.", true };
+    const StartupResult preservationFailed { StartupResult::Status::postponed, true };
     if (! original.created) return preservationFailed;
     for (const auto* name : set.files)
     {
@@ -419,10 +462,10 @@ StartupResult installPending (const juce::File& root)
     if (saved.isEmpty() || ! Moonwake::writeTextAtomically (original.path.getChildFile ("checksum"), saved)
         || ! original.publish (previous)) return preservationFailed;
     const auto session = set.scope == Scope::workspace ? merged.getFile() : pending.getChildFile (stateName);
-    if (installFiles (pending, root, set, session))
+    if (installFiles (pending, root, set, session, mergedDesktop.getFile()))
         renameDirectory (pending, previous.getChildFile ("Applied"));
     auto result = finishTransaction (root);
-    if (! result.failed && recoveryNotice.isNotEmpty()) result.message += " " + recoveryNotice;
+    if (! result.failed) result.diagnostic = recoveryNotice;
     return result;
 }
 }

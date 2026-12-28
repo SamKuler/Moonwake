@@ -30,6 +30,7 @@ public:
     bool keyPressed (const juce::KeyPress&) override;
 
 private:
+    friend class TranslationTests;
     struct Results final : SkinListBox
     {
         explicit Results (JuceSkinAdapter& skin)
@@ -91,7 +92,8 @@ private:
     std::vector<GlobalSearchResult> hits;
     std::vector<Recording> recordings;
     std::vector<Row> rows;
-    juce::String terms, feedback;
+    juce::String terms;
+    std::function<juce::String()> feedback;
     uint64_t revision = 0;
     bool waitingToSearch = false;
 };

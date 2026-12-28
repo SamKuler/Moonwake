@@ -1,4 +1,5 @@
 #include "ui/SkinMenu.h"
+#include "i18n/TranslationManager.h"
 #include "GlobalSearchPanel.h"
 #include "app/PlayerController.h"
 #include "ui/MusicThumbnail.h"
@@ -14,6 +15,11 @@ constexpr auto target = SkinRenderTarget::onlineCatalog;
 constexpr int debounceMs = 250;
 constexpr int versionWidth = 108;
 
+juce::String sourceLabel (const GlobalSearchResult& hit)
+{
+    return hit.track.source.isRemote() ? hit.sourceName : I18n::tr ("studio.local");
+}
+
 juce::String credits (const TrackItem& track)
 {
     juce::StringArray parts { track.artistNames().joinIntoString (", "), track.album };
@@ -25,7 +31,6 @@ juce::String credits (const TrackItem& track)
 GlobalSearchPanel::GlobalSearchPanel (PlayerController& player, JuceSkinAdapter& skin, SearchSurface presentation)
     : surface (presentation), controller (player), sources (player.musicSources()), adapter (skin), results (skin)
 {
-    setTitle (isQuick() ? "Quick Search" : "Search music");
     setFocusContainerType (FocusContainerType::keyboardFocusContainer);
     int order = 1;
     for (auto* c : std::initializer_list<juce::Component*> { &query, &submit, &history, &clear,
@@ -37,14 +42,7 @@ GlobalSearchPanel::GlobalSearchPanel (PlayerController& player, JuceSkinAdapter&
     for (auto* label : { &heading, &status, &empty, &hint })
         addAndMakeVisible (label);
 
-    for (auto* button : { &submit, &history, &clear, &play, &next, &append, &favourite, &playlist })
-    {
-        button->setTitle (button->getButtonText());
-        button->setTooltip (button->getButtonText());
-    }
-    query.setTitle ("Search songs, artists or albums");
     query.setInputRestrictions (4096);
-    query.setTooltip ("Search the library and enabled online catalogues");
     query.history = &sources.searchHistory();
     query.historyScope = "global";
     query.restore = [this] (const auto& entry)
@@ -56,17 +54,12 @@ GlobalSearchPanel::GlobalSearchPanel (PlayerController& player, JuceSkinAdapter&
     query.onHistoryEdited = [this] (const juce::Result&) { refreshHistory(); updateActions(); };
     query.onTextChange = [this] { if (query.getText().trim() != terms) search (false); };
     query.addKeyListener (this);
-    history.setTitle (query.recentSearchesTitle());
-    history.setTooltip (history.getTitle());
     history.onClick = [this] { query.showHistory (&history); };
     submit.onClick = [this]
     {
         search (true);
         query.record ({ "global", {}, {}, terms, {} });
     };
-    if (isQuick()) clear.setButtonText ("Close");
-    clear.setTitle (isQuick() ? "Close quick search" : "Clear search");
-    clear.setTooltip (clear.getTitle() + " (Esc)");
     clear.onClick = [this]
     {
         if (isQuick())
@@ -80,34 +73,67 @@ GlobalSearchPanel::GlobalSearchPanel (PlayerController& player, JuceSkinAdapter&
     addChildComponent (clearHistory);
     clearHistory.setExplicitFocusOrder (order);
     clearHistory.setComponentID ("search.clearHistory");
-    clearHistory.setTitle ("Clear recent music searches");
-    clearHistory.setTooltip (clearHistory.getTitle());
     clearHistory.onClick = [this] { query.onHistoryEdited (sources.searchHistory().clear (query.historyScope)); };
-    heading.setTitle ("Search summary");
-    status.setTitle ("Results by source");
     status.setJustificationType (juce::Justification::centredRight);
-    hint.setTitle ("Search actions");
-    results.setTitle ("Search results");
     results.setModel (this);
     results.addKeyListener (this);
     thumbnails.onLocalMiss = [this] (const juce::File& file)
         { if (onArtworkReadFailure) onArtworkReadFailure (file); };
     thumbnails.onChange = [this] { results.repaint(); };
 
-    play.setTooltip ("Play (Return)");
     play.onClick = [this] { perform (CatalogTrackAction::play); };
-    next.setTooltip ("Play next (Shift + Return)");
     next.onClick = [this] { perform (CatalogTrackAction::playNext); };
-    append.setTooltip ("Add to queue (" + juce::KeyPress (juce::KeyPress::returnKey,
-        juce::ModifierKeys::commandModifier, 0).getTextDescription() + ")");
     append.onClick = [this] { perform (CatalogTrackAction::enqueue); };
-    favourite.setTitle ("Add to favourites");
-    favourite.setTooltip (favourite.getTitle());
     favourite.onClick = [this] { perform (CatalogTrackAction::favourite); };
     playlist.onClick = [this] { showPlaylists(); };
     results.setVisible (false);
-    updateStatus();
-    updateActions();
+    I18n::bind (*this, [this]
+    {
+        submit.setButtonText (I18n::tr ("library.search"));
+        history.setButtonText (I18n::tr ("library.recentSearches"));
+        clear.setButtonText (I18n::tr ("studio.clear"));
+        clearHistory.setButtonText (I18n::tr ("library.clearAllHistory"));
+        play.setButtonText (I18n::tr ("player.play"));
+        next.setButtonText (I18n::tr ("library.playNext"));
+        append.setButtonText (I18n::tr ("library.addToQueue"));
+        favourite.setButtonText (I18n::tr ("player.favourite"));
+        playlist.setButtonText (I18n::tr ("library.addToPlaylist"));
+        setTitle (isQuick() ? I18n::tr ("player.quickSearch") : I18n::tr ("player.searchMusic"));
+        for (auto* button : { &submit, &history, &clear, &play, &next, &append, &favourite, &playlist })
+        {
+            button->setTitle (button->getButtonText());
+            button->setTooltip (button->getButtonText());
+        }
+        query.setTitle (I18n::tr ("library.searchSongsArtistsOrAlbums"));
+        query.setTooltip (I18n::tr ("library.searchAllHint"));
+        history.setTitle (query.recentSearchesTitle());
+        history.setTooltip (history.getTitle());
+        if (isQuick()) clear.setButtonText (I18n::tr ("studio.close"));
+        clear.setTitle (isQuick() ? I18n::tr ("library.closeQuick") : I18n::tr ("library.clearSearch"));
+        clear.setTooltip (clear.getTitle() + " (Esc)");
+        clearHistory.setTitle (I18n::tr ("library.clearRecentMusic"));
+        clearHistory.setTooltip (clearHistory.getTitle());
+        heading.setTitle (I18n::tr ("library.searchSummary"));
+        status.setTitle (I18n::tr ("library.bySource"));
+        hint.setTitle (I18n::tr ("library.searchActions"));
+        results.setTitle (I18n::tr ("library.results"));
+        play.setTooltip (I18n::tr ("player.play") + " (Return)");
+        next.setTooltip (I18n::tr ("library.playNext") + " (Shift + Return)");
+        append.setTooltip (I18n::tr ("library.addToQueue") + " (" + juce::KeyPress (juce::KeyPress::returnKey,
+            juce::ModifierKeys::commandModifier, 0).getTextDescription() + ")");
+        favourite.setTitle (I18n::tr ("library.addToFavourites"));
+        favourite.setTooltip (favourite.getTitle());
+        if (showingHistory())
+        {
+            heading.setText (I18n::tr ("library.recentSearches"), juce::dontSendNotification);
+            results.setTitle (heading.getText());
+        }
+        results.updateContent();
+        updateStatus();
+        updateActions();
+        resized();
+        repaint();
+    });
 }
 
 GlobalSearchPanel::~GlobalSearchPanel()
@@ -155,8 +181,8 @@ void GlobalSearchPanel::refreshHistory()
     recent.clear();
     for (const auto& entry : sources.searchHistory().entries())
         if (entry.scope == query.historyScope) recent.push_back (entry);
-    heading.setText ("Recent searches", juce::dontSendNotification);
-    results.setTitle ("Recent searches");
+    heading.setText (I18n::tr ("library.recentSearches"), juce::dontSendNotification);
+    results.setTitle (I18n::tr ("library.recentSearches"));
     results.deselectAllRows();
     results.setVisible (! recent.empty());
     results.updateContent();
@@ -190,14 +216,15 @@ juce::Component* GlobalSearchPanel::refreshComponentForRow (int index, bool, juc
         {
             remove.setBounds (getLocalBounds().removeFromRight (getHeight()).reduced (3));
         }
-        juce::TextButton remove { "Remove" };
+        juce::TextButton remove { I18n::tr ("studio.removeLabel") };
     };
     std::unique_ptr<HistoryAction> action (static_cast<HistoryAction*> (previous));
     if (! showingHistory() || ! juce::isPositiveAndBelow (index, getNumRows())) return nullptr;
     if (! action) action = std::make_unique<HistoryAction>();
     auto& remove = action->remove;
     adapter.applyActionIcon (remove, *this, target, "action.icon", "action", "close");
-    remove.setTitle ("Remove " + recent[static_cast<size_t> (index)].query + " from recent searches");
+    remove.setButtonText (I18n::tr ("library.remove"));
+    remove.setTitle (I18n::format ("library.removeRecentMusic", {{ "query", recent[static_cast<size_t> (index)].query }}));
     remove.setTooltip (remove.getTitle());
     remove.onClick = [this, index] { removeSearch (index); };
     return action.release();
@@ -210,7 +237,7 @@ void GlobalSearchPanel::search (bool online)
     if (text != terms)
     {
         terms = text;
-        feedback.clear();
+        feedback = {};
         recordings.clear();
         hits.clear();
         rows.clear();
@@ -293,7 +320,7 @@ void GlobalSearchPanel::updateRows (const juce::String& selection)
             if (! recording.expanded) break;
         }
     }
-    if (! showingHistory()) results.setTitle ("Search results");
+    if (! showingHistory()) results.setTitle (I18n::tr ("library.results"));
     results.setVisible (getNumRows() > 0);
     if (onRowsChanged) onRowsChanged();
     results.updateContent();
@@ -313,31 +340,31 @@ void GlobalSearchPanel::updateStatus()
     for (const auto& item : hits)
         if (item.track.inLibrary) ++libraryCount;
     juce::StringArray summary, details;
-    details.add ("Library " + juce::String (libraryCount));
-    summary.add (view.sources.empty() ? "Library" : details[0]);
+    details.add (I18n::tr ("player.library") + " " + juce::String (libraryCount));
+    summary.add (view.sources.empty() ? I18n::tr ("player.library") : details[0]);
     bool loading = false;
     for (const auto& source : view.sources)
     {
         const auto name = source.sourceName + " ";
         loading |= source.loading;
         const auto state = source.loading ? juce::String::fromUTF8 ("…") : juce::String (source.count);
-        summary.add (name + (source.error.isNotEmpty() ? "failed" : state));
-        details.add (name + (source.error.isNotEmpty() ? source.error : state));
+        summary.add (name + (source.error.isNotEmpty() ? I18n::tr ("library.sourceFailed") : state));
+        details.add (name + (source.error.isNotEmpty() ? I18n::diagnostic (source.error) : state));
     }
     if (loading) startTimer (60);
     else if (! waitingToSearch) stopTimer();
 
-    auto count = juce::String (recordings.size()) + (recordings.size() == 1 ? " song" : " songs");
+    auto count = juce::String (recordings.size()) + (recordings.size() == 1 ? I18n::tr ("library.songSuffix") : I18n::tr ("library.songsSuffix"));
     if (hits.size() > recordings.size())
-        count += juce::String::fromUTF8 (" · ") + juce::String (hits.size()) + " versions";
+        count += juce::String::fromUTF8 (" · ") + juce::String (hits.size()) + I18n::tr ("library.versionsSuffix");
     if (terms.isNotEmpty()) heading.setText (count, juce::dontSendNotification);
-    status.setText (terms.isEmpty() ? "Library and enabled online catalogues"
+    status.setText (terms.isEmpty() ? I18n::tr ("library.allCatalogs")
                                    : summary.joinIntoString (juce::String::fromUTF8 ("   ·   ")), juce::dontSendNotification);
     status.setTooltip (terms.isEmpty() ? status.getText() : details.joinIntoString ("\n"));
     status.setDescription (status.getTooltip());
     empty.setVisible (rows.empty());
     empty.setText (terms.isEmpty() ? query.getTitle()
-        : loading || waitingToSearch ? juce::String::fromUTF8 ("Searching…") : "No matching songs", juce::dontSendNotification);
+        : loading || waitingToSearch ? I18n::tr ("library.searchingAction") : I18n::tr ("library.noMatchingSongs"), juce::dontSendNotification);
     submit.setEnabled (terms.isNotEmpty());
     resized();
 }
@@ -350,7 +377,7 @@ const GlobalSearchResult* GlobalSearchPanel::resultAt (int index) const
 
 void GlobalSearchPanel::selectedRowsChanged (int)
 {
-    feedback.clear();
+    feedback = {};
     updateActions();
 }
 
@@ -362,16 +389,16 @@ void GlobalSearchPanel::updateActions()
         button->setEnabled (playable);
     favourite.setEnabled (hit != nullptr);
     playlist.setEnabled (hit != nullptr);
-    auto message = sources.searchHistory().storageError();
-    if (message.isEmpty()) message = feedback;
-    if (message.isEmpty() && hit && ! playable) message = "Playback unavailable";
+    auto message = I18n::diagnostic (sources.searchHistory().storageError());
+    if (message.isEmpty() && feedback) message = feedback();
+    if (message.isEmpty() && hit && ! playable) message = I18n::tr ("library.noPlayback");
     if (message.isEmpty() && hit)
     {
         const auto& group = recordings[rows[static_cast<size_t> (results.getSelectedRow())].recording];
-        message = juce::String::fromUTF8 ("↑ ↓ Select");
+        message = I18n::tr ("library.selectKeys");
         if (group.versions.size() > 1)
-            message += juce::String::fromUTF8 (group.expanded ? "     ← Collapse" : "     → Versions");
-        message += juce::String::fromUTF8 ("     ↵ Play");
+            message += (group.expanded ? I18n::tr ("library.collapseKeys") : I18n::tr ("library.versionsKeys"));
+        message += I18n::tr ("library.playKeys");
     }
     if (rows.empty())
     {
@@ -386,10 +413,12 @@ void GlobalSearchPanel::perform (CatalogTrackAction action, const juce::String& 
 {
     const auto* hit = resultAt (results.getSelectedRow());
     if (! hit || query.getText().trim() != terms) return;
-    const auto result = sources.useSearchResult (*hit, action, playlistId);
+    PlayerMusicSources::OfflineMessage failure;
+    const auto result = sources.useSearchResult (*hit, action, playlistId, &failure);
     if (result.failed())
     {
-        feedback = result.getErrorMessage();
+        feedback = failure ? std::move (failure)
+                           : [raw = result.getErrorMessage()] { return I18n::diagnostic (raw); };
         updateActions();
         return;
     }
@@ -398,12 +427,17 @@ void GlobalSearchPanel::perform (CatalogTrackAction action, const juce::String& 
     switch (action)
     {
         case CatalogTrackAction::play: break;
-        case CatalogTrackAction::playNext: feedback = "Playing next"; break;
-        case CatalogTrackAction::enqueue: feedback = "Added to queue"; break;
-        case CatalogTrackAction::favourite: feedback = "Added to favourites"; break;
+        case CatalogTrackAction::playNext: feedback = [] { return I18n::tr ("library.playingNext"); }; break;
+        case CatalogTrackAction::enqueue: feedback = [] { return I18n::tr ("library.addedToQueue"); }; break;
+        case CatalogTrackAction::favourite: feedback = [] { return I18n::tr ("library.addedToFavourites"); }; break;
         case CatalogTrackAction::library:
-            if (const auto* list = controller.getLibrary().getPlaylist (playlistId))
-                feedback = "Added to " + list->name;
+            if (controller.getLibrary().getPlaylist (playlistId) != nullptr)
+                feedback = [this, playlistId]
+                {
+                    if (const auto* list = controller.getLibrary().getPlaylist (playlistId))
+                        return I18n::tr ("library.addedToPrefix") + list->name;
+                    return juce::String {};
+                };
             break;
     }
     updateActions();
@@ -424,7 +458,7 @@ void GlobalSearchPanel::showPlaylists()
             menu.addItem (ids.size(), saved.name);
         }
     if (! ids.isEmpty()) menu.addSeparator();
-    SkinMenu::add (menu, "playlistAdd", ids.size() + 1, "New playlist");
+    SkinMenu::add (menu, "playlistAdd", ids.size() + 1, I18n::tr ("library.newPlaylist"));
     SkinMenu::show (std::move (menu), juce::PopupMenu::Options().withTargetComponent (&playlist).withDeletionCheck (*this),
         [safe = juce::Component::SafePointer<GlobalSearchPanel> (this), choices = std::move (ids),
          track = current->track.id, generation = current->generation] (int choice)
@@ -432,7 +466,7 @@ void GlobalSearchPanel::showPlaylists()
             if (! safe || choice == 0) return;
             const auto* item = safe->resultAt (safe->results.getSelectedRow());
             if (! item || item->track.id != track || safe->sources.globalSearchView (safe->surface).generation != generation) return;
-            const auto id = choice <= choices.size() ? choices[choice - 1] : safe->controller.createSavedPlaylist ("New playlist");
+            const auto id = choice <= choices.size() ? choices[choice - 1] : safe->controller.createSavedPlaylist (I18n::tr ("library.newPlaylist"));
             if (id.isNotEmpty()) safe->perform (CatalogTrackAction::library, id);
         });
 }
@@ -551,12 +585,12 @@ juce::String GlobalSearchPanel::getNameForRow (int index)
     const auto& row = rows[static_cast<size_t> (index)];
     const auto& group = recordings[row.recording];
     auto name = hit->track.title + ", " + hit->track.artist + ", "
-        + RecordingVersions::description (hit->track, hit->sourceName, &sources.view().configuration);
+        + RecordingVersions::description (hit->track, sourceLabel (*hit), &sources.view().configuration);
     if (const auto options = RecordingVersions::qualityOptions (hit->track, sources.view().configuration); options.isNotEmpty())
         name += ", " + options;
     if (row.hit == group.versions.front() && group.versions.size() > 1)
-        name += ", " + juce::String (group.versions.size()) + (group.expanded ? " versions expanded" : " versions collapsed");
-    if (! hit->track.available) name += ", playback unavailable";
+        name += ", " + juce::String (group.versions.size()) + (group.expanded ? I18n::tr ("library.expandedVersions") : I18n::tr ("library.collapsedVersions"));
+    if (! hit->track.available) name += I18n::tr ("library.noPlaybackSuffix");
     return name;
 }
 
@@ -602,15 +636,15 @@ void GlobalSearchPanel::paintListBoxItem (int index, juce::Graphics& g, int widt
     auto detail = area.removeFromBottom (area.getHeight() * 0.47f);
     const auto quality = RecordingVersions::quality (track, &sources.view().configuration);
     const auto format = quality.isNotEmpty() ? source.removeFromBottom (detail.getHeight()) : juce::Rectangle<float>();
-    const auto tail = multiple ? juce::String (group.versions.size()) + " versions"
+    const auto tail = multiple ? juce::String (group.versions.size()) + I18n::tr ("library.versionsSuffix")
                                : RecordingVersions::duration (track.durationSeconds);
     const auto state = results.rowState (index, selected);
     const auto& first = hits[group.versions.front()].track;
     const auto subtitle = credits (track);
     const bool sameTitle = child && track.title == first.title && subtitle == credits (first);
-    const auto name = sameTitle ? hit->sourceName : track.title;
+    const auto name = sameTitle ? sourceLabel (*hit) : track.title;
     const auto detailText = sameTitle ? quality : subtitle;
-    const auto origin = sameTitle ? juce::String{} : hit->sourceName;
+    const auto origin = sameTitle ? juce::String{} : sourceLabel (*hit);
     const auto formatText = sameTitle ? juce::String{} : quality;
     if (sameTitle)
     {
@@ -725,7 +759,7 @@ void GlobalSearchPanel::resized()
         query.setBounds (toolbar.withTrimmedRight (gap));
     }
     adapter.configureTextEditor (query);
-    query.setTextToShowWhenEmpty ("Search for songs, artists or albums", query.findColour (juce::TextEditor::textColourId).withMultipliedAlpha (.62f));
+    query.setTextToShowWhenEmpty (I18n::tr ("library.searchPlaceholder"), query.findColour (juce::TextEditor::textColourId).withMultipliedAlpha (.62f));
 
     if (integrated)
     {
@@ -763,8 +797,8 @@ void GlobalSearchPanel::resized()
     {
         if (start && sources.searchHistory().storageError().isEmpty())
             empty.setText (sources.searchHistory().enabled() || isQuick()
-                ? "Search songs, artists and albums in your library and online catalogues."
-                : "Search history is paused.", juce::dontSendNotification);
+                ? I18n::tr ("library.searchAllIntro")
+                : I18n::tr ("library.historyPaused"), juce::dontSendNotification);
         empty.setBounds (start ? summary : summary.removeFromLeft (summary.getWidth() / 2));
     }
     status.setBounds (summary);

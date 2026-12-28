@@ -17,11 +17,14 @@ public:
         Resolver resolve;
     };
     using PlaybackSources = std::function<std::vector<PlaybackSource>(const juce::String& provider)>;
+    using ErrorText = std::function<juce::String()>;
     struct Update
     {
         bool finished = false;
         double fraction = -1, seconds = 0;
         juce::String error;
+        // Retain only the failure details for notices that outlive a language switch.
+        ErrorText describeError {};
     };
     using Callback = std::function<void(Update)>;
     explicit RemotePlaybackService (juce::File cacheRoot = {}, MusicSourceStore = {});

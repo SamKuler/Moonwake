@@ -1,4 +1,6 @@
 #include "LibraryProjection.h"
+#include "i18n/TranslationManager.h"
+#include "OnlineMusicCatalog.h"
 #include "RecordingVersions.h"
 
 #include <algorithm>
@@ -6,6 +8,11 @@
 #include <cmath>
 #include <random>
 #include <tuple>
+
+juce::String SavedPlaylist::displayName() const
+{
+    return usesImportedQueueName ? I18n::tr ("library.importedQueue") : name;
+}
 
 namespace
 {
@@ -172,12 +179,16 @@ const TrackItem* libraryRadioTrack (const MusicLibrary& library, const PlaylistM
 
 std::vector<LibraryCollection> libraryCollections (const MusicLibrary& library)
 {
+    // Localise built-in entries only. User playlists may share their display names.
+    const auto sectionName = I18n::tr ("library.playlists");
     std::vector<LibraryCollection> result {
-        { "all", "All songs", {} }, { "favourites", "Favourites", "Playlists" }, { "history", "Play history", "Playlists" },
-        { "daily", "Daily Mix", "Playlists" }
+        { "all", I18n::tr ("library.allSongs"), {} },
+        { "favourites", I18n::tr ("library.favourites"), sectionName },
+        { "history", I18n::tr ("library.playHistory"), sectionName },
+        { "daily", I18n::tr ("library.dailyMix"), sectionName }
     };
     for (const auto& playlist : library.getPlaylists())
-        result.push_back ({ "playlist:" + playlist.id, playlist.name, "Playlists" });
+        result.push_back ({ "playlist:" + playlist.id, playlist.displayName(), sectionName });
 
     std::map<juce::String, juce::String> albums, artists;
     for (const auto& track : library.getTracks())
@@ -202,8 +213,8 @@ std::vector<LibraryCollection> libraryCollections (const MusicLibrary& library)
         });
         result.insert (result.end(), sorted.begin(), sorted.end());
     };
-    appendSorted (albums, "Albums");
-    appendSorted (artists, "Artists");
+    appendSorted (albums, I18n::tr ("library.albums"));
+    appendSorted (artists, I18n::tr ("library.artists"));
     return result;
 }
 
@@ -316,7 +327,7 @@ std::vector<LibraryCollectionSummary> libraryFolderSummaries (
     };
     LibraryCollectionSummary songs;
     songs.id = "folder:" + parent.getFullPathName();
-    songs.name = "Songs in this folder";
+    songs.name = I18n::tr ("library.songsInThisFolder");
     if (parent == juce::File())
         for (const auto& root : roots) folderRow (root.folder);
     for (const auto& track : library.getTracks())
@@ -354,19 +365,19 @@ std::vector<LibraryCollectionSummary> libraryCollectionSummaries (
         juce::StringArray favouriteAlbums, historyAlbums, dailyAlbums;
         LibraryCollectionSummary favourites;
         favourites.id = "favourites";
-        favourites.name = "Favourites";
+        favourites.name = I18n::tr ("library.favourites");
         for (const auto* track : recordings (library, true, sources, systemPlayback)) appendSummaryTrack (favourites, *track, &favouriteAlbums);
         result.push_back (std::move (favourites));
         LibraryCollectionSummary history;
         history.id = "history";
-        history.name = "Play history";
+        history.name = I18n::tr ("library.playHistory");
         for (const auto& entry : library.getPlayHistory())
             if (const auto* track = library.getTrack (entry.trackId)) appendSummaryTrack (history, *track, &historyAlbums);
         result.push_back (std::move (history));
         LibraryCollectionSummary daily;
         daily.id = "daily";
-        daily.name = "Daily Mix";
-        daily.subtitle = "Picked from your library";
+        daily.name = I18n::tr ("library.dailyMix");
+        daily.subtitle = I18n::tr ("library.pickedFromYourLibrary");
         for (const auto* track : dailyMix (library, nowMs, sources, systemPlayback)) appendSummaryTrack (daily, *track, &dailyAlbums);
         result.push_back (std::move (daily));
         for (const auto& playlist : library.getPlaylists())
@@ -374,11 +385,11 @@ std::vector<LibraryCollectionSummary> libraryCollectionSummaries (
             LibraryCollectionSummary summary;
             juce::StringArray playlistAlbums;
             summary.id = "playlist:" + playlist.id;
-            summary.name = playlist.name;
+            summary.name = playlist.displayName();
             summary.createdAtMs = playlist.createdAtMs;
             if (playlist.smartRules.has_value())
             {
-                summary.subtitle = "Smart playlist";
+                summary.subtitle = I18n::tr ("library.smartPlaylist");
                 for (const auto& track : library.getTracks())
                     if (matchesSmartPlaylistRules (*playlist.smartRules, track, library.isFavourite (track.id), nowMs))
                         appendSummaryTrack (summary, track, &playlistAlbums);
@@ -429,32 +440,32 @@ LibraryCollectionSummary libraryCollectionSummary (
 {
     LibraryCollectionSummary result;
     result.id = collectionId;
-    if (collectionId == "all") result.name = "All songs";
+    if (collectionId == "all") result.name = I18n::tr ("library.allSongs");
     else if (collectionId == "duplicates")
     {
-        result.name = "Possible duplicates";
-        result.subtitle = "Same title and artist, within 2 seconds";
+        result.name = I18n::tr ("library.possibleDuplicates");
+        result.subtitle = I18n::tr ("library.sameTitleAndArtistWithin2Seconds");
     }
-    else if (collectionId == "favourites") result.name = "Favourites";
+    else if (collectionId == "favourites") result.name = I18n::tr ("library.favourites");
     else if (collectionId == "daily")
     {
-        result.name = "Daily Mix";
-        result.subtitle = "Picked from your library";
+        result.name = I18n::tr ("library.dailyMix");
+        result.subtitle = I18n::tr ("library.pickedFromYourLibrary");
     }
-    else if (collectionId == "history") result.name = "Play history";
+    else if (collectionId == "history") result.name = I18n::tr ("library.playHistory");
     else if (collectionId.startsWith ("folder:") && juce::File::isAbsolutePath (collectionId.substring (7)))
     {
         const juce::File folder (collectionId.substring (7));
         result.name = folder.getFileName();
         result.subtitle = folder.getFullPathName();
     }
-    else if (collectionId == "queue") result.name = "Play Queue";
+    else if (collectionId == "queue") result.name = I18n::tr ("library.playQueue");
     else if (collectionId.startsWith ("playlist:"))
         if (const auto* playlist = library.getPlaylist (collectionId.substring (9)))
         {
-            result.name = playlist->name;
+            result.name = playlist->displayName();
             result.createdAtMs = playlist->createdAtMs;
-            if (playlist->smartRules.has_value()) result.subtitle = "Smart playlist";
+            if (playlist->smartRules.has_value()) result.subtitle = I18n::tr ("library.smartPlaylist");
         }
     const auto tracks = libraryTracks (library, queue, collectionId, nowMs, sources, systemPlayback);
     if (! tracks.empty())

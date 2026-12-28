@@ -21,9 +21,9 @@ struct History
     static juce::Result checkBudget (int channels, int frames, size_t available)
     {
         if (static_cast<size_t> (frames) > available / sizeof (float) / static_cast<size_t> (channels))
-            return juce::Result::fail ("Plug-in dry history exceeds the 128 MiB storage budget ("
-                                       + juce::String (channels) + " channels, "
-                                       + juce::String (frames) + " frames).");
+            return juce::Result::fail ("Plug-in dry history exceeds the 128 MiB storage budget (channels: "
+                                       + juce::String (channels) + ", frames: "
+                                       + juce::String (frames) + ").");
         return juce::Result::ok();
     }
 
