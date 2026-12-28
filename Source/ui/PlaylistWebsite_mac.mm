@@ -276,23 +276,26 @@ for (const doc of docs) {
         if (candidates.has(el) || !visible(el) || disabled(el) || el.matches('[rel~="prev"]')) continue
         const label = controlLabel(el)
         if (!explicitNext.test(label) && !nextLabel.test(label)) continue
-        // Outside a pager, a button can also control playback. Only a link to
-        // another page of this feed gives us a destination we can verify.
-        if (!el.matches('a[href]')) { unresolved = true; continue }
+        // A standalone button might control playback. Require a verifiable link.
+        if (el.matches('a[href]') && el.origin === url.origin) candidates.add(el)
+        else unresolved = true
+    }
+    function leadsToFeedPage(el) {
+        // Buttons and script-backed controls require pagination context above.
+        if (!el.href || /^javascript:(;|void\(0\);?)$/i.test(el.href)) return true
         try {
             const target = new URL(el.href)
             const path = pathOf(url)
             const destination = pathOf(target)
-            if (target.origin === url.origin && destination !== path &&
-                destination.split('?')[0] === path.split('?')[0]) candidates.add(el)
-            else incomplete = true
-        } catch { incomplete = true }
+            return target.origin === url.origin && destination !== path &&
+                destination.split('?')[0] === path.split('?')[0] &&
+                (!expected || !onPage(url, expected) || onPage(target, expected))
+        } catch { return false }
     }
     let resolved = false
     for (const el of candidates) {
         if (!visible(el) || disabled(el) || el.matches('[rel~="prev"]')) continue
-        if (el.form || el.closest('form') || !el.matches('a,button,[role="button"]') ||
-            (el.href && el.origin !== location.origin && !/^javascript:(;|void\(0\);?)$/i.test(el.href))) {
+        if (el.form || el.closest('form') || !el.matches('a,button,[role="button"]') || !leadsToFeedPage(el)) {
             incomplete = true
             continue
         }

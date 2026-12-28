@@ -246,6 +246,8 @@ public:
                                       @"<button class=next onclick='this.remove()'>Next</button>",
                                       @"<span role=button class=next aria-label='Next'>›</span>",
                                       @"<a class=next href='/me/daily?page=2'>Next page</a>",
+                                      @"<nav class=pages><a href='/me/daily?page=2'>Next page</a></nav>",
+                                      @"<a rel=next href='/me/daily?page=2'>More</a>",
                                       @"<a class=next href='https://elsewhere.example/me/tracks?page=2'>Next</a>",
                                       @"<a class=next href='/me/daily?page=2'>Next</a>",
                                       @"<form><a class=next href='/me/tracks?page=2'>Next</a></form>",
