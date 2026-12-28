@@ -273,21 +273,20 @@ for (const doc of docs) {
         }
     }
     for (const el of doc.querySelectorAll('[aria-label],.next')) {
+        if (candidates.has(el) || !visible(el) || disabled(el) || el.matches('[rel~="prev"]')) continue
         const label = controlLabel(el)
-        if (explicitNext.test(label)) candidates.add(el)
-        // Some providers expose just a standalone Next anchor. Do not confuse
-        // player controls or links to other feeds with a new page of this feed.
-        else if (el.matches('a.next[href]') && nextLabel.test(label) && visible(el) &&
-                 !disabled(el) && !el.matches('[rel~="prev"]') && !candidates.has(el)) {
-            try {
-                const target = new URL(el.href)
-                const path = pathOf(url)
-                const destination = pathOf(target)
-                if (target.origin === url.origin && destination !== path &&
-                    destination.split('?')[0] === path.split('?')[0]) candidates.add(el)
-                else incomplete = true
-            } catch { incomplete = true }
-        }
+        if (!explicitNext.test(label) && !nextLabel.test(label)) continue
+        // Outside a pager, a button can also control playback. Only a link to
+        // another page of this feed gives us a destination we can verify.
+        if (!el.matches('a[href]')) { unresolved = true; continue }
+        try {
+            const target = new URL(el.href)
+            const path = pathOf(url)
+            const destination = pathOf(target)
+            if (target.origin === url.origin && destination !== path &&
+                destination.split('?')[0] === path.split('?')[0]) candidates.add(el)
+            else incomplete = true
+        } catch { incomplete = true }
     }
     let resolved = false
     for (const el of candidates) {
@@ -445,24 +444,17 @@ bool PlaylistWebsite::Selection::needsReview (const WebsitePlaylists::Items& sav
     for (const auto& [id, feed] : feeds)
     {
         const auto& batches = feed.batches;
-        // A user can switch to manual browsing before automatic paging finishes.
-        if (! batches.empty() && batches.back().hasNext) return true;
-        if (! feed.manual) continue;
-        // Even a visible "page 1" can be a partial list while navigation is
-        // loading. A single manual capture must not silently replace a snapshot.
-        if (batches.size() == 1)
+        // A single manual capture may still be loading when the user saves it.
+        if (feed.manual && batches.size() == 1)
             for (const auto& old : saved)
                 if (old.id == id && ! old.tracks.isEmpty() && old.tracks != batches.front().tracks) return true;
         for (size_t i = 0; i < batches.size(); ++i)
         {
             const auto& part = batches[i];
-            if (part.number == 0)
-            {
-                // Without a page index, a pagination sequence cannot be verified.
-                if (part.hasNext || part.hasPrevious || batches.size() > 1) return true;
-            }
-            else if (part.number != static_cast<int> (i + 1) || (i == 0 && part.hasPrevious)
-                     || part.hasNext != (i + 1 < batches.size())) return true;
+            if ((i == 0 && part.hasPrevious) || part.hasNext != (i + 1 < batches.size())) return true;
+            if (part.number > 0 && part.number != static_cast<int> (i + 1)) return true;
+            // Only the automatic reader follows each link in order on unnumbered pages.
+            if (feed.manual && part.number == 0 && batches.size() > 1) return true;
         }
     }
     return false;

@@ -243,6 +243,9 @@ public:
                 expect (! last.hasNext && ! last.incomplete);
             }
             for (NSString* markup in @[@"<nav class=pages><button>More results</button></nav>",
+                                      @"<button class=next onclick='this.remove()'>Next</button>",
+                                      @"<span role=button class=next aria-label='Next'>›</span>",
+                                      @"<a class=next href='/me/daily?page=2'>Next page</a>",
                                       @"<a class=next href='https://elsewhere.example/me/tracks?page=2'>Next</a>",
                                       @"<a class=next href='/me/daily?page=2'>Next</a>",
                                       @"<form><a class=next href='/me/tracks?page=2'>Next</a></form>",
@@ -263,7 +266,7 @@ public:
             expect (PlaylistWebsite::needsSaveConfirmation (secondBatch.entries, Items { { "web.liked", "Likes" } }, true));
             expect (PlaylistWebsite::needsSaveConfirmation (secondBatch.entries, Items { { "other", "Another list" } }, true));
             expect (! PlaylistWebsite::needsSaveConfirmation ({}, secondBatch.entries, true));
-            beginTest ("Manual collection follows page identity and preserves all track occurrences");
+            beginTest ("Collection follows page identity and preserves all track occurrences");
             {
                 using Mode = PlaylistWebsite::Mode;
                 const Items saved { { "web.liked", "Likes", { "A", "B" } } };
@@ -305,10 +308,25 @@ public:
                 expect (automatic.items == manual.items);
                 auto missing = last;
                 missing.pageNumber = "3";
-                PlaylistWebsite::Selection gap;
-                gap.merge (first, Mode::browse);
-                gap.merge (missing, Mode::browse);
-                expect (gap.needsReview (saved));
+                for (const auto mode : { Mode::browse, Mode::refresh })
+                {
+                    PlaylistWebsite::Selection gap;
+                    gap.merge (first, mode);
+                    gap.merge (missing, mode);
+                    expect (gap.needsReview (saved), "A missing middle page must block automatic replacement");
+                }
+
+                auto unnumbered = first, unnumberedLast = last;
+                unnumbered.pageNumber.clear();
+                unnumberedLast.pageNumber.clear();
+                PlaylistWebsite::Selection followed;
+                followed.merge (unnumbered, Mode::refresh);
+                followed.merge (unnumberedLast, Mode::refresh);
+                expect (! followed.needsReview (saved) && followed.items == manual.items);
+                PlaylistWebsite::Selection picked;
+                picked.merge (unnumbered, Mode::browse);
+                picked.merge (unnumberedLast, Mode::browse);
+                expect (picked.needsReview (saved));
 
                 for (NSString* path in @[@"/me/tracks?page=1", @"/me/tracks?pageIndex=1", @"/me/tracks?p=9&pageNo=1"])
                 {
