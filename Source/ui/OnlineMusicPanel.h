@@ -1,5 +1,6 @@
 #pragma once
 
+#include "i18n/TranslationManager.h"
 #include "app/PlayerMusicSources.h"
 #include "library/CatalogueThumbnails.h"
 #include "ui/SourceItemTable.h"
@@ -28,6 +29,7 @@ public:
     std::function<void(const juce::String&)> onNotice;
 
 private:
+    friend class BilingualMusicSourcesTests;
     struct Provider { juce::String sourceId, provider, name, extension; };
     struct MenuActions
     {
@@ -41,6 +43,7 @@ private:
     {
     public:
         explicit ArtistAlbumListModel (OnlineMusicPanel& ownerToUse) : owner (ownerToUse) {}
+        juce::String getNameForRow (int row) override;
         int getNumRows() override;
         void paintListBoxItem (int, juce::Graphics&, int, int, bool) override;
         void listBoxItemClicked (int, const juce::MouseEvent&) override;
@@ -133,6 +136,11 @@ private:
     void openCollection (const juce::String& id);
     void scrollBarMoved (juce::ScrollBar*, double) override;
     void updateCollectionRows (bool appended = false);
+    void updateCollectionChoices (bool hasAccount, int selectedId);
+    juce::String collectionTitle (const juce::String& id, const juce::String& fallback, bool personal) const;
+    juce::String collectionCategoryKey (const CatalogCollection&) const;
+    juce::String collectionCategoryLabel (const juce::String& key) const;
+    void updateAlbumGrid();
     void selectCollectionRow (juce::String);
     bool needsMoreCollections() const;
     void browseCollections (bool loadMore = false);
@@ -190,7 +198,7 @@ private:
     Toolbar toolbar { adapter };
     Regions regions;
     juce::Label onlineTitle, selectionCount;
-    juce::TextButton sidebarToggle { "Collections" }, dismissSelection { "Deselect" };
+    juce::TextButton sidebarToggle, dismissSelection;
     SidebarDivider divider { *this };
     bool titleBar = false, externalForward = false, sidebarHidden = false;
     int sidebarPreference = 0;
@@ -198,16 +206,17 @@ private:
     bool refreshPending = false;
     juce::ComboBox provider;
     SearchHistoryEditor query;
-    juce::TextButton search { "Search" }, history { "Recent searches" }, reviseSearch { "Change search" }, import { "Import extension" },
-        manage { "Music Sources" }, navigateBackButton { "Back" }, navigateForwardButton { "Forward" }, artistSongs { "Songs" }, artistAlbumsTab { "Albums" },
-        moreArtistAlbums { "Load more albums" }, previous { "Previous" }, next { "Next" }, play { "Play" },
-        playAll { "Play all" }, shuffleAll { "Shuffle" },
-        enqueue { "Add to queue" }, addToPlaylist { "Add to playlist" }, link { "Open source link" },
-        save { "Save playlist" }, update { "Update playlist" }, more { "Actions" }, reloadCollections { "Refresh" }, retryCollections { "Retry" };
+    juce::TextButton search, history, reviseSearch, import,
+        manage, navigateBackButton, navigateForwardButton, artistSongs, artistAlbumsTab,
+        moreArtistAlbums, previous, next, play,
+        playAll, shuffleAll,
+        enqueue, addToPlaylist, link,
+        save, update, more, reloadCollections, retryCollections;
     juce::Label status, emptyGuidance, resultsHeading, collectionStatus, artistAlbumsStatus, pagePosition;
     juce::Label entityKind;
     juce::TextButton albumArtist;
     juce::ComboBox collectionKind;
+    juce::StringArray collectionCategoryKeys;
     struct DirectoryRoot final : juce::TreeViewItem
     {
         bool mightContainSubItems() override { return true; }
@@ -219,18 +228,19 @@ private:
         bool keyPressed (const juce::KeyPress&) override;
     };
     std::unique_ptr<DirectoryRoot> collectionRoot;
-    DirectoryView collectionList { "Charts and playlists" };
+    DirectoryView collectionList { I18n::tr ("library.chartsAndPlaylists") };
     int collectionHeight = 52, categoryHeight = 26;
     ArtistAlbumListModel artistAlbumModel { *this };
     SearchEntityListModel searchArtists { *this, true }, searchAlbums { *this, false };
     EntityPreview topArtist { searchArtists, 0 }, otherArtist { searchArtists, 1 };
     EntityPreview topAlbum { searchAlbums, 0 }, otherAlbum { searchAlbums, 1 };
-    juce::TextButton artistsLink { "Artists" }, albumsLink { "Albums" }, songsLink { "Songs" };
-    juce::ListBox artistAlbumList { "Artist albums", &artistAlbumModel };
+    juce::TextButton artistsLink, albumsLink, songsLink;
+    juce::ListBox artistAlbumList { I18n::tr ("library.artistAlbums"), &artistAlbumModel };
     PlaylistGridComponent albumGrid;
     SourceItemTable results;
     std::vector<Provider> providers;
-    juce::String sourceId, providerId, selectedResource, actionFeedback;
+    juce::String sourceId, providerId, selectedResource;
+    juce::String actionFeedback; // Translation key for local search validation.
     std::shared_ptr<const CatalogPage> displayedPage;
     std::shared_ptr<const CatalogCollectionPage> displayedCollections;
     std::shared_ptr<const CatalogArtistAlbumsPage> displayedArtistAlbums;

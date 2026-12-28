@@ -1,5 +1,6 @@
 #pragma once
 
+#include "i18n/TranslationManager.h"
 #include "ui/settings/SettingsTaskButtons.h"
 
 #include "app/PlayerController.h"
@@ -58,13 +59,13 @@ private:
     juce::Label reconfigurationTransitionLabel;
     juce::ComboBox reconfigurationTransition;
     std::unique_ptr<PluginCatalogList> knownList;
-    juce::TextButton scanAllButton { "Scan plug-ins" };
-    juce::TextButton scanFolderButton { "Add VST3 Folder" };
-    juce::TextButton cancelButton { "Cancel Scan" };
+    juce::TextButton scanAllButton { I18n::tr ("studio.scanPlugInsLabel") };
+    juce::TextButton scanFolderButton { I18n::tr ("studio.addVst3Folder") };
+    juce::TextButton cancelButton { I18n::tr ("studio.cancelScanInitial") };
     juce::ComboBox scanScope;
     juce::Label defaultLocations;
     juce::ComboBox customDirectories;
-    juce::TextButton removeDirectory { "Remove folder" };
+    juce::TextButton removeDirectory;
     juce::StringArray customDirectoryPaths;
     double progress = 0.0;
     juce::ProgressBar progressBar { progress };

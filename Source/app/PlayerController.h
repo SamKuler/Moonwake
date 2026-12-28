@@ -193,6 +193,7 @@ public:
     bool setMusicDirectoryExclusions (const juce::String& id, juce::StringArray rules);
     bool setMusicDirectoryAutomatic (const juce::String& id, bool enabled);
     bool applyMusicDirectoryScan (MusicDirectoryScanResult);
+    [[nodiscard]] auto getMusicDirectoryStatus() const { return musicDirectoryStatus; }
     void choosePlaylistArtwork (const juce::String& id, juce::File image,
                                 std::function<void(bool, const juce::String&)> completion);
     bool resetPlaylistArtwork (const juce::String& id);
@@ -287,7 +288,7 @@ public:
         desktopLyricsPreferences = value;
         ++stateRevision;
     }
-    [[nodiscard]] juce::String getSongTransitionStatus() const { return audioEngine.getSongTransitionStatus(); }
+    [[nodiscard]] SongTransitionReport getSongTransitionStatus() const { return audioEngine.getSongTransitionStatus(); }
     [[nodiscard]] SongTransitionSettings getSongTransitionSettings() const { return songTransitionSettings; }
     void setSongTransitionSettings (SongTransitionSettings value)
     {
@@ -440,6 +441,7 @@ public:
     }
     [[nodiscard]] double getLengthInSeconds() const;
     [[nodiscard]] juce::String getLastStatusMessage() const;
+    [[nodiscard]] juce::String remotePlaybackErrorText() const;
     [[nodiscard]] AudioDeviceSettingsView getAudioDeviceSettings() const;
     [[nodiscard]] uint64_t getAudioDeviceConfigurationRevision() const noexcept { return audioEngine.getDeviceConfigurationRevision(); }
     juce::String selectSystemDefaultOutput();
@@ -460,6 +462,8 @@ private:
     PlaylistModel playlist;
     MusicLibrary library;
     std::vector<MusicDirectory> musicDirectories;
+    std::function<juce::String()> musicDirectoryStatus;
+    void setMusicDirectoryStatus (std::function<juce::String()>);
     juce::String libraryCollectionId = "all";
     juce::String librarySearchQuery;
     struct CollectionEdit
@@ -545,7 +549,7 @@ private:
         std::optional<juce::String> selectionOrigin;
         PreparedAudioFormat expected;
         std::optional<PreparedAudioFormat> previousPresentation;
-        juce::String presentationError;
+        RemotePlaybackService::ErrorText presentationError;
         ObjectAudio::ObjectMix objectMix;
         Spatial::Monitor monitor;
         double target = 0, fraction = -1;
@@ -563,7 +567,18 @@ private:
     juce::String applySampleRate (double, std::shared_ptr<PreparedAudioReader>);
     juce::String applyOutputLayout (OutputLayout, MonitorMode, std::shared_ptr<PreparedAudioReader>);
     uint64_t remoteRequest = 0;
-    juce::String remoteError;
+    struct RemoteError
+    {
+        RemoteError (juce::String message = {}, RemotePlaybackService::ErrorText render = {}, uint64_t sequence = 0)
+            : original (std::move (message)), describe (std::move (render)), id (sequence) {}
+        juce::String text() const { return describe ? describe() : original; }
+        juce::String original;
+        RemotePlaybackService::ErrorText describe;
+        uint64_t id = 0;
+    };
+    uint64_t remoteErrorSequence = 0;
+    RemoteError remoteError;
+    void setRemoteError (juce::String, RemotePlaybackService::ErrorText = {});
     double heldRemotePosition = 0;
     void cancelRemotePlayback (const TrackSource* preserveAddress = nullptr);
     void refreshRemoteSources (const std::function<bool (const TrackSource&)>& affected, bool representationChanged);

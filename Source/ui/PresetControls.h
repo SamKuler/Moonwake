@@ -1,5 +1,6 @@
 #pragma once
 
+#include "i18n/TranslationManager.h"
 #include "skin/SkinComponentBindings.h"
 #include <functional>
 #include <optional>
@@ -37,7 +38,7 @@ public:
     juce::ComboBox selector;
     struct ActionsButton final : juce::TextButton
     {
-        explicit ActionsButton (PresetControls& controls) : TextButton ("Actions"), owner (controls) {}
+        explicit ActionsButton (PresetControls& controls) : TextButton (I18n::tr ("studio.actionsLabel")), owner (controls) {}
         void clicked (const juce::ModifierKeys& mods) override { owner.showActions (mods.isPopupMenu()); }
         PresetControls& owner;
     };
@@ -54,6 +55,8 @@ private:
     void showActions (bool secondaryClick);
     void submitDraft();
     void refreshSelection();
+    void refreshModifiedLabel();
+    void refreshSelectionText();
     void setActionsPresentation (const juce::String& text, const juce::String& icon, const juce::String& tooltip);
     void prepareNameEditor();
     void report (const juce::Result&);

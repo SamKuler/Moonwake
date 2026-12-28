@@ -6,6 +6,7 @@
 #include "skin/SkinFontResolver.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
+#include <functional>
 #include <memory>
 #include <optional>
 
@@ -23,6 +24,7 @@ public:
     void suspendPlaybackUpdates();
     void setPlaybackPosition (double lyricTimeSeconds, const juce::String& trackIdentity = {}, double endPosition = 0.0);
     bool setStatus (juce::String title, juce::String detail);
+    void setTranslatedStatus (juce::String titleId, std::function<juce::String()> detail = {});
     const juce::String& getStatusTitle() const noexcept { return statusTitle; }
     const juce::String& getStatusDetail() const noexcept { return statusDetail; }
     void setFollowing (bool);
@@ -100,6 +102,8 @@ private:
     void updateFollowPosition (bool animate);
     void scrollTo (float);
     void updateHoveredLine();
+    void refreshTranslatedStatus();
+    bool setStatusText (juce::String title, juce::String detail);
     void applyWordAnimation (SkinRenderContext&, int row, int textOffset = 0) const;
     void timerCallback() override;
     [[nodiscard]] juce::Font textFont (const SkinFontValue&, float) const;
@@ -107,6 +111,8 @@ private:
     std::shared_ptr<const LyricsDocument> document;
     std::vector<Row> rows;
     juce::String statusTitle, statusDetail, documentTrackIdentity;
+    juce::String statusTitleId;
+    std::function<juce::String()> statusDetailText;
     LyricsAppearance appearance;
     std::optional<float> textSizePoints, lineGapPoints;
     float contentOpacity = 1.0f;

@@ -2,6 +2,7 @@
 
 #include "app/PlayerViewState.h"
 #include "app/ProductIdentity.h"
+#include "i18n/TranslationManager.h"
 #include "state/AtomicTextFile.h"
 
 #include <algorithm>
@@ -135,7 +136,7 @@ juce::Result exportFile (const Snapshot& snapshot, const juce::File& destination
 juce::Result exportFile (const Snapshot& snapshot, const juce::File& destination, const juce::File& reportDirectory)
 {
     if (destination == juce::File() || destination.isDirectory())
-        return juce::Result::fail ("Choose a file for the diagnostics export.");
+        return juce::Result::fail (I18n::tr ("status.diagnostics.selectFile"));
 
     const auto report = object ({
         { "app", MoonwakeIdentity::productName },
@@ -167,6 +168,8 @@ juce::Result exportFile (const Snapshot& snapshot, const juce::File& destination
     juce::JSON::writeToStream (output, report);
     const auto result = Moonwake::writeBytesAtomically (destination, output.getData(), output.getDataSize(),
                                                        juce::TemporaryFile::useHiddenFile);
-    return result.failed() ? juce::Result::fail ("Could not export diagnostics. " + result.getErrorMessage()) : result;
+    if (result.failed())
+        return juce::Result::fail (I18n::format ("status.diagnostics.exportFailed", {{ "error", result.getErrorMessage() }}));
+    return result;
 }
 }

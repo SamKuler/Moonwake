@@ -583,7 +583,7 @@ struct SongTransitionPreparation::Impl
             prepared->stillCurrent = [a=out.file,sa=out.stamp,b=in.file,sb=in.stamp]
             { return (sa.identity.isEmpty() || sa.matches(a)) && (sb.identity.isEmpty() || sb.matches(b)); };
             lock.lock();
-            outcome = prepared->plan.decision + " ready";
+            outcome = prepared->plan.decision;
             if (pair.serial == serial.load()) result = std::move (prepared);
             }
             catch (const std::exception& e) { outcome = "Preparation failed: " + juce::String(e.what()); }
@@ -614,8 +614,8 @@ std::shared_ptr<const RenderedSongTransition> SongTransitionPreparation::ready()
     return impl->result;
 }
 
-juce::String SongTransitionPreparation::status() const
+SongTransitionStatus SongTransitionPreparation::status() const
 {
     const std::lock_guard lock (impl->mutex);
-    return impl->status;
+    return { impl->status, 0.0, false, impl->result != nullptr };
 }

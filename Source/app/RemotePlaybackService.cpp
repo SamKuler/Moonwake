@@ -2,6 +2,7 @@
 #include "audio/AlternatePlaybackReader.h"
 #include "audio/PlaybackFormats.h"
 #include "app/ProductPaths.h"
+#include "i18n/TranslationManager.h"
 #include "audio/AudioFormatName.h"
 #include "audio/OutputLayout.h"
 #include "audio/ObjectAudioReader.h"
@@ -19,13 +20,28 @@ using Resolver = RemotePlaybackService::Resolver;
 using PlaybackSource = RemotePlaybackService::PlaybackSource;
 using Callback = RemotePlaybackService::Callback;
 using Update = RemotePlaybackService::Update;
+using ErrorText = RemotePlaybackService::ErrorText;
+
+// The catalogue can report two independent failures. Translate each host
+// diagnostic separately and leave any provider-supplied text intact.
+juce::String playbackDiagnostic (const juce::String& error)
+{
+    const juce::String playbackPrefix ("Playback source: "), detailsPrefix ("\nCatalogue details: ");
+    const auto separator = error.startsWith (playbackPrefix) ? error.indexOf (detailsPrefix) : -1;
+    if (separator <= playbackPrefix.length() || separator + detailsPrefix.length() >= error.length())
+        return I18n::mediaError (error);
+    return I18n::format ("status.remote.playbackAndDetails",
+        { { "playback", I18n::mediaError (error.substring (playbackPrefix.length(), separator)) },
+          { "details", I18n::mediaError (error.substring (separator + detailsPrefix.length())) } });
+}
+
 juce::Result resolveWebDav (const MusicSourceStore& store, const TrackSource& source, ResolvedMusicResource& resource)
 {
     MusicSourceConfiguration config;
     if (auto loaded = store.load (config); loaded.failed()) return loaded;
     const auto found = std::find_if (config.webDavConnections.begin(), config.webDavConnections.end(),
         [&] (const auto& connection) { return connection.id == source.connectionId; });
-    if (found == config.webDavConnections.end()) return juce::Result::fail ("The WebDAV connection is unavailable.");
+    if (found == config.webDavConnections.end()) return juce::Result::fail (I18n::tr ("status.remote.webDavUnavailable"));
     resource.url = WebDavClient::resourceUrl (*found, source.path);
     resource.identity = source.identity();
     resource.cacheScope = WebDavOfflineStore::accountKey (*found);
@@ -56,7 +72,7 @@ public:
     bool readSamples (int* const* dest, int channels, int offset, juce::int64 start, int count) override
     {
         if (! decoder->readSamples (dest, channels, offset, start, count))
-            status->fail ("Could not decode the remote audio.");
+            status->fail (I18n::tr ("status.remote.decodeFailed"));
         const auto end = juce::jmin (start + count, lengthInSamples);
         if (status->getError().isNotEmpty())
         {
@@ -82,11 +98,16 @@ struct Metadata
     PreparedAudioFormat format;
     bool requested = false;
 };
+struct SourceFailure
+{
+    juce::String name, reason;
+    size_t number = 0;
+};
 struct Resolution
 {
     bool ready = false, cancelled = false;
     size_t sourceIndex = 0;
-    juce::StringArray previousFailures;
+    std::vector<SourceFailure> previousFailures;
     ResolvedMusicResource resource;
     juce::Result result = juce::Result::ok();
 };
@@ -99,7 +120,28 @@ struct ResourceRequest
     size_t sourceIndex = 0;
     std::vector<PlaybackSource> choices;
     std::shared_ptr<Resolution> resolution;
-    juce::StringArray failures;
+    std::vector<SourceFailure> failures;
+
+    // A preload and a later playback can span different UI languages. Keep
+    // provider names separate from diagnostics, including names with newlines.
+    ErrorText finishError (const juce::String& error)
+    {
+        if (error.isEmpty()) return {};
+        if (failures.empty()) failures.push_back ({ {}, error });
+        return [attempts = std::move (failures)]
+        {
+            juce::StringArray messages;
+            for (const auto& attempt : attempts)
+            {
+                auto name = attempt.name;
+                if (attempt.number != 0)
+                    name = I18n::format ("status.remote.numberedSource", {{ "number", juce::String (attempt.number) }});
+                const auto detail = playbackDiagnostic (attempt.reason);
+                messages.add (name.isEmpty() ? detail : name + " — " + detail);
+            }
+            return messages.joinIntoString ("\n");
+        };
+    }
 };
 struct Operation : ResourceRequest
 {
@@ -107,7 +149,7 @@ struct Operation : ResourceRequest
     std::shared_ptr<Metadata> metadata;
     std::mutex mutex;
     std::shared_ptr<RemoteStreamStatus> status = std::make_shared<RemoteStreamStatus>();
-    juce::String finalError;
+    ErrorText finalError;
     AddressRenewals renewals;
     std::unique_ptr<juce::TimeSliceThread> objectDecoding;
     std::shared_ptr<const ObjectAudio::SceneTimeline> timeline;
@@ -130,7 +172,7 @@ struct Operation : ResourceRequest
     }
     bool needsRecovery() const
     {
-        return finalError.isEmpty() && (! mediaInUse || needsRenewal()) && status->getError().isNotEmpty();
+        return ! finalError && (! mediaInUse || needsRenewal()) && status->getError().isNotEmpty();
     }
     std::atomic_bool published { false };
 
@@ -138,15 +180,17 @@ struct Operation : ResourceRequest
     {
         if (! callback || *cancelled || published) return;
         if (update.finished) published = true;
-        juce::MessageManager::callAsync ([cancel = cancelled, cb = callback, snapshot = std::move (update)]
+        juce::MessageManager::callAsync ([cancel = cancelled, cb = callback, snapshot = std::move (update)] () mutable
         {
-            if (! *cancel) cb (snapshot);
+            if (*cancel) return;
+            if (snapshot.describeError) snapshot.error = snapshot.describeError();
+            cb (std::move (snapshot));
         });
     }
     PreparedRead read (juce::AudioBuffer<float>& dest, juce::int64 frame, int count)
     {
         const std::lock_guard lock (mutex);
-        if (*cancelled || finalError.isNotEmpty()) return PreparedRead::failed;
+        if (*cancelled || finalError) return PreparedRead::failed;
         if (! pcm || status->getError().isNotEmpty()) return PreparedRead::pending;
         const bool ok = pcm->read (&dest, 0, count, frame, true, true);
         return ok && status->getError().isEmpty() ? PreparedRead::ready : PreparedRead::pending;
@@ -164,7 +208,7 @@ public:
     juce::String error() const override
     {
         const std::lock_guard lock (operation->mutex);
-        if (*operation->cancelled || generation != operation->mediaGeneration) return "System playback cancelled.";
+        if (*operation->cancelled || generation != operation->mediaGeneration) return I18n::tr ("status.remote.systemCancelled");
         return operation->status->getError();
     }
     int readAt (juce::int64 offset, void* destination, int bytes, const std::atomic_bool* cancelled) override
@@ -230,8 +274,8 @@ public:
     PreparedSystemMediaStatus poll() const override
     {
         const std::lock_guard lock (operation->mutex);
-        if (*operation->cancelled) return { false, {}, "System playback preparation cancelled." };
-        if (operation->finalError.isNotEmpty()) return { false, {}, operation->finalError };
+        if (*operation->cancelled) return { false, {}, I18n::tr ("status.remote.systemPreparationCancelled") };
+        if (operation->finalError) return { false, {}, operation->finalError() };
         if (operation->needsRecovery()) return {};
         if (operation->systemInput && ! stream)
         {
@@ -274,7 +318,8 @@ public:
     juce::String error() const override
     {
         const std::lock_guard lock (operation->mutex);
-        return *operation->cancelled ? "Remote playback cancelled." : operation->finalError;
+        if (*operation->cancelled) return I18n::tr ("status.remote.playbackCancelled");
+        return operation->finalError ? operation->finalError() : juce::String {};
     }
     PreparedRead read (juce::AudioBuffer<float>& dest, juce::int64 frame, int count) override
     { return operation->read (dest, frame, count); }
@@ -451,7 +496,7 @@ struct RemotePlaybackService::Worker
                 if (renew) ++job->renewals.attempts;
                 else job->representation.reset();
             }
-            else job->finalError = error;
+            else job->finalError = job->finishError (error);
         }
         pcm.reset();
         if (! renew)
@@ -460,7 +505,7 @@ struct RemotePlaybackService::Worker
             job->renewals.blockedThrough = 0;
         }
         job->inputChanged.notify_all();
-        if (! retry) job->post ({ true, -1, 0, error });
+        if (! retry) job->post ({ true, -1, 0, {}, job->finalError });
         return retry && ! *job->cancelled;
     }
 
@@ -547,7 +592,7 @@ struct RemotePlaybackService::Worker
         }
         if (! localBytes && ! input.stream) { failure (input.error); return; }
         if (job->representation && ! job->representation->matches (input.representation))
-        { failure ("The renewed address could not verify the original audio version and length."); return; }
+        { failure (I18n::tr ("status.remote.renewalMismatch")); return; }
         {
             const std::lock_guard lock (job->mutex);
             job->representation = input.representation;
@@ -563,7 +608,7 @@ struct RemotePlaybackService::Worker
                 { failure (result.getErrorMessage()); return; }
                 // Active representations stay pinned until the playback lease is released.
                 if (input.representation.length > usage.limit)
-                { failure ("The original audio exceeds the configured cache budget for system playback."); return; }
+                { failure (I18n::tr ("status.remote.systemCacheLimit")); return; }
                 if (resolvedLocationHint.isEmpty() && input.mimeType.isEmpty())
                     systemExtension = identifyAudioFormatFromStream (input.stream.get(), {}, {}, {}).toLowerCase();
             }
@@ -608,11 +653,14 @@ struct RemotePlaybackService::Worker
         if (opened.error.isNotEmpty()) { failure (opened.error); return; }
         auto raw = std::move (opened.reader);
         if (const auto e = input.status->getError(); e.isNotEmpty()) { failure (e); return; }
-        if (! raw) { failure ("Moonwake could not decode the audio from this source."); return; }
+        if (! raw) { failure (I18n::tr ("status.remote.sourceDecodeFailed")); return; }
         if (raw->numChannels == 0 || raw->numChannels > maximumOutputChannels)
-        { failure ("The audio source has an unsupported channel count (" + juce::String (raw->numChannels) + ")."); return; }
+        {
+            failure (I18n::format ("status.remote.unsupportedChannelCount", {{ "count", juce::String (raw->numChannels) }}));
+            return;
+        }
         if (! std::isfinite (raw->sampleRate) || raw->sampleRate <= 0 || raw->lengthInSamples <= 0)
-        { failure ("The audio source has an invalid sample rate or duration."); return; }
+        { failure (I18n::tr ("status.remote.invalidRateOrDuration")); return; }
         const auto fallbackFormat = (isLocalFile && normaliseAudioFormatName (raw->getFormatName()).isEmpty())
             ? identifyAudioFormatFromFile (file, {})
             : sniffedFormat;
@@ -626,7 +674,7 @@ struct RemotePlaybackService::Worker
             const std::lock_guard lock (job->metadata->mutex);
             const auto& known = job->metadata->format;
             if (known.targetSpecific && ! meta.targetSpecific)
-            { failure ("The declared object-audio presentation is unavailable in this source or build."); return; }
+            { failure (I18n::tr ("status.remote.objectsUnavailable")); return; }
             const bool different = known.frames != meta.frames || known.programme != meta.programme
                 || known.targetSpecific != meta.targetSpecific || (! meta.targetSpecific && known.layout != meta.layout)
                 || ! juce::approximatelyEqual (known.sampleRate, meta.sampleRate);
@@ -635,7 +683,7 @@ struct RemotePlaybackService::Worker
                 if (job->sourceIndex == 0 || known.targetSpecific || meta.targetSpecific
                     || known.programme.isNotEmpty() || meta.programme.isNotEmpty())
                 {
-                    failure ("The remote audio format changed during playback.");
+                    failure (I18n::tr ("status.remote.changedFormat"));
                     return;
                 }
                 raw = std::make_unique<AlternatePlaybackReader> (std::move (raw), known);
@@ -649,7 +697,7 @@ struct RemotePlaybackService::Worker
         if (opened.objectScene && ! job->objectDecoding)
         {
             job->objectDecoding = std::make_unique<juce::TimeSliceThread> ("Object audio presentation");
-            if (! job->objectDecoding->startThread()) { failure ("Could not start the object-audio worker."); return; }
+            if (! job->objectDecoding->startThread()) { failure (I18n::tr ("status.remote.objectWorker")); return; }
         }
         auto& pcmWorker = job->objectDecoding ? *job->objectDecoding : decoding;
         auto reader = std::make_unique<juce::BufferingAudioReader> (checked.release(), pcmWorker, 32768);
@@ -686,7 +734,7 @@ struct RemotePlaybackService::Worker
         std::unique_ptr<juce::InputStream> input;
         bool finished = false;
         std::atomic_bool holdingAudio {};
-        juce::String error;
+        ErrorText error;
     };
     static juce::String resourceKey (const TrackSource& source, const juce::String& generation)
     {
@@ -804,12 +852,11 @@ struct RemotePlaybackService::Worker
         while (! cancelled && std::any_of (retired.begin(), retired.end(), [] (const auto& item) { return item->holdingAudio.load(); }))
             wake.wait_for (lock, std::chrono::milliseconds (20));
     }
-    bool nextSource (ResourceRequest& job, juce::String& error)
+    bool nextSource (ResourceRequest& job, const juce::String& error)
     {
         if (*job.cancelled || job.choices.empty()) return false;
-        auto name = job.choices[job.sourceIndex].name;
-        if (name.isEmpty() && job.choices.size() > 1) name = "Source " + juce::String (job.sourceIndex + 1);
-        job.failures.add (name.isEmpty() ? error : name + " — " + error);
+        const auto& name = job.choices[job.sourceIndex].name;
+        job.failures.push_back ({ name, error, name.isEmpty() && job.choices.size() > 1 ? job.sourceIndex + 1 : 0 });
         std::shared_ptr<RemoteAudioDownload> released;
         std::vector<std::shared_ptr<Preload>> retired;
         {
@@ -843,7 +890,6 @@ struct RemotePlaybackService::Worker
             ++job.sourceIndex;
             return true;
         }
-        error = job.failures.joinIntoString ("\n");
         return false;
     }
 
@@ -866,7 +912,7 @@ struct RemotePlaybackService::Worker
                 {
                     // A preload may have ruled out earlier sources for this recording.
                     while (job.failures.size() < entry->previousFailures.size())
-                        job.failures.add (entry->previousFailures[job.failures.size()]);
+                        job.failures.push_back (entry->previousFailures[job.failures.size()]);
                     job.sourceIndex = entry->sourceIndex;
                     return entry;
                 }
@@ -878,7 +924,7 @@ struct RemotePlaybackService::Worker
         }
         const auto& selected = job.choices[job.sourceIndex].resolve;
         auto& resource = entry->resource;
-        entry->result = selected ? selected (source, cancel, resource) : juce::Result::fail ("This music source is unavailable.");
+        entry->result = selected ? selected (source, cancel, resource) : juce::Result::fail (I18n::tr ("status.remote.sourceUnavailable"));
         resource.identity = source.identity() + "\n" + (resource.cacheScope.isNotEmpty() ? resource.cacheScope : job.resolverInstance);
         {
             const std::lock_guard lock (mutex);
@@ -901,12 +947,13 @@ struct RemotePlaybackService::Worker
             return openAddress (std::move (resource));
         }
         if (job.choices.empty() && job.playbackSources) job.choices = job.playbackSources (job.source.provider);
-        if (job.choices.empty()) return { {}, {}, "Choose an enabled playback source for " + job.source.provider + ".", {}, {} };
+        if (job.choices.empty())
+            return { {}, {}, I18n::format ("library.chooseProviderPlayback", {{ "provider", job.source.provider }}), {}, {} };
         for (;;)
         {
             job.resolution = resolve (job, renew);
             const auto& entry = job.resolution;
-            if (! entry || *job.cancelled) return { {}, {}, "Remote playback cancelled.", {}, {} };
+            if (! entry || *job.cancelled) return { {}, {}, I18n::tr ("status.remote.playbackCancelled"), {}, {} };
             if (entry->result.failed()) return { {}, {}, entry->result.getErrorMessage(), {}, {} };
             auto opened = openAddress (entry->resource);
             if (opened.stream || renew || *job.cancelled || ! opened.status || ! opened.status->authorizationExpired())
@@ -1028,7 +1075,7 @@ struct RemotePlaybackService::Worker
                     lock.lock();
                 }
                 job->finished = true;
-                job->error = error;
+                job->error = job->finishError (error);
             }
             job.reset();
             {
@@ -1190,14 +1237,19 @@ void RemotePlaybackService::clearPreloads (const std::function<bool(const TrackS
 }
 RemotePlaybackService::PreloadStatus RemotePlaybackService::preloadStatus() const
 {
-    const std::lock_guard lock (worker->mutex);
     PreloadStatus result;
-    result.total = static_cast<int> (worker->preloads.size());
-    for (const auto& job : worker->preloads)
+    std::shared_ptr<Worker::Preload> failed;
     {
-        if (job->finished && job->error.isEmpty()) ++result.completed;
-        if (job->error.isNotEmpty()) result.error = job->error;
+        const std::lock_guard lock (worker->mutex);
+        result.total = static_cast<int> (worker->preloads.size());
+        for (const auto& job : worker->preloads)
+        {
+            if (! job->finished) continue;
+            if (job->error) failed = job;
+            else ++result.completed;
+        }
     }
+    if (failed) result.error = failed->error();
     return result;
 }
 

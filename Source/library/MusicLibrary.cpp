@@ -246,7 +246,8 @@ bool MusicLibrary::renamePlaylist (const juce::String& id, juce::String name)
 {
     auto* playlist = editablePlaylist (id);
     name = name.trim();
-    if (playlist == nullptr || name.isEmpty() || playlist->name == name) return false;
+    if (playlist == nullptr || name.isEmpty() || (! playlist->usesImportedQueueName && playlist->name == name)) return false;
+    playlist->usesImportedQueueName = false;
     playlist->name = std::move (name);
     playlist->updatedAtMs = juce::Time::currentTimeMillis();
     return true;
@@ -259,6 +260,7 @@ juce::String MusicLibrary::duplicatePlaylist (const juce::String& id, juce::Stri
     auto duplicate = *source;
     duplicate.id = juce::Uuid().toString();
     duplicate.name = name.trim();
+    duplicate.usesImportedQueueName = false;
     duplicate.createdAtMs = duplicate.updatedAtMs = juce::Time::currentTimeMillis();
     for (auto& entry : duplicate.entries) entry.id = juce::Uuid().toString();
     playlists.push_back (std::move (duplicate));

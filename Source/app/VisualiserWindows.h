@@ -1,5 +1,6 @@
 #pragma once
 
+#include "i18n/TranslationManager.h"
 #include "VisualiserOptions.h"
 #include "VisualiserLayout.h"
 #include <juce_core/juce_core.h>
@@ -10,6 +11,18 @@ enum class VisualiserPlot { spectrogram, spectrum, waveform, stereo };
 inline constexpr std::array visualiserPlots { VisualiserPlot::spectrogram, VisualiserPlot::spectrum,
                                             VisualiserPlot::waveform, VisualiserPlot::stereo };
 inline constexpr std::array visualiserPlotTitles { "Spectrogram", "Spectrum", "Waveform", "Stereo image" };
+
+inline juce::String visualiserPlotTitle (VisualiserPlot plot)
+{
+    switch (plot)
+    {
+        case VisualiserPlot::spectrogram: return I18n::tr ("studio.spectrogram");
+        case VisualiserPlot::spectrum:     return I18n::tr ("studio.spectrum");
+        case VisualiserPlot::waveform:     return I18n::tr ("studio.waveform");
+        case VisualiserPlot::stereo:       return I18n::tr ("studio.stereoImage");
+    }
+    return {};
+}
 
 struct VisualiserWindowPlacement
 {

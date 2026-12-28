@@ -31,6 +31,9 @@ struct SavedPlaylist
     std::optional<SmartPlaylistRules> smartRules;
     juce::String catalogSourceId, catalogProvider, catalogPlaylistId;
     juce::String catalogAccountBinding;
+    // Preserve literal user names, including one identical to the legacy migration label.
+    bool usesImportedQueueName = false;
+    [[nodiscard]] juce::String displayName() const;
 };
 
 struct PlayHistoryEntry

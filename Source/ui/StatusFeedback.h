@@ -3,6 +3,7 @@
 #include <juce_core/juce_core.h>
 
 #include <array>
+#include <functional>
 
 class StatusFeedback
 {
@@ -22,28 +23,43 @@ public:
         count
     };
 
+    // Format host-owned wrappers when read. Keep the original detail for
+    // deduplication, even when the language changes behind another notice.
+    using Formatter = std::function<juce::String()>;
     struct Notice
     {
         juce::String details;
         uint64_t sequence = 0;
+        Formatter format = nullptr;
     };
 
-    void showSuccess (const juce::String& message, double now = currentTime())
+    void showSuccess (const juce::String& message, double now = currentTime(), Formatter format = {})
     {
         if (error() != nullptr) return;
         success = message;
+        successFormat = std::move (format);
         startReading (now);
     }
 
-    bool setError (ErrorSource source, const juce::String& message, double now = currentTime())
+    bool setError (ErrorSource source, const juce::String& message, double now = currentTime(), Formatter format = nullptr)
     {
         auto& slot = errors[static_cast<size_t> (source)];
-        if (slot.details == message && (source != ErrorSource::operation || slot.sequence != 0))
+        if (slot.details == message && bool (slot.format) == bool (format)
+            && (source != ErrorSource::operation || (slot.sequence != 0 && ! format)))
+        {
+            if (format) slot.format = std::move (format);
             return false;
+        }
 
-        const auto changesDisplay = message.isNotEmpty() || &slot == error();
-        slot = { message, message.isNotEmpty() ? ++sequence : 0 };
-        if (message.isNotEmpty()) success.clear();
+        // A formatter can supply a fallback for a failure with no detail.
+        const auto failed = format != nullptr || message.isNotEmpty();
+        const auto changesDisplay = failed || &slot == error();
+        slot = { message, failed ? ++sequence : 0, std::move (format) };
+        if (failed)
+        {
+            success.clear();
+            successFormat = {};
+        }
         if (changesDisplay) startReading (now);
         return true;
     }
@@ -56,8 +72,9 @@ public:
 
     [[nodiscard]] juce::String message() const
     {
-        if (const auto* current = error()) return current->details;
-        return success;
+        if (const auto* current = error())
+            return current->format ? current->format() : current->details;
+        return successFormat ? successFormat() : success;
     }
 
     bool dismissCurrent (double now = currentTime())
@@ -72,6 +89,7 @@ public:
         }
         if (success.isEmpty()) return false;
         success.clear();
+        successFormat = {};
         return true;
     }
 
@@ -101,6 +119,7 @@ private:
 
     std::array<Notice, static_cast<size_t> (ErrorSource::count)> errors;
     juce::String success;
+    Formatter successFormat;
     double expiresAt = 0.0;
     uint64_t sequence = 0;
 };

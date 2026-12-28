@@ -1,4 +1,5 @@
 #include "library/OnlineMusicCatalog.h"
+#include "i18n/TranslationManager.h"
 
 class OnlineMusicCatalogTests final : public juce::UnitTest
 {
@@ -6,6 +7,31 @@ public:
     OnlineMusicCatalogTests() : UnitTest ("OnlineMusicCatalog") {}
     void runTest() override
     {
+        beginTest ("Catalogue and website diagnostics preserve track numbers, provider names and third-party details");
+        {
+            const auto priorLanguage = I18n::currentLanguage();
+            juce::ScopeGuard restoreLanguage ([priorLanguage] { I18n::setLanguage (priorLanguage); });
+            CatalogPage badPage;
+            const auto invalidCursor = OnlineMusicCatalog::parsePage ("test", "playlist",
+                juce::JSON::parse (R"({"items":[]})"), 50, badPage);
+            const auto invalidPlaylist = OnlineMusicCatalog::parsePage ("test", "playlist",
+                juce::JSON::parse (R"({"items":[],"nextCursor":null})"), 50, badPage);
+            expect (invalidCursor.failed() && invalidPlaylist.failed());
+            for (const auto& language : I18n::languageOptions)
+            {
+                if (language.id == I18n::Language::system) continue;
+                I18n::setLanguage (language.id);
+                expectEquals (I18n::mediaError (invalidCursor.getErrorMessage()), I18n::tr ("status.diag.sourcesCursor"));
+                expectEquals (I18n::mediaError (invalidPlaylist.getErrorMessage()), I18n::tr ("status.diag.sourcesPlaylist"));
+                expectEquals (I18n::mediaError ("Missing catalogue details for playlist track 51."),
+                              I18n::format ("status.diag.sourcesMissingDetails", {{ "count", "51" }}));
+                expectEquals (I18n::mediaError ("Choose an enabled playback source for demo.music."),
+                              I18n::format ("library.chooseProviderPlayback", {{ "provider", "demo.music" }}));
+                expectEquals (I18n::mediaError ("Reopen My playlists with the original account."), I18n::tr ("status.diag.remoteSiteAccount"));
+                expectEquals (I18n::mediaError ("Missing catalogue details for playlist track custom."),
+                              juce::String ("Missing catalogue details for playlist track custom."));
+            }
+        }
         beginTest ("Lyrics extensions share the catalogue track namespace independently of playback");
         {
             MusicSourceConfiguration config;

@@ -43,7 +43,7 @@ juce::StringArray exactIds()
         "effects.compare.match", "effects.compare.reset", "effects.compare.status", "effects.chain", "effects.empty", "effects.systemPlaybackNotice", "effects.outputLayout",
         "console.mixLabel", "console.monitorLabel", "console.monitoring", "console.views",
         "console.mixer", "console.inspector", "console.addChannel", "console.racksMenu", "effects.channelSelect",
-        "output.stage", "output.unavailable", "output.mixer", "output.calibration", "output.title", "output.mode", "output.vuReference", "output.reset", "settings.appearance.heading", "settings.appearance.themeHeading", "settings.appearance.modeLabel", "settings.appearance.mode", "settings.appearance.collectionLayoutLabel", "settings.appearance.collectionLayout", "settings.appearance.accentLabel", "settings.appearance.accent", "settings.appearance.accentCustom",
+        "output.stage", "output.unavailable", "output.mixer", "output.calibration", "output.title", "output.mode", "output.vuReference", "output.reset", "settings.appearance.heading", "settings.appearance.themeHeading", "settings.appearance.modeLabel", "settings.appearance.mode", "settings.appearance.collectionLayoutLabel", "settings.appearance.collectionLayout", "settings.appearance.languageLabel", "settings.appearance.language", "settings.appearance.accentLabel", "settings.appearance.accent", "settings.appearance.accentCustom",
         "settings.appearance.lyrics.heading", "settings.appearance.lyrics.fontLabel", "settings.appearance.lyrics.font",
         "settings.appearance.lyrics.textSizeLabel", "settings.appearance.lyrics.textSizeValue",
         "settings.appearance.lyrics.lineSpacingLabel", "settings.appearance.lyrics.lineSpacingValue",

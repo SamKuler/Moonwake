@@ -189,9 +189,10 @@ juce::Result Track::apply (TrackItem& audio) const
     const auto sample = [&] (int frame) { return std::llround (frame * audio.sampleRate / 75.0); };
     const AudioTrackRange range { sample (startFrame),
         endFrame < 0 ? std::llround (audio.durationSeconds * audio.sampleRate) : sample (endFrame), audio.sampleRate };
-    if (! supportsRange (audio, range))
-        return juce::Result::fail ("CUE track " + juce::String (number)
-                                  + " exceeds the audio duration or requires a non-seekable decoder.");
+    if (ObjectAudio::needsPreparation (audio.file, audio.formatName, audio.inspectedPresentation))
+        return juce::Result::fail ("CUE track " + juce::String (number) + " requires a directly seekable PCM source.");
+    if (! range.valid() || range.endSample > std::llround (audio.durationSeconds * audio.sampleRate))
+        return juce::Result::fail ("CUE track " + juce::String (number) + " is outside the audio duration.");
 
     audio.id = juce::Uuid().toString();
     audio.cueRange = range;

@@ -130,7 +130,7 @@ public:
         } controller;
         PluginSettingsPanel settings (controller, &skin.adapter);
         auto& inventory = dynamic_cast<PluginCatalogList&> (settings.knownListControl());
-        PluginCatalogList chooser (&skin.adapter, "Choose an effect");
+        PluginCatalogList chooser (&skin.adapter, "player.chooseAnEffect");
         int selected = -1;
         chooser.onSelectionChanged = [&] (int row) { selected = row; };
         juce::Array<juce::PluginDescription> plugins;

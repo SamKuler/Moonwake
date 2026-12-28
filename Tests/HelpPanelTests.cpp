@@ -348,6 +348,20 @@ public:
             return JuceSkinAdapter::RuntimeBinding { session->compiledSkin()->resolveStyle (target, style),
                 &session->animations(), session.get(), false, session.get() };
         }, renderer);
+        {
+            HelpPanel privacy (adapter, HelpPanel::Section::privacy, {});
+            privacy.applySkin (session, false);
+            privacy.setSize (420, 240);
+            privacy.open ({}, false);
+            auto* viewport = dynamic_cast<juce::Viewport*> (privacy.findChildWithID ("help.article"));
+            if (! viewport) { expect (false); return; }
+            viewport->setViewPosition (0, 36);
+            expectEquals (viewport->getViewPositionY(), 36);
+            const auto previous = I18n::currentLanguage();
+            I18n::setLanguage (I18n::Language::simplifiedChinese);
+            expectEquals (viewport->getViewPositionY(), 36);
+            I18n::setLanguage (previous);
+        }
         const auto input = juce::SystemStats::getEnvironmentVariable ("MOONWAKE_LICENCE_DIR", {});
         const auto folder = input.isEmpty() ? root.getChildFile ("licenses")
                                             : juce::File::getCurrentWorkingDirectory().getChildFile (input);
@@ -478,6 +492,11 @@ public:
         first->grabKeyboardFocus();
         press (juce::KeyPress::downKey);
         expect (second->getToggleState() && second->hasKeyboardFocus (true), "Down in the list moves selection and focus together");
+        const auto initialLanguage = I18n::currentLanguage();
+        I18n::setLanguage (I18n::Language::simplifiedChinese);
+        second = row (entries[1].title);
+        expect (second && second->getToggleState() && second->hasKeyboardFocus (true));
+        I18n::setLanguage (initialLanguage);
         auto* longNotice = row ("libwebp");
         if (! longNotice) { expect (false); return; }
         longNotice->onClick();
@@ -489,6 +508,12 @@ public:
         press (juce::KeyPress::downKey);
         expect (firstLine() < top && longNotice->getToggleState() && licence->hasKeyboardFocus (true),
                 "Down scrolls the current notice without changing component");
+        const auto scrolled = firstLine();
+        I18n::setLanguage (I18n::Language::simplifiedChinese);
+        expectEquals (firstLine(), scrolled);
+        I18n::setLanguage (initialLanguage);
+        longNotice = row ("libwebp");
+        if (! longNotice) { expect (false); return; }
         press (juce::KeyPress::upKey);
         expect (firstLine() == top && longNotice->getToggleState() && licence->hasKeyboardFocus (true),
                 "Up restores the first line of the same notice");

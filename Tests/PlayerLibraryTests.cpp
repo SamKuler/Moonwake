@@ -1,4 +1,5 @@
 #include "app/PlayerController.h"
+#include "i18n/TranslationManager.h"
 #include "library/LibraryProjection.h"
 #include "state/StateSaveService.h"
 #include "fixtures/LibraryAudioBackend.h"
@@ -1151,6 +1152,28 @@ public:
             expectEquals (restored.getLibraryCollectionId(), snapshot.libraryCollectionId);
             expectEquals (restored.getLibrarySearchQuery(), snapshot.librarySearchQuery);
             expectEquals (restored.getPlaylist().getSelectedTrack()->id, snapshot.playlist.getSelectedTrack()->id);
+        }
+
+        beginTest ("import status counts tracks, playlists and playlist entries independently");
+        {
+            const auto initial = I18n::currentLanguage();
+            juce::ScopeGuard restoreLanguage { [initial] { I18n::setLanguage (initial); } };
+            I18n::setLanguage (I18n::Language::spanish);
+            PlayerController controller (std::make_unique<LibraryAudioBackend>());
+            expectEquals (controller.importPreparedTracks ({ reader.read (a) }, "all"),
+                          juce::String::fromUTF8 ("Se importó 1 pista."));
+            expectEquals (controller.importPreparedTracks ({ reader.read (a), reader.read (b) }, "all"),
+                          juce::String ("Se importaron 2 pistas."));
+            expect (controller.importPreparedPlaylist ("Single", { reader.read (a) }).isNotEmpty());
+            expectEquals (controller.getLastStatusMessage(), juce::String::fromUTF8 ("Se importó una lista con 1 entrada."));
+            expect (controller.importPreparedPlaylists ({ { "First", { reader.read (a) } }, { "Empty", {} } }).isNotEmpty());
+            expectEquals (controller.getLastStatusMessage(), juce::String ("Se importaron 2 listas con 1 entrada en total."));
+            I18n::setLanguage (I18n::Language::english);
+            expectEquals (controller.importPreparedTracks ({}, "all"), juce::String ("Imported 0 tracks."));
+            MusicDirectoryScanResult scan;
+            scan.excludedEntries = 1;
+            expect (controller.applyMusicDirectoryScan (std::move (scan)));
+            expect (controller.getLastStatusMessage().contains ("1 excluded,"));
         }
 
         beginTest ("batch import keeps distinct named playlists, repeats and entry order");

@@ -1,5 +1,7 @@
 #include "app/PlayerController.h"
 #include "fixtures/LibraryAudioBackend.h"
+#include "fixtures/TestProfile.h"
+#include "i18n/TranslationManager.h"
 
 #include <stdexcept>
 #include <thread>
@@ -382,3 +384,49 @@ private:
 };
 
 static PlayerEffectControllerTests playerEffectControllerTests;
+
+class BilingualEffectRestoreTests final : public juce::UnitTest
+{
+public:
+    BilingualEffectRestoreTests() : UnitTest ("Bilingual effect restore diagnostics", "app") {}
+
+    void runTest() override
+    {
+        using Language = I18n::Language;
+        beginTest ("An unavailable insert keeps its identity and saved error in every language");
+        const auto initial = I18n::currentLanguage();
+        juce::ScopeGuard restoreLanguage { [initial] { I18n::setLanguage (initial); } };
+        auto isolated = ProductPaths::isolatedProfile();
+        PlayerController controller (std::make_unique<LibraryAudioBackend>());
+        StateRestoreResult restore;
+        restore.state.emplace();
+        const juce::String name = "Master {error}";
+        const juce::String identifier = "fixture-missing-plugin";
+        const juce::String canonical = "Plug-in is not installed or the cache needs to be rescanned.";
+        restore.state->effectChain.addSlot (name, identifier, "VST3");
+
+        for (const auto& option : I18n::languageOptions)
+        {
+            if (option.id == Language::system) continue;
+            I18n::setLanguage (option.id);
+            expect (controller.applyPreparedState (std::move (restore)));
+            expect (dispatchEffectsUntil ([&] { return ! controller.isPresetApplyRunning(); }));
+            const auto diagnostic = I18n::format ("status.plugInRestoreFailure",
+                {{ "name", name }, { "error", I18n::tr ("status.plugInIsNotInstalledOrTheCache") }});
+            expect (controller.getRestoreDiagnostics().contains (diagnostic));
+            expect (controller.getLastStatusMessage().contains (diagnostic));
+
+            restore = {};
+            juce::String error;
+            expect (controller.captureStateSnapshot (restore.state.emplace(), error), error);
+            const auto* slot = restore.state->effectChain.getSlot (0);
+            expect (slot && ! slot->available);
+            if (! slot) return;
+            expectEquals (slot->pluginName, name);
+            expectEquals (slot->pluginIdentifier, identifier);
+            expectEquals (slot->errorMessage, canonical);
+        }
+    }
+};
+
+static BilingualEffectRestoreTests bilingualEffectRestoreTests;

@@ -14,6 +14,7 @@ public:
     void addTo (juce::Component&);
     void bind (SkinComponentBindings&, SkinValidationReport&);
     void refresh();
+    [[nodiscard]] static juce::String transitionDescription (const SongTransitionReport&);
     std::function<void()> onOpenHelp, onOpenPrivacy, onOpenLicences;
     void setActiveSection (std::optional<SettingsSection>);
 
@@ -32,6 +33,7 @@ private:
     void changeTransition (const std::function<void (SongTransitionSettings&)>&);
     void changeLyrics (const std::function<void (DesktopLyricsPreferences&)>&);
     void changeDesktop (const std::function<void (DesktopPreferences&)>&);
+    void updateLanguage();
     void refreshShortcuts();
     void refreshSliderValues();
     struct Control { const char* id; juce::Component* component; };
@@ -102,6 +104,5 @@ private:
     juce::TextEditor aboutNotes;
     juce::TextButton aboutRelease;
     juce::TextButton aboutDownload;
-    juce::TextButton aboutPrivacy { "Privacy Policy" };
-    juce::TextButton aboutLicences { "Licences" };
+    juce::TextButton aboutPrivacy, aboutLicences;
 };

@@ -1,12 +1,31 @@
 #include "PresetControls.h"
+#include "i18n/TranslationManager.h"
 #include "ui/SkinMenu.h"
+#include <algorithm>
 
 PresetControls::PresetControls (juce::String nounToUse) : noun (std::move (nounToUse)), lifetime (&selector)
 {
-    selector.setTitle (noun);
-    selector.setTextWhenNothingSelected ("Unsaved " + noun.toLowerCase());
-    selector.setTextWhenNoChoicesAvailable ("No saved " + noun.toLowerCase() + "s");
-    actions.setTitle (noun + " actions");
+    I18n::bind (selector, [this, originalNoun = noun]
+    {
+        if (originalNoun == "Listening setup") noun = I18n::tr ("studio.listeningSetup");
+        else if (originalNoun == "Effect preset") noun = I18n::tr ("studio.effectPreset");
+        selector.setTitle (noun);
+        selector.setTextWhenNothingSelected (I18n::format ("studio.unsaved", {{ "noun", noun.toLowerCase() }}));
+        selector.setTextWhenNoChoicesAvailable (I18n::format ("studio.noSavedNounS", {{ "noun", noun.toLowerCase() }}));
+        actions.setTitle (noun + I18n::tr ("studio.actions"));
+        if (! pendingAction)
+        {
+            refreshModifiedLabel();
+            refreshSelectionText();
+        }
+        else if (actions.getProperties()[SkinComponentBindings::iconNameProperty].toString() == "retry")
+            setActionsPresentation (I18n::tr ("studio.retry"), "retry", I18n::tr ("studio.clickToRetrySavingRightClickFor"));
+        else
+        {
+            selector.setTooltip (I18n::tr ("studio.enterANameAndPressReturnTo"));
+            setActionsPresentation (I18n::tr ("studio.save"), "save", I18n::tr ("studio.saveNameRightClickForOptionsEscape"));
+        }
+    });
     selector.onChange = [this]
     {
         if (changing || ! selector.isEnabled()) return;
@@ -15,11 +34,10 @@ PresetControls::PresetControls (juce::String nounToUse) : noun (std::move (nounT
         if (index < 0 || index >= static_cast<int> (entries.size())) return;
         const auto id = entries[static_cast<size_t> (index)].id;
         if (id == selectedId) { refreshSelection(); return; }
-        const auto result = onApply ? onApply (id) : juce::Result::fail ("Preset application is unavailable.");
+        const auto result = onApply ? onApply (id) : juce::Result::fail (I18n::tr ("studio.presetApplicationIsUnavailable"));
         report (result);
         refreshSelection();
     };
-    refreshSelection();
 }
 
 PresetControls::~PresetControls()
@@ -124,17 +142,42 @@ void PresetControls::refreshSelection()
         if (entries[index].id == selectedId) selected = static_cast<int> (index + 1);
     }
     selector.setSelectedId (selected, juce::dontSendNotification);
-    if (selected > 0 && dirty) selector.setText (selectedName() + " (modified)", juce::dontSendNotification);
-    setActionsPresentation ("Actions", "more", "Save, manage, import or export " + noun.toLowerCase() + "s");
-    selector.setTooltip (noun + (dirty ? " has unsaved changes" : ""));
+    refreshModifiedLabel();
+    refreshSelectionText();
+}
+
+void PresetControls::refreshModifiedLabel()
+{
+    if (! dirty) return;
+    // ComboBox::setText selects by text, which can be another preset's literal name.
+    // Decorate just the confirmed menu item and preserve any queued selection by ID.
+    const auto live = selector.getSelectedId();
+    for (size_t i = 0; i < entries.size(); ++i)
+    {
+        if (entries[i].id != selectedId) continue;
+        const auto marked = entries[i].name + I18n::tr ("studio.modified");
+        auto label = marked;
+        for (int n = 2; std::any_of (entries.begin(), entries.end(), [&] (const auto& entry) { return entry.name == label; }); ++n)
+            label = marked + juce::String::fromUTF8 (" · ") + juce::String (n);
+        selector.changeItemText (static_cast<int> (i + 1), label);
+        selector.setSelectedId (live, juce::dontSendNotification);
+        break;
+    }
+}
+
+void PresetControls::refreshSelectionText()
+{
+    setActionsPresentation (I18n::tr ("studio.actionsLabel"), "more", I18n::format ("studio.saveManageImportOrExportNounS", {{ "noun", noun.toLowerCase() }}));
+    selector.setTooltip (noun + (dirty ? I18n::tr ("studio.hasUnsavedChanges") : ""));
 }
 
 void PresetControls::report (const juce::Result& result)
 {
     if (result.failed())
     {
-        selector.setTooltip (result.getErrorMessage());
-        if (onError) onError (result.getErrorMessage());
+        const auto error = I18n::diagnostic (result.getErrorMessage());
+        selector.setTooltip (error);
+        if (onError) onError (error);
     }
 }
 
@@ -147,22 +190,22 @@ void PresetControls::beginAction (Action action)
         const juce::ScopedValueSetter<bool> guard (changing, true);
         selector.setEditableText (true);
         auto name = selectedName();
-        if (action == Action::duplicate && name.isNotEmpty()) name += " copy";
+        if (action == Action::duplicate && name.isNotEmpty()) name += I18n::tr ("studio.copy");
         selector.setText (name, juce::dontSendNotification);
-        selector.setTooltip ("Enter a name and press Return to save; Escape cancels.");
-        setActionsPresentation ("Save", "save", "Save name. Right-click for options. Escape cancels.");
+        selector.setTooltip (I18n::tr ("studio.enterANameAndPressReturnTo"));
+        setActionsPresentation (I18n::tr ("studio.save"), "save", I18n::tr ("studio.saveNameRightClickForOptionsEscape"));
         prepareNameEditor();
         if (selector.isShowing()) selector.showEditor();
         return;
     }
     if ((action == Action::update || action == Action::remove || action == Action::exportFile) && selectedName().isEmpty()) return;
-    report (onAction ? onAction (action, selectedId, {}) : juce::Result::fail ("Preset actions are unavailable."));
+    report (onAction ? onAction (action, selectedId, {}) : juce::Result::fail (I18n::tr ("studio.presetActionsAreUnavailable")));
 }
 
 void PresetControls::revertToSaved()
 {
     if (! dirty || selectedName().isEmpty() || ! selector.isEnabled()) return;
-    report (onApply ? onApply (selectedId) : juce::Result::fail ("Preset application is unavailable."));
+    report (onApply ? onApply (selectedId) : juce::Result::fail (I18n::tr ("studio.presetApplicationIsUnavailable")));
     refreshSelection();
 }
 
@@ -172,16 +215,16 @@ void PresetControls::submitDraft()
     const auto name = selector.getText().trim();
     if (name.isEmpty())
     {
-        report (juce::Result::fail ("Enter a name to save this " + noun.toLowerCase() + "."));
-        setActionsPresentation ("Retry", "retry", "Click to retry saving. Right-click for options. Escape cancels.");
+        report (juce::Result::fail (I18n::format ("studio.saveNameRequired", {{ "noun", noun.toLowerCase() }})));
+        setActionsPresentation (I18n::tr ("studio.retry"), "retry", I18n::tr ("studio.clickToRetrySavingRightClickFor"));
         return;
     }
     const auto result = onAction ? onAction (*pendingAction, selectedId, name)
-                                : juce::Result::fail ("Preset actions are unavailable.");
+                                : juce::Result::fail (I18n::tr ("studio.presetActionsAreUnavailable"));
     if (result.failed())
     {
         report (result);
-        setActionsPresentation ("Retry", "retry", "Click to retry saving. Right-click for options. Escape cancels.");
+        setActionsPresentation (I18n::tr ("studio.retry"), "retry", I18n::tr ("studio.clickToRetrySavingRightClickFor"));
         return;
     }
     pendingAction.reset();
@@ -233,23 +276,23 @@ void PresetControls::showActions (bool secondaryClick)
     juce::PopupMenu menu;
     if (pendingAction)
     {
-        SkinMenu::add (menu, "save", 20, "Save name");
-        SkinMenu::add (menu, "edit", 21, "Edit name...");
-        SkinMenu::add (menu, "close", 22, "Cancel name edit");
+        SkinMenu::add (menu, "save", 20, I18n::tr ("studio.saveName"));
+        SkinMenu::add (menu, "edit", 21, I18n::tr ("studio.editName"));
+        SkinMenu::add (menu, "close", 22, I18n::tr ("studio.cancelNameEdit"));
     }
     else
     {
         const auto saved = selectedName().isNotEmpty();
-        SkinMenu::add (menu, "save", 1, "Save as...");
-        SkinMenu::add (menu, "save", 2, "Update current", saved);
-        SkinMenu::add (menu, "undo", 8, "Revert to saved", saved && dirty);
+        SkinMenu::add (menu, "save", 1, I18n::tr ("studio.saveAs"));
+        SkinMenu::add (menu, "save", 2, I18n::tr ("studio.updateCurrentItem"), saved);
+        SkinMenu::add (menu, "undo", 8, I18n::tr ("studio.revertToSaved"), saved && dirty);
         menu.addSeparator();
-        SkinMenu::add (menu, "edit", 3, "Rename...", saved);
-        SkinMenu::add (menu, "copy", 4, "Duplicate...", saved);
-        SkinMenu::add (menu, "remove", 5, "Delete", saved);
+        SkinMenu::add (menu, "edit", 3, I18n::tr ("studio.renameLabel"), saved);
+        SkinMenu::add (menu, "copy", 4, I18n::tr ("studio.duplicateLabel"), saved);
+        SkinMenu::add (menu, "remove", 5, I18n::tr ("studio.delete"), saved);
         menu.addSeparator();
-        SkinMenu::add (menu, "import", 6, "Import...");
-        SkinMenu::add (menu, "export", 7, "Export...", saved);
+        SkinMenu::add (menu, "import", 6, I18n::tr ("studio.import"));
+        SkinMenu::add (menu, "export", 7, I18n::tr ("studio.export"), saved);
     }
     const auto outputOptions = ! pendingAction && appendOutputOptions ? appendOutputOptions (menu) : MenuAction{};
     const auto safe = lifetime;

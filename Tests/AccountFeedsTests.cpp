@@ -1,4 +1,5 @@
 #include "app/PlayerController.h"
+#include "i18n/TranslationManager.h"
 #include "fixtures/AccountFeeds.h"
 #include "fixtures/LibraryAudioBackend.h"
 
@@ -86,11 +87,20 @@ public:
         if (! done() || ! shows (daily, "today")) return;
 
         beginTest ("Saving a paginated daily feed and refreshing it follow the account origin");
+        const auto previousLanguage = I18n::currentLanguage();
+        const juce::ScopeGuard restoreLanguage ([&] { I18n::setLanguage (previousLanguage); });
+        I18n::setLanguage (I18n::Language::japanese);
+        expect (api.navigationTitle (false) == I18n::tr ("library.recommendations"));
+        expect (PlayerMusicSources::collectionTitle (view.configuration, id, provider, daily, "Custom", false) == "Custom");
+        expect (PlayerMusicSources::collectionTitle (view.configuration, id, provider, "mine", "Daily picks", true) == "Daily picks");
         api.importPlaylist();
         const auto& library = player.getLibrary();
         if (! done() || ! checked (library.getPlaylists().size() == 1)) return;
         const auto saved = library.getPlaylists().front();
         if (! checked (saved.catalogAccountBinding == binding && saved.catalogPlaylistId == daily && saved.entries.size() == 2)) return;
+        expect (saved.name == I18n::tr ("library.dailyPicks") && saved.name != "Daily picks");
+        I18n::setLanguage (previousLanguage);
+        expect (api.navigationTitle (false) == I18n::tr ("library.recommendations"));
         service->updated = true;
         api.refreshPlaylist (saved.id);
         if (! done()) return;

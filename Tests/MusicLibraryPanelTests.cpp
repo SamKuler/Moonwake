@@ -3,6 +3,7 @@
 #include "fixtures/FlacArtwork.h"
 #include "fixtures/SkinTestControl.h"
 #include "ui/MusicLibraryPanel.h"
+#include "ui/LibraryMetadataEditor.h"
 #include "ui/SkinEffectChainViewport.h"
 #include "ui/SkinInputScope.h"
 #include "ui/SkinLayoutHost.h"
@@ -177,13 +178,25 @@ struct LibraryPanelFixture
         collect (collect, menu);
         return result;
     }
-    bool chooseAction (juce::Component::SafePointer<juce::Component> menu, int action)
+    bool chooseAction (juce::Component::SafePointer<juce::Component> menu, int action, const juce::String& title = {})
     {
         if (menu == nullptr) return false;
         auto result = std::make_shared<std::optional<int>>();
         juce::ModalComponentManager::getInstance()->attachCallback (menu.getComponent(),
             juce::ModalCallbackFunction::create ([result] (int value) { *result = value; }));
-        menu->exitModalState (action);
+        if (title.isEmpty())
+            menu->exitModalState (action);
+        else
+        {
+            bool pressed = false;
+            for (auto* item : menu->getChildren())
+                if (auto* accessible = item->getAccessibilityHandler(); accessible && accessible->getTitle() == title)
+                {
+                    pressed = accessible->getActions().invoke (juce::AccessibilityActionType::press);
+                    break;
+                }
+            if (! pressed) return false;
+        }
         return waitUntil ([&] { return result->has_value() && menu == nullptr; }) && **result == action;
     }
     juce::Colour markerPixel (int row)
@@ -709,6 +722,74 @@ public:
             }
         }
 
+        beginTest ("Overview filters and both search tooltips follow the UI language, preserving user text");
+        {
+            const juce::ScopeGuard reset { [language = I18n::currentLanguage()] { I18n::setLanguage (language); } };
+            I18n::setLanguage (I18n::Language::english);
+            LibraryPanelFixture fixture (skin, root, prepared);
+            SearchHistoryEditor collection;
+            fixture.panel.configureCollectionHistory (collection);
+            auto* overview = dynamic_cast<SearchHistoryEditor*> (fixture.bindings.find ("library.gridSearch"));
+            expect (overview != nullptr);
+            if (overview)
+            {
+                overview->setText ("Viola", false);
+                const auto folder = root.getChildFile ("My albums");
+                for (const auto language : { I18n::Language::simplifiedChinese, I18n::Language::spanish })
+                {
+                    I18n::setLanguage (language);
+                    expectEquals (overview->getText(), juce::String ("Viola"));
+                    expectEquals (overview->getTooltip(), I18n::tr ("library.returnToSaveDownForHistoryMessage"));
+                    expectEquals (collection.getTooltip(), overview->getTooltip());
+                    const auto label = [overview] (juce::String filter)
+                    {
+                        return overview->describe ({ "local", "overview", {}, "Viola", filter });
+                    };
+                    expectEquals (label ("albums"), I18n::tr ("library.overviewAlbums"));
+                    expectEquals (label ("artists"), I18n::tr ("library.overviewArtists"));
+                    expectEquals (label ("folders"), I18n::tr ("library.overviewFolders"));
+                    expectEquals (label ("playlists"), I18n::tr ("library.overviewPlaylists"));
+                    expectEquals (label ("folders:" + folder.getFullPathName()), folder.getFileName());
+                }
+            }
+        }
+
+        beginTest ("Mixed song details require a title and only clear optional fields on selected songs");
+        {
+            const juce::ScopeGuard reset { [language = I18n::currentLanguage()] { I18n::setLanguage (language); } };
+            auto songs = prepared;
+            for (auto& song : songs) song.track.album = "Album " + song.track.title;
+            LibraryPanelFixture fixture (skin, root, songs);
+            LibraryMetadataEditor editor (skin.adapter);
+            editor.show (fixture.host, fixture.controller.getLibrary(), { fixture.ids[0], fixture.ids[1] },
+                         [] (LibraryMetadataEdit) { return juce::Result::ok(); });
+            int checked = 0;
+            for (auto* component : editor.getChildren())
+            {
+                auto* field = dynamic_cast<juce::TextEditor*> (component);
+                if (! field || (field->getExplicitFocusOrder() != 1 && field->getExplicitFocusOrder() != 3)) continue;
+                expectEquals (field->getTextToShowWhenEmpty(), I18n::tr ("library.multipleValues"));
+                field->setText ("Temporary", false);
+                field->onTextChange();
+                field->setText ({}, false);
+                field->onTextChange();
+                const auto key = field->getExplicitFocusOrder() == 1 ? "library.batchTitleRequired" : "library.clearForAllSongs";
+                expectEquals (field->getTextToShowWhenEmpty(), I18n::tr (key));
+                ++checked;
+            }
+            expectEquals (checked, 2);
+            I18n::setLanguage (I18n::Language::japanese);
+            for (auto* component : editor.getChildren())
+                if (auto* field = dynamic_cast<juce::TextEditor*> (component))
+                {
+                    if (field->getExplicitFocusOrder() == 1)
+                        expectEquals (field->getTextToShowWhenEmpty(), I18n::tr ("library.batchTitleRequired"));
+                    if (field->getExplicitFocusOrder() == 3)
+                        expectEquals (field->getTextToShowWhenEmpty(), I18n::tr ("library.clearForAllSongs"));
+                }
+            expect (editor.keyPressed (juce::KeyPress (juce::KeyPress::escapeKey)));
+        }
+
         beginTest ("An overview search cannot reopen a folder after its root is removed");
         {
             LibraryPanelFixture fixture (skin, root, prepared);
@@ -1051,14 +1132,14 @@ public:
                 expect (titles.contains ("Save as regular playlist"));
             }
             fixture.panel.selectCollection ("playlist:" + fixture.playlistId);
-            expect (fixture.chooseAction (menu, 43));
+            expect (fixture.chooseAction (menu, 43, "Edit rules..."));
             expectEquals (edited, smart);
             fixture.panel.showLibrary();
             fixture.bindings.find ("library.newPlaylist")->setVisible (false);
             menu = fixture.openActions();
             expect (menu != nullptr);
             if (menu != nullptr) expect (LibraryPanelFixture::menuTitles (*menu).contains ("New smart playlist..."));
-            expect (fixture.chooseAction (menu, 42));
+            expect (fixture.chooseAction (menu, 42, "New smart playlist..."));
             expect (edited.isEmpty());
         }
 
@@ -1077,6 +1158,18 @@ public:
                     expect (titles.contains (item), item);
                 for (const auto* item : { "Undo list edit", "Save queue as playlist", "Clear queue" })
                     expect (! titles.contains (item), item);
+            }
+            expect (fixture.chooseAction (fixture.activeMenu, 0));
+            const auto& tracks = fixture.controller.getPlaylist().getTracks();
+            expect (fixture.panel.showQueueTrackActions ({ tracks.front(), tracks.back() },
+                juce::PopupMenu::Options().withTargetComponent (&fixture.table())));
+            fixture.activeMenu = juce::Component::getCurrentlyModalComponent();
+            expect (fixture.activeMenu != nullptr);
+            if (fixture.activeMenu != nullptr)
+            {
+                const auto titles = LibraryPanelFixture::menuTitles (*fixture.activeMenu);
+                expect (titles.contains (I18n::tr ("library.playFromFirstSelected")));
+                expect (! titles.contains (I18n::tr ("library.playSelected")));
             }
             expect (fixture.chooseAction (fixture.activeMenu, 0));
             fixture.panel.showQueueActions (fixture.table());
@@ -1178,11 +1271,11 @@ public:
                     expect (titles.contains (text), text);
             }
             fixture.panel.selectCollection ("playlist:" + other);
-            expect (fixture.chooseAction (menu, 27));
+            expect (fixture.chooseAction (menu, 27, "Change cover..."));
             expectEquals (coverTarget, fixture.playlistId);
             fixture.panel.selectCollection ("playlist:" + fixture.playlistId);
             menu = fixture.openDetailMenu ("library.title");
-            expect (fixture.chooseAction (menu, 21));
+            expect (fixture.chooseAction (menu, 21, "Rename"));
             auto* editor = fixture.renameEditor();
             expect (editor != nullptr);
             if (editor != nullptr)
@@ -1194,15 +1287,7 @@ public:
             }
             menu = fixture.openDetailMenu ("library.detailCover");
             fixture.panel.selectCollection ("playlist:" + other);
-            bool pressed = false;
-            if (menu != nullptr)
-                for (auto* item : menu->getChildren())
-                    if (auto* accessible = item->getAccessibilityHandler(); accessible && accessible->getTitle() == "Delete playlist")
-                    {
-                        pressed = accessible->getActions().invoke (juce::AccessibilityActionType::press);
-                        break;
-                    }
-            expect (pressed && fixture.waitUntil ([&] { return menu == nullptr; }));
+            expect (fixture.chooseAction (menu, 23, "Delete playlist"));
             expect (fixture.controller.getLibrary().getPlaylist (fixture.playlistId) == nullptr);
             expect (fixture.controller.getLibrary().getPlaylist (other) != nullptr);
             expectEquals (static_cast<int> (fixture.controller.getLibrary().getTracks().size()), 3);

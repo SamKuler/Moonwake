@@ -1,3 +1,8 @@
+#include "i18n/TranslationManager.h"
+#include "i18n/LibraryDiagnostics.h"
+#include "i18n/AudioLabels.h"
+#include "i18n/NumberFormat.h"
+#include "ConsoleKnob.h"
 #include "PluginEditorHost.h"
 #include "plugins/IsolatedPluginInstance.h"
 #include "ui/SkinMenu.h"
@@ -11,6 +16,7 @@
 #include "SignalPath.h"
 #include "ResetMenu.h"
 #include "OutputLayoutMenu.h"
+#include "ConsoleChannelName.h"
 #include "RackIconButton.h"
 #include "EffectScopeMenu.h"
 #include "UiValueAnimation.h"
@@ -37,8 +43,8 @@ constexpr int vuViewId = 5;
 
 struct RepeatControl
 {
-    const char* label;
-    const char* tooltip;
+    juce::String label;
+    juce::String tooltip;
     RepeatMode next;
 };
 
@@ -46,11 +52,11 @@ RepeatControl repeatControl (RepeatMode mode)
 {
     switch (mode)
     {
-        case RepeatMode::all: return { "Repeat all", "Repeating the queue. Click to repeat this track.", RepeatMode::one };
-        case RepeatMode::one: return { "Repeat one", "Repeating this track. Click to turn repeat off.", RepeatMode::off };
+        case RepeatMode::all: return { I18n::tr ("player.repeatAll"), I18n::tr ("player.queueRepeatHint"), RepeatMode::one };
+        case RepeatMode::one: return { I18n::tr ("player.repeatOne"), I18n::tr ("player.trackRepeatHint"), RepeatMode::off };
         case RepeatMode::off: break;
     }
-    return { "Repeat off", "Repeat is off. Click to repeat the queue.", RepeatMode::all };
+    return { I18n::tr ("player.repeatOff"), I18n::tr ("player.noRepeatHint"), RepeatMode::all };
 }
 
 void updateRepeatButton (juce::TextButton& button, RepeatMode mode, bool sourcePlayer)
@@ -58,10 +64,10 @@ void updateRepeatButton (juce::TextButton& button, RepeatMode mode, bool sourceP
     const auto control = repeatControl (mode);
     const bool unavailable = sourcePlayer && ! button.isEnabled();
     button.setToggleState (mode != RepeatMode::off, juce::dontSendNotification);
-    button.setButtonText (unavailable ? "Repeat unavailable" : control.label);
-    button.setTitle (button.getButtonText() + (sourcePlayer ? " in source player" : ""));
-    button.setTooltip (unavailable ? "Source player does not provide repeat control"
-        : sourcePlayer ? button.getTitle() + ". Click to change repeat mode." : juce::String (control.tooltip));
+    button.setButtonText (unavailable ? I18n::tr ("player.noRepeat") : control.label);
+    button.setTitle (button.getButtonText() + (sourcePlayer ? I18n::tr ("player.inSourcePlayer") : ""));
+    button.setTooltip (unavailable ? I18n::tr ("player.sourcePlayerDoesNotProvideRepeatControl")
+        : sourcePlayer ? button.getTitle() + I18n::tr ("player.changeRepeatHint") : juce::String (control.tooltip));
     button.getProperties().set (SkinComponentBindings::iconNameProperty, mode == RepeatMode::one ? "repeatOne" : "repeat");
 }
 
@@ -110,16 +116,12 @@ void appendReport (SkinValidationReport& destination,
 
 bool updateWorkspaceLayoutMenu (juce::ComboBox& box, int availableChannels)
 {
-    if (! updateOutputLayoutMenu (box, availableChannels, "channels")) return false;
-    for (const auto& layout : outputLayouts())
-        if (layout.channels.size() <= availableChannels)
-            box.changeItemText (static_cast<int> (layout.layout) + 1, layout.name);
-    return true;
+    return updateOutputLayoutMenu (box, availableChannels, false);
 }
 
 juce::String workCountText (int count)
 {
-    return juce::String (count) + (count == 1 ? " track" : " tracks");
+    return I18n::format (count == 1 ? "player.trackCountOne" : "player.trackCount", {{ "count", juce::String (count) }});
 }
 
 
@@ -305,11 +307,15 @@ public:
         nameLabel.setInterceptsMouseClicks (false, false);
 
         bypassButton.setClickingTogglesState (true);
-        editorButton.setTooltip ("Open plug-in in a floating window");
-        expandButton.setTooltip ("Expand plug-in controls in the rack");
+        I18n::bind (*this, [this]
+        {
+            editorButton.setTooltip (I18n::tr ("player.openPlugInInAFloatingWindow"));
+            expandButton.setTooltip (I18n::tr ("player.expandPlugInControlsInTheRack"));
+            removeButton.setTooltip (I18n::tr ("player.removeEffect"));
+            scopeButton.setTooltip (I18n::tr ("player.chooseTheChannelsProcessedByThisEffect"));
+        });
         expandButton.setClickingTogglesState (true);
         expandButton.onClick = [this] { setExpanded (! expanded); };
-        removeButton.setTooltip ("Remove effect");
 
         bypassButton.onClick = [this]
         {
@@ -318,7 +324,6 @@ public:
         };
         editorButton.onClick = [this] { owner.openPluginEditor (index); };
         removeButton.onClick = [this] { owner.removeEffect (index); };
-        scopeButton.setTooltip ("Choose the channels processed by this effect");
         scopeButton.onClick = [this, id = slotIdToUse]
         {
             auto choices = EffectScopeMenu (toAudioChannelSet (owner.controller.getViewState().outputLayout));
@@ -355,14 +360,14 @@ public:
         {
             return drawSlot (graphics, bypassButton, "slot.bypass",
                              SkinRenderTarget::textButton,
-                             bypassButton.getToggleState() ? "Bypassed" : "Active", "bypass",
+                             bypassButton.getToggleState() ? I18n::tr ("player.bypassed") : I18n::tr ("player.active"), "bypass",
                              over, down, bypassButton.getToggleState());
         });
         editorButton.setSkinPainter ([this] (juce::Graphics& graphics,
                                              bool over, bool down)
         {
             return drawSlot (graphics, editorButton, "slot.editor",
-                             SkinRenderTarget::textButton, "Pop out", "editor",
+                             SkinRenderTarget::textButton, I18n::tr ("player.popOut"), "editor",
                              over, down, false);
         });
         removeButton.setSkinPainter ([this] (juce::Graphics& graphics,
@@ -379,7 +384,7 @@ public:
         expandButton.setSkinPainter ([this] (juce::Graphics& graphics, bool over, bool down)
         {
             return drawSlot (graphics, expandButton, "slot.expand", SkinRenderTarget::textButton,
-                             expanded ? "Collapse" : "Expand", {}, over, down, expanded);
+                             expanded ? I18n::tr ("player.collapse") : I18n::tr ("player.expand"), {}, over, down, expanded);
         });
         addAndMakeVisible (expandButton);
         addAndMakeVisible (editorButton);
@@ -423,15 +428,15 @@ public:
         slotFormat = slot.pluginFormat;
         slotByline = (manufacturer.isEmpty() ? juce::String {} : manufacturer + juce::String::fromUTF8 (" \xc2\xb7 ")) + slotFormat;
         const auto formatSuffix = slot.pluginFormat.isNotEmpty() ? "  /  " + slot.pluginFormat : juce::String{};
-        nameLabel.setText (slot.pluginName + formatSuffix + (slot.available ? juce::String{} : "  /  Unavailable"),
+        nameLabel.setText (slot.pluginName + formatSuffix + (slot.available ? juce::String{} : I18n::tr ("player.unavailableSuffix")),
                            juce::dontSendNotification);
         nameLabel.setTooltip (! slot.available && slot.errorMessage.isNotEmpty()
-                                  ? slot.errorMessage : nameLabel.getText());
-        bypassButton.setTooltip (slot.bypassed ? "Enable effect" : "Bypass effect");
+                                  ? I18n::effectError (slot.errorMessage) : nameLabel.getText());
+        bypassButton.setTooltip (slot.bypassed ? I18n::tr ("player.enableEffect") : I18n::tr ("player.bypassEffect"));
         bypassButton.setModelToggleState (slot.bypassed);
         bypassButton.setEnabled (slot.available);
         editorButton.setEnabled (slot.available);
-        editorButton.setButtonText ("Pop out " + slotName);
+        editorButton.setButtonText (I18n::tr ("player.popOutLabel") + slotName);
         expandButton.setEnabled (slot.available);
         scopeButton.setButtonText (::effectScopeLabel (slot.scope));
         scopeButton.setEnabled (slot.available && channelId == "master");
@@ -613,9 +618,9 @@ public:
         place (nameLabel, "slot.name");
         place (scopeButton, "slot.scope");
         place (bypassButton, "slot.bypass");
-        expandButton.setButtonText ((expanded ? "Collapse " : "Expand ") + slotName);
+        expandButton.setButtonText ((expanded ? I18n::tr ("player.collapseLabel") : I18n::tr ("player.expandLabel")) + slotName);
         expandButton.setModelToggleState (expanded);
-        expandButton.setTooltip (expanded ? "Collapse plug-in controls" : "Expand plug-in controls in the rack");
+        expandButton.setTooltip (expanded ? I18n::tr ("player.collapsePlugInControls") : I18n::tr ("player.expandPlugInControlsInTheRack"));
         place (expandButton, "slot.expand");
         expandButton.setVisible (! expandButton.getBounds().isEmpty());
         place (editorButton, "slot.editor");
@@ -717,7 +722,7 @@ private:
     float reveal = 0.0f;
     int measuredRackWidth = 0, fullEditorHeight = 0;
     bool expanded = false;
-    RackIconButton expandButton { "Expand plug-in" };
+    RackIconButton expandButton { I18n::tr ("player.expandPlugIn") };
     MainComponent& owner;
     const ConsoleChannelId channelId;
     const int slotId;
@@ -729,10 +734,10 @@ private:
     bool dragging = false;
     juce::Point<float> dragStart;
     RackSkinLabel nameLabel;
-    RackIconButton bypassButton { "Bypass" };
-    RackIconButton editorButton { "Editor" };
-    RackIconButton removeButton { "Remove" };
-    RackIconButton scopeButton { "Channels" };
+    RackIconButton bypassButton { I18n::tr ("player.bypass") };
+    RackIconButton editorButton { I18n::tr ("player.editor") };
+    RackIconButton removeButton { I18n::tr ("player.remove") };
+    RackIconButton scopeButton { I18n::tr ("player.channels") };
 };
 
 MainComponent::MainComponent() : MainComponent (nullptr, createSystemNowPlayingBridge()) {}
@@ -789,8 +794,6 @@ MainComponent::MainComponent (std::unique_ptr<IAudioDeviceBackend> device, std::
     };
     visualizerWindows.setRecords (controller.getVisualiserWorkspace().windows);
     visualizerWindows.onRecordsChanged = [this] (const auto& records) { controller.setVisualiserWindows (records); };
-    visualizerView.setWindowAction ("Analysis windows", "Open or manage analysis windows", "openWindow",
-                                    [this] { showVisualizerWindowsMenu(); });
 
     workspaceMode = controller.getViewState().workspaceMode;
     SkinValidationReport skinReport;
@@ -837,54 +840,39 @@ MainComponent::MainComponent (std::unique_ptr<IAudioDeviceBackend> device, std::
     titleLabel.setTitle (MoonwakeIdentity::productName);
     titleLabel.setJustificationType (juce::Justification::centredLeft);
 
-    nowPlayingEyebrowLabel.setText ("Now Playing", juce::dontSendNotification);
     nowPlayingEyebrowLabel.setJustificationType (juce::Justification::centredLeft);
 
-    queueTitleLabel.setText ("Play Queue", juce::dontSendNotification);
+    queueTitleLabel.setText (I18n::tr ("player.playQueue"), juce::dontSendNotification);
     queueTitleLabel.setJustificationType (juce::Justification::centredLeft);
     queueCountLabel.setJustificationType (juce::Justification::centredRight);
-    emptyQueueLabel.setText ("No tracks yet", juce::dontSendNotification);
     emptyQueueLabel.setJustificationType (juce::Justification::centred);
 
-    effectRackTitleLabel.setText (effectsDrawerOpen ? "Effects" : "Effect Chain", juce::dontSendNotification);
+    effectRackTitleLabel.setText (effectsDrawerOpen ? I18n::tr ("player.effects") : I18n::tr ("player.effectChain"), juce::dontSendNotification);
     effectRackTitleLabel.setJustificationType (juce::Justification::centredLeft);
-    emptyRackLabel.setText ("No effects yet\nChoose a plug-in above to add it",
-                            juce::dontSendNotification);
     emptyRackLabel.setJustificationType (juce::Justification::centred);
-    effectsSystemPlaybackLabel.setText ("Effects are bypassed during system playback.", juce::dontSendNotification);
     effectsSystemPlaybackLabel.setJustificationType (juce::Justification::centred);
     for (auto* label : { &outputUnavailableLabel, &visualizerUnavailableLabel })
     {
-        label->setText ("Unavailable during system playback", juce::dontSendNotification);
         label->setJustificationType (juce::Justification::centred);
     }
 
     settingsTitleLabel.setJustificationType (juce::Justification::centredLeft);
 
-    statusLabel.setName ("Notification");
     statusLabel.setMouseClickGrabsKeyboardFocus (false);
     statusLabel.setJustificationType (juce::Justification::centredLeft);
     statusLabel.setMouseCursor (juce::MouseCursor::PointingHandCursor);
-    statusActions.setTitle ("Close notification");
-    statusActions.setTooltip ("Close notification");
     statusActions.setMouseClickGrabsKeyboardFocus (false);
-    nowPlayingLabel.setText ("No track loaded", juce::dontSendNotification);
+    nowPlayingLabel.setText (I18n::tr ("player.noTrackLoaded"), juce::dontSendNotification);
     nowPlayingLabel.setJustificationType (juce::Justification::centredLeft);
-    trackMetaLabel.setText ("Select a track to begin", juce::dontSendNotification);
+    trackMetaLabel.setText (I18n::tr ("player.selectATrackToBegin"), juce::dontSendNotification);
     trackMetaLabel.setJustificationType (juce::Justification::centredLeft);
     artworkMetaLabel.setJustificationType (juce::Justification::centred);
     effectsSummaryLabel.setJustificationType (juce::Justification::centredLeft);
     deviceStatusLabel.setJustificationType (juce::Justification::centredRight);
-    volumeLabel.setText ("Volume", juce::dontSendNotification);
-    volumeSlider.setName ("Volume");
-    volumeSlider.setTooltip ("Output volume");
-    seekSlider.setName ("Playback position");
-    seekSlider.setTooltip ("Seek within the current track");
     volumeLabel.setJustificationType (juce::Justification::centredRight);
     volumeValueLabel.setJustificationType (juce::Justification::centredRight);
     liveLevelMeter.setInterceptsMouseClicks (false, false);
     liveLevelMeter.setWantsKeyboardFocus (false);
-    liveLevelMeter.setTitle ("Live output peak");
     liveSignalLabel.setInterceptsMouseClicks (false, false);
     liveStatusLabel.setInterceptsMouseClicks (false, false);
     liveOutputLabel.setInterceptsMouseClicks (false, false);
@@ -893,15 +881,11 @@ MainComponent::MainComponent (std::unique_ptr<IAudioDeviceBackend> device, std::
     for (auto* link : { &timeLabel, &systemTimeLabel, &deviceStatusLabel, &nowPlayingFormatLabel, &artworkMetaLabel })
         link->onOpen = [this] (auto& anchor) { showSignalPath (anchor); };
 
-    repeatModeBox.addItem ("Repeat off", 1);
-    repeatModeBox.addItem ("Repeat all", 2);
-    repeatModeBox.addItem ("Repeat one", 3);
+    repeatModeBox.addItem (I18n::tr ("player.repeatOff"), 1);
+    repeatModeBox.addItem (I18n::tr ("player.repeatAll"), 2);
+    repeatModeBox.addItem (I18n::tr ("player.repeatOne"), 3);
     repeatModeBox.setSelectedId (1, juce::dontSendNotification);
 
-    outputLayoutBox.setTitle ("Mix layout");
-    mixLabel.setTooltip ("Channel layout for the mixer and Master plug-ins");
-    monitorLabel.setTooltip ("Choose how the current audio device receives the mix");
-    consoleViews.setTitle ("Studio views");
     consoleViews.setFocusContainerType (juce::Component::FocusContainerType::focusContainer);
     const auto initialOutputState = controller.getViewState();
     updateWorkspaceLayoutMenu (outputLayoutBox, mixLayoutCapacity (initialOutputState.availableOutputChannels, initialOutputState.monitorMode));
@@ -914,34 +898,31 @@ MainComponent::MainComponent (std::unique_ptr<IAudioDeviceBackend> device, std::
         if (const auto* entry = queueEntryAtRow (rowNumber))
         {
             juce::StringArray parts { entry->track.title, entry->track.artist };
-            if (! entry->track.available) parts.add ("Missing");
+            if (! entry->track.available) parts.add (I18n::tr ("player.missing"));
             parts.removeEmptyStrings();
             return parts.joinIntoString (", ");
         }
         return {};
     };
     playlistTable.setOutlineThickness (0);
-    playlistTable.setDescription ("Press Shift+F10 for selected queue track actions.");
     playlistTable.setMultipleSelectionEnabled (true);
     playlistTable.setRowHeight (32);
     playlistTable.setHeaderHeight (24);
-    playlistTable.getHeader().addColumn ("Track", 1, 240, 80, -1, juce::TableHeaderComponent::defaultFlags & ~juce::TableHeaderComponent::sortable);
-    playlistTable.getHeader().addColumn ("Artist / album", 2, 360, 100, -1, juce::TableHeaderComponent::defaultFlags & ~juce::TableHeaderComponent::sortable);
-    playlistTable.getHeader().addColumn ("Time", 3, 90, 40, 120, juce::TableHeaderComponent::defaultFlags & ~juce::TableHeaderComponent::sortable);
-    playlistTable.getHeader().addColumn ("Album", 4, 240, 80, -1, juce::TableHeaderComponent::defaultFlags & ~juce::TableHeaderComponent::sortable);
+    playlistTable.getHeader().addColumn (I18n::tr ("player.trackLabel"), 1, 240, 80, -1, juce::TableHeaderComponent::defaultFlags & ~juce::TableHeaderComponent::sortable);
+    playlistTable.getHeader().addColumn (I18n::tr ("player.artistAlbum"), 2, 360, 100, -1, juce::TableHeaderComponent::defaultFlags & ~juce::TableHeaderComponent::sortable);
+    playlistTable.getHeader().addColumn (I18n::tr ("player.time"), 3, 90, 40, 120, juce::TableHeaderComponent::defaultFlags & ~juce::TableHeaderComponent::sortable);
+    playlistTable.getHeader().addColumn (I18n::tr ("player.album"), 4, 240, 80, -1, juce::TableHeaderComponent::defaultFlags & ~juce::TableHeaderComponent::sortable);
     skinAdapter.configureListBox (playlistTable);
 
-    librarySearchEditor.setName ("Search works");
-    librarySearchEditor.setTitle ("Search title, artist, album, format, or channel count");
-    librarySearchEditor.setTextToShowWhenEmpty (
-        "Search music",
-        skinAdapter.findColour (juce::TextEditor::textColourId).withAlpha (0.58f));
     librarySearchEditor.onTextChange = [this]
     {
-        if (musicLibraryPanel.isActive())
+        if (hasLibraryPages())
         {
-            musicLibraryPanel.setQuery (librarySearchEditor.getText());
-            updateTransportState();
+            if (musicLibraryPanel.page() == MusicLibraryPanel::Page::collection)
+            {
+                musicLibraryPanel.setQuery (librarySearchEditor.getText());
+                updateTransportState();
+            }
             return;
         }
         libraryFilter.setQuery (librarySearchEditor.getText());
@@ -969,27 +950,16 @@ MainComponent::MainComponent (std::unique_ptr<IAudioDeviceBackend> device, std::
     };
     librarySearchHistoryButton.onClick = [this] { librarySearchEditor.showHistory (&librarySearchHistoryButton); };
 
-    calibrationTitleLabel.setText ("Room Calibration", juce::dontSendNotification);
     calibrationTitleLabel.setJustificationType (juce::Justification::centredLeft);
-    calibrationTitleLabel.setTooltip ("Post-master speaker and room acoustic calibration (level trim, distance delay, and room EQ).");
-    pluginFilterLabel.setText ("Filter", juce::dontSendNotification);
+    pluginFilterLabel.setText (I18n::tr ("player.filter"), juce::dontSendNotification);
     pluginFilterLabel.setJustificationType (juce::Justification::centredLeft);
-    pluginFilters.search.setTextToShowWhenEmpty (
-        "Search plug-ins",
-        skinAdapter.findColour (juce::TextEditor::textColourId));
-    pluginCombo.setTextWhenNothingSelected ("No matching effects");
-    effectScopeLabel.setText ("Add to", juce::dontSendNotification);
-    effectScopeBox.setTitle ("Channels for the next effect");
-    meterModeBox.addItem ("Peak", 1);
+    pluginCombo.setTextWhenNothingSelected (I18n::tr ("player.noMatchingEffects"));
+    meterModeBox.addItem (I18n::tr ("player.peak"), 1);
     meterModeBox.addItem ("TP/RMS", 2);
     meterModeBox.addItem ("VU", vuViewId);
-    meterModeBox.setTooltip ("Choose a meter view. In VU mode, open this menu to set the position and 0 VU reference for all channels.");
-    meterModeBox.addItem ("Loudness", 3);
-    meterModeBox.addItem ("Mixer", 4);
+    meterModeBox.addItem (I18n::tr ("player.loudness"), 3);
+    meterModeBox.addItem (I18n::tr ("player.mixer"), 4);
     meterModeBox.setSelectedId (4, juce::dontSendNotification);
-    meterModeBox.setTitle ("Output view");
-    vuReferenceSlider.setTitle ("VU reference level");
-    vuReferenceSlider.setDescription ("Three positions: top -18, middle -12, bottom -6 dBFS at 0 VU. Use Up and Down to adjust.");
     vuReferenceSlider.setSliderStyle (juce::Slider::LinearVertical);
     vuReferenceSlider.setRange (0, 2, 1);
     vuReferenceSlider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
@@ -1002,9 +972,13 @@ MainComponent::MainComponent (std::unique_ptr<IAudioDeviceBackend> device, std::
     };
     vuReferenceSlider.valueFromTextFunction = [this] (const juce::String& text)
     {
-        const auto reference = text.replace ("0 VU =", "").replace ("dBFS", "").trim().getIntValue();
-        for (size_t index = 0; index < vuReferenceLevelsDb.size(); ++index)
-            if (reference == vuReferenceLevelsDb[index]) return static_cast<double> (2 - index);
+        auto number = text.trim();
+        if (number.startsWith ("0 VU =")) number = number.substring (6);
+        if (number.endsWithIgnoreCase ("dBFS")) number = number.dropLastCharacters (4);
+        if (const auto reference = I18n::parseNumber (number, true))
+            for (size_t index = 0; index < vuReferenceLevelsDb.size(); ++index)
+                if (juce::exactlyEqual (*reference, static_cast<double> (vuReferenceLevelsDb[index])))
+                    return static_cast<double> (2 - index);
         return vuReferenceSlider.getValue();
     };
     vuReferenceSlider.onValueChange = [this]
@@ -1012,7 +986,6 @@ MainComponent::MainComponent (std::unique_ptr<IAudioDeviceBackend> device, std::
         controller.setVuReferenceDb (vuReferenceLevelsDb[static_cast<size_t> (2 - juce::roundToInt (vuReferenceSlider.getValue()))]);
         updateOutputView();
     };
-    resetMeterButton.setTooltip ("Reset Moonwake loudness and peak history; plug-in meters use their own Reset and Hold controls");
     meterModeBox.onChange = [this]
     {
         skinLayoutHost.animateContentReplacement (outputMixer.isVisible()
@@ -1045,7 +1018,7 @@ MainComponent::MainComponent (std::unique_ptr<IAudioDeviceBackend> device, std::
     outputMixer.onChange = [this] (auto channel, float gain, bool muted, bool solo)
     {
         if (! controller.setOutputChannelMix (channel, gain, muted, solo))
-            showStatus ("Unable to update output channel", true);
+            showStatus (I18n::tr ("player.unableToUpdateOutputChannel"), true);
         updateTransportState();
     };
     outputCalibration.onHeadphoneChange = [this] (const OutputEqualizer& eq)
@@ -1123,47 +1096,33 @@ MainComponent::MainComponent (std::unique_ptr<IAudioDeviceBackend> device, std::
     volumeSlider.setRange (0.0, 1.0, 0.01);
     volumeSlider.setValue (0.8, juce::dontSendNotification);
     volumeSlider.setSliderStyle (juce::Slider::LinearHorizontal);
+    ConsoleKnob::configureInput (volumeSlider, {});
     volumeSlider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
     volumeSlider.setWantsKeyboardFocus (true);
 
     seekSlider.setRange (0.0, 1.0, 0.0);
+    ConsoleKnob::configureInput (seekSlider, {});
     seekSlider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
     seekSlider.setWantsKeyboardFocus (true);
 
-    previousButton.setButtonText ("Prev");
-    playPauseButton.setButtonText ("Play");
-    nextButton.setButtonText ("Next");
-    moveTrackUpButton.setButtonText ("Up");
-    moveTrackDownButton.setButtonText ("Down");
 
     studioModeButton.setClickingTogglesState (true);
     listeningModeButton.setClickingTogglesState (true);
-    studioModeButton.setTooltip ("Switch to " + juce::String (workspaceDisplayName (WorkspaceMode::studio)) + " (2)");
-    listeningModeButton.setTooltip ("Switch to " + juce::String (workspaceDisplayName (WorkspaceMode::listening)) + " (1)");
     studioModeButton.setRadioGroupId (101);
     listeningModeButton.setRadioGroupId (101);
     settingsButton.setClickingTogglesState (true);
     effectsButton.setClickingTogglesState (true);
-    addFilesButton.setButtonText ("+ Music");
-    settingsCloseButton.setButtonText ("Close");
-    addFilesButton.setTooltip ("Add music files or folders");
-    effectsButton.setTooltip ("Open the effects rack");
     for (auto* back : { &effectsCloseButton, &settingsCloseButton })
         back->getProperties().set (SkinComponentBindings::iconGlyphProperty, "back");
-    effectsCloseButton.setTooltip ("Close the effects rack");
-    settingsCloseButton.setTooltip ("Close settings");
-    addEffectButton.setTooltip ("Add the selected effect");
-    clearEffectTailsButton.setTitle ("Clear all effect tails");
     clearEffectTailsButton.onClick = [this]
     {
         const auto cleared = controller.clearEffectTails();
         clearEffectTailsButton.setToggleState (cleared, juce::dontSendNotification);
-        clearEffectTailsButton.setButtonText (cleared ? "Cleared" : "Clear tails");
+        clearEffectTailsButton.setButtonText (cleared ? I18n::tr ("player.tailsDone") : I18n::tr ("player.clearTails"));
         if (cleared) startTimer (3, 1100);
         else showStatus (controller.getLastStatusMessage(), true);
         updateTransportState();
     };
-    bypassAllEffectsButton.setTitle ("Bypass all inserts");
     bypassAllEffectsButton.setClickingTogglesState (true);
     bypassAllEffectsButton.onClick = [this]
     {
@@ -1173,7 +1132,7 @@ MainComponent::MainComponent (std::unique_ptr<IAudioDeviceBackend> device, std::
     const auto sendSystemCommand = [this] (SystemMediaCommand command)
     {
         if (! systemNowPlayingService.sendCommand (command))
-            showStatus ("System player control is unavailable.", true);
+            showStatus (I18n::tr ("player.systemPlayerControlIsUnavailable"), true);
     };
     systemPreviousButton.onClick = [sendSystemCommand] { sendSystemCommand (SystemMediaCommand::previous); };
     systemPlayPauseButton.onClick = [sendSystemCommand] { sendSystemCommand (SystemMediaCommand::togglePlayback); };
@@ -1183,9 +1142,8 @@ MainComponent::MainComponent (std::unique_ptr<IAudioDeviceBackend> device, std::
     systemShuffleButton.setClickingTogglesState (false);
     systemSeekSlider.setRange (0.0, 1.0, 0.0);
     systemSeekSlider.setSliderStyle (juce::Slider::LinearHorizontal);
+    ConsoleKnob::configureInput (systemSeekSlider, {});
     systemSeekSlider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
-    systemSeekSlider.setName ("Source playback position");
-    systemSeekSlider.setTooltip ("Seek in the source player");
     const auto commitSystemSeek = [this]
     {
         const auto media = systemNowPlayingService.snapshot();
@@ -1209,16 +1167,8 @@ MainComponent::MainComponent (std::unique_ptr<IAudioDeviceBackend> device, std::
         if (! systemSeekGestureInProgress) commitSystemSeek();
         updateTransportState();
     };
-    systemPreviousButton.setTooltip ("Previous track in the source player");
-    systemNextButton.setTooltip ("Next track in the source player");
     for (auto* button : { &systemPreviousButton, &systemPlayPauseButton, &systemNextButton })
         button->setEnabled (false);
-    previousButton.setTooltip ("Previous track");
-    playPauseButton.setTooltip ("Play");
-    nextButton.setTooltip ("Next track");
-    removeTrackButton.setTooltip ("Remove selected tracks from the queue");
-    moveTrackUpButton.setTooltip ("Move the selected track up");
-    moveTrackDownButton.setTooltip ("Move the selected track down");
 
     juce::Component* children[] = { &appEyebrowLabel,
                                     &titleLabel,
@@ -1421,6 +1371,10 @@ MainComponent::MainComponent (std::unique_ptr<IAudioDeviceBackend> device, std::
         updateTransportState();
     };
     musicLibraryPanel.onStatus = [this] (const juce::String& message, bool error) { showStatus (message, error); };
+    musicLibraryPanel.onOfflineStatus = [this] (PlayerMusicSources::OfflineMessage describe, bool failed)
+    {
+        showFormattedStatus (std::move (describe), failed);
+    };
     onlineMusicPanel.onNotice = [this] (const juce::String& message) { showStatus (message); };
     musicLibraryPanel.onImportPlaylist = [this] { choosePlaylistImport(); };
     musicLibraryPanel.onExportPlaylist = [this] (const auto& tracks) { choosePlaylistExport (tracks); };
@@ -1433,14 +1387,10 @@ MainComponent::MainComponent (std::unique_ptr<IAudioDeviceBackend> device, std::
     musicLibraryPanel.onEditSmartPlaylist = [this] (const auto& id) { showSmartPlaylistEditor (id); };
     addAndMakeVisible (queueToggleButton);
     addAndMakeVisible (queueOpenButton);
-    queueOpenButton.setTooltip ("Show play queue");
     queueOpenButton.onClick = [this] { setQueueOpen (true); };
     addAndMakeVisible (queueActionsButton);
-    queueActionsButton.setTitle ("Play queue actions");
-    queueActionsButton.setTooltip ("Play queue actions");
     queueActionsButton.onClick = [this] { musicLibraryPanel.showQueueActions (queueActionsButton); };
     addAndMakeVisible (queueBrowseLibraryButton);
-    queueBrowseLibraryButton.setTitle ("Browse library");
     queueBrowseLibraryButton.onClick = [this]
     {
         setQueueOpen (false, false);
@@ -1544,13 +1494,8 @@ MainComponent::MainComponent (std::unique_ptr<IAudioDeviceBackend> device, std::
     };
     consoleMixer.onError = consoleInspector.onError = [this] (const auto& error) { showStatus (error, true); };
     consoleMixer.onChanged = [this] { refreshConsole(); refreshChangedEffects(); };
-    addConsoleChannel.setTitle ("Add channel");
-    addConsoleChannel.setTooltip ("Add a group or auxiliary channel");
     addConsoleChannel.onClick = [this] { consoleMixer.showAddMenu (addConsoleChannel); };
-    consoleRacks.setTitle ("Mixer view");
-    consoleRacks.setTooltip ("Choose visible rows and channel width");
     consoleRacks.onClick = [this] { consoleMixer.showRacksMenu (consoleRacks); };
-    effectsChannel.setTitle ("Effects channel");
     effectsChannel.onChange = [this]
     {
         const auto index = effectsChannel.getSelectedId()-1;
@@ -1750,6 +1695,11 @@ MainComponent::MainComponent (std::unique_ptr<IAudioDeviceBackend> device, std::
                 });
         });
 
+    I18n::bind (*this, [this]
+    {
+        refreshInterfaceText();
+        if (statusShowing) updateStatus();
+    });
     refreshPlugins();
     audioSettingsPanel.refresh();
     pluginSettingsPanel.refreshInventory();
@@ -1758,12 +1708,13 @@ MainComponent::MainComponent (std::unique_ptr<IAudioDeviceBackend> device, std::
     refreshEffects();
     refreshPlaylist();
     initialiseDailyListening();
+    languageBox.setSelectedId (static_cast<int> (interfaceLanguage()), juce::dontSendNotification);
     bindSkinComponents();
     applyWorkspaceVisuals();
     updateTransportState();
     juce::StringArray startupErrors;
     if (controller.getAudioInitialisationError().isNotEmpty())
-        startupErrors.add ("Audio device error: " + controller.getAudioInitialisationError());
+        startupErrors.add (I18n::tr ("player.audioDeviceError") + I18n::diagnostic (controller.getAudioInitialisationError()));
     if (skinReport.hasErrors())
         startupErrors.add (skinReport.toText());
     if (! startupErrors.isEmpty())
@@ -1813,7 +1764,7 @@ MainComponent::MainComponent (std::unique_ptr<IAudioDeviceBackend> device, std::
         setRestoreControlsEnabled (true);
         updateTransportState();
         enableVisualizerWindows();
-        showStatus ("Could not start restoring the saved library. Saved data was preserved.", true);
+        showStatus (I18n::tr ("player.couldNotStartRestoringTheSavedLibrary"), true);
     }
 }
 
@@ -1946,7 +1897,7 @@ void MainComponent::finishStateRestore (StateRestoreResult result, bool skipPlug
     updateTransportState();
     if (! restoredState)
         showStatus (controller.getLastStatusMessage()
-                    + " Changes will not be saved until the saved session can be restored.", true);
+                    + I18n::tr ("player.changesWillNotBeSavedUntilThe"), true);
     else if (! controller.getRestoreDiagnostics().isEmpty() || skinReport.hasErrors())
         showStatus (controller.getRestoreDiagnostics().joinIntoString (" ")
                     + (skinReport.hasErrors() ? " " + skinReport.toText() : juce::String{}), true);
@@ -2063,6 +2014,8 @@ void MainComponent::bindSkinComponents()
         { "settings.appearance.mode", &appearanceModeBox },
         { "settings.appearance.collectionLayoutLabel", &collectionLayoutLabel },
         { "settings.appearance.collectionLayout", &collectionLayoutBox },
+        { "settings.appearance.languageLabel", &languageLabel },
+        { "settings.appearance.language", &languageBox },
         { "settings.appearance.heading", &appearanceHeading }, { "settings.appearance.themeHeading", &themeHeading }, { "settings.appearance.modeLabel", &appearanceModeLabel },
         { "output.mixer", &outputMixer },
         { "output.calibration", &outputCalibration },
@@ -2175,7 +2128,7 @@ void MainComponent::finishPresentationAnimations()
 void MainComponent::resized()
 {
     if (changingPresentation) return;
-    musicLibraryPanel.finishEditing();
+    if (! changingLanguage) musicLibraryPanel.finishEditing();
     if (skinManager.activeSession() == nullptr)
     {
         skinLayoutHost.clear();
@@ -2210,10 +2163,9 @@ void MainComponent::resized()
     if (! settingsDrawerOpen && ! effectsDrawerOpen && (musicLibraryPanel.page() == MusicLibraryPanel::Page::online
         || musicLibraryPanel.page() == MusicLibraryPanel::Page::search))
         requestedEntry = SkinLayoutEntry::online;
-    if (requestedEntry == SkinLayoutEntry::collection)
-        librarySearchEditor.setText (controller.getLibrarySearchQuery(), false);
-    else if (! libraryPages)
-        librarySearchEditor.setText (libraryFilter.query(), false);
+    const juce::String searchScope = libraryPages ? "local" : "queue";
+    if (librarySearchEditor.historyScope != searchScope)
+        librarySearchEditor.setText (libraryPages ? controller.getLibrarySearchQuery() : libraryFilter.query(), false);
     if (playerPresentation == PlayerPresentation::immersive
         && (requestedEntry == SkinLayoutEntry::listening || requestedEntry == SkinLayoutEntry::studio))
         requestedEntry = SkinLayoutEntry::immersive;
@@ -2258,9 +2210,9 @@ void MainComponent::resized()
         activeLayoutState = effectiveState;
         if (!consoleInspector.isVisible()) consoleInspector.closeEqualizerWindow();
         if (requestedEntry == SkinLayoutEntry::effects)
-            mixLabel.setText ("Mix layout", juce::dontSendNotification);
+            mixLabel.setText (I18n::tr ("player.mixLayout"), juce::dontSendNotification);
         effectPresetControls.selector.setTextWhenNothingSelected (
-            requestedEntry == SkinLayoutEntry::effects ? "Unsaved" : "Unsaved preset");
+            requestedEntry == SkinLayoutEntry::effects ? I18n::tr ("player.unsavedCompact") : I18n::tr ("player.unsavedPreset"));
         consoleInspector.setOpensOnLeft (skinLayoutHost.inspectorOpensOnLeft());
         visualizerWindows.applySkin (skinManager.sessionForListeningView (SkinLayoutEntry::listening, ListeningView::visualizer),
                                          layoutState());
@@ -2391,7 +2343,7 @@ juce::PopupMenu MainComponent::signalResetMenu (juce::Component& anchor)
                 if ((stage == Stage::outputPorts && device != player.getAudioDeviceConfigurationRevision())
                     || (stage == Stage::speed && deck != player.getSourceEffects().selected))
                 {
-                    safe->showStatus ("The signal path changed. Reopen Signal Path to review it.", true);
+                    safe->showStatus (I18n::tr ("player.theSignalPathChangedReopenSignalPath"), true);
                     return;
                 }
                 const auto result = player.resetStage (stage);
@@ -2408,12 +2360,12 @@ juce::PopupMenu MainComponent::signalResetMenu (juce::Component& anchor)
 
     if (! controller.isSystemPlaybackActive())
     {
-        add (Stage::normalization, "Loudness normalization");
-        add (Stage::spatial, "Spatial processing", controller.getSpatialSettings().pathSize > 0
-            ? "Reset spatial processing and clear the current path"
-            : controller.getObjectMix().active() ? "Reset spatial processing and object edits" : "");
-        add (Stage::speed, controller.getSourceEffects().selected == SourceDeck::vinyl ? "Vinyl speed" : "Tape speed");
-        add (Stage::transitions, "Song transitions");
+        add (Stage::normalization, I18n::tr ("player.loudnessNormalization"));
+        add (Stage::spatial, I18n::tr ("player.spatialProcessing"), controller.getSpatialSettings().pathSize > 0
+            ? I18n::tr ("player.resetSpatialProcessingAndClearTheCurrent")
+            : controller.getObjectMix().active() ? I18n::tr ("player.resetSpatialProcessingAndObjectEdits") : "");
+        add (Stage::speed, controller.getSourceEffects().selected == SourceDeck::vinyl ? I18n::tr ("player.vinylSpeed") : I18n::tr ("player.tapeSpeed"));
+        add (Stage::transitions, I18n::tr ("player.songTransitions"));
         juce::PopupMenu channels, master;
         for (const auto& channel : controller.getConsoleState().channels)
         {
@@ -2422,21 +2374,21 @@ juce::PopupMenu MainComponent::signalResetMenu (juce::Component& anchor)
             if (channel.kind == ConsoleChannelKind::master) master = std::move (options);
             else channels.addSubMenu (channel.name, std::move (options));
         }
-        if (channels.getNumItems() > 0) resets.addSubMenu ("Channel strips", std::move (channels));
-        if (master.getNumItems() > 0) resets.addSubMenu ("Master", std::move (master));
-        add (Stage::levelMatch, "Level matching");
-        add (Stage::monitor, "Dim and mono", controller.isMasterDim() ? "Turn off Dim and restore full level" : "");
+        if (channels.getNumItems() > 0) resets.addSubMenu (I18n::tr ("player.channelStrips"), std::move (channels));
+        if (master.getNumItems() > 0) resets.addSubMenu (I18n::tr ("player.master"), std::move (master));
+        add (Stage::levelMatch, I18n::tr ("player.levelMatching"));
+        add (Stage::monitor, I18n::tr ("player.dimAndMono"), controller.isMasterDim() ? I18n::tr ("player.turnOffDimAndRestoreFullLevel") : "");
         if (controller.getMonitorMode() == MonitorMode::speakers)
-            add (Stage::calibration, "Room calibration", "Reset calibration for all speakers");
+            add (Stage::calibration, I18n::tr ("player.roomCalibrationLabel"), I18n::tr ("player.resetCalibrationForAllSpeakers"));
         else
-            add (Stage::calibration, "Headphone EQ", "Reset EQ for this device");
-        add (Stage::outputPorts, "Output ports", "Restore sequential output mapping");
-        add (Stage::ratePolicy, "Use system sample rate");
-        add (Stage::resampling, "Resampling quality");
-        add (Stage::exclusive, "Return to shared output");
+            add (Stage::calibration, I18n::tr ("player.headphoneEQ"), I18n::tr ("player.resetEQForThisDevice"));
+        add (Stage::outputPorts, I18n::tr ("player.outputPorts"), I18n::tr ("player.restoreSequentialOutputMapping"));
+        add (Stage::ratePolicy, I18n::tr ("player.useSystemSampleRate"));
+        add (Stage::resampling, I18n::tr ("player.resamplingQuality"));
+        add (Stage::exclusive, I18n::tr ("player.returnToSharedOutput"));
     }
-    add (Stage::volume, "Playback volume", "Set playback volume to "
-         + juce::String (juce::Decibels::gainToDecibels (PlayerViewState {}.volume), 1) + " dB");
+    add (Stage::volume, I18n::tr ("player.playbackVolume"), I18n::tr ("player.setPlaybackVolumeTo")
+         + I18n::decimal (juce::Decibels::gainToDecibels (PlayerViewState {}.volume), 1) + " dB");
     return resets;
 }
 
@@ -2487,8 +2439,8 @@ void MainComponent::showSignalPath (juce::Component& anchor)
         input.normalization = controller.getLoudnessPreferences();
         const auto transition = controller.getSongTransitionSettings();
         if (transition.mode != SongTransitionMode::gapless)
-            input.transition = juce::String (transition.mode == SongTransitionMode::intelligent ? "Intelligent" : "Crossfade")
-                + " up to " + juce::String (transition.overlapSeconds, 1) + " s";
+            input.transition = juce::String (transition.mode == SongTransitionMode::intelligent ? I18n::tr ("player.intelligent") : I18n::tr ("player.crossfade"))
+                + I18n::tr ("player.upTo") + I18n::decimal (transition.overlapSeconds, 1) + I18n::tr ("player.s");
     }
     const auto device = controller.getAudioDeviceSettings();
     input.sourceLevels = controller.getSourceMonitor();
@@ -2682,8 +2634,142 @@ void MainComponent::setWorkspaceMode (WorkspaceMode mode)
     workspaceMode = mode;
     controller.setWorkspaceMode (mode);
     applyWorkspaceVisuals();
-    updateTransportState();
+    // The new layout attaches the Studio signal path. Populate it before the
+    // first paint, even if the language changed while the mixer was hidden.
     resized();
+    updateTransportState();
+}
+
+void MainComponent::refreshInterfaceText()
+{
+    refreshPlugins();
+    effectPresetControls.selector.setTextWhenNothingSelected (
+        activeSkinLayoutEntry == SkinLayoutEntry::effects ? I18n::tr ("player.unsavedCompact") : I18n::tr ("player.unsavedPreset"));
+    studioModeButton.setButtonText (I18n::tr ("player.studio"));
+    listeningModeButton.setButtonText (I18n::tr ("player.listening"));
+    mixLabel.setText (activeSkinLayoutEntry == SkinLayoutEntry::effects ? I18n::tr ("player.mixLayout")
+                      : consoleViews.getHeight() >= ConsoleLayout::sideHeader ? I18n::tr ("player.layoutCompact") : I18n::tr ("player.mix"),
+                      juce::dontSendNotification);
+    for (auto* label : { &outputUnavailableLabel, &visualizerUnavailableLabel })
+        label->setText (I18n::tr ("player.unavailableDuringSystemPlayback"), juce::dontSendNotification);
+    settingsButton.setButtonText (I18n::tr ("player.settingsLabel"));
+    removeTrackButton.setButtonText (I18n::tr ("player.remove"));
+    clearPlaylistButton.setButtonText (I18n::tr ("player.clear"));
+    clearEffectTailsButton.setButtonText (clearEffectTailsButton.getToggleState() ? I18n::tr ("player.tailsDone") : I18n::tr ("player.clearTails"));
+    systemPreviousButton.setButtonText (I18n::tr ("player.previousInSourcePlayer"));
+    systemNextButton.setButtonText (I18n::tr ("player.nextInSourcePlayer"));
+    systemShuffleButton.setButtonText (I18n::tr ("player.shuffleSourcePlayer"));
+    shuffleButton.setButtonText (I18n::tr ("player.shuffle"));
+    queueActionsButton.setButtonText (I18n::tr ("player.actions"));
+    queueBrowseLibraryButton.setButtonText (I18n::tr ("player.browseLibrary"));
+    queueToggleButton.setButtonText (I18n::tr ("player.playQueue"));
+    queueOpenButton.setButtonText (I18n::tr ("player.queueCompact"));
+    themeAccentCustomButton.setButtonText (I18n::tr ("player.custom"));
+    addConsoleChannel.setButtonText (I18n::tr ("player.channel"));
+    consoleRacks.setButtonText (I18n::tr ("player.viewCompact"));
+    consoleRacks.setTitle (I18n::tr ("player.mixerView"));
+    consoleRacks.setTooltip (I18n::tr ("player.mixerRows"));
+    artworkActionsButton.setButtonText (I18n::tr ("player.artworkOptions"));
+    nowPlayingFavourite.setButtonText (I18n::tr ("player.favourite"));
+    miniOptionsButton.setButtonText (I18n::tr ("player.miniPlayerOptions"));
+    effectsBrowserOpenButton.setButtonText (I18n::tr ("player.addEffect"));
+    effectsBrowserCloseButton.setButtonText (I18n::tr ("player.done"));
+    visualizerView.setWindowAction (I18n::tr ("player.analysisWindowsLabel"), I18n::tr ("player.openOrManageAnalysisWindows"), "openWindow",
+                                    [this] { showVisualizerWindowsMenu(); });
+    nowPlayingEyebrowLabel.setText (I18n::tr ("player.nowPlaying"), juce::dontSendNotification);
+    effectsSystemPlaybackLabel.setText (I18n::tr ("player.effectsAreBypassedDuringSystemPlayback"), juce::dontSendNotification);
+    statusLabel.setName (I18n::tr ("player.notification"));
+    statusLabel.refreshDescription();
+    statusActions.setTitle (I18n::tr ("player.closeNotification"));
+    statusActions.setTooltip (I18n::tr ("player.closeNotification"));
+    volumeLabel.setText (I18n::tr ("player.volume"), juce::dontSendNotification);
+    volumeSlider.setName (I18n::tr ("player.volume"));
+    volumeSlider.setTitle (volumeSlider.getName());
+    volumeSlider.setTooltip (I18n::tr ("player.outputVolume"));
+    seekSlider.setName (I18n::tr ("player.playbackPosition"));
+    seekSlider.setTitle (seekSlider.getName());
+    seekSlider.setTooltip (I18n::tr ("player.seekWithinTheCurrentTrack"));
+    liveLevelMeter.setTitle (I18n::tr ("player.liveOutputPeak"));
+    outputLayoutBox.setTitle (I18n::tr ("player.mixLayout"));
+    mixLabel.setTooltip (I18n::tr ("player.channelLayoutForTheMixerAndMaster"));
+    monitorLabel.setTooltip (I18n::tr ("player.chooseHowTheCurrentAudioDeviceReceives"));
+    consoleViews.setTitle (I18n::tr ("player.studioViews"));
+    playlistTable.setDescription (I18n::tr ("player.pressShiftF10ForSelectedQueueTrack"));
+    librarySearchEditor.setName (I18n::tr ("player.searchWorks"));
+    librarySearchEditor.setTitle (I18n::tr ("player.searchTitleArtistAlbumFormatOrChannel"));
+    librarySearchEditor.setTextToShowWhenEmpty (
+        I18n::tr ("player.searchMusic"),
+        skinAdapter.findColour (juce::TextEditor::textColourId).withAlpha (0.58f));
+    calibrationTitleLabel.setText (I18n::tr ("player.roomCalibration"), juce::dontSendNotification);
+    calibrationTitleLabel.setTooltip (I18n::tr ("player.postMasterSpeakerAndRoomAcousticCalibration"));
+    pluginFilters.search.setTextToShowWhenEmpty (
+        I18n::tr ("player.searchPlugIns"),
+        skinAdapter.findColour (juce::TextEditor::textColourId));
+    effectScopeLabel.setText (I18n::tr ("player.addTo"), juce::dontSendNotification);
+    effectScopeBox.setTitle (I18n::tr ("player.channelsForTheNextEffect"));
+    meterModeBox.setTooltip (I18n::tr ("player.meterMenu"));
+    meterModeBox.setTitle (I18n::tr ("player.outputView"));
+    vuReferenceSlider.setTitle (I18n::tr ("player.vuReferenceLevel"));
+    vuReferenceSlider.setDescription (I18n::tr ("player.threePositionsTop18Middle12Bottom"));
+    resetMeterButton.setTooltip (I18n::tr ("player.resetMoonwakeLoudnessAndPeakHistoryPlug"));
+    previousButton.setButtonText (I18n::tr ("player.prev"));
+    playPauseButton.setButtonText (I18n::tr ("player.play"));
+    nextButton.setButtonText (I18n::tr ("player.next"));
+    moveTrackUpButton.setButtonText (I18n::tr ("player.up"));
+    moveTrackDownButton.setButtonText (I18n::tr ("player.down"));
+    studioModeButton.setTooltip (I18n::tr ("player.switchTo") + I18n::tr ("player.studio") + " (2)");
+    listeningModeButton.setTooltip (I18n::tr ("player.switchTo") + I18n::tr ("player.listening") + " (1)");
+    addFilesButton.setButtonText (I18n::tr ("player.music"));
+    settingsCloseButton.setButtonText (I18n::tr ("player.close"));
+    addFilesButton.setTooltip (I18n::tr ("player.addMusicFilesOrFolders"));
+    effectsButton.setTooltip (I18n::tr ("player.openTheEffectsRack"));
+    effectsCloseButton.setTooltip (I18n::tr ("player.closeTheEffectsRack"));
+    settingsCloseButton.setTooltip (I18n::tr ("player.closeSettings"));
+    updateInsertAction();
+    clearEffectTailsButton.setTitle (I18n::tr ("player.clearAllEffectTails"));
+    clearEffectTailsButton.setTooltip (I18n::tr ("player.clearDelayAndReverbBuffersWithoutChanging"));
+    bypassAllEffectsButton.setTitle (I18n::tr ("player.bypassAllInserts"));
+    systemSeekSlider.setName (I18n::tr ("player.sourcePlaybackPosition"));
+    systemSeekSlider.setTitle (systemSeekSlider.getName());
+    systemSeekSlider.setTooltip (I18n::tr ("player.seekInTheSourcePlayer"));
+    systemPreviousButton.setTooltip (I18n::tr ("player.previousTrackInTheSourcePlayer"));
+    systemNextButton.setTooltip (I18n::tr ("player.nextTrackInTheSourcePlayer"));
+    previousButton.setTooltip (I18n::tr ("player.previousTrack"));
+    playPauseButton.setTooltip (I18n::tr ("player.play"));
+    nextButton.setTooltip (I18n::tr ("player.nextTrack"));
+    removeTrackButton.setTooltip (I18n::tr ("player.removeSelectedUpcomingTracks"));
+    moveTrackUpButton.setTooltip (I18n::tr ("player.moveTheSelectedTrackUp"));
+    moveTrackDownButton.setTooltip (I18n::tr ("player.moveTheSelectedTrackDown"));
+    queueOpenButton.setTooltip (I18n::tr ("player.showPlayQueue"));
+    queueActionsButton.setTitle (I18n::tr ("player.playQueueActions"));
+    queueActionsButton.setTooltip (I18n::tr ("player.playQueueActions"));
+    queueBrowseLibraryButton.setTitle (I18n::tr ("player.browseLibrary"));
+    addConsoleChannel.setTitle (I18n::tr ("player.addChannel"));
+    addConsoleChannel.setTooltip (I18n::tr ("player.addAGroupOrAuxiliaryChannel"));
+    effectsChannel.setTitle (I18n::tr ("player.effectsChannel"));
+    if (libraryImportService.isRunning())
+    {
+        addFilesButton.setButtonText (I18n::tr ("player.cancelImport"));
+        addFilesButton.setTooltip (I18n::tr ("player.cancelTheCurrentMusicImport"));
+    }
+
+    const auto repeat = repeatModeBox.getSelectedId();
+    repeatModeBox.changeItemText (1, I18n::tr ("player.repeatOff"));
+    repeatModeBox.changeItemText (2, I18n::tr ("player.repeatAll"));
+    repeatModeBox.changeItemText (3, I18n::tr ("player.repeatOne"));
+    repeatModeBox.setSelectedId (repeat, juce::dontSendNotification);
+    const auto meter = meterModeBox.getSelectedId();
+    meterModeBox.changeItemText (1, I18n::tr ("player.peak"));
+    meterModeBox.changeItemText (3, I18n::tr ("player.loudness"));
+    meterModeBox.changeItemText (4, I18n::tr ("player.mixer"));
+    meterModeBox.setSelectedId (meter, juce::dontSendNotification);
+    auto& header = playlistTable.getHeader();
+    header.setColumnName (1, I18n::tr ("player.trackLabel"));
+    playlistTable.setMetadataHeading (I18n::tr ("player.artistAlbum"));
+    header.setColumnName (3, I18n::tr ("player.time"));
+    header.setColumnName (4, I18n::tr ("player.album"));
+    if (libraryFilter.query().isEmpty())
+        queueCountLabel.setText (workCountText (static_cast<int> (visibleQueue.size())), juce::dontSendNotification);
 }
 
 void MainComponent::applyWorkspaceVisuals()
@@ -2692,32 +2778,32 @@ void MainComponent::applyWorkspaceVisuals()
     studioModeButton.setToggleState (isStudio, juce::dontSendNotification);
     listeningModeButton.setToggleState (! isStudio, juce::dontSendNotification);
     settingsButton.setToggleState (settingsDrawerOpen, juce::dontSendNotification);
-    settingsButton.setTooltip (settingsDrawerOpen && ! (skinBindings.find ("player.open") != nullptr && skinBindings.find ("player.open")->isShowing()) ? "Close settings"
-                                                 : "Open audio, plug-in, and skin settings");
+    settingsButton.setTooltip (settingsDrawerOpen && ! (skinBindings.find ("player.open") != nullptr && skinBindings.find ("player.open")->isShowing()) ? I18n::tr ("player.closeSettings")
+                                                 : I18n::tr ("player.openAudioPlugInAndSkinSettings"));
     effectsButton.setToggleState (effectsDrawerOpen, juce::dontSendNotification);
     juce::String effectsReturnPage;
     switch (musicLibraryPanel.page())
     {
-        case MusicLibraryPanel::Page::player: effectsReturnPage = "Now Playing"; break;
-        case MusicLibraryPanel::Page::search: effectsReturnPage = "Search"; break;
-        case MusicLibraryPanel::Page::home: effectsReturnPage = "Home"; break;
-        case MusicLibraryPanel::Page::overview: effectsReturnPage = "Library"; break;
-        case MusicLibraryPanel::Page::online: effectsReturnPage = "Online"; break;
+        case MusicLibraryPanel::Page::player: effectsReturnPage = I18n::tr ("player.nowPlaying"); break;
+        case MusicLibraryPanel::Page::search: effectsReturnPage = I18n::tr ("help.panel.search"); break;
+        case MusicLibraryPanel::Page::home: effectsReturnPage = I18n::tr ("player.home"); break;
+        case MusicLibraryPanel::Page::overview: effectsReturnPage = I18n::tr ("player.library"); break;
+        case MusicLibraryPanel::Page::online: effectsReturnPage = I18n::tr ("player.online"); break;
         case MusicLibraryPanel::Page::collection:
             effectsReturnPage = libraryCollectionSummary (controller.getLibrary(), controller.getPlaylist(),
                                                           controller.getLibraryCollectionId()).name;
             break;
     }
-    effectsCloseButton.setButtonText ("Back");
-    effectsCloseButton.setTitle ("Return to " + effectsReturnPage);
-    effectsCloseButton.setTooltip ("Return to " + effectsReturnPage);
-    settingsCloseButton.setButtonText ("Back");
-    settingsCloseButton.setTitle ("Return to " + effectsReturnPage);
-    settingsCloseButton.setTooltip ("Return to " + effectsReturnPage);
-    queueTitleLabel.setText ("Play Queue", juce::dontSendNotification);
-    effectRackTitleLabel.setText (effectsDrawerOpen ? "Effects" : "Effect Chain", juce::dontSendNotification);
-    settingsTitleLabel.setText ("Settings", juce::dontSendNotification);
-    pluginFilterLabel.setText ("Find a plug-in", juce::dontSendNotification);
+    effectsCloseButton.setButtonText (I18n::tr ("player.back"));
+    effectsCloseButton.setTitle (I18n::format ("player.returnPage", {{ "page", effectsReturnPage }}));
+    effectsCloseButton.setTooltip (I18n::format ("player.returnPage", {{ "page", effectsReturnPage }}));
+    settingsCloseButton.setButtonText (I18n::tr ("player.back"));
+    settingsCloseButton.setTitle (I18n::format ("player.returnPage", {{ "page", effectsReturnPage }}));
+    settingsCloseButton.setTooltip (I18n::format ("player.returnPage", {{ "page", effectsReturnPage }}));
+    queueTitleLabel.setText (I18n::tr ("player.playQueue"), juce::dontSendNotification);
+    effectRackTitleLabel.setText (effectsDrawerOpen ? I18n::tr ("player.effects") : I18n::tr ("player.effectChain"), juce::dontSendNotification);
+    settingsTitleLabel.setText (I18n::tr ("player.settingsLabel"), juce::dontSendNotification);
+    pluginFilterLabel.setText (I18n::tr ("player.findAPlugIn"), juce::dontSendNotification);
     repaint();
 }
 
@@ -2733,10 +2819,32 @@ void MainComponent::updateSkinLibraryFeedback (bool revealError)
     auto* inlineError = skinLibraryPanel.inlineErrorControl();
     const auto needsGlobalStatus = settingsDrawerOpen && skinLibraryPanel.libraryControl().isVisible()
                                 && inlineError == nullptr;
-    setStatusError (StatusFeedback::ErrorSource::skinLibrary,
-                    needsGlobalStatus ? skinLibraryPanel.errorDetails() : juce::String {});
+    const auto skinFailure = needsGlobalStatus && skinLibraryPanel.hasError()
+        ? juce::String (skinLibraryPanel.errorSequence()) : juce::String {};
+    setStatusError (StatusFeedback::ErrorSource::skinLibrary, skinFailure,
+                    skinFailure.isEmpty() ? StatusFeedback::Formatter {}
+                                          : [this] { return skinLibraryPanel.errorSummary(); });
     if (revealError && inlineError != nullptr && inlineError->isShowing())
         skinLayoutHost.revealComponent (*inlineError);
+}
+
+void MainComponent::showFormattedStatus (StatusFeedback::Formatter describe, bool isError)
+{
+    if (! describe) return;
+    const auto text = describe();
+    if (isError)
+        statusFeedback.setError (StatusFeedback::ErrorSource::operation, text, StatusFeedback::currentTime(), std::move (describe));
+    else
+        statusFeedback.showSuccess (text, StatusFeedback::currentTime(), std::move (describe));
+    updateStatus();
+}
+
+void MainComponent::showExportedFile (const juce::File& output)
+{
+    showFormattedStatus ([name = output.getFileName()]
+    {
+        return I18n::format ("player.exported", {{ "file", name }});
+    }, false);
 }
 
 void MainComponent::showStatus (const juce::String& message, bool isError)
@@ -2751,9 +2859,10 @@ void MainComponent::showStatus (const juce::String& message, bool isError)
     updateStatus();
 }
 
-void MainComponent::setStatusError (StatusFeedback::ErrorSource source, const juce::String& message)
+void MainComponent::setStatusError (StatusFeedback::ErrorSource source, const juce::String& message,
+                                    StatusFeedback::Formatter format)
 {
-    if (statusFeedback.setError (source, message))
+    if (statusFeedback.setError (source, message, StatusFeedback::currentTime(), std::move (format)))
         updateStatus();
 }
 
@@ -2773,11 +2882,11 @@ void MainComponent::updateStatusVisibility()
 
 void MainComponent::updateStatus()
 {
-    const auto message = statusFeedback.message();
+    const auto message = I18n::diagnostic (statusFeedback.message());
     const auto showing = message.isNotEmpty();
     if (showing)
     {
-        statusLabel.setDescription (statusFeedback.error() != nullptr ? "Error" : "Success");
+        statusLabel.setSeverity (statusFeedback.error() != nullptr);
         statusLabel.setText (message, juce::dontSendNotification);
         statusLabel.repaint();
     }
@@ -2805,7 +2914,7 @@ void MainComponent::updateStatus()
         }
         updateStatusVisibility();
         statusLabel.setText ({}, juce::dontSendNotification);
-        statusLabel.setDescription ({});
+        statusLabel.clearSeverity();
         statusLabel.setTooltip ({});
     }, [this] { return skinAdapter.reduceMotionFor (statusLabel, SkinRenderTarget::label); });
     updateStatusVisibility();
@@ -2840,7 +2949,7 @@ void MainComponent::timerCallback (int timerID)
     {
         stopTimer (3);
         clearEffectTailsButton.setToggleState (false, juce::dontSendNotification);
-        clearEffectTailsButton.setButtonText ("Clear tails");
+        clearEffectTailsButton.setButtonText (I18n::tr ("player.clearTails"));
         return;
     }
     if (timerID == 2)
@@ -2933,8 +3042,15 @@ void MainComponent::timerCallback (int timerID)
     if (playbackChanged || readFailed)
         refreshPlaylist();
     if (preparationFailed || readFailed)
-        showStatus ((readFailed ? "Could not read an audio file. " : juce::String{})
-                    + controller.getLastStatusMessage(), true);
+    {
+        if (readFailed && ! controller.isSystemPlaybackActive())
+            showFormattedStatus ([detail = controller.getLastStatusMessage()]
+            {
+                return I18n::tr ("player.couldNotReadAnAudioFile") + I18n::mediaError (detail);
+            }, true);
+        else
+            showStatus (controller.getLastStatusMessage(), true);
+    }
     if (const auto error = controller.takeAudioOutputError(); error.isNotEmpty())
         showStatus (error, true);
 
@@ -2999,7 +3115,7 @@ void MainComponent::timerCallback (int timerID)
             {
                 handleAutoSaveCompletion (
                     revision, false,
-                    "The background state writer was unavailable.");
+                    I18n::tr ("player.theBackgroundStateWriterWasUnavailable"));
             }
         }
     }
@@ -3015,9 +3131,19 @@ void MainComponent::handleAutoSaveCompletion (
     const auto completedAtSeconds =
         juce::Time::getMillisecondCounterHiRes() / 1000.0;
     autoSaveScheduler.acknowledge (revision, completedAtSeconds, saved);
-    const auto detail = errorMessage.isNotEmpty() ? errorMessage : "Unknown write error.";
-    setStatusError (StatusFeedback::ErrorSource::autoSave,
-                    saved ? juce::String {} : "Could not autosave Moonwake state: " + detail);
+    if (saved)
+    {
+        setStatusError (StatusFeedback::ErrorSource::autoSave, {});
+        return;
+    }
+
+    const auto describeFailure = [reason = errorMessage]
+    {
+        const auto detail = reason.isNotEmpty() ? I18n::sessionDiagnostic (reason) : I18n::tr ("player.unknownWriteError");
+        return I18n::tr ("player.couldNotAutosaveMoonwakeState") + detail;
+    };
+    if (statusFeedback.setError (StatusFeedback::ErrorSource::autoSave, errorMessage, completedAtSeconds, describeFailure))
+        updateStatus();
 }
 
 int MainComponent::getNumRows()
@@ -3068,7 +3194,7 @@ juce::String MainComponent::getCellTooltip (int rowNumber, int)
     if (track == nullptr)
         return {};
     juce::StringArray lines { track->title, track->artist, track->album, controller.musicSources().locationDescription (*track) };
-    if (! track->available) lines.add ("Missing");
+    if (! track->available) lines.add (I18n::tr ("player.missing"));
     lines.removeEmptyStrings();
     lines.removeDuplicates (false);
     return lines.joinIntoString ("\n");
@@ -3174,7 +3300,7 @@ void MainComponent::playQueueRow (int row)
 
 void MainComponent::chooseFiles()
 {
-    fileChooser = std::make_unique<juce::FileChooser> ("Add music files or folders",
+    fileChooser = std::make_unique<juce::FileChooser> (I18n::tr ("player.addMusicFilesOrFolders"),
                                                        juce::File{},
                                                        LibraryImportService::audioFileWildcard() + ";" + PlaylistFile::importWildcard());
 
@@ -3247,7 +3373,7 @@ void MainComponent::rememberFileAccess (const juce::File& file)
 void MainComponent::chooseMusicDirectory()
 {
     fileChooser = std::make_unique<juce::FileChooser> (
-        "Add a music folder", juce::File::getSpecialLocation (juce::File::userMusicDirectory), juce::String {});
+        I18n::tr ("player.addAMusicFolder"), juce::File::getSpecialLocation (juce::File::userMusicDirectory), juce::String {});
     const auto safe = juce::Component::SafePointer<MainComponent> (this);
     fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories,
         [safe] (const juce::FileChooser& chooser)
@@ -3272,7 +3398,7 @@ void MainComponent::musicDirectoriesChanged (bool scanNow)
     nextDirectoryScanAt = juce::Time::getMillisecondCounterHiRes() / 1000.0 + 60.0;
     musicDirectoriesPanel.refresh (controller.getMusicDirectories());
     musicLibraryPanel.refresh();
-    musicDirectoriesPanel.setScanState (musicDirectoryScanService.isRunning(), controller.getLastStatusMessage());
+    musicDirectoriesPanel.setScanStatusProvider (musicDirectoryScanService.isRunning(), controller.getMusicDirectoryStatus());
     if (scanNow) requestMusicDirectoryScan (true);
 }
 
@@ -3301,11 +3427,13 @@ void MainComponent::startMusicDirectoryScan()
         [safe] (const MusicDirectoryScanProgress& progress)
         {
             if (safe == nullptr) return;
-            const auto message = progress.stage == LibraryImportProgress::Stage::discovering
-                ? juce::String ("Checking music folders...")
-                : "Reading " + juce::String (progress.processed) + " / " + juce::String (progress.total)
-                    + "  " + progress.currentFile;
-            safe->musicDirectoriesPanel.setScanState (true, message);
+            safe->musicDirectoriesPanel.setScanStatusProvider (true, [progress]
+            {
+                return progress.stage == LibraryImportProgress::Stage::discovering
+                    ? I18n::tr ("player.checkingMusicFolders")
+                    : I18n::tr ("player.reading") + juce::String (progress.processed) + " / " + juce::String (progress.total)
+                        + "  " + progress.currentFile;
+            });
         },
         [safe, configuration, automaticOnly, artworkRoot] (MusicDirectoryScanResult result) mutable
         {
@@ -3317,22 +3445,23 @@ void MainComponent::startMusicDirectoryScan()
             const auto cancelled = result.cancelled;
             const auto stale = configuration != safe->controller.getMusicDirectories();
             const auto hasErrors = ! result.errors.isEmpty() || ! result.artworkWarnings.isEmpty();
-            juce::String message;
+            std::function<juce::String()> message;
             if (cancelled || stale)
             {
                 MusicDirectoryScanService::discardPreparedArtwork (result, artworkRoot);
-                message = stale ? safe->controller.getLastStatusMessage() : juce::String ("Music folder scan cancelled.");
+                if (stale) message = safe->controller.getMusicDirectoryStatus();
+                if (! message) message = [] { return I18n::tr ("player.musicFolderScanCancelled"); };
             }
             else
             {
                 const auto ok = safe->controller.applyMusicDirectoryScan (std::move (result));
-                message = safe->controller.getLastStatusMessage();
+                message = safe->controller.getMusicDirectoryStatus();
                 safe->refreshPlaylist();
                 safe->updateTransportState();
-                if (! automaticOnly && (! ok || hasErrors)) safe->showStatus (message, true);
+                if (! automaticOnly && (! ok || hasErrors)) safe->showFormattedStatus (message, true);
             }
             safe->musicDirectoriesPanel.refresh (safe->controller.getMusicDirectories());
-            safe->musicDirectoriesPanel.setScanState (false, message);
+            safe->musicDirectoriesPanel.setScanStatusProvider (false, std::move (message));
             safe->nextDirectoryScanAt = juce::Time::getMillisecondCounterHiRes() / 1000.0 + 60.0;
             juce::MessageManager::callAsync ([safe]
             {
@@ -3341,8 +3470,10 @@ void MainComponent::startMusicDirectoryScan()
                 safe->startMusicDirectoryScan();
             });
         }, automaticOnly);
-    if (started) musicDirectoriesPanel.setScanState (true, "Checking music folders...");
-    else musicDirectoriesPanel.setScanState (false, "Could not start the music folder scan.");
+    musicDirectoriesPanel.setScanStatusProvider (started, [started]
+    {
+        return started ? I18n::tr ("player.checkingMusicFolders") : I18n::tr ("player.couldNotStartTheMusicFolderScan");
+    });
 }
 
 void MainComponent::showSmartPlaylistEditor (const juce::String& id)
@@ -3369,7 +3500,7 @@ void MainComponent::showSmartPlaylistEditor (const juce::String& id)
         },
         [safe, id] (const juce::String& name, const SmartPlaylistRules& rules)
         {
-            if (safe == nullptr) return juce::Result::fail ("The library is no longer available.");
+            if (safe == nullptr) return juce::Result::fail (I18n::tr ("player.theLibraryIsNoLongerAvailable"));
             auto destination = id;
             if (id.isEmpty()) destination = safe->controller.createSmartPlaylist (name, rules);
             else if (! safe->controller.updateSmartPlaylist (id, name, rules))
@@ -3419,7 +3550,7 @@ void MainComponent::startLibraryImport (juce::Array<juce::File> files, LibraryIm
     {
         if (safeThis == nullptr) return;
         safeThis->addFilesButton.setTooltip (state.stage == LibraryImportProgress::Stage::discovering
-            ? "Discovering music..." : "Reading " + juce::String (state.processed)
+            ? I18n::tr ("player.discoveringMusic") : I18n::tr ("player.reading") + juce::String (state.processed)
                 + " / " + juce::String (state.total) + "  " + state.currentFile);
     };
     const auto finish = [safeThis, request] (LibraryImportResult result)
@@ -3441,7 +3572,7 @@ void MainComponent::startLibraryImport (juce::Array<juce::File> files, LibraryIm
                 const auto succeeded = ! result.tracks.empty()
                     && safeThis->controller.relocateLibraryTrack (request.relocateTrackId, std::move (result.tracks.front()));
                 error = ! succeeded;
-                if (error) message = "Could not use the replacement audio file.";
+                if (error) message = I18n::tr ("player.couldNotUseTheReplacementAudioFile");
             }
             else if (request.purpose == LibraryImportService::InputPurpose::playback
                      || (request.collectionId == "queue" && request.files.size() == 1
@@ -3476,9 +3607,11 @@ void MainComponent::startLibraryImport (juce::Array<juce::File> files, LibraryIm
                     safeThis->musicLibraryPanel.selectCollection ("playlist:" + firstPlaylistId);
             }
             else safeThis->controller.importPreparedTracks (std::move (result.tracks), request.collectionId, &message);
-            for (const auto* warnings : { &result.skippedPaths, &result.artworkWarnings, &result.playlistWarnings })
-                if (! warnings->isEmpty())
-                    message += " " + warnings->joinIntoString (" ");
+            for (const auto* warnings : { &result.skippedPaths, &result.artworkWarnings })
+                for (const auto& warning : *warnings)
+                    message += " " + I18n::libraryDiagnostic (warning);
+            for (const auto& warning : result.playlistWarnings)
+                message += " " + I18n::playlistDiagnostic (warning);
             if (message.isNotEmpty()) safeThis->showStatus (message.trim(), true);
             else if (result.playlistImport && ! error)
                 safeThis->showStatus (safeThis->controller.getLastStatusMessage(), false);
@@ -3510,7 +3643,7 @@ void MainComponent::startLibraryImport (juce::Array<juce::File> files, LibraryIm
     if (! started)
     {
         setLibraryImportRunning (false);
-        showStatus ("Could not start the music import.", true);
+        showStatus (I18n::tr ("player.couldNotStartTheMusicImport"), true);
         dispatchQueuedTransportCommands();
     }
     else
@@ -3522,7 +3655,7 @@ void MainComponent::startLibraryImport (juce::Array<juce::File> files, LibraryIm
 
 void MainComponent::choosePlaylistImport()
 {
-    fileChooser = std::make_unique<juce::FileChooser> ("Import playlist", juce::File{}, PlaylistFile::importWildcard());
+    fileChooser = std::make_unique<juce::FileChooser> (I18n::tr ("player.importPlaylist"), juce::File{}, PlaylistFile::importWildcard());
     fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles
         | juce::FileBrowserComponent::canSelectMultipleItems,
         [safeThis = juce::Component::SafePointer<MainComponent> (this)] (const juce::FileChooser& chooser)
@@ -3541,9 +3674,9 @@ void MainComponent::choosePlaylistExport (std::vector<TrackItem> exportTracks, i
         const auto localOnly = std::all_of (exportTracks.begin(), exportTracks.end(), [] (const auto& track)
             { return ! track.source.isRemote() && ! track.cueRange && track.file != juce::File(); });
         juce::PopupMenu menu;
-        menu.addItem (1, "M3U8 (local files)", localOnly);
-        menu.addItem (2, "CSV (title, artist, album)");
-        menu.addItem (3, "TXT (tab-separated metadata)");
+        menu.addItem (1, I18n::tr ("player.m3u8LocalFiles"), localOnly);
+        menu.addItem (2, I18n::tr ("player.csvTitleArtistAlbum"));
+        menu.addItem (3, I18n::tr ("player.txtTabSeparatedMetadata"));
         SkinMenu::show (std::move (menu), juce::PopupMenu::Options().withTargetComponent (this).withMousePosition(),
             [safe = juce::Component::SafePointer<MainComponent> (this), tracks = std::move (exportTracks)] (int choice) mutable
             {
@@ -3552,7 +3685,7 @@ void MainComponent::choosePlaylistExport (std::vector<TrackItem> exportTracks, i
         return;
     }
     const juce::String extension = format == 1 ? ".m3u8" : format == 2 ? ".csv" : ".txt";
-    fileChooser = std::make_unique<juce::FileChooser> ("Export playlist", juce::File{}, "*" + extension);
+    fileChooser = std::make_unique<juce::FileChooser> (I18n::tr ("player.exportPlaylist"), juce::File{}, "*" + extension);
     fileChooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles
         | juce::FileBrowserComponent::warnAboutOverwriting,
         [safeThis = juce::Component::SafePointer<MainComponent> (this), format, extension,
@@ -3563,7 +3696,7 @@ void MainComponent::choosePlaylistExport (std::vector<TrackItem> exportTracks, i
             const auto output = requested.hasFileExtension (extension) ? requested : requested.withFileExtension (extension);
             if (requested != output && output.exists())
             {
-                safeThis->showStatus ("Choose the existing " + extension + " file to confirm replacement.", true);
+                safeThis->showStatus (I18n::format ("player.confirmFileReplacement", {{ "extension", extension }}), true);
                 return;
             }
             const auto started = juce::Thread::launch ([safeThis, output, format, rows = std::move (tracks)]
@@ -3574,10 +3707,12 @@ void MainComponent::choosePlaylistExport (std::vector<TrackItem> exportTracks, i
                         format == 2 ? PlaylistFile::TableFormat::csv : PlaylistFile::TableFormat::txt, error);
                 juce::MessageManager::callAsync ([safeThis, output, success, error]
                 {
-                    if (safeThis != nullptr) safeThis->showStatus (success ? "Exported " + output.getFileName() + "." : error, ! success);
+                    if (safeThis == nullptr) return;
+                    if (success) safeThis->showExportedFile (output);
+                    else safeThis->showStatus (error, true);
                 });
             });
-            if (! started) safeThis->showStatus ("Could not start playlist export.", true);
+            if (! started) safeThis->showStatus (I18n::tr ("player.couldNotStartPlaylistExport"), true);
         });
 }
 
@@ -3619,7 +3754,7 @@ void MainComponent::setQueueOpen (bool open, bool updateLayout)
     hoveredQueueRow = -1;
     if (open) effectsBrowserOpen = false;
     queueToggleButton.setToggleState (open, juce::dontSendNotification);
-    queueToggleButton.setTooltip (open ? "Hide play queue" : "Show play queue");
+    queueToggleButton.setTooltip (open ? I18n::tr ("player.hidePlayQueue") : I18n::tr ("player.showPlayQueue"));
     if (! updateLayout) return;
     resized();
     if (open && playlistTable.isShowing())
@@ -3638,7 +3773,7 @@ void MainComponent::setQueueOpen (bool open, bool updateLayout)
 
 void MainComponent::choosePlaylistArtwork (juce::String playlistId)
 {
-    fileChooser = std::make_unique<juce::FileChooser> ("Choose playlist cover", juce::File {}, "*.png;*.jpg;*.jpeg");
+    fileChooser = std::make_unique<juce::FileChooser> (I18n::tr ("player.choosePlaylistCover"), juce::File {}, "*.png;*.jpg;*.jpeg");
     fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
         [safe = juce::Component::SafePointer<MainComponent> (this), playlistId] (const auto& chooser)
         {
@@ -3656,7 +3791,7 @@ void MainComponent::chooseTrackRelocation (juce::String trackId)
 {
     const auto* track = controller.getLibrary().getTrack (trackId);
     if (track == nullptr) return;
-    fileChooser = std::make_unique<juce::FileChooser> ("Locate " + track->title, track->file.getParentDirectory(),
+    fileChooser = std::make_unique<juce::FileChooser> (I18n::tr ("player.locate") + track->title, track->file.getParentDirectory(),
         LibraryImportService::audioFileWildcard());
     fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
         [safeThis = juce::Component::SafePointer<MainComponent> (this), trackId] (const juce::FileChooser& chooser)
@@ -3672,9 +3807,9 @@ void MainComponent::chooseTrackRelocation (juce::String trackId)
 void MainComponent::setLibraryImportRunning (bool running)
 {
     addFilesButton.setEnabled (true);
-    addFilesButton.setButtonText (running ? "Cancel Import" : "+ Music");
-    addFilesButton.setTooltip (running ? "Cancel the current music import"
-                                       : "Add music files or folders");
+    addFilesButton.setButtonText (running ? I18n::tr ("player.cancelImport") : I18n::tr ("player.music"));
+    addFilesButton.setTooltip (running ? I18n::tr ("player.cancelTheCurrentMusicImport")
+                                       : I18n::tr ("player.addMusicFilesOrFolders"));
     addFilesButton.getProperties().set (
         SkinComponentBindings::iconNameProperty,
         running ? "close" : "add");
@@ -3683,7 +3818,7 @@ void MainComponent::setLibraryImportRunning (bool running)
 
 void MainComponent::choosePluginDirectory()
 {
-    fileChooser = std::make_unique<juce::FileChooser> ("Add VST3 plug-in folder",
+    fileChooser = std::make_unique<juce::FileChooser> (I18n::tr ("player.addVST3PlugInFolder"),
                                                        juce::File::getSpecialLocation (juce::File::userHomeDirectory),
                                                        "*");
 
@@ -3713,7 +3848,7 @@ void MainComponent::choosePluginDirectory()
 void MainComponent::chooseSkinArchive()
 {
     fileChooser = std::make_unique<juce::FileChooser> (
-        "Import Moonwake skin",
+        I18n::tr ("player.importMoonwakeSkin"),
         juce::File::getSpecialLocation (juce::File::userHomeDirectory),
         "*.moonwake-skin");
     fileChooser->launchAsync (
@@ -3733,7 +3868,7 @@ void MainComponent::chooseSkinArchive()
 void MainComponent::chooseDeveloperSkinDirectory()
 {
     fileChooser = std::make_unique<juce::FileChooser> (
-        "Choose developer skin directory",
+        I18n::tr ("player.chooseDeveloperSkinDirectory"),
         juce::File::getSpecialLocation (juce::File::userHomeDirectory),
         "*");
     fileChooser->launchAsync (
@@ -3850,8 +3985,8 @@ void MainComponent::updateEmptyQueueState()
     const auto hasNoVisibleWorks = libraryFilter.visibleCount() == 0;
     emptyQueueLabel.setText (
         visibleQueue.empty()
-            ? "No tracks yet"
-            : "No matching tracks",
+            ? I18n::tr ("player.noTracksYetDropMusicOrFolders")
+            : I18n::tr ("player.noMatchingTracksTryAnotherSearch"),
         juce::dontSendNotification);
     emptyQueueLabel.setVisible (placedBySkin && playlistTable.isVisible()
                                 && hasNoVisibleWorks);
@@ -3892,20 +4027,29 @@ void MainComponent::refreshPlugins()
         choices.add (plugin);
         chooserPluginIds.add (i + 1);
         const auto format = plugin.pluginFormatName == "AudioUnit" ? "AU" : plugin.pluginFormatName;
-        pluginCombo.addItem ("[" + format + "] " + plugin.name + " - " + PluginFilter::manufacturerName (plugin), i + 1);
+        const auto maker = plugin.manufacturerName.trim();
+        pluginCombo.addItem ("[" + format + "] " + plugin.name + " - "
+            + (maker.isEmpty() ? I18n::tr ("studio.pluginUnknownManufacturer") : maker), i + 1);
         if (identifier == previous) selectedId = i + 1;
     }
     consolePalette.plugins = std::move (info);
-    pluginCombo.setTextWhenNothingSelected (plugins.isEmpty()
-        ? "No enabled effect plug-ins" : "No matching plug-ins");
-    emptyRackLabel.setText (plugins.isEmpty()
-        ? "No effects yet\nEnable a format and scan plug-ins in Settings"
-        : "No effects yet\nChoose a plug-in above to add it", juce::dontSendNotification);
+    refreshPluginLabels();
     pluginCombo.setSelectedId (selectedId > 0 ? selectedId : pluginCombo.getItemId (0), juce::dontSendNotification);
     pluginChooser.setPlugins (std::move (choices), controller.getPluginFormatPreferences(),
                               pluginCombo.getNumItems() != plugins.size());
     pluginChooser.setSelectedPlugin (chooserPluginIds.indexOf (pluginCombo.getSelectedId()));
     addEffectButton.setEnabled (canInsertEffect());
+}
+
+void MainComponent::refreshPluginLabels()
+{
+    const auto empty = catalogPluginIdentifiers.isEmpty();
+    pluginCombo.setTextWhenNothingSelected (empty
+        ? I18n::tr ("player.noEnabledEffectPlugIns") : I18n::tr ("player.noMatchingPlugIns"));
+    pluginCombo.setTextWhenNoChoicesAvailable (pluginCombo.getTextWhenNothingSelected());
+    emptyRackLabel.setText (empty
+        ? I18n::tr ("player.noEffectsYetEnableAFormatAnd")
+        : I18n::tr ("player.noEffectsYetChooseAPlugIn"), juce::dontSendNotification);
 }
 
 void MainComponent::selectConsoleStrip (const ConsoleChannelId& id, ConsoleMixerComponent::Section section)
@@ -3963,7 +4107,7 @@ void MainComponent::insertSelectedEffect (bool keepBrowserOpen)
         if (! channel) return;
         const bool selected = console.selectedChannelId == targetChannel;
         if (! selected || ! safeThis->consoleMixer.isVisible() || ! console.showInsertsRack)
-            safeThis->showStatus (channel->name + juce::String::fromUTF8 (" · ") + message);
+            safeThis->showStatus (consoleChannelTargetName (console, *channel) + juce::String::fromUTF8 (" · ") + message);
         if (! selected) return;
         const int slotId = replacing != 0 ? replacing : channel->inserts.getSlots().back().id;
         if (safeThis->consoleMixer.isVisible()) safeThis->consoleMixer.revealInsert (targetChannel, slotId);
@@ -3979,20 +4123,21 @@ void MainComponent::insertSelectedEffect (bool keepBrowserOpen)
 
 void MainComponent::updateInsertAction()
 {
-    juce::String action = "Add effect";
+    juce::String action = I18n::tr ("player.addEffect");
     juce::String tip;
     if (effectsBrowserOpen)
         if (const auto* channel = controller.getConsoleState().findChannel (browserChannel))
         {
-            action = (browserReplaceSlot ? juce::String ("Replace on ") : juce::String ("Add to ")) + channel->name;
+            const auto name = consoleChannelTargetName (controller.getConsoleState(), *channel);
+            action = I18n::format (browserReplaceSlot ? "player.replaceOn" : "player.addOn", {{ "channel", name }});
             if (const auto* old = channel->inserts.getSlotById (browserReplaceSlot))
-                tip = "Replace " + old->pluginName + " on " + channel->name + ". Press Return to replace.";
+                tip = I18n::format ("player.replaceTip", {{ "channel", name }, { "plugin", old->pluginName }});
             else if (browserReplaceSlot == 0)
-                tip = action + ". Press Return to add or Shift+Return to add and keep the browser open.";
+                tip = I18n::format ("player.addTip", {{ "action", action }});
         }
     addEffectButton.setTooltip (tip.isEmpty() ? action : tip);
-    pluginFilters.search.setTooltip (tip.isEmpty() ? juce::String ("Search plug-ins") : tip + " Press Escape to close.");
-    addEffectButton.setButtonText (pluginInsertionInProgress ? juce::String::fromUTF8 ("Loading…") : action);
+    pluginFilters.search.setTooltip (tip.isEmpty() ? I18n::tr ("player.searchPlugIns") : I18n::format ("player.closeBrowserTip", {{ "tip", tip }}));
+    addEffectButton.setButtonText (pluginInsertionInProgress ? I18n::tr ("studio.loading") : action);
     addEffectButton.setEnabled (canInsertEffect());
 }
 
@@ -4008,7 +4153,7 @@ void MainComponent::refreshConsole()
             resized();
             return;
         }
-        mixLabel.setText (consoleViews.getHeight() >= ConsoleLayout::sideHeader ? "Layout" : "Mix", juce::dontSendNotification);
+        mixLabel.setText (consoleViews.getHeight() >= ConsoleLayout::sideHeader ? I18n::tr ("player.layoutCompact") : I18n::tr ("player.mix"), juce::dontSendNotification);
         consoleMixer.setViewBar (consoleViews, { &addConsoleChannel, &consoleRacks, &bypassAllEffectsButton,
                                                 &clearEffectTailsButton, &effectsButton, &meterModeBox, &resetMeterButton });
         consoleMixer.refresh (state.outputLayout, state.audioSampleRate);
@@ -4024,8 +4169,8 @@ void MainComponent::refreshConsole()
             {
                 ids.push_back (ch.id);
                 const auto width = consoleChannelWidth (ch, state.outputLayout);
-                const auto format = width == 1 ? "Mono" : width == 2 ? "Stereo" : outputLayoutDisplayName (state.outputLayout);
-                labels.add (ch.name + juce::String::fromUTF8 (" · ") + format);
+                const auto format = width == 1 ? I18n::tr ("studio.mono") : width == 2 ? I18n::tr ("studio.stereo") : localisedOutputLayoutName (state.outputLayout);
+                labels.add (consoleChannelTargetName (console, ch) + juce::String::fromUTF8 (" · ") + format);
             }
         if (ids != selectableChannels || labels != selectableChannelLabels)
         {
@@ -4050,7 +4195,7 @@ void MainComponent::refreshEffectScopes()
     const auto selectedId = choices.idFor (selected);
     effectScopeChoices = std::move (choices.scopes);
     effectScopeBox.setSelectedId (selectedId > 0 ? selectedId : 1, juce::dontSendNotification);
-    effectScopeBox.setTooltip ("Channels for the next effect. Existing effects keep their own channel selection.");
+    effectScopeBox.setTooltip (I18n::tr ("player.channelsForTheNextEffectExistingEffects"));
 }
 
 void MainComponent::refreshChangedEffects()
@@ -4197,7 +4342,7 @@ void MainComponent::updateOutputView()
     for (size_t index = 0; index < vuReferenceLevelsDb.size(); ++index)
         if (controller.getVuReferenceDb() == vuReferenceLevelsDb[index])
             vuReferenceSlider.setValue (static_cast<double> (2 - index), juce::dontSendNotification);
-    vuReferenceSlider.setTooltip ("VU reference: 0 VU = " + juce::String (controller.getVuReferenceDb()) + " dBFS");
+    vuReferenceSlider.setTooltip (I18n::tr ("player.vuReference0VU") + juce::String (controller.getVuReferenceDb()) + " dBFS");
     outputStage.setVuReferenceDb (controller.getVuReferenceDb());
     consoleMixer.masterMeter().setVuReferenceDb (controller.getVuReferenceDb());
     if ((! calibrating && ! outputMixer.channelStripEditor().isShowing()) || systemPlayback)
@@ -4216,24 +4361,24 @@ void MainComponent::updateOutputResetButton()
     const auto editing = outputMixer.channelStripEditor().isShowing();
     const auto calibrating = outputCalibration.isVisible();
     const auto mixing = outputMixer.isVisible();
-    resetMeterButton.setButtonText ("Reset");
+    resetMeterButton.setButtonText (I18n::tr ("player.reset"));
     resetMeterButton.setEnabled (restoreStatus != RestoreStatus::loading && ! controller.isPresetApplyRunning()
         && ! controller.isSystemPlaybackActive() && (! editing || controller.getMonitorMode() == MonitorMode::speakers));
     if (editing)
     {
-        resetMeterButton.setTitle ("Reset selected channel strip");
-        resetMeterButton.setTooltip ("Stop the test and reset trim, delay, polarity and EQ for the selected speaker");
+        resetMeterButton.setTitle (I18n::tr ("player.resetSelectedChannelStrip"));
+        resetMeterButton.setTooltip (I18n::tr ("player.stopTheTestAndResetTrimDelay"));
     }
     else if (calibrating && controller.getMonitorMode() != MonitorMode::speakers)
     {
-        resetMeterButton.setTitle ("Reset headphone EQ");
-        resetMeterButton.setTooltip ("Reset both ears for this output device");
+        resetMeterButton.setTitle (I18n::tr ("player.resetHeadphoneEQ"));
+        resetMeterButton.setTooltip (I18n::tr ("player.resetBothEarsForThisOutputDevice"));
     }
     else
     {
-        resetMeterButton.setTitle (calibrating ? "Reset room calibration" : mixing ? "Reset channel mix" : "Reset output meters");
-        resetMeterButton.setTooltip (calibrating ? "Stop the test and reset room calibration for every speaker"
-            : mixing ? "Reset all channel gains, mutes and solos" : "Reset Moonwake loudness and peak history; plug-in meters use their own Reset and Hold controls");
+        resetMeterButton.setTitle (calibrating ? I18n::tr ("player.resetRoomCalibration") : mixing ? I18n::tr ("player.resetChannelMix") : I18n::tr ("player.resetOutputMeters"));
+        resetMeterButton.setTooltip (calibrating ? I18n::tr ("player.stopTheTestAndResetRoomCalibration")
+            : mixing ? I18n::tr ("player.resetAllChannelGainsMutesAndSolos") : I18n::tr ("player.resetMoonwakeLoudnessAndPeakHistoryPlug"));
     }
 }
 
@@ -4303,7 +4448,7 @@ juce::Result MainComponent::handlePresetAction (PlayerController::PresetKind kin
 
 void MainComponent::choosePresetFile (PlayerController::PresetKind kind, const juce::String& id, bool importing)
 {
-    fileChooser = std::make_unique<juce::FileChooser> (importing ? "Import preset" : "Export preset",
+    fileChooser = std::make_unique<juce::FileChooser> (importing ? I18n::tr ("player.importPreset") : I18n::tr ("player.exportPreset"),
         importing ? juce::File{} : juce::File::getSpecialLocation (juce::File::userDocumentsDirectory)
             .getChildFile ("Preset.moonwake-preset"), "*.moonwake-preset");
     const auto flags = juce::FileBrowserComponent::canSelectFiles
@@ -4317,7 +4462,7 @@ void MainComponent::choosePresetFile (PlayerController::PresetKind kind, const j
                 : safe->controller.exportPreset (kind, id, chooser.getResult());
             safe->refreshPresetControls();
             if (result.failed()) safe->showStatus (result.getErrorMessage(), true);
-            else if (! importing) safe->showStatus ("Exported " + chooser.getResult().getFileName() + ".");
+            else if (! importing) safe->showExportedFile (chooser.getResult());
         });
 }
 
@@ -4361,7 +4506,10 @@ void MainComponent::updateTransportState()
         && (displayTrack == display.incoming || displayTrack->id != state.selectedTrackId);
     refreshSourceContent (displayTrack, sourcesChanged);
     setStatusError (StatusFeedback::ErrorSource::searchHistory, controller.musicSources().searchHistory().storageError());
-    setStatusError (StatusFeedback::ErrorSource::remotePlayback, state.remotePlaybackError);
+    const auto remoteFailure = state.remotePlaybackError.isEmpty() ? juce::String {} : juce::String (state.remotePlaybackErrorId);
+    setStatusError (StatusFeedback::ErrorSource::remotePlayback, remoteFailure,
+                    remoteFailure.isEmpty() ? StatusFeedback::Formatter {}
+                                            : [this] { return controller.remotePlaybackErrorText(); });
     const auto systemAudioSelected = state.liveInputSelected
         && controller.getSelectedAudioInputId() == moonwake::live::systemAudioDeviceID;
     if (state.liveInputSelected) queuedTransportCommands.clear();
@@ -4403,11 +4551,11 @@ void MainComponent::updateTransportState()
         systemRepeatButton.setEnabled (hasSystemMedia && systemMedia->canRepeat);
         const auto systemShuffleOn = systemMedia->shuffleMode == 2 || systemMedia->shuffleMode == 3;
         systemShuffleButton.setToggleState (systemShuffleOn, juce::dontSendNotification);
-        systemShuffleButton.setTitle (! systemShuffleButton.isEnabled() ? "Shuffle unavailable in source player"
-            : systemShuffleOn ? "Shuffle on in source player" : "Shuffle off in source player");
-        systemShuffleButton.setTooltip (! systemShuffleButton.isEnabled() ? "Source player does not provide shuffle control"
-            : systemShuffleOn ? "Shuffle is on in the source player. Click to turn it off."
-                              : "Shuffle is off in the source player. Click to turn it on.");
+        systemShuffleButton.setTitle (! systemShuffleButton.isEnabled() ? I18n::tr ("player.noSourceShuffle")
+            : systemShuffleOn ? I18n::tr ("player.shuffleOnInSourcePlayer") : I18n::tr ("player.shuffleOffInSourcePlayer"));
+        systemShuffleButton.setTooltip (! systemShuffleButton.isEnabled() ? I18n::tr ("player.sourcePlayerDoesNotProvideShuffleControl")
+            : systemShuffleOn ? I18n::tr ("player.sourceShuffleOnHint")
+                              : I18n::tr ("player.sourceShuffleOffHint"));
         const auto systemRepeat = systemMedia->repeatMode == 2 ? RepeatMode::one
                                 : systemMedia->repeatMode == 3 ? RepeatMode::all : RepeatMode::off;
         updateRepeatButton (systemRepeatButton, systemRepeat, true);
@@ -4415,7 +4563,7 @@ void MainComponent::updateTransportState()
         if (! systemSeekGestureInProgress)
             systemSeekSlider.setValue (systemMedia->durationSeconds > 0.0
                 ? displayedSystemPosition / systemMedia->durationSeconds : 0.0, juce::dontSendNotification);
-        const auto systemPlaybackAction = systemMedia->playing ? "Pause source player" : "Play source player";
+        const auto systemPlaybackAction = systemMedia->playing ? I18n::tr ("player.pauseSourcePlayer") : I18n::tr ("player.playSourcePlayer");
         systemPlayPauseButton.setButtonText (systemPlaybackAction);
         systemPlayPauseButton.setTitle (systemPlaybackAction);
         systemPlayPauseButton.setTooltip (systemPlaybackAction);
@@ -4436,12 +4584,12 @@ void MainComponent::updateTransportState()
         }
         const auto pauseAction = state.isPlaying || (state.loading && state.transportIntent == TransportIntent::playing);
         const auto transportAction = state.liveInputSelected
-            ? (state.isPlaying ? "Stop monitoring" : "Start monitoring")
-            : (pauseAction ? "Pause" : "Play");
+            ? (state.isPlaying ? I18n::tr ("player.stopMonitoring") : I18n::tr ("player.startMonitoring"))
+            : (pauseAction ? I18n::tr ("player.pause") : I18n::tr ("player.play"));
         playPauseButton.setButtonText (transportAction);
         playPauseButton.setTooltip (systemAudioSelected
-            ? (state.isPlaying ? "Stop monitoring and return audio to the source player"
-                               : "Start monitoring system audio through Moonwake")
+            ? (state.isPlaying ? I18n::tr ("player.stopMonitoringAndReturnAudioToThe")
+                               : I18n::tr ("player.startMonitoringSystemAudioThroughMoonwake"))
             : transportAction);
         playPauseButton.setTitle (transportAction);
         playPauseButton.setDescription (state.liveInputSelected ? state.selectedTrackTitle
@@ -4459,10 +4607,10 @@ void MainComponent::updateTransportState()
             : showingIncoming
             ? PlaybackTimeText { formatSystemTime (std::round (display.position)), formatSystemTime (std::round (display.duration)) }
             : state.liveInputSelected
-            ? PlaybackTimeText { "Live", {} } : controller.getPlaybackTimeParts();
+            ? PlaybackTimeText { I18n::tr ("player.live"), {} } : controller.getPlaybackTimeParts();
         timeLabel.getProperties().set (SkinComponentBindings::elapsedTimeProperty, playbackTime.elapsed);
         timeLabel.getProperties().set (SkinComponentBindings::totalTimeProperty, playbackTime.total);
-        timeLabel.setText (state.liveInputSelected ? "Live input" : playbackTime.elapsed + " / " + playbackTime.total,
+        timeLabel.setText (state.liveInputSelected ? I18n::tr ("player.liveInput") : playbackTime.elapsed + " / " + playbackTime.total,
                            juce::dontSendNotification);
         seekSlider.setEnabled (! state.liveInputSelected && state.lengthSeconds > 0.0);
         shuffleButton.setEnabled (! state.liveInputSelected);
@@ -4481,11 +4629,11 @@ void MainComponent::updateTransportState()
                 ? juce::String ((showingIncoming ? controller.getPlaylist().indexOfId (displayTrack->id) : state.selectedIndex) + 1).paddedLeft ('0', 2)
                     + " / " + juce::String (controller.getPlaylist().size()).paddedLeft ('0', 2) : juce::String {},
             juce::dontSendNotification);
-        nowPlayingPositionLabel.setTooltip (hasSystemMedia ? "Playback position reported by the source player" : juce::String {});
+        nowPlayingPositionLabel.setTooltip (hasSystemMedia ? I18n::tr ("player.playbackPositionReportedByTheSourcePlayer") : juce::String {});
         shuffleButton.setToggleState (state.shuffleEnabled, juce::dontSendNotification);
-        shuffleButton.setTitle (state.shuffleEnabled ? "Shuffle on" : "Shuffle off");
-        shuffleButton.setTooltip (state.shuffleEnabled ? "Shuffle is on. Click to turn it off."
-                                                       : "Shuffle is off. Click to turn it on.");
+        shuffleButton.setTitle (state.shuffleEnabled ? I18n::tr ("player.shuffleOn") : I18n::tr ("player.shuffleOff"));
+        shuffleButton.setTooltip (state.shuffleEnabled ? I18n::tr ("player.shuffleOnHint")
+                                                       : I18n::tr ("player.shuffleOffHint"));
         updateRepeatButton (repeatButton, state.repeatMode, false);
 
         // Polling must not overwrite a choice before ComboBox delivers its asynchronous notification.
@@ -4512,12 +4660,12 @@ void MainComponent::updateTransportState()
     }
     volumeSlider.setValue (state.volume, juce::dontSendNotification);
     volumeSlider.setEnabled (restoreStatus != RestoreStatus::loading && ! dopActive);
-    volumeSlider.setTooltip (dopActive ? "DoP uses the DAC hardware volume" : "Output volume");
+    volumeSlider.setTooltip (dopActive ? I18n::tr ("player.dopUsesTheDACHardwareVolume") : I18n::tr ("player.outputVolume"));
 
     const bool monitorBypass = controller.getSpatialSettings().monitorBypassed && state.monitorMode != MonitorMode::speakers;
     const auto monitorSignal = OutputStageComponent::monitorDescription (state, monitorBypass);
     const bool hardwareInput = state.liveInputSelected && ! controller.isSpatialSourceAvailable();
-    monitoringBox.setTooltip (monitorBypass ? "Monitor bypassed. Resume headphone rendering in Spatial > Monitor."
+    monitoringBox.setTooltip (monitorBypass ? I18n::tr ("player.monitorBypassedResumeHeadphoneRenderingInSpatial")
                                             : monitoringDescription (state.monitorMode));
     const auto outputLayoutsChanged = updateWorkspaceLayoutMenu (outputLayoutBox, mixLayoutCapacity (state.availableOutputChannels, state.monitorMode));
     if (lastSyncedOutputLayout != state.outputLayout || lastMonitorMode != state.monitorMode
@@ -4529,9 +4677,9 @@ void MainComponent::updateTransportState()
         addMonitoringChoices (*monitoringBox.getRootMenu(), state.outputLayout, state.monitorMode,
                               state.availableOutputChannels, 1, monitorBypass, hardwareInput);
         lastHardwareInput = hardwareInput;
-        const juce::String destination = state.monitorMode == MonitorMode::speakers ? "Speakers" : "Headphones";
+        const juce::String destination = state.monitorMode == MonitorMode::speakers ? I18n::tr ("player.speakers") : I18n::tr ("player.headphones");
         monitorLabel.setText (destination, juce::dontSendNotification);
-        monitoringBox.setTitle (monitorBypass ? juce::String (SignalPath::monitorBypassText) : destination + " monitoring");
+        monitoringBox.setTitle (monitorBypass ? SignalPath::monitorBypassText() : destination + I18n::tr ("player.monitoring"));
         lastMonitorBypass = monitorBypass;
         monitoringBox.setSelectedId (static_cast<int> (state.monitorMode) + 1, juce::dontSendNotification);
         lastMonitorMode = state.monitorMode;
@@ -4542,7 +4690,7 @@ void MainComponent::updateTransportState()
         outputLayoutBox.setSelectedId (static_cast<int> (state.outputLayout) + 1, juce::dontSendNotification);
         lastSyncedOutputLayout = state.outputLayout;
     }
-    outputLayoutBox.setTooltip (monitorSignal + "\n" + juce::String (getChannelCount (state.outputLayout)) + " mix channels");
+    outputLayoutBox.setTooltip (monitorSignal + "\n" + juce::String (getChannelCount (state.outputLayout)) + I18n::tr ("player.mixChannels"));
 
     if (! mediaPending)
     {
@@ -4554,7 +4702,7 @@ void MainComponent::updateTransportState()
             nowPlayingLabel.setTooltip (nowPlayingLabel.getText());
             const auto byline = hasSystemMedia ? systemMedia->artist
                 + (systemMedia->album.isNotEmpty() ? juce::String::fromUTF8 (" \xc2\xb7 ") + systemMedia->album : juce::String {})
-                : juce::String ("Live input");
+                : I18n::tr ("player.liveInput");
             trackMetaLabel.setText (byline, juce::dontSendNotification);
             trackMetaLabel.setTooltip (combineNowPlayingTooltip (hasSystemMedia ? byline : juce::String {},
                                                                  presentation.tooltip));
@@ -4580,7 +4728,7 @@ void MainComponent::updateTransportState()
                 const auto separator = juce::String::fromUTF8 (" \xc2\xb7 ");
                 const auto presentation = buildTrackTechnicalPresentation (*track, &state);
                 const auto workByline = track->artist.isNotEmpty() || track->album.isNotEmpty()
-                    ? (track->artist.isNotEmpty() ? track->artist : "Unknown artist")
+                    ? (track->artist.isNotEmpty() ? track->artist : I18n::tr ("player.unknownArtist"))
                         + (track->album.isNotEmpty() && track->album != track->title
                                ? separator + track->album : juce::String{})
                     : track->file.getParentDirectory().getFileName();
@@ -4600,14 +4748,14 @@ void MainComponent::updateTransportState()
         else
         {
             const auto emptyFormat = buildEmptyFormatPresentation();
-            nowPlayingLabel.setText ("No track loaded", juce::dontSendNotification);
+            nowPlayingLabel.setText (I18n::tr ("player.noTrackLoaded"), juce::dontSendNotification);
             nowPlayingLabel.setTooltip ({});
             trackMetaLabel.setText (controller.getLibrary().getSavedTrackCount() == 0 && controller.getPlaylist().isEmpty()
-                ? "Use + Music to add audio" : "Double-click a song or press Play", juce::dontSendNotification);
+                ? I18n::tr ("player.useMusicToAddAudio") : I18n::tr ("player.doubleClickASongOrPressPlay"), juce::dontSendNotification);
             trackMetaLabel.setTooltip ({});
             auto formats = controller.getRegisteredPluginFormats();
             for (auto& format : formats) if (format == "AudioUnit") format = "AU";
-            artworkMetaLabel.setText ("Local audio / " + formats.joinIntoString (" + "), juce::dontSendNotification);
+            artworkMetaLabel.setText (I18n::tr ("player.localAudio") + formats.joinIntoString (" + "), juce::dontSendNotification);
             artworkMetaLabel.setTooltip ({});
             currentArtwork.setImage ({}, {}, {});
             nowPlayingFormatLabel.setText (emptyFormat.text, juce::dontSendNotification);
@@ -4621,7 +4769,7 @@ void MainComponent::updateTransportState()
 
     const auto gain = static_cast<float> (state.volume);
     const auto decibels = gain > 0.00001f ? juce::Decibels::gainToDecibels (gain) : -100.0f;
-    volumeValueLabel.setText (dopActive ? "DAC" : gain > 0.00001f ? juce::String (decibels, 1) + " dB" : "-inf dB",
+    volumeValueLabel.setText (dopActive ? "DAC" : gain > 0.00001f ? I18n::decimal (decibels, 1) + " dB" : "-inf dB",
                               juce::dontSendNotification);
 
     const auto& chain = controller.getEffectChain();
@@ -4629,25 +4777,25 @@ void MainComponent::updateTransportState()
     for (const auto& slot : chain.getSlots())
         if (slot.available && ! slot.bypassed)
             activeEffects.add (slot.pluginName);
-    effectsSummaryLabel.setText (dopActive || state.systemPlaybackActive ? "Effects bypassed"
-        : juce::String (state.allEffectsBypassed ? 0 : activeEffects.size()) + " active / "
-            + juce::String (chain.size()) + " total", juce::dontSendNotification);
-    effectsSummaryLabel.setTooltip (dopActive ? "DoP bypasses all processing." : state.systemPlaybackActive ? "Effects are bypassed during system playback."
-        : state.allEffectsBypassed ? "All effects bypassed" : activeEffects.joinIntoString ("\n"));
+    effectsSummaryLabel.setText (dopActive || state.systemPlaybackActive ? I18n::tr ("player.effectsBypassed")
+        : I18n::format ("player.activeEffects", {{ "active", juce::String (state.allEffectsBypassed ? 0 : activeEffects.size()) },
+                                                  { "total", juce::String (chain.size()) }}), juce::dontSendNotification);
+    effectsSummaryLabel.setTooltip (dopActive ? I18n::tr ("player.dopBypassesAllProcessing") : state.systemPlaybackActive ? I18n::tr ("player.effectsAreBypassedDuringSystemPlayback")
+        : state.allEffectsBypassed ? I18n::tr ("player.allEffectsBypassed") : activeEffects.joinIntoString ("\n"));
     const auto hasLoadedEffects = controller.hasActiveConsoleInserts();
     clearEffectTailsButton.setEnabled (restoreStatus != RestoreStatus::loading && hasLoadedEffects);
     bypassAllEffectsButton.setEnabled (restoreStatus != RestoreStatus::loading && (hasLoadedEffects || state.allEffectsBypassed));
     bypassAllEffectsButton.setToggleState (state.allEffectsBypassed, juce::dontSendNotification);
-    bypassAllEffectsButton.setButtonText (consoleMixer.isVisible() ? "Bypass Inserts"
-        : state.allEffectsBypassed ? "All inserts bypassed" : "Bypass all inserts");
-    bypassAllEffectsButton.setTitle (state.allEffectsBypassed ? "Restore inserts on all channels" : "Bypass all inserts");
+    bypassAllEffectsButton.setButtonText (consoleMixer.isVisible() ? I18n::tr ("player.bypassInserts")
+        : state.allEffectsBypassed ? I18n::tr ("player.allBypassed") : I18n::tr ("player.bypassAllShort"));
+    bypassAllEffectsButton.setTitle (state.allEffectsBypassed ? I18n::tr ("player.restoreAll") : I18n::tr ("player.bypassAllInserts"));
     bypassAllEffectsButton.setTooltip (state.allEffectsBypassed
-        ? "All inserts bypassed. Click to restore each plug-in's previous state."
-        : hasLoadedEffects ? "Bypass inserts on all channels. EQ, sends and faders stay active."
-                           : "No inserts loaded");
-    clearEffectTailsButton.setTooltip (clearEffectTailsButton.getToggleState() ? "Effect tails cleared"
-        : hasLoadedEffects ? "Clear delay and reverb tails on all channels" : "No inserts loaded");
-    effectsButton.setButtonText ("Effects  " + juce::String (chain.size()));
+        ? I18n::tr ("player.bypassRestore")
+        : hasLoadedEffects ? I18n::tr ("player.bypassScope")
+                           : I18n::tr ("player.noInsertsLoaded"));
+    clearEffectTailsButton.setTooltip (clearEffectTailsButton.getToggleState() ? I18n::tr ("player.tailsCleared")
+        : hasLoadedEffects ? I18n::tr ("player.clearChannelTails") : I18n::tr ("player.noInsertsLoaded"));
+    effectsButton.setButtonText (I18n::tr ("player.effectsPrefix") + juce::String (chain.size()));
 
     auto signal = signalInputs (state);
     signal.dop = dop;
@@ -4668,10 +4816,10 @@ void MainComponent::updateTransportState()
         liveOutputChannels = state.availableOutputChannels;
         float peak = 0.0f;
         for (const auto level : state.outputPeakLevels) peak = juce::jmax (peak, level);
-        const auto status = input.error.isNotEmpty() ? juce::String ("Input error")
-            : ! processing ? juce::String ("Stopped")
-            : input.waitingForInput ? juce::String ("Waiting for input")
-            : juce::String (state.allEffectsBypassed ? "FX bypassed" : "Live");
+        const auto status = input.error.isNotEmpty() ? I18n::tr ("player.inputError")
+            : ! processing ? I18n::tr ("player.stopped")
+            : input.waitingForInput ? I18n::tr ("player.waitingForInput")
+            : juce::String (state.allEffectsBypassed ? I18n::tr ("player.fxBypassed") : I18n::tr ("player.live"));
         const auto livePath = state.selectedTrackTitle + juce::String::fromUTF8 (" → ") + status
             + juce::String::fromUTF8 (" → ") + deviceName;
         liveSignalLabel.setText (state.selectedTrackTitle, juce::dontSendNotification);
@@ -4679,30 +4827,30 @@ void MainComponent::updateTransportState()
         liveOutputLabel.setText (deviceName, juce::dontSendNotification);
         liveStatusLabel.setTooltip (livePath);
         liveOutputLabel.setTooltip (deviceName);
-        liveStatusLabel.setTitle ("Input monitoring: " + status);
-        liveOutputLabel.setTitle ("Output: " + deviceName);
+        liveStatusLabel.setTitle (I18n::tr ("player.inputMonitoring") + status);
+        liveOutputLabel.setTitle (I18n::tr ("player.output") + deviceName);
         liveSignalLabel.setTooltip (livePath + (processing
-            ? "\nOutput peak: " + juce::String (juce::Decibels::gainToDecibels (peak, -100.0f), 1) + " dBFS"
+            ? I18n::tr ("player.outputPeak") + I18n::decimal (juce::Decibels::gainToDecibels (peak, -100.0f), 1) + " dBFS"
             : "") + (input.error.isNotEmpty() ? "\n" + input.error : ""));
-        liveSignalLabel.setTitle ("Input: " + state.selectedTrackTitle);
+        liveSignalLabel.setTitle (I18n::tr ("player.input") + state.selectedTrackTitle);
     }
    #if JUCE_MAC
     const auto outputBackend = "CoreAudio";
    #else
-    const auto outputBackend = "Audio output";
+    const auto outputBackend = I18n::tr ("player.audioOutput");
    #endif
     if (consoleMixer.isVisible()) consoleMixer.updateSignalPath (path);
     visualizerFeed.setSignalPath (path, state.deviceOutputLayout);
     if (dopActive)
     {
-        deviceStatusLabel.setText (juce::String::fromUTF8 ("Signal Path  ›\nDoP  ")
-            + (dop.playing ? "Playing" : "Paused"), juce::dontSendNotification);
+        deviceStatusLabel.setText (I18n::tr ("player.signalPathDoP")
+            + (dop.playing ? I18n::tr ("player.playing") : I18n::tr ("player.paused")), juce::dontSendNotification);
         deviceStatusLabel.setTooltip (dopDeviceName + " / " + juce::String (dop.carrierRate) + " Hz DoP");
     }
     else if (state.systemPlaybackActive)
     {
-        deviceStatusLabel.setText (juce::String::fromUTF8 ("Signal Path  ›\nSystem playback"), juce::dontSendNotification);
-        deviceStatusLabel.setTooltip (state.audioDeviceName.isNotEmpty() ? state.audioDeviceName : "System playback output");
+        deviceStatusLabel.setText (I18n::tr ("player.signalPathSystemPlayback"), juce::dontSendNotification);
+        deviceStatusLabel.setTooltip (state.audioDeviceName.isNotEmpty() ? state.audioDeviceName : I18n::tr ("player.systemPlaybackOutput"));
     }
     else
     {
@@ -4745,16 +4893,16 @@ void MainComponent::updateTransportState()
         const bool calibrate = restoreStatus != RestoreStatus::loading && ! controller.isPresetApplyRunning();
         outputCalibration.setEnabled (calibrate);
         outputMixer.channelStripEditor().setEnabled (calibrate && ! headphones);
-        const juce::String calibrationTitle = headphones ? "Headphone EQ" : "Room Calibration";
+        const juce::String calibrationTitle = headphones ? I18n::tr ("player.headphoneEQ") : I18n::tr ("player.roomCalibration");
         auto& calibrationSection = settingsSectionButtons[static_cast<size_t> (SettingsSection::calibration)];
         if (calibrationSection.getButtonText() != calibrationTitle)
         {
             calibrationSection.setButtonText (calibrationTitle);
-            calibrationSection.setTooltip ("Audio / " + calibrationTitle);
+            calibrationSection.setTooltip (I18n::tr ("player.audio") + calibrationTitle);
         }
         calibrationTitleLabel.setText (calibrationTitle, juce::dontSendNotification);
-        calibrationTitleLabel.setTooltip (headphones ? "Stereo correction after the mix and headphone rendering, saved for this device"
-                                                     : "Speaker trim, delay, polarity and room EQ");
+        calibrationTitleLabel.setTooltip (headphones ? I18n::tr ("player.stereoCorrectionAfterTheMixAndHeadphone")
+                                                     : I18n::tr ("player.speakerTrimDelayPolarityAndRoomEQ"));
         const auto& calibration = signal.calibration;
         const auto testSignal = signal.testSignal;
         if (headphones) outputCalibration.setHeadphoneState (signal.headphoneEq, state.audioSampleRate);
@@ -4786,7 +4934,7 @@ void MainComponent::updateTransportState()
         repaintPlaybackIndicators();
     }
     queueToggleButton.setToggleState (queueOpen, juce::dontSendNotification);
-    queueToggleButton.setTooltip (queueOpen ? "Hide play queue" : "Show play queue");
+    queueToggleButton.setTooltip (queueOpen ? I18n::tr ("player.hidePlayQueue") : I18n::tr ("player.showPlayQueue"));
     const auto transportReady = restoreStatus != RestoreStatus::loading && ! mediaPending;
     playPauseButton.setEnabled (transportReady && (state.canPlay
         || (musicLibraryPanel.isActive() && musicLibraryPanel.canStartPlayback())));
@@ -4894,7 +5042,7 @@ void MainComponent::removeEffect (int effectIndex)
         effectRows[static_cast<size_t> (effectIndex)]->closeEditor();
 
     if (! controller.removeEffectAtIndex (effectIndex))
-        showStatus ("Could not remove effect.", true);
+        showStatus (I18n::tr ("player.couldNotRemoveEffect"), true);
 
     refreshEffects();
 }
@@ -4909,7 +5057,7 @@ void MainComponent::moveEffectFromDrag (int fromIndex, int yInRackContent)
 
     if (! controller.moveEffect (fromIndex, toIndex))
     {
-        showStatus ("Could not reorder effect.", true);
+        showStatus (I18n::tr ("player.couldNotReorderEffect"), true);
         return;
     }
 
@@ -4945,20 +5093,20 @@ void MainComponent::chooseSessionBackup (bool importing, SessionBackup::Scope sc
     const bool workspace = scope == SessionBackup::Scope::workspace;
     if (backupBusy || restoreStatus == RestoreStatus::loading || controller.isPresetApplyRunning())
     {
-        showStatus ("Wait for the current backup, session or preset operation to finish.", true);
+        showStatus (I18n::tr ("player.waitForTheCurrentBackupSessionOr"), true);
         return;
     }
     if ((! importing || workspace) && restoreStatus == RestoreStatus::failed)
     {
-        showStatus ("The saved session could not be opened. Restore from a known backup first.", true);
+        showStatus (I18n::tr ("player.theSavedSessionCouldNotBeOpened"), true);
         return;
     }
     const juce::String extension = workspace ? ".moonwake-workspace" : ".moonwake-backup";
     const auto name = juce::Time::getCurrentTime().formatted ("Moonwake %Y-%m-%d") + extension;
     const auto suggested = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile (name);
     backupChooser = std::make_unique<juce::FileChooser> (
-        workspace ? (importing ? "Import Workspace" : "Export Workspace")
-                  : (importing ? "Restore from Backup" : "Export Encrypted Backup"),
+        workspace ? (importing ? I18n::tr ("player.importWorkspaceLabel") : I18n::tr ("player.exportWorkspaceLabel"))
+                  : (importing ? I18n::tr ("player.restoreFromBackupLabel") : I18n::tr ("player.exportEncryptedBackupLabel")),
         importing ? juce::File{} : suggested, "*" + extension);
     using Browser = juce::FileBrowserComponent;
     backupBusy = true;
@@ -4972,7 +5120,7 @@ void MainComponent::chooseSessionBackup (bool importing, SessionBackup::Scope sc
             if (! importing && ! file.hasFileExtension (extension))
             {
                 safe->backupBusy = false;
-                safe->showStatus ("Save the file with the " + extension + " extension.", true);
+                safe->showStatus (I18n::format ("player.saveWithExtension", {{ "extension", extension }}), true);
                 return;
             }
             safe->promptForBackupPassword (importing, file, scope);
@@ -4997,43 +5145,54 @@ void MainComponent::runSessionBackup (bool importing, const juce::File& file, co
         if (scope == SessionBackup::Scope::session) snapshot->presets = controller.getPresetLibrary();
         snapshot->desktop = desktopIntegration->preferences();
     }
-    showStatus (importing ? "Checking backup..." : "Encrypting backup...");
+    const bool workspace = scope == SessionBackup::Scope::workspace;
+    showStatus (workspace ? (importing ? I18n::tr ("player.checkingWorkspace") : I18n::tr ("player.encryptingWorkspace"))
+                          : (importing ? I18n::tr ("player.checkingBackup") : I18n::tr ("player.encryptingBackup")));
     backupJob = std::async (std::launch::async,
-        [safe = juce::Component::SafePointer<MainComponent> (this), importing, file, password, scope,
+        [safe = juce::Component::SafePointer<MainComponent> (this), importing, file, password, scope, workspace,
          backup = std::move (snapshot), root = getStateDirectory()]
         {
-            auto result = juce::Result::fail ("The backup operation could not finish.");
+            std::optional<juce::Result> result;
+            juce::String exceptionDetail;
+            bool missingHome = false;
             try
             {
-                const auto home = scope == SessionBackup::Scope::session ? backupPathBase() : root;
-                if (home == juce::File {})
-                    result = juce::Result::fail ("Could not determine the home directory for music paths.");
-                else
+                const auto home = workspace ? root : backupPathBase();
+                missingHome = home == juce::File {};
+                if (! missingHome)
                     result = importing ? SessionBackup::stageImport (file, password, root, home, scope)
                                        : SessionBackup::exportFile (*backup, file, password, home, scope);
             }
-            catch (const std::exception& error) { result = juce::Result::fail (error.what()); }
-            juce::MessageManager::callAsync ([safe, result, importing, scope]
+            catch (const std::exception& error) { exceptionDetail = juce::String::fromUTF8 (error.what()); }
+            catch (...) {} // An absent result shows the localized operation failure below.
+            juce::MessageManager::callAsync ([safe, result, importing, workspace, missingHome, exceptionDetail]
             {
                 if (! safe) return;
                 safe->backupBusy = false;
-                const bool workspace = scope == SessionBackup::Scope::workspace;
-                if (result.wasOk() && ! importing)
+                if (result && result->wasOk() && ! importing)
                 {
-                    safe->showStatus (workspace ? "Workspace exported." : "Encrypted backup exported.");
+                    safe->showStatus (workspace ? I18n::tr ("player.workspaceExported") : I18n::tr ("player.encryptedBackupExported"));
                     return;
                 }
+                juce::String failure;
+                if (result) failure = I18n::diagnostic (result->getErrorMessage());
+                else if (missingHome) failure = I18n::tr ("player.couldNotDetermineTheHomeDirectoryFor");
+                else
+                {
+                    failure = workspace ? I18n::tr ("player.workspaceOperationFailed") : I18n::tr ("player.theBackupOperationCouldNotFinish");
+                    if (exceptionDetail.isNotEmpty()) failure += " " + exceptionDetail;
+                }
                 juce::NativeMessageBox::showMessageBoxAsync (
-                    result.failed() ? juce::MessageBoxIconType::WarningIcon : juce::MessageBoxIconType::InfoIcon,
-                    workspace ? (importing ? "Import Workspace" : "Export Workspace")
-                              : (importing ? "Restore from Backup" : "Export Encrypted Backup"),
-                    result.failed() ? result.getErrorMessage()
-                                    : workspace ? "Quit and reopen Moonwake to apply your workspace. Your library and queue will stay on this Mac."
-                                    : "Backup verified. Quit and reopen Moonwake to restore it. "
+                    failure.isNotEmpty() ? juce::MessageBoxIconType::WarningIcon : juce::MessageBoxIconType::InfoIcon,
+                    workspace ? (importing ? I18n::tr ("player.importWorkspaceLabel") : I18n::tr ("player.exportWorkspaceLabel"))
+                              : (importing ? I18n::tr ("player.restoreFromBackupLabel") : I18n::tr ("player.exportEncryptedBackupLabel")),
+                    failure.isNotEmpty() ? failure
+                                    : workspace ? I18n::tr ("player.quitAndReopenMoonwakeToApplyYour")
+                                    : I18n::tr ("player.backupVerifiedQuitAndReopenMoonwakeTo")
                                      #if MOONWAKE_DISTRIBUTION_APPSTORE
-                                      "Select missing music folders again in Settings > Music Sources to grant access. "
+                                      + I18n::tr ("player.selectMissingMusicFoldersAgainInSettings")
                                      #endif
-                                      "Changes made before restarting stay in the previous session.",
+                                      + I18n::tr ("player.changesMadeBeforeRestartingStayInThe"),
                     safe.getComponent());
             });
         });

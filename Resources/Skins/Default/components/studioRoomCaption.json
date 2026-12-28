@@ -3,7 +3,7 @@
   "target": "label",
   "layers": [
     {
-      "id": "text",
+      "id": "label",
       "type": "text",
       "frame": {
         "anchor": "contentBounds"

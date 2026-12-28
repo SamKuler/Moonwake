@@ -4,6 +4,7 @@
 #include "skin/SkinManager.h"
 #include "skin/SkinRegistry.h"
 #include "skin/SkinSession.h"
+#include "i18n/TranslationManager.h"
 #include "ui/settings/SkinLibraryPanel.h"
 #include "fixtures/TestProfile.h"
 
@@ -580,6 +581,53 @@ public:
             expect (copied.isNotEmpty() && copied == panel.headingControl().getDescription());
             for (const auto& item : manager.pageFallbacks())
                 expect (copied.contains (item.fallbackReason) && copied.contains (item.appliedSkinId));
+
+            const auto originalLanguage = I18n::currentLanguage();
+            const juce::ScopeGuard restoreLanguage { [originalLanguage] { I18n::setLanguage (originalLanguage); } };
+            const auto selectedSkin = panel.selectedSkin();
+            const auto fallbacks = manager.pageFallbacks();
+            for (const auto& option : I18n::languageOptions)
+            {
+                if (option.id == I18n::Language::system) continue;
+                I18n::setLanguage (option.id);
+                const auto details = panel.headingControl().getDescription();
+                expect (panel.headingControl().getText().contains (I18n::tr ("help.skin.pageFallbacks")), option.code);
+                expect (details.contains (I18n::tr ("help.skin.missingVisualizer"))
+                     && details.contains (I18n::tr ("player.appearance"))
+                     && details.contains ("effects.systemPlaybackNotice")
+                     && details.contains ("builtin.foundation"), option.code);
+                expect (panel.selectedSkin() == selectedSkin && manager.pageFallbacks() == fallbacks);
+            }
+
+            // Recovery and page details share one menu. A translated retry must
+            // target the original operation and invalidate the stale dismiss action.
+            const auto missing = root.getChildFile ("missing.moonwake-skin");
+            panel.importFile (missing);
+            I18n::setLanguage (I18n::Language::simplifiedChinese);
+            expect (panel.hasError() && panel.errorDetails().contains (missing.getFileName()));
+            const auto retry = I18n::format ("help.skin.retry", {{"action", I18n::tr ("help.skin.actionImport")}});
+            const auto invoke = [] (const juce::PopupMenu& actions, const juce::String& label)
+            {
+                juce::PopupMenu::MenuItemIterator it (actions, true);
+                while (it.next())
+                    if (const auto& item = it.getItem(); item.text == label && item.isEnabled && item.action)
+                    {
+                        item.action();
+                        return true;
+                    }
+                return false;
+            };
+            const auto copy = [&] (const juce::String& text) { copied = text; };
+            const auto recovery = panel.createActionsMenu (true, copy);
+            expect (invoke (recovery, I18n::tr ("help.skin.copyPageDetails")));
+            expect (copied.contains (I18n::tr ("help.skin.missingVisualizer")));
+            expect (invoke (recovery, I18n::tr ("help.skin.copy")));
+            expectEquals (copied, panel.errorDetails());
+            expect (invoke (recovery, retry));
+            expect (invoke (recovery, I18n::tr ("help.skin.dismiss")) && panel.hasError());
+            expect (invoke (panel.createActionsMenu (true, copy), I18n::tr ("help.skin.dismiss")));
+            expect (! panel.hasError() && manager.pageFallbacks() == fallbacks);
+            I18n::setLanguage (originalLanguage);
 
             expect (manager.reloadDeveloperSkin (report), report.toText());
             expect (! manager.currentPageSource() && manager.pageFallbacks().empty());

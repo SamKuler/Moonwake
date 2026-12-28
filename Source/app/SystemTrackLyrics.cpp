@@ -1,4 +1,5 @@
 #include "SystemTrackLyrics.h"
+#include "i18n/TranslationManager.h"
 
 #if JUCE_MAC
  #include "lyrics/LyricsRecordingMatch.h"
@@ -16,15 +17,15 @@ juce::String Result::description() const
 {
     switch (status)
     {
-        case Status::permissionRequired: return "Choose Lyrics source > System player to allow access to the current player.";
-        case Status::denied: return "Player access denied. Check Privacy & Security > Automation.";
-        case Status::unavailable: return "Lyrics are unavailable from this player.";
-        case Status::noLyrics: return "The player has no lyrics for this track.";
-        case Status::changed: return "The current track changed.";
-        case Status::timedOut: return "The player took too long to respond.";
-        case Status::tooLarge: return "The player's lyrics exceed the size limit.";
-        case Status::failed: return "Could not read lyrics from the player.";
-        case Status::cancelled: return "Lyrics lookup cancelled.";
+        case Status::permissionRequired: return I18n::tr ("help.systemLyrics.permission");
+        case Status::denied: return I18n::tr ("help.systemLyrics.denied");
+        case Status::unavailable: return I18n::tr ("help.systemLyrics.unavailable");
+        case Status::noLyrics: return I18n::tr ("help.systemLyrics.noLyrics");
+        case Status::changed: return I18n::tr ("help.systemLyrics.changed");
+        case Status::timedOut: return I18n::tr ("help.systemLyrics.timedOut");
+        case Status::tooLarge: return I18n::tr ("help.systemLyrics.tooLarge");
+        case Status::failed: return I18n::tr ("help.systemLyrics.failed");
+        case Status::cancelled: return I18n::tr ("help.systemLyrics.cancelled");
         case Status::granted:
         case Status::found: return {};
     }

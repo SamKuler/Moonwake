@@ -2087,7 +2087,8 @@ public:
             }, renderer);
             juce::ListBox list;
             const auto renderRow = [&] (const juce::String& theme, const juce::String& artist,
-                                       const juce::String& album, bool compact)
+                                       const juce::String& album, bool compact,
+                                       const juce::String& title = "Track title")
             {
                 list.getProperties().set (JuceSkinAdapter::styleProperty, "table." + theme);
                 juce::Image image (juce::Image::ARGB, 460, 84, true);
@@ -2097,7 +2098,7 @@ public:
                     compact ? juce::Rectangle<float> (188, 10, 192, 40) : juce::Rectangle<float>(),
                     { 386.0f, 10.0f, 62.0f, compact ? 40.0f : 56.0f }
                 };
-                adapter.drawListBoxRow (graphics, list, 0, 460, 84, false, "Track title",
+                adapter.drawListBoxRow (graphics, list, 0, 460, 84, false, title,
                     "/Music/Album/Track.flac", "3:12", geometry, false, false, true, artist, album);
                 return image;
             };
@@ -2113,15 +2114,21 @@ public:
                             ++changed;
                             inside = inside && expected.contains (x, y);
                         }
-                expect (changed > 0, "row.artist and row.album must reach the resolved label renderer");
-                expect (inside, "metadata must not draw in the title or duration column");
+                expect (changed > 0, "Changing row text must affect the resolved label renderer");
+                expect (inside, "Row text must stay within its expected bounds");
             };
             const auto& listTitle = defaultSkin->renderers.at (
                 defaultSkin->renderers.at ("table.listening").slotStyles.at ("cell.title"));
             expect (listTitle.renderer.contextPaths.contains ("row.title"));
             expect (listTitle.renderer.contextPaths.contains ("row.artist"));
-            expectChangesOnlyWithin (renderRow ("listening", "", "", false),
-                                     renderRow ("listening", "Artist name", "", false),
+            // With no artist the title moves to the middle of the cell. Test that
+            // layout separately so an artist edit only changes the second line.
+            const auto single = renderRow ("listening", "", "", false);
+            const auto withArtist = renderRow ("listening", "First artist", "", false);
+            expectChangesOnlyWithin (single, renderRow ("listening", "", "", false, "Another title"),
+                                     { 12, 27, 350, 22 });
+            expectChangesOnlyWithin (single, withArtist, { 12, 10, 350, 56 });
+            expectChangesOnlyWithin (withArtist, renderRow ("listening", "Second artist", "", false),
                                      { 12, 38, 350, 28 });
             expectChangesOnlyWithin (renderRow ("studio", "First artist", "First album", true),
                                      renderRow ("studio", "Second artist", "Second album", true),

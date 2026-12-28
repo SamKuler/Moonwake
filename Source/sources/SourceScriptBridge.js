@@ -359,9 +359,12 @@
     }
     const failedResult = () => {
         // A multi-request resolver can recover from a missing resource and fail for another reason.
-        if (job.action === 'resolve' && actionRequests === 1 && lastFailedHttpStatus === 410)
-            return JSON.stringify({ error:manifest.name + ' (HTTP 410): The requested playback resource is gone. '
-                + 'Update the extension or choose another playback source in Music Sources.', retryAfterSeconds:remainingDelay() })
+        if (job.action === 'resolve' && actionRequests === 1 && lastFailedHttpStatus === 410) {
+            // The player supplies the source name. Keep the extension's own error intact within the envelope limit.
+            const hint = 'The requested playback resource is gone (HTTP 410). '
+                + 'Update the extension or choose another playback source in Music Sources.\n'
+            return JSON.stringify({ error:hint + failure.slice(0, 1024 - hint.length), retryAfterSeconds:remainingDelay() })
+        }
         const suffix = lastFailedHttpStatus === undefined ? '' : ' Last failed source response: HTTP ' + lastFailedHttpStatus + '.'
         return JSON.stringify({ error:failure.slice(0, 1024 - suffix.length) + suffix, retryAfterSeconds:remainingDelay() })
     }

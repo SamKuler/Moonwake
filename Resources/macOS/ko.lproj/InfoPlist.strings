@@ -1,0 +1,5 @@
+"NSMicrophoneUsageDescription" = "Moonwake는 마이크 또는 오디오 인터페이스로 입력되는 소리를 실시간으로 모니터링하고 이펙트를 적용합니다.";
+"NSMotionUsageDescription" = "Moonwake는 고개를 돌려도 음장이 같은 위치에 유지되도록 헤드폰의 동작 데이터를 사용합니다.";
+"NSAudioCaptureUsageDescription" = "Moonwake는 시스템 오디오를 캡처해 이펙트 체인으로 처리한 후 선택한 출력 장치로 재생합니다.";
+"NSLocalNetworkUsageDescription" = "Moonwake는 로컬 네트워크에 설정한 WebDAV 음악 서버에 연결합니다.";
+"NSAppleEventsUsageDescription" = "시스템 오디오를 사용할 때 Moonwake는 선택한 음악 플레이어에서 곡 정보, 재생 위치 및 가사를 읽고 재생 제어 명령을 보냅니다.";

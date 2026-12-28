@@ -34,7 +34,8 @@ target_sources(MoonwakeReconfigurationLifecycleTests PRIVATE
     "${MOONWAKE_SOURCE_DIR}/ThirdParty/libebur128/ebur128.c")
 if (APPLE)
     set(capture_sources "${MOONWAKE_SOURCE_DIR}/Source/audio/LiveAudioCapture_mac.mm")
-    target_sources(MoonwakeReconfigurationLifecycleTests PRIVATE ${capture_sources})
+    target_sources(MoonwakeReconfigurationLifecycleTests PRIVATE ${capture_sources}
+        "${MOONWAKE_SOURCE_DIR}/Source/plugins/IsolatedPluginInstance.cpp")
     set_source_files_properties(${capture_sources} PROPERTIES COMPILE_FLAGS "-fobjc-arc")
     target_link_libraries(MoonwakeReconfigurationLifecycleTests PRIVATE
         "-framework CoreAudioKit" "-framework AVFoundation" "-framework AppKit" "-framework Security")

@@ -975,6 +975,8 @@ bool EffectGraph::configureProcessor (juce::AudioProcessor& processor, const Eff
             + " effect scope.";
         if ((scope.empty() ? static_cast<size_t> (currentChannelLayout.size()) : scope.size()) == 1)
             errorMessage += " Choose a mono-compatible plug-in or insert this effect on a stereo bus.";
+        else
+            errorMessage += " Choose a plug-in supporting this channel width, or use a compatible bus.";
         return false;
     }
 

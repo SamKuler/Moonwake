@@ -1,3 +1,4 @@
+#include "i18n/TranslationManager.h"
 #include "SkinTableListBox.h"
 
 #include "JuceSkinAdapter.h"
@@ -9,7 +10,7 @@ SkinTableListBox::SkinTableListBox()
 
 juce::String SkinTableListBox::getNameForRow (int row)
 {
-    return accessibleRowName ? accessibleRowName (row) : "Row " + juce::String (row + 1);
+    return accessibleRowName ? accessibleRowName (row) : I18n::tr ("player.row") + juce::String (row + 1);
 }
 
 void SkinTableListBox::setPresentation (const juce::String& nextPresentation)
@@ -48,6 +49,14 @@ void SkinTableListBox::setPresentation (const juce::String& nextPresentation)
     resized();
 }
 
+void SkinTableListBox::setMetadataHeading (const juce::String& combined)
+{
+    // A skin can restore the original columns long after a live language change.
+    combinedHeading = combined;
+    const bool split = activeColumns ? *activeColumns != Columns::combined : getHeader().isColumnVisible (4);
+    getHeader().setColumnName (2, split ? I18n::tr ("player.artist") : combinedHeading);
+}
+
 void SkinTableListBox::resetPresentation()
 {
     if (! originalState) return;
@@ -59,7 +68,8 @@ void SkinTableListBox::resetPresentation()
     setRowHeight (originalState->rowHeight);
     setHeaderHeight (originalState->headerHeight);
     restoreHeaderLayout (originalState->columns);
-    header.setColumnName (2, originalState->metadataHeading);
+    if (combinedHeading.isEmpty()) header.setColumnName (2, originalState->metadataHeading);
+    else setMetadataHeading (combinedHeading);
     header.setStretchToFitActive (originalState->stretchToFit);
     setMinimumContentWidth (header.getTotalWidth());
     originalState.reset();
@@ -200,7 +210,8 @@ void SkinTableListBox::layoutPresentationColumns()
             header.moveColumn (2, numbered ? 2 : 1);
             if (hasAlbum) header.moveColumn (4, numbered ? 3 : 2);
         }
-        header.setColumnName (2, split ? "Artist" : originalState->metadataHeading);
+        const auto& heading = combinedHeading.isEmpty() ? originalState->metadataHeading : combinedHeading;
+        header.setColumnName (2, split ? I18n::tr ("player.artist") : heading);
         layout = resolvedRowLayout();
     }
 

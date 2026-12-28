@@ -807,6 +807,7 @@ public:
             expectEquals (static_cast<int> (restored.library.getPlaylists().size()), 1);
             const auto& imported = restored.library.getPlaylists()[0];
             expectEquals (imported.name, juce::String ("Imported queue"));
+            expect (imported.usesImportedQueueName);
             expectEquals (imported.createdAtMs, juce::int64 { 0 });
             expectEquals (imported.updatedAtMs, juce::int64 { 0 });
             expectEquals (static_cast<int> (imported.entries.size()), 3);
@@ -816,6 +817,11 @@ public:
             const auto roundTrip = AppStateStore::fromValueTree (AppStateStore::toValueTree (restored));
             expectEquals (static_cast<int> (roundTrip.library.getPlaylists().size()), 1);
             expectEquals (roundTrip.library.getPlaylists()[0].id, imported.id);
+            expect (roundTrip.library.getPlaylists()[0].usesImportedQueueName);
+            auto renamed = roundTrip.library;
+            expect (renamed.renamePlaylist (imported.id, "Imported queue"));
+            expect (! renamed.getPlaylists().front().usesImportedQueueName);
+            expectEquals (renamed.getPlaylists().front().displayName(), juce::String ("Imported queue"));
             expectEquals (roundTrip.library.getPlaylists()[0].createdAtMs, juce::int64 { 0 });
             expectEquals (roundTrip.library.getPlaylists()[0].updatedAtMs, juce::int64 { 0 });
         }

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "i18n/TranslationManager.h"
 #include "app/PlayerController.h"
 #include "OutputStageComponent.h"
 #include "RackIconButton.h"
@@ -106,7 +107,7 @@ class ConsoleMixerComponent final : public juce::Component, private juce::Scroll
     juce::String outputDestination;
     juce::TextButton previousPage, nextPage;
     juce::Label channelRange;
-    RackIconButton insertNames { "Plug-in names" }, insertIcons { "Compact icons" };
+    RackIconButton insertNames { juce::String() }, insertIcons { juce::String() };
     std::vector<std::unique_ptr<ChannelJump>> jumps;
     bool insertTiles = false, narrowStrips = false;
     int stripWidth = 0, masterWidth = 0;
@@ -117,10 +118,10 @@ class ConsoleMixerComponent final : public juce::Component, private juce::Scroll
     OutputLayout layout = OutputLayout::stereo;
     bool preampAdjusted = false, verticalMasterMeters = false, loudness = false, vu = false;
     double rate = 48000;
-    juce::TextButton sourceView { "Source" }, inputView { "Input" }, spatialView { "Spatial" }, outputView { "Mixer" };
+    juce::TextButton sourceView, inputView, spatialView, outputView;
     juce::Component* viewBar = nullptr;
     juce::Label outputCaption;
-    SkinScrollViewport viewport { "Console channels" };
+    SkinScrollViewport viewport { I18n::tr ("studio.consoleChannels") };
     juce::Component bank;
     std::unique_ptr<Route> route;
     std::unique_ptr<InputBank> inputs;
@@ -128,7 +129,7 @@ class ConsoleMixerComponent final : public juce::Component, private juce::Scroll
     std::vector<std::unique_ptr<ConsoleStripComponent>> strips;
     std::unique_ptr<ConsoleStripComponent> master;
     OutputStageComponent masterVu;
-    juce::TextButton speakerMap { "Map" }, speakerGroups { "Bars" };
+    juce::TextButton speakerMap, speakerGroups;
     SpeakerRoomComponent* room = nullptr;
     bool grouped = false, showSpeakerMeters = false;
     friend class SpeakerRoomComponent;

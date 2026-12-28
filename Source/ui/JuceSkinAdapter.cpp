@@ -1768,6 +1768,7 @@ void JuceSkinAdapter::drawLabel (juce::Graphics& graphics, juce::Label& label)
         context.contentBounds = label.getBorderSize().subtractedFrom (label.getLocalBounds()).toFloat();
         if (auto* notification = dynamic_cast<NotificationLabel*> (&label))
         {
+            context.secondaryText = notification->skinSeverity();
             context.primaryText = notification->displayText();
             context.primaryTextViewport = notification->textViewport (context.contentBounds);
         }

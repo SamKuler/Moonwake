@@ -1,4 +1,5 @@
 #include "RecordingVersionDisplay.h"
+#include "i18n/TranslationManager.h"
 
 #include "NowPlayingFormatDisplay.h"
 #include "library/OnlineMusicCatalog.h"
@@ -24,7 +25,7 @@ juce::String RecordingVersions::quality (const TrackItem& track, const MusicSour
     const auto sources = OnlineMusicCatalog::playbackSources (*config, provider);
     if (sources.empty()) return {};
     const auto requested = OnlineMusicCatalog::playbackQuality (*config, provider, *sources.front());
-    return requested.isEmpty() ? juce::String {} : "Requested " + requested;
+    return requested.isEmpty() ? juce::String {} : I18n::tr ("library.requestedQuality") + requested;
 }
 
 juce::String RecordingVersions::qualityOptions (const TrackItem& track, const MusicSourceConfiguration& config)
@@ -34,7 +35,7 @@ juce::String RecordingVersions::qualityOptions (const TrackItem& track, const Mu
     const auto sources = OnlineMusicCatalog::playbackSources (config, provider);
     if (sources.empty()) return {};
     const auto& tiers = sources.front()->providers.at (provider).qualities;
-    return tiers.isEmpty() ? juce::String {} : juce::String::fromUTF8 ("Source quality options · ") + tiers.joinIntoString (", ");
+    return tiers.isEmpty() ? juce::String {} : I18n::tr ("library.sourceQuality") + tiers.joinIntoString (", ");
 }
 
 juce::String RecordingVersions::description (const TrackItem& track, const juce::String& sourceName,
@@ -42,8 +43,8 @@ juce::String RecordingVersions::description (const TrackItem& track, const juce:
 {
     juce::StringArray details { sourceName, quality (track, config), duration (track.durationSeconds), track.album };
     if (track.year > 0) details.add (juce::String (track.year));
-    if (track.discNumber > 0) details.add ("Disc " + juce::String (track.discNumber));
-    if (track.trackNumber > 0) details.add ("Track " + juce::String (track.trackNumber));
+    if (track.discNumber > 0) details.add (I18n::tr ("library.discPrefix") + juce::String (track.discNumber));
+    if (track.trackNumber > 0) details.add (I18n::tr ("studio.trackNumber") + juce::String (track.trackNumber));
     details.removeEmptyStrings();
     return moonwake::compactTrackMetadataWhitespace (details.joinIntoString (juce::String::fromUTF8 (" · ")));
 }

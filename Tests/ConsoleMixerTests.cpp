@@ -8,6 +8,7 @@
 #include "ui/ConsoleStripComponent.h"
 #include "ui/ConsoleLayout.h"
 #include "ui/ConsoleActions.h"
+#include "i18n/TranslationManager.h"
 #include "app/ProductPaths.h"
 #include "skin/SkinBuiltInPackages.h"
 #include "skin/SkinCompiler.h"
@@ -1106,7 +1107,11 @@ class ConsoleMixerTests final : public juce::UnitTest
                 // Moving the pinned Master without resizing it must update its rows in both directions.
                 const auto wide = mixer.getWidth();
                 const auto wideAxis = hubBottom (*master);
-                mixer.setSize (543, mixer.getHeight()); // Six 56 px speaker strips plus gaps, gutter and Master.
+                // Keep all six narrow speakers on one page even when the skin changes the label gutter.
+                const ConsoleLayout::StripMetrics metrics (mixer);
+                const int bank = 6 * 56 + 5 * metrics.pixels ("stripGap", 3, 0, 12);
+                mixer.setSize (mixer.rowLabels.getWidth() + bank + mixer.masterWidth
+                               + metrics.pixels ("masterGap", metrics.panelGap(), 0, 20), mixer.getHeight());
                 expectEquals (left->getWidth(), 56);
                 expectWithinAbsoluteError (hubBottom (*left), hubBottom (*master), 1);
                 expectEquals (left->overviewMeter().getY(), master->overviewMeter().getY());
@@ -1417,6 +1422,36 @@ class ConsoleMixerTests final : public juce::UnitTest
             gain->setText ("-16.5 dB", juce::sendNotificationSync);
             gain->setText ("--12", juce::sendNotificationSync);
             expectWithinAbsoluteError (player.getConsoleState().findChannel ("speaker.L")->faderDb, -16.5f, 0.001f);
+            expectEquals (main.statusLabel.getText(), I18n::tr ("status.chooseAFaderLevelBetween60And6"));
+            expect (placed (main.statusLabel) && placed (main.statusActions));
+            // The warning deliberately overlays the toolbar. Close it before testing the controls underneath.
+            clickComponent (main.statusActions);
+            expect (wait ([&] { return ! main.statusFade.isRunning() && ! placed (main.statusLabel); }));
+            gain->setText ("-3,5 dB", juce::sendNotificationSync);
+            expectWithinAbsoluteError (player.getConsoleState().findChannel ("speaker.L")->faderDb, -3.5f, 0.001f);
+            beginTest ("Accessibility writes with a typographic minus attenuate the actual strip and reject malformed values");
+            juce::Slider* stripFader = nullptr;
+            for (auto* child : left->getChildren())
+                if (auto* slider = dynamic_cast<juce::Slider*> (child); slider && slider->getSliderStyle() == juce::Slider::LinearVertical)
+                    stripFader = slider;
+            expect (stripFader != nullptr);
+            if (stripFader)
+            {
+                auto handler = stripFader->createAccessibilityHandler();
+                auto* accessibleGain = handler ? handler->getValueInterface() : nullptr;
+                expect (accessibleGain != nullptr);
+                if (accessibleGain)
+                {
+                    accessibleGain->setValueAsString ("-12");
+                    expectWithinAbsoluteError (player.getConsoleState().findChannel ("speaker.L")->faderDb, -12.0f, 0.001f);
+                    accessibleGain->setValueAsString (juce::String::fromUTF8 ("−60"));
+                    expectWithinAbsoluteError (player.getConsoleState().findChannel ("speaker.L")->faderDb, -60.0f, 0.001f);
+                    accessibleGain->setValueAsString ("-3,5 dB dB");
+                    accessibleGain->setValueAsString ("0 noise");
+                    accessibleGain->setValueAsString ("7");
+                    expectWithinAbsoluteError (player.getConsoleState().findChannel ("speaker.L")->faderDb, -60.0f, 0.001f);
+                }
+            }
             gain->setText ("0", juce::sendNotificationSync);
         }
 
@@ -1532,7 +1567,8 @@ class ConsoleMixerTests final : public juce::UnitTest
                     &main.effectPresetControls.actions })
                 expect (placed (*action) == (selected == outputButton), action->getTitle());
             expect (placed (main.outputLayoutBox) && placed (main.monitoringBox));
-            expect (hitCentre (main.outputLayoutBox) && hitCentre (main.monitoringBox));
+            expect (hitCentre (main.outputLayoutBox), "Mix layout centre must be clickable");
+            expect (hitCentre (main.monitoringBox), "Monitoring centre must be clickable");
             if (selected == outputButton)
             {
                 expect (hitCentre (main.addConsoleChannel) && hitCentre (main.consoleRacks));
@@ -2824,11 +2860,14 @@ class ConsoleMixerTests final : public juce::UnitTest
                 main.refreshConsole();
                 main.clearEffectTailsButton.onClick();
                 expect (main.clearEffectTailsButton.getToggleState() && player.areAllEffectsBypassed());
+                expectEquals (main.clearEffectTailsButton.getTooltip(), I18n::tr ("player.tailsCleared"));
                 saveImage ("bypass-cleared.png");
                 const auto pluginName = masterChannel()->inserts.getSlot (0)->pluginName;
                 auto* firstRow = childOf (*rack->getViewedComponent(), "Insert 1");
-                auto* enable = firstRow ? dynamic_cast<juce::Button*> (childOf (*firstRow, "Enable " + pluginName)) : nullptr;
-                expect (enable && hitCentre (*enable), "Master reflects global bypass");
+                const auto resume = I18n::format ("studio.enableAndEndGlobalBypass", {{ "name", pluginName }});
+                auto* enable = firstRow ? dynamic_cast<juce::Button*> (childOf (*firstRow, resume)) : nullptr;
+                expect (enable && hitCentre (*enable) && enable->getTooltip() == resume,
+                        "Enabling an insert explains the change to global bypass");
                 if (enable) enable->onClick();
                 expect (!player.areAllEffectsBypassed() && !masterChannel()->inserts.getSlot (0)->bypassed
                         && masterChannel()->inserts.getSlot (1)->bypassed, "Resuming an insert preserves the other local bypass settings");
@@ -4085,6 +4124,7 @@ class ConsoleMixerTests final : public juce::UnitTest
         main.playlistTable.selectRow (0);
         const auto selected = main.selectedQueueTracks();
         expect (selected.size() == 1 && selected.front().id == clicked && main.removeTrackButton.isEnabled());
+        expectEquals (main.removeTrackButton.getTooltip(), I18n::tr ("player.removeSelectedUpcomingTracks"));
         main.updateTransportState();
         expect (main.getNumRows() == 2 && main.queueEntryAtRow (1)->track.id == next && main.queueEntryAtRow (1)->current);
         const auto retained = main.selectedQueueTracks();
@@ -4104,6 +4144,33 @@ class ConsoleMixerTests final : public juce::UnitTest
         expect (main.playlistTable.getViewport()->getBounds().contains (row.getCentre()));
         main.returnKeyPressed (0);
         expect (main.getNumRows() == 60 && main.queueEntryAtRow (0)->current);
+
+        beginTest ("Changing the interface language leaves an unfinished playlist rename in the editor");
+        main.setQueueOpen (false);
+        const auto playlistId = main.controller.createSavedPlaylist ("Original playlist");
+        expect (playlistId.isNotEmpty());
+        library.selectCollection ("playlist:" + playlistId);
+        host.finishAnimations();
+        library.beginRename();
+        juce::Component::SafePointer<juce::TextEditor> draft;
+        for (auto* child : library.collectionsControl().getChildren())
+            if (auto* label = dynamic_cast<juce::Label*> (child)) draft = label->getCurrentTextEditor();
+        expect (draft != nullptr);
+        if (draft != nullptr)
+        {
+            draft->setText ("Partial name", false);
+            draft->setHighlightedRegion ({ 2, 6 });
+            draft->grabKeyboardFocus();
+            const auto initialLanguage = I18n::currentLanguage();
+            main.setInterfaceLanguage (I18n::Language::simplifiedChinese);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+            const auto* saved = main.controller.getLibrary().getPlaylist (playlistId);
+            expect (saved && saved->name == "Original playlist");
+            expect (draft && draft->getText() == "Partial name" && draft->hasKeyboardFocus (false));
+            expect (draft && draft->getHighlightedRegion() == juce::Range<int> (2, 6));
+            library.finishRename (false);
+            main.setInterfaceLanguage (initialLanguage);
+        }
         window.removeChildComponent (&main);
     }
 
