@@ -198,6 +198,7 @@ SkinAnimationPropertyMap SkinAnimationEngine::resolve (
     });
     auto& previous = targetFor (key);
 
+    const bool pointerClearedFocus = input.state.pointerInput && previous.input.state.focused && ! input.state.focused;
     std::vector<SkinAnimationTrigger> triggered;
     if (previous.initialised)
     {
@@ -206,9 +207,12 @@ SkinAnimationPropertyMap SkinAnimationEngine::resolve (
                                     SkinAnimationTrigger::pressed,
                                     SkinAnimationTrigger::focused,
                                     SkinAnimationTrigger::disabled })
-            if (stateValue (previous.input.state, trigger)
-                != stateValue (input.state, trigger))
+        {
+            const auto enabled = stateValue (input.state, trigger);
+            // Focus may have masked an active variant without changing its input state.
+            if (stateValue (previous.input.state, trigger) != enabled || (pointerClearedFocus && enabled))
                 triggered.push_back (trigger);
+        }
         if (std::abs (previous.input.normalisedValue - input.normalisedValue) > 1.0e-12)
             triggered.push_back (SkinAnimationTrigger::value);
     }
@@ -241,14 +245,21 @@ SkinAnimationPropertyMap SkinAnimationEngine::resolve (
     std::set<juce::String> retargetedProperties;
     for (const auto trigger : triggered)
     {
+        if (trigger == SkinAnimationTrigger::focused && pointerClearedFocus) continue;
         const auto transitionIt = program.transitions.find (trigger);
         if (transitionIt == program.transitions.end()) continue;
         const auto& transition = transitionIt->second;
+        const bool stillActive = pointerClearedFocus && stateValue (previous.input.state, trigger) && stateValue (input.state, trigger);
         const auto collapse = reduceMotion && transition.respectReduceMotion;
         for (const auto& property : transition.properties)
         {
             const auto target = computedValues.find (property);
             if (target == computedValues.end()) continue;
+            if (stillActive)
+            {
+                const auto old = previous.values.find (property);
+                if (old != previous.values.end() && renderValuesEqual (old->second, target->second)) continue;
+            }
             auto from = currentFor (property, target->second);
             const auto targetResource = computedResources.find (property);
             auto fromResource = currentResourceFor (

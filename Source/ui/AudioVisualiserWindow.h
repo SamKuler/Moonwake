@@ -46,7 +46,7 @@ private:
     JuceSkinAdapter adapter;
     AudioVisualiserComponent panel;
     AppTooltipWindow tooltip { *this };
-    SkinInputScope inputScope { *this, false };
+    SkinInputScope inputScope { *this };
 };
 
 class AudioVisualiserWindows final : private juce::AsyncUpdater

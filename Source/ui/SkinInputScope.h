@@ -8,21 +8,24 @@ class SkinInputScope final : private juce::MouseListener,
                              private juce::FocusChangeListener
 {
 public:
-    explicit SkinInputScope (juce::Component& rootToUse, bool keyboardInput = true) : root (rootToUse)
+    explicit SkinInputScope (juce::Component& rootToUse) : root (rootToUse)
     {
-        root.getProperties().set (JuceSkinAdapter::focusVisibleProperty, keyboardInput);
-        root.addMouseListener (this, true);
+        root.getProperties().set (JuceSkinAdapter::focusVisibleProperty, false);
         root.addKeyListener (this);
-        juce::Desktop::getInstance().addFocusChangeListener (this);
+        auto& desktop = juce::Desktop::getInstance();
+        // Popup menus receive clicks outside the page and can return focus to their opener.
+        desktop.addGlobalMouseListener (this);
+        desktop.addFocusChangeListener (this);
         watchFocusedComponent();
     }
 
     ~SkinInputScope() override
     {
-        juce::Desktop::getInstance().removeFocusChangeListener (this);
+        auto& desktop = juce::Desktop::getInstance();
+        desktop.removeGlobalMouseListener (this);
+        desktop.removeFocusChangeListener (this);
         if (focused != nullptr) focused->removeKeyListener (this);
         root.removeKeyListener (this);
-        root.removeMouseListener (this);
     }
 
     std::function<void()> onKeyboardActivity;

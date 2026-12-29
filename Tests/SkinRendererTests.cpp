@@ -3586,6 +3586,87 @@ public:
 
     void runTest() override
     {
+        beginTest ("Pointer input clears the focus outline immediately while hover keeps animating");
+        for (const auto hoverAlreadyStarted : { false, true })
+        {
+            double now = 0;
+            SkinAnimationEngine engine ([&] { return now; });
+            SkinRenderProgram program;
+            program.transitions[SkinAnimationTrigger::focused] = {
+                200, 0, SkinAnimationEasing::linear, { "focus.opacity", "body.opacity" }, {}, true, {}
+            };
+            program.transitions[SkinAnimationTrigger::hover] = {
+                100, 0, SkinAnimationEasing::linear, { "body.opacity" }, {}, true, {}
+            };
+            SkinAnimationInput input;
+            const auto frame = [&] { return engine.resolve ("button", program, input,
+                {{ "focus.opacity", input.state.focused ? 1.0 : 0.0 }, { "body.opacity", input.state.hover ? 1.0 : 0.0 }}); };
+            static_cast<void> (frame());
+            input.state.focused = true;
+            static_cast<void> (frame());
+            now = 100;
+            expectWithinAbsoluteError (std::get<double> (frame().at ("focus.opacity")), 0.5, 0.001);
+            input.state.hover = true;
+            if (hoverAlreadyStarted)
+            {
+                static_cast<void> (frame());
+                now += 25;
+            }
+            input.state.focused = false;
+            input.state.pointerInput = true;
+            expectEquals (std::get<double> (frame().at ("focus.opacity")), 0.0);
+            now = 150;
+            expectWithinAbsoluteError (std::get<double> (frame().at ("body.opacity")), 0.5, 0.001);
+        }
+
+        beginTest ("Keyboard focus loss honours the fill transition and pointer input reveals the hover colour");
+        {
+            SkinRenderContext context;
+            context.bounds = context.contentBounds = { 0, 0, 20, 20 };
+            auto program = simpleProgram (SkinRenderTarget::comboBox, rectangleLayer ("body", context.bounds, juce::Colours::white));
+            for (auto& variant : program.variants)
+                if (variant.name == "hover" || variant.name == "focused")
+                    variant.properties["body.fill"] = literalBinding (SkinPrimitive::rectangle, "fill",
+                        variant.name == "hover" ? juce::Colours::blue : juce::Colours::red);
+            program.transitions[SkinAnimationTrigger::hover] = {
+                100, 0, SkinAnimationEasing::linear, { "body.fill" }, {}, true, {}
+            };
+            program.transitions[SkinAnimationTrigger::focused] = {
+                200, 0, SkinAnimationEasing::linear, { "body.fill" }, {}, true, {}
+            };
+            SkinRenderer renderer;
+            FaultRecorder sink;
+            for (const auto pointer : { false, true })
+            for (const auto lead : { 25, 200 })
+            {
+                double now = 0;
+                SkinAnimationEngine engine ([&] { return now; });
+                const auto colour = [&]
+                {
+                    juce::Image image (juce::Image::ARGB, 20, 20, true);
+                    juce::Graphics graphics (image);
+                    expect (renderer.draw (graphics, program, context, true, sink, &engine, "selector") == SkinRenderStatus::ok);
+                    return image.getPixelAt (10, 10);
+                };
+                context.state.focused = true;
+                context.state.pointerInput = false;
+                context.state.hover = false;
+                expect (colour() == juce::Colours::red);
+                context.state.hover = true;
+                expect (colour() == juce::Colours::red);
+                now += lead;
+                context.state.focused = false;
+                context.state.pointerInput = pointer;
+                expect (colour() == juce::Colours::red);
+                const auto halfDuration = pointer ? 50 : 100;
+                now += halfDuration;
+                const auto middle = colour();
+                expect (middle.getRed() > 0 && middle.getBlue() > 0);
+                now += halfDuration;
+                expect (colour() == juce::Colours::blue);
+            }
+        }
+
         beginTest ("Rapid row churn releases cold resources and preserves active and recent transitions");
         {
             double now = 0.0;

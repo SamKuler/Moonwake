@@ -43,6 +43,79 @@ public:
         expect (main.appliedSkinSession != nullptr);
         if (! main.appliedSkinSession) return;
         main.appliedSkinSession->animations().setReduceMotionEnabled (true);
+        beginTest ("Restoring focus after a pointer choice outside the page keeps the keyboard outline hidden");
+        {
+            main.homeButton.grabKeyboardFocus();
+            expect (main.homeButton.hasKeyboardFocus (false));
+            expect (! JuceSkinAdapter::hasVisibleKeyboardFocus (main.homeButton));
+            auto* peer = host.getPeer();
+            peer->handleKeyPress (juce::KeyPress (juce::KeyPress::tabKey));
+            auto* target = juce::Component::getCurrentlyFocusedComponent();
+            expect (target && target != &main.homeButton && JuceSkinAdapter::hasVisibleKeyboardFocus (*target));
+
+            // A menu receives the click outside the page and returns focus to its opener.
+            juce::Component popup;
+            host.addAndMakeVisible (popup);
+            popup.setBounds (20, 20, 80, 36);
+            popup.setMouseClickGrabsKeyboardFocus (false);
+            const auto point = popup.getBounds().getCentre().toFloat();
+            const auto time = juce::Time::currentTimeMillis();
+            const auto mouse = juce::MouseInputSource::InputSourceType::mouse;
+            peer->handleMouseEvent (mouse, point, {}, 0, 0, time);
+            peer->handleMouseEvent (mouse, point, juce::ModifierKeys::leftButtonModifier, 0, 0, time + 1);
+            peer->handleMouseEvent (mouse, point, {}, 0, 0, time + 2);
+            main.homeButton.grabKeyboardFocus();
+            expect (main.homeButton.hasKeyboardFocus (false));
+            expect (! JuceSkinAdapter::hasVisibleKeyboardFocus (main.homeButton));
+        }
+
+        beginTest ("The Studio insert switch hides its keyboard outline on pointer input without losing focus");
+        {
+            main.setSize (1240, 800);
+            main.setWorkspaceMode (WorkspaceMode::studio);
+            main.finishPresentationAnimations();
+            auto* mode = dynamic_cast<RackIconButton*> (main.consoleMixer.findChildWithID ("console.insertTiles"));
+            if (! mode || ! mode->isShowing())
+                mode = dynamic_cast<RackIconButton*> (main.consoleMixer.findChildWithID ("console.insertNames"));
+            if (! mode || ! mode->isShowing()) { expect (false, "Expected the insert mode button"); return; }
+            const auto paint = [&]
+            {
+                juce::Image image (juce::Image::ARGB, mode->getWidth(), mode->getHeight(), true);
+                juce::Graphics g (image);
+                mode->paintButton (g, false, false);
+                return image;
+            };
+            const auto plain = paint();
+            const auto matchesPlain = [&]
+            {
+                const auto image = paint();
+                for (int y = 0; y < image.getHeight(); ++y)
+                    for (int x = 0; x < image.getWidth(); ++x)
+                        if (plain.getPixelAt (x, y) != image.getPixelAt (x, y)) return false;
+                return true;
+            };
+            auto* peer = host.getPeer();
+            peer->handleKeyPress (juce::KeyPress (juce::KeyPress::tabKey));
+            mode->grabKeyboardFocus();
+            expect (JuceSkinAdapter::hasVisibleKeyboardFocus (*mode) && ! matchesPlain());
+            main.setStatusError (StatusFeedback::ErrorSource::operation, "Unavailable");
+            main.finishPresentationAnimations();
+            juce::String copied;
+            const juce::ScopedValueSetter<decltype (main.copyStatusText)> interceptClipboard (
+                main.copyStatusText, [&] (const juce::String& text) { copied = text; });
+            const auto point = host.getLocalArea (&main.statusLabel, main.statusLabel.getLocalBounds()).getCentre().toFloat();
+            const auto mouse = juce::MouseInputSource::InputSourceType::mouse;
+            const auto time = juce::Time::currentTimeMillis();
+            peer->handleMouseEvent (mouse, point, {}, 0, 0, time);
+            peer->handleMouseEvent (mouse, point, juce::ModifierKeys::leftButtonModifier, 0, 0, time + 1);
+            peer->handleMouseEvent (mouse, point, {}, 0, 0, time + 2);
+            expect (copied == main.statusLabel.getText());
+            expect (mode->hasKeyboardFocus (false) && matchesPlain());
+            main.setStatusError (StatusFeedback::ErrorSource::operation, {});
+            main.setWorkspaceMode (WorkspaceMode::listening);
+            main.finishPresentationAnimations();
+        }
+
         beginTest ("Output options in the listening preset menu save a setup for the active device");
         auto& presets = main.listeningPresetControls;
         juce::PopupMenu presetMenu;

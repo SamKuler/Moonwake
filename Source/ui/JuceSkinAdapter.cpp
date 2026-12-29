@@ -596,6 +596,14 @@ JuceSkinAdapter::RuntimeBinding JuceSkinAdapter::bindingFor (
 
 namespace
 {
+bool keyboardFocusVisible (const juce::Component& component)
+{
+    for (auto* ancestor = &component; ancestor != nullptr; ancestor = ancestor->getParentComponent())
+        if (ancestor->getProperties().contains (JuceSkinAdapter::focusVisibleProperty))
+            return ancestor->getProperties()[JuceSkinAdapter::focusVisibleProperty];
+    return true;
+}
+
 bool styleUsesContext (const SkinRenderStyleEntry* entry, juce::StringRef context)
 {
     if (entry == nullptr) return false;
@@ -663,6 +671,8 @@ bool JuceSkinAdapter::drawBinding (
         : juce::String {};
     if (binding.styleEntry->renderer.transitions.contains (SkinAnimationTrigger::workspaceEnter))
         context.workspaceEntry = SkinLayoutHost::workspaceEntryFor (component);
+    if (binding.styleEntry->renderer.transitions.contains (SkinAnimationTrigger::focused))
+        context.state.pointerInput = ! keyboardFocusVisible (component);
     renderer.setAssetCache (binding.styleEntry->assets);
     renderer.draw (graphics, binding.styleEntry->renderer, context,
                    binding.requiredComponent, sink, binding.animations, animationKey);
@@ -725,11 +735,7 @@ bool JuceSkinAdapter::drawSlotBinding (
 
 bool JuceSkinAdapter::hasVisibleKeyboardFocus (const juce::Component& component, bool includeChildren)
 {
-    if (! component.hasKeyboardFocus (includeChildren)) return false;
-    for (auto* ancestor = &component; ancestor != nullptr; ancestor = ancestor->getParentComponent())
-        if (ancestor->getProperties().contains (focusVisibleProperty))
-            return ancestor->getProperties()[focusVisibleProperty];
-    return true;
+    return component.hasKeyboardFocus (includeChildren) && keyboardFocusVisible (component);
 }
 
 SkinControlState JuceSkinAdapter::stateFor (

@@ -91,6 +91,6 @@ private:
     juce::Component::SafePointer<juce::Component> previousFocus;
     HelpPanel panel;
     AppTooltipWindow tooltip { *this };
-    SkinInputScope input { *this, false };
+    SkinInputScope input { *this };
     bool darkAppearance = false, initialSizeApplied = false;
 };

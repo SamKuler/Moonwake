@@ -24,6 +24,8 @@ struct SkinControlState
     bool focused = false;
     bool selected = false;
     bool dragging = false;
+    // Host input modality, independent of the skin's focused variant.
+    bool pointerInput = false;
 };
 
 struct SkinRenderContext

@@ -1300,7 +1300,7 @@ public:
         expect (plots.front()->getWidth() > beforeDrag);
 
         beginTest ("Divider ink follows hover, resizing and panel dragging while resting gaps stay clear");
-        SkinInputScope inputScope (host, false);
+        SkinInputScope inputScope (host);
         const auto inkAlpha = [] (juce::Component& component)
         {
             juce::Image image (juce::Image::ARGB, component.getWidth(), component.getHeight(), true);

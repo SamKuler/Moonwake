@@ -173,6 +173,9 @@ public:
         toFront (true);
     }
     void closeButtonPressed() override { setVisible (false); }
+
+private:
+    SkinInputScope inputScope { *this };
 };
 }
 

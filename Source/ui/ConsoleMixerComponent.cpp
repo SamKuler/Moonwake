@@ -1631,7 +1631,7 @@ ConsoleMixerComponent::ConsoleMixerComponent (PlayerController& player)
                     g.fillRect (x + 3.f, y + dy, 7.f, 1.3f);
                 }
             }
-            if (button->hasKeyboardFocus (false))
+            if (JuceSkinAdapter::hasVisibleKeyboardFocus (*button))
                 g.drawRoundedRectangle (box.reduced (.5f), 4.f, 1.f);
             return true;
         });

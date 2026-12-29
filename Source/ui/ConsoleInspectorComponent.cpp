@@ -15,6 +15,7 @@
 #include "InteractiveEqDisplay.h"
 #include "JuceSkinAdapter.h"
 #include "SkinScrollViewport.h"
+#include "SkinInputScope.h"
 #include "SourcePanelActions.h"
 #include "app/PlayerController.h"
 #include <utility>
@@ -314,6 +315,7 @@ struct ConsoleInspectorComponent::Controls
                 controls.paintSurface (g, "inspector.equalizer", getLocalBounds(), true);
             }
         } panel;
+        SkinInputScope inputScope { *this };
 
         explicit EqWindow (Controls& c)
             : DocumentWindow ("EQ", ConsolePalette (c.owner).panel, closeButton, false), panel (c)
