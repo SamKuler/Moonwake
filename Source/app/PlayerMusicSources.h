@@ -6,6 +6,7 @@
 #include "lyrics/LyricsService.h"
 #include "sources/SourceHttp.h"
 #include <atomic>
+#include <optional>
 
 class PlayerController;
 #if JUCE_MAC && ! MOONWAKE_DISTRIBUTION_APPSTORE
@@ -49,6 +50,7 @@ struct MusicSourceView
     juce::String accountSourceId, accountProvider;
     std::shared_ptr<const CatalogArtistAlbumsPage> artistAlbums;
     juce::String error, message, directory, browsedConnectionId;
+    juce::String configurationError;
     std::vector<WebDavEntry> entries;
     bool busy = false, canGoBack = false, canNavigateBack = false;
     bool showingArtistAlbums = false;

@@ -805,7 +805,7 @@ juce::PopupMenu MusicSourcesPanel::createExtensionActionsMenu()
             safe->sources.checkSourceUpdate (id);
             safe->refresh();
         }
-        if (action == 2 && current->rollbackDigest.isNotEmpty()) safe->sources.rollback (id);
+        if (action == 2 && current->rollbackDigest.isNotEmpty()) safe->confirmRollback (*current);
         if (action == 3) safe->confirmRemoval (RemovalTarget::extension);
         if (action == 4)
         {
@@ -832,6 +832,44 @@ juce::PopupMenu MusicSourcesPanel::createExtensionActionsMenu()
     menu.addItem (SkinMenu::item ("remove", I18n::tr ("library.removeExtensionAction")).setID (3)
         .setAction ([invoke] { invoke (3); }));
     return menu;
+}
+
+juce::StringArray MusicSourcesPanel::replacementWarnings (const ImportedMusicSource& source)
+{
+    juce::StringArray warnings;
+    bool signIn = false, links = false;
+    for (const auto& entry : source.providers)
+    {
+        const auto& provider = entry.second;
+        const auto& website = provider.account.website;
+        links |= ! website.saved.empty();
+        // Device authorisation is stored separately. Do not query the keychain while laying out the panel.
+        signIn |= website.profileID.isNotEmpty() || (! provider.account.usesWebsite() && provider.hasValidAccount (source.protocol));
+    }
+    if (signIn) warnings.add (I18n::tr ("library.extensionClearsLogin"));
+    if (links) warnings.add (I18n::tr ("library.extensionClearsWebsiteLinks"));
+    return warnings;
+}
+
+void MusicSourcesPanel::confirmRollback (const ImportedMusicSource& selected)
+{
+    juce::PopupMenu menu;
+    menu.addSectionHeader (selected.name);
+    menu.addSectionHeader (I18n::tr ("library.confirmExtensionRollback"));
+    for (const auto& warning : replacementWarnings (selected)) menu.addSectionHeader (warning);
+    menu.addItem (1, I18n::tr ("library.cancel"));
+    menu.addItem (2, I18n::tr ("library.rollBackExtension"));
+    SkinMenu::show (std::move (menu), juce::PopupMenu::Options().withTargetComponent (&extensionActions),
+        [safe = juce::Component::SafePointer<MusicSourcesPanel> (this), id = selected.id, revision = selected.digest,
+         backup = selected.rollbackDigest, providers = selected.providers] (int result)
+        {
+            if (result != 2 || ! safe || ! safe->extensionActions.isShowing() || safe->extensionId != id
+                || safe->sources.view().busy || safe->sources.view().inspected) return;
+            const auto* current = safe->extension();
+            if (! current || current->digest != revision || current->rollbackDigest != backup
+                || current->providers != providers) return;
+            safe->sources.rollback (id);
+        });
 }
 
 MusicSourcesPanel::RemovalPrompt MusicSourcesPanel::makeRemovalPrompt (RemovalTarget target)
@@ -1132,15 +1170,8 @@ void MusicSourcesPanel::refreshContent (bool languageOnly)
         metadata[row]->heading = heading;
         label (*metadata[row++], text);
     };
-   #if JUCE_MAC && ! MOONWAKE_DISTRIBUTION_APPSTORE
-    if (v.inspected && source && source->id == replacementId && source->digest != v.inspected->digest
-        && std::any_of (source->providers.begin(), source->providers.end(), [] (const auto& entry)
-        {
-            const auto& website = entry.second.account.website;
-            return website.profileID.isNotEmpty() || ! website.saved.empty();
-        }))
-        addDetail (I18n::tr ("library.updateSignsYouOutOfMyPlaylistsMessage"));
-   #endif
+    if (v.inspected && source && source->id == replacementId && source->digest != v.inspected->digest)
+        for (const auto& warning : replacementWarnings (*source)) addDetail (warning);
     if (MusicSourceRuntime::available && ! source && ! v.inspected && displayedArea == extensions)
     {
         addDetail (I18n::tr ("library.trustedScript"));
@@ -1206,7 +1237,7 @@ void MusicSourcesPanel::refreshContent (bool languageOnly)
     if (! isWebDav || (! connectionFeedback && (browsing || tested)))
     {
         if (v.message.isNotEmpty()) statusParts.add (I18n::mediaError (v.message));
-        if (v.error.isNotEmpty()) statusParts.add (I18n::mediaError (v.error));
+        if (v.error.isNotEmpty() && v.error != v.configurationError) statusParts.add (I18n::mediaError (v.error));
     }
     if (v.busy && v.error.isEmpty())
         statusParts.add (v.processed > 0 ? I18n::tr ("library.processedPrefix") + juce::String (v.processed)
@@ -1224,6 +1255,7 @@ void MusicSourcesPanel::refreshContent (bool languageOnly)
         }
     }
     if (isCache && v.offlineStatus.isNotEmpty()) statusParts.insert (0, v.offlineStatus);
+    if (v.configurationError.isNotEmpty()) statusParts.insert (0, v.configurationError);
     const auto cancelAction = isCache && v.offlineProgress >= 0 ? I18n::tr ("library.cancelAllOfflineDownloads") : I18n::tr ("library.cancelSourceTask");
     cancel.setTitle (cancelAction);
     cancel.setTooltip (cancelAction);

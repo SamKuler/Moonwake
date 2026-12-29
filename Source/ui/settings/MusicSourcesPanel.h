@@ -44,6 +44,8 @@ private:
     void chooseScript (juce::String replaceId);
     void showExtensionActions();
     juce::PopupMenu createExtensionActionsMenu();
+    static juce::StringArray replacementWarnings (const ImportedMusicSource&);
+    void confirmRollback (const ImportedMusicSource&);
     enum class RemovalTarget { extension, webDavConnection };
     struct RemovalPrompt
     {

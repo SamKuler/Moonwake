@@ -445,6 +445,10 @@ OnlineLayoutTests onlineLayoutTests;
 class MusicSourcesPanelTestAccess
 {
 public:
+    static juce::StringArray replacementWarnings (const ImportedMusicSource& source)
+    {
+        return MusicSourcesPanel::replacementWarnings (source);
+    }
     static juce::PopupMenu extensionActions (MusicSourcesPanel& panel) { return panel.createExtensionActionsMenu(); }
     static auto extensionRemoval (MusicSourcesPanel& panel)
     { return panel.makeRemovalPrompt (MusicSourcesPanel::RemovalTarget::extension); }
@@ -667,6 +671,25 @@ public:
         original.providers.emplace ("test", MusicSourceProvider {"Test provider", {"search", "resolve"}, {"128k"}});
         original.providers.emplace ("test2", MusicSourceProvider {"Archive", {"resolve"}, {"128k", "320k", "flac", "hires"}});
         original.providers.emplace ("test3", MusicSourceProvider {"Field recordings", {"lyrics", "artwork"}, {}});
+       #if ! MOONWAKE_DISTRIBUTION_APPSTORE
+        beginTest ("Extension replacement and rollback both warn about sign-in and local website links");
+        {
+            auto extension = original;
+            expect (MusicSourcesPanelTestAccess::replacementWarnings (extension).isEmpty());
+            auto& device = extension.providers.at ("test");
+            device.actions = { "playlist", "collections" };
+            device.account.serviceUrl = "https://music.example";
+            device.account.clientId = "client";
+            expectEquals (MusicSourcesPanelTestAccess::replacementWarnings (extension).size(), 1);
+            auto& web = extension.providers.at ("test2").account.website;
+            web.page = "/login";
+            web.profileID = juce::Uuid().toString();
+            web.saved.push_back ({ "set-7", "Jazz" });
+            expectEquals (MusicSourcesPanelTestAccess::replacementWarnings (extension).size(), 2);
+            extension.providers.erase ("test");
+            expectEquals (MusicSourcesPanelTestAccess::replacementWarnings (extension).size(), 2);
+        }
+       #endif
         config.importedSources.push_back (original);
         config.preferences["test"] = { original.id, original.id, "128k" };
         expect (store.save (config).wasOk());

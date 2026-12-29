@@ -774,19 +774,15 @@ struct PlayerMusicSources::Impl
                     entry->updateLog = log;
                     entry->updateUrl = url;
                     // A notification leaves catalogue, playback and foreground job bindings intact.
-                    if (auto result = store.save (next); result.failed()) report (result);
-                    else { state.configuration = std::move (next); ++state.revision; }
+                    if (configurationResult (store.save (next, &configRevision)).wasOk())
+                        state.configuration = std::move (next);
+                    ++state.revision;
                 });
             }), credentials (c ? std::move (c) : std::make_shared<SourceCredentials>())
     {
-        setError (Status (store.load (state.configuration)).describe);
-        if (! MusicSourceRuntime::available)
-        {
-            state.configuration.importedSources.clear();
-            state.configuration.preferences.clear();
-        }
+        setError (configurationResult (loadConfiguration (false)).describe);
         if (state.error.isEmpty() && reconcileQualities (state.configuration))
-            setError (Status (store.save (state.configuration)).describe);
+            setError (configurationResult (store.save (state.configuration, &configRevision)).describe);
         player.remotePlayback.cacheForMaintenance().setBudget (state.configuration.audioCacheBudget);
         player.remotePlayback.setPlaybackSources (playbackSources());
         if (store.offlineAudioDirectory().isDirectory()) readOfflineIndex();
@@ -837,7 +833,7 @@ struct PlayerMusicSources::Impl
         offlineStatusText = std::move (text);
         refreshOfflineStatus();
     }
-    OfflineMessage errorText, messageText, appendErrorText, collectionAppendErrorText;
+    OfflineMessage errorText, configurationErrorText, messageText, appendErrorText, collectionAppendErrorText;
     std::map<juce::String, OfflineMessage> updateErrorTexts;
     I18n::Language viewTextLanguage = I18n::currentLanguage();
     void setError (OfflineMessage text)
@@ -899,6 +895,7 @@ struct PlayerMusicSources::Impl
     }
     void refreshViewTexts()
     {
+        state.configurationError = configurationErrorText ? configurationErrorText() : juce::String {};
         state.error = errorText ? errorText() : juce::String {};
         state.message = messageText ? messageText() : juce::String {};
         state.appendError = appendErrorText ? appendErrorText() : juce::String {};
@@ -1294,22 +1291,66 @@ struct PlayerMusicSources::Impl
    #else
     CatalogueReader reader() const { return { catalog }; }
    #endif
+    // A successful foreground task (including cache measurement) cannot resolve
+    // a configuration error. Background saves must also preserve that task's result.
+    Status configurationResult (Status result)
+    {
+        if (state.error == state.configurationError) clearError();
+        configurationErrorText = result.describe;
+        state.configurationError = result.getErrorMessage();
+        return result;
+    }
+
+    Status loadConfiguration (bool requireExisting)
+    {
+        MusicSourceConfiguration loaded;
+        MusicSourceStore::Revision revision;
+        if (auto result = store.load (loaded, &revision); result.failed()) return result;
+        if (requireExisting && revision.digest.isEmpty()) return Status::fail ("library.configChanged");
+        if constexpr (! MusicSourceRuntime::available)
+        {
+            loaded.importedSources.clear();
+            loaded.preferences.clear();
+        }
+        state.configuration = std::move (loaded);
+        configRevision = std::move (revision);
+        return Status::ok();
+    }
+
+    Status saveCacheSettings (auto edit)
+    {
+        // A cache edit can be replayed on a restored file. Never replay account,
+        // connection or extension edits prepared against an unavailable configuration.
+        if (! configRevision.loaded)
+        {
+            if (auto result = configurationResult (loadConfiguration (true)); result.failed()) return report (result);
+            player.remotePlayback.cacheForMaintenance().setBudget (state.configuration.audioCacheBudget);
+            player.remotePlayback.setPlaybackSources (playbackSources());
+            updateOfflineView();
+        }
+        auto next = state.configuration;
+        edit (next);
+        return save (std::move (next), false);
+    }
+
     Status save (MusicSourceConfiguration next, bool playbackChanged = true)
     {
-        reconcileQualities (next);
+        if (playbackChanged) reconcileQualities (next);
         if constexpr (MusicSourceRuntime::available)
         {
-            if (auto result = store.save (next); result.failed()) return report (result);
+            if (auto result = configurationResult (store.save (next, &configRevision)); result.failed()) return report (result);
         }
         else
         {
             // Keep another edition's inactive source records when updating WebDAV and cache settings.
             MusicSourceConfiguration previous;
-            if (auto result = store.load (previous); result.failed()) return report (result);
+            MusicSourceStore::Revision previousRevision;
+            if (auto result = store.load (previous, &previousRevision); result.failed()) return report (configurationResult (result));
+            if (previousRevision != configRevision) return report (configurationResult (Status::fail ("library.configChanged")));
             auto persisted = next;
             persisted.importedSources = std::move (previous.importedSources);
             persisted.preferences = std::move (previous.preferences);
-            if (auto result = store.save (persisted); result.failed()) return report (result);
+            if (auto result = configurationResult (store.save (persisted, &configRevision)); result.failed()) return report (result);
         }
         if (foregroundBinding && ! foregroundBinding (next)) cancel();
         if (continuation && ! continuation->binding (next)) stopContinuation();
@@ -1641,6 +1682,7 @@ struct PlayerMusicSources::Impl
     std::shared_ptr<const MusicAccountClient::Transport> accountTransport;
    #endif
     MusicSourceView state;
+    MusicSourceStore::Revision configRevision;
     Pagination pagination;
     juce::StringArray collectionCursors, artistAlbumCursors;
     std::vector<NavigationEntry> navigationStack, forwardStack;
@@ -1761,6 +1803,8 @@ const MusicSourceView& PlayerMusicSources::view() const
 }
 PlayerMusicSources::OfflineMessage PlayerMusicSources::feedbackFormatter() const
 {
+    // The panel reads persistent configuration errors directly from the live view.
+    if (impl->errorText && impl->state.error == impl->state.configurationError) return {};
     return impl->errorText ? impl->errorText : impl->messageText;
 }
 SearchHistory& PlayerMusicSources::searchHistory() { return impl->searchHistory; }
@@ -2018,11 +2062,18 @@ void PlayerMusicSources::Impl::checkUpdates (juce::String requested, ScriptTrans
             if (current != installed.end() && current->scriptUrl == url && current->digest == digest
                 && (! automatic || current->automaticUpdates))
             {
-                current->lastUpdateCheckMs = juce::Time::currentTimeMillis();
-                if (status.wasOk()) current->updateAvailable = changed;
+                auto next = state.configuration;
+                auto& updated = next.importedSources[static_cast<size_t> (current - installed.begin())];
+                updated.lastUpdateCheckMs = juce::Time::currentTimeMillis();
+                if (status.wasOk()) updated.updateAvailable = changed;
                 else setUpdateError (id, status.describe);
-                if (auto result = store.save (state.configuration); result.failed())
-                    setUpdateError (id, Status (result).describe);
+                if (auto result = configurationResult (store.save (next, &configRevision)); result.failed())
+                {
+                    setUpdateError (id, result.describe);
+                    return; // The unchanged timestamp would immediately schedule another check.
+                }
+                current->lastUpdateCheckMs = updated.lastUpdateCheckMs;
+                current->updateAvailable = updated.updateAvailable;
             }
             if (automatic) checkUpdates ({}, fetch);
         });
@@ -3498,9 +3549,7 @@ void PlayerMusicSources::refreshPlaylist (juce::String saved, PlaylistCompletion
 
 juce::Result PlayerMusicSources::setAudioCacheBudget (juce::int64 bytes)
 {
-    auto next = impl->state.configuration;
-    next.audioCacheBudget = bytes;
-    auto result = impl->save (std::move (next), false);
+    auto result = impl->saveCacheSettings ([bytes] (auto& next) { next.audioCacheBudget = bytes; });
     if (result.wasOk())
     {
         impl->player.remotePlayback.clearPreloads();
@@ -3512,9 +3561,7 @@ juce::Result PlayerMusicSources::setAudioCacheBudget (juce::int64 bytes)
 
 juce::Result PlayerMusicSources::setArtworkCacheBudget (juce::int64 bytes)
 {
-    auto next = impl->state.configuration;
-    next.artworkCacheBudget = bytes;
-    auto result = impl->save (std::move (next), false);
+    auto result = impl->saveCacheSettings ([bytes] (auto& next) { next.artworkCacheBudget = bytes; });
     if (result.wasOk()) impl->player.inspectArtworkCache (ArtworkStore::Action::trim, {});
     return result;
 }
@@ -3532,10 +3579,11 @@ void PlayerMusicSources::inspectArtworkCache (ArtworkStore::Action action, std::
 
 juce::Result PlayerMusicSources::setAudioCachePolicy (std::optional<bool> cacheCurrentTrack, std::optional<int> preloadTracks)
 {
-    auto next = impl->state.configuration;
-    if (cacheCurrentTrack) next.cacheCurrentTrack = *cacheCurrentTrack;
-    if (preloadTracks) next.preloadTracks = *preloadTracks;
-    auto result = impl->save (std::move (next), false);
+    auto result = impl->saveCacheSettings ([cacheCurrentTrack, preloadTracks] (auto& next)
+    {
+        if (cacheCurrentTrack) next.cacheCurrentTrack = *cacheCurrentTrack;
+        if (preloadTracks) next.preloadTracks = *preloadTracks;
+    });
     if (result.wasOk()) impl->player.refreshRemotePreloads();
     return result;
 }
