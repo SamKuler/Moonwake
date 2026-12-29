@@ -650,11 +650,11 @@
             "component": "app.status",
             "style": "label.listeningNotice",
             "anchors": {
-              "right": 16,
+              "centerX": 0,
               "top": 72
             },
             "zIndex": 50,
-            "width": 360,
+            "width": 320,
             "height": 48,
             "shrink": 0
           },
@@ -667,7 +667,7 @@
             "height": 32,
             "focusOrder": 651,
             "anchors": {
-              "right": 24,
+              "centerX": 136,
               "top": 80
             },
             "zIndex": 50
@@ -1606,11 +1606,11 @@
             "component": "app.status",
             "style": "label.listeningNotice",
             "anchors": {
-              "right": 16,
+              "centerX": 0,
               "top": 72
             },
             "zIndex": 50,
-            "width": 360,
+            "width": 320,
             "height": 48,
             "shrink": 0
           },
@@ -1623,7 +1623,7 @@
             "height": 32,
             "focusOrder": 1022,
             "anchors": {
-              "right": 24,
+              "centerX": 136,
               "top": 80
             },
             "zIndex": 50
@@ -2070,11 +2070,11 @@
             "component": "app.status",
             "style": "label.listeningNotice",
             "anchors": {
-              "right": 16,
+              "centerX": 0,
               "top": 72
             },
             "zIndex": 50,
-            "width": 360,
+            "width": 320,
             "height": 48,
             "shrink": 0
           },
@@ -2087,7 +2087,7 @@
             "height": 32,
             "focusOrder": 1005,
             "anchors": {
-              "right": 24,
+              "centerX": 136,
               "top": 80
             },
             "zIndex": 50
@@ -2691,11 +2691,11 @@
             "component": "app.status",
             "style": "label.listeningNotice",
             "anchors": {
-              "right": 16,
+              "centerX": 0,
               "top": 72
             },
             "zIndex": 50,
-            "width": 360,
+            "width": 320,
             "height": 48,
             "shrink": 0
           },
@@ -2708,7 +2708,7 @@
             "height": 32,
             "focusOrder": 172,
             "anchors": {
-              "right": 24,
+              "centerX": 136,
               "top": 80
             },
             "zIndex": 50
@@ -3295,11 +3295,11 @@
             "component": "app.status",
             "style": "label.studioNotice",
             "anchors": {
-              "right": 16,
+              "centerX": 0,
               "top": 72
             },
             "zIndex": 50,
-            "width": 360,
+            "width": 320,
             "height": 48,
             "shrink": 0
           },
@@ -3312,7 +3312,7 @@
             "height": 32,
             "focusOrder": 1025,
             "anchors": {
-              "right": 24,
+              "centerX": 136,
               "top": 80
             },
             "zIndex": 50
@@ -3759,11 +3759,11 @@
             "component": "app.status",
             "style": "label.studioNotice",
             "anchors": {
-              "right": 16,
+              "centerX": 0,
               "top": 72
             },
             "zIndex": 50,
-            "width": 360,
+            "width": 320,
             "height": 48,
             "shrink": 0
           },
@@ -3776,7 +3776,7 @@
             "height": 32,
             "focusOrder": 1008,
             "anchors": {
-              "right": 24,
+              "centerX": 136,
               "top": 80
             },
             "zIndex": 50
@@ -4380,11 +4380,11 @@
             "component": "app.status",
             "style": "label.studioNotice",
             "anchors": {
-              "right": 16,
+              "centerX": 0,
               "top": 72
             },
             "zIndex": 50,
-            "width": 360,
+            "width": 320,
             "height": 48,
             "shrink": 0
           },
@@ -4397,7 +4397,7 @@
             "height": 32,
             "focusOrder": 172,
             "anchors": {
-              "right": 24,
+              "centerX": 136,
               "top": 80
             },
             "zIndex": 50
@@ -5019,11 +5019,11 @@
             "component": "app.status",
             "style": "label.listeningNotice",
             "anchors": {
-              "right": 16,
+              "centerX": 0,
               "top": 72
             },
             "zIndex": 50,
-            "width": 360,
+            "width": 320,
             "height": 48,
             "shrink": 0
           },
@@ -5036,7 +5036,7 @@
             "height": 32,
             "focusOrder": 1028,
             "anchors": {
-              "right": 24,
+              "centerX": 136,
               "top": 80
             },
             "zIndex": 50
@@ -5604,11 +5604,11 @@
             "component": "app.status",
             "style": "label.listeningNotice",
             "anchors": {
-              "right": 16,
+              "centerX": 0,
               "top": 72
             },
             "zIndex": 50,
-            "width": 360,
+            "width": 320,
             "height": 48,
             "shrink": 0
           },
@@ -5621,7 +5621,7 @@
             "height": 32,
             "focusOrder": 1011,
             "anchors": {
-              "right": 24,
+              "centerX": 136,
               "top": 80
             },
             "zIndex": 50
@@ -6344,11 +6344,11 @@
             "component": "app.status",
             "style": "label.listeningNotice",
             "anchors": {
-              "right": 16,
+              "centerX": 0,
               "top": 72
             },
             "zIndex": 50,
-            "width": 360,
+            "width": 320,
             "height": 48,
             "shrink": 0
           },
@@ -6361,7 +6361,7 @@
             "height": 32,
             "focusOrder": 192,
             "anchors": {
-              "right": 24,
+              "centerX": 136,
               "top": 80
             },
             "zIndex": 50
@@ -7079,11 +7079,11 @@
             "component": "app.status",
             "style": "label.studioNotice",
             "anchors": {
-              "right": 16,
+              "centerX": 0,
               "top": 72
             },
             "zIndex": 50,
-            "width": 360,
+            "width": 320,
             "height": 48,
             "shrink": 0
           },
@@ -7096,7 +7096,7 @@
             "height": 32,
             "focusOrder": 1031,
             "anchors": {
-              "right": 24,
+              "centerX": 136,
               "top": 80
             },
             "zIndex": 50
@@ -7664,11 +7664,11 @@
             "component": "app.status",
             "style": "label.studioNotice",
             "anchors": {
-              "right": 16,
+              "centerX": 0,
               "top": 72
             },
             "zIndex": 50,
-            "width": 360,
+            "width": 320,
             "height": 48,
             "shrink": 0
           },
@@ -7681,7 +7681,7 @@
             "height": 32,
             "focusOrder": 1014,
             "anchors": {
-              "right": 24,
+              "centerX": 136,
               "top": 80
             },
             "zIndex": 50
@@ -8404,11 +8404,11 @@
             "component": "app.status",
             "style": "label.studioNotice",
             "anchors": {
-              "right": 16,
+              "centerX": 0,
               "top": 72
             },
             "zIndex": 50,
-            "width": 360,
+            "width": 320,
             "height": 48,
             "shrink": 0
           },
@@ -8421,7 +8421,7 @@
             "height": 32,
             "focusOrder": 192,
             "anchors": {
-              "right": 24,
+              "centerX": 136,
               "top": 80
             },
             "zIndex": 50
@@ -9173,11 +9173,11 @@
                 "component": "app.status",
                 "style": "label.studioNotice",
                 "anchors": {
-                  "right": 16,
+                  "centerX": 0,
                   "top": 72
                 },
                 "zIndex": 50,
-                "width": 360,
+                "width": 320,
                 "height": 48,
                 "shrink": 0
               },
@@ -9190,7 +9190,7 @@
                 "height": 32,
                 "focusOrder": 1034,
                 "anchors": {
-                  "right": 24,
+                  "centerX": 136,
                   "top": 80
                 },
                 "zIndex": 50
@@ -10204,11 +10204,11 @@
                 "component": "app.status",
                 "style": "label.studioNotice",
                 "anchors": {
-                  "right": 16,
+                  "centerX": 0,
                   "top": 72
                 },
                 "zIndex": 50,
-                "width": 360,
+                "width": 320,
                 "height": 48,
                 "shrink": 0
               },
@@ -10221,7 +10221,7 @@
                 "height": 32,
                 "focusOrder": 1017,
                 "anchors": {
-                  "right": 24,
+                  "centerX": 136,
                   "top": 80
                 },
                 "zIndex": 50
@@ -11103,11 +11103,11 @@
                 "component": "app.status",
                 "style": "label.studioNotice",
                 "anchors": {
-                  "right": 16,
+                  "centerX": 0,
                   "top": 72
                 },
                 "zIndex": 50,
-                "width": 360,
+                "width": 320,
                 "height": 48,
                 "shrink": 0
               },
@@ -11120,7 +11120,7 @@
                 "height": 32,
                 "focusOrder": 651,
                 "anchors": {
-                  "right": 24,
+                  "centerX": 136,
                   "top": 80
                 },
                 "zIndex": 50
@@ -12129,11 +12129,11 @@
                 "component": "app.status",
                 "style": "label.listeningNotice",
                 "anchors": {
-                  "right": 16,
+                  "centerX": 0,
                   "top": 72
                 },
                 "zIndex": 50,
-                "width": 360,
+                "width": 320,
                 "height": 48,
                 "shrink": 0
               },
@@ -12146,7 +12146,7 @@
                 "height": 32,
                 "focusOrder": 1037,
                 "anchors": {
-                  "right": 24,
+                  "centerX": 136,
                   "top": 80
                 },
                 "zIndex": 50
@@ -13153,11 +13153,11 @@
                 "component": "app.status",
                 "style": "label.listeningNotice",
                 "anchors": {
-                  "right": 16,
+                  "centerX": 0,
                   "top": 72
                 },
                 "zIndex": 50,
-                "width": 360,
+                "width": 320,
                 "height": 48,
                 "shrink": 0
               },
@@ -13170,7 +13170,7 @@
                 "height": 32,
                 "focusOrder": 1020,
                 "anchors": {
-                  "right": 24,
+                  "centerX": 136,
                   "top": 80
                 },
                 "zIndex": 50

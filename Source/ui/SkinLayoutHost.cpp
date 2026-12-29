@@ -372,6 +372,41 @@ struct SkinLayoutHost::Runtime
     std::map<juce::String, std::unique_ptr<juce::Viewport>> scrollViewports;
     std::map<juce::String, std::unique_ptr<juce::Component>> scrollContents;
     std::vector<Placement> placements;
+    struct ContentArea
+    {
+        juce::Component* component;
+        juce::Rectangle<int> slot, bounds;
+        int minimumHeight;
+    };
+    std::vector<ContentArea> contentAreas;
+    std::vector<juce::Rectangle<int>> fixedControls;
+
+    juce::Rectangle<int> notificationAnchor (juce::Rectangle<int> anchor) const
+    {
+        // If the page has a fixed header in the way, use the top of the flexible body below it.
+        auto top = std::numeric_limits<int>::max();
+        for (const auto& area : contentAreas)
+        {
+            const auto y = area.slot.getY();
+            if (y <= anchor.getY() || y >= top || area.bounds.getHeight() - area.minimumHeight < anchor.getHeight()
+                || ! area.slot.intersects (anchor.withY (y))) continue;
+            const auto header = anchor.withBottom (y);
+            if (std::ranges::any_of (fixedControls, [&] (const auto& control) { return header.intersects (control); }))
+                top = y;
+        }
+        return top == std::numeric_limits<int>::max() ? anchor : anchor.withY (top);
+    }
+
+    void reserveNotificationSpace (juce::Rectangle<int> notice)
+    {
+        for (const auto& area : contentAreas)
+        {
+            const auto inset = notice.intersects (area.slot) ? notice.getBottom() - area.slot.getY() : 0;
+            area.component->setBounds (inset <= area.bounds.getHeight() - area.minimumHeight
+                                           ? area.bounds.withTrimmedTop (inset) : area.bounds);
+        }
+    }
+
     struct ContentGroup
     {
         juce::String id;
@@ -551,6 +586,19 @@ private:
         auto* wrapperPointer = addLayer (
             std::move (wrapper), parent, relativeBounds (node.bounds, parentOrigin),
             visible, 1.0f);
+        // A scrolling page owns its inset. The mixer reserves space below its fixed toolbar.
+        if (visible && descriptor->interactive && descriptor->kind != SkinComponentKind::channelMixer
+            && node.componentId != "app.statusActions" && ! wrapperPointer->findParentComponentOfClass<SkinScrollViewport>())
+        {
+            const auto slot = node.bounds.getSmallestIntegerContainer();
+            if (contentTraits (node).content)
+            {
+                const auto dimensions = descriptor->dimensions.value_or (PlayerComponentCatalog::dimensionsForTarget (targetName));
+                contentAreas.push_back ({ component, slot, wrapperPointer->getLocalBounds(),
+                                          juce::roundToInt (dimensions.minimumHeight) });
+            }
+            else fixedControls.push_back (slot);
+        }
         const auto& properties = component->getProperties();
         const auto identity = properties.contains (SkinComponentBindings::motionIdentityProperty)
             ? "semantic:" + properties[SkinComponentBindings::motionIdentityProperty].toString()
@@ -586,6 +634,9 @@ private:
             juce::jmax (1, juce::roundToInt (node.scrollContentBounds.getHeight())));
         viewportPointer->setViewedComponent (contentPointer, false);
         parent.addChildComponent (viewportPointer);
+        if (visible && node.scrollVertical && ! viewportPointer->findParentComponentOfClass<SkinScrollViewport>())
+            contentAreas.push_back ({ viewportPointer, node.scrollViewportBounds.getSmallestIntegerContainer(),
+                                      viewportPointer->getBounds(), juce::roundToInt (layout.scrollBarWidth) });
 
         const auto base = juce::Point<int> (
             juce::roundToInt (node.scrollViewportBounds.getX()
@@ -1903,6 +1954,8 @@ void SkinLayoutHost::setTransientOpacity (juce::Component& component, float opac
 
 void SkinLayoutHost::layoutNotification (NotificationLabel& label, juce::Component& close, const JuceSkinAdapter& skin)
 {
+    if (! runtime) return;
+    if (! label.isVisible()) return runtime->reserveNotificationSpace ({});
     auto& layer = *label.getParentComponent();
     const auto& notice = *runtime->layout.component ("app.status");
     const auto original = notice.bounds.getSmallestIntegerContainer();
@@ -1912,19 +1965,37 @@ void SkinLayoutHost::layoutNotification (NotificationLabel& label, juce::Compone
     const bool inside = label.getLocalBounds().intersects (action);
     label.setBorderSize ({ 0, 0, 0, inside ? label.getWidth() - action.getX() : 0 });
 
-    // Only an upper-right overlay can grow left and down without moving neighbouring controls.
-    if (runtime->entry != SkinLayoutEntry::mini && notice.zIndex > 0
-        && original.getCentreX() > runtime->bounds.getCentreX() && original.getCentreY() < runtime->bounds.getCentreY()
-        && (! close.isVisible() || inside))
+    // Centring on the pixel grid can shift the notice by half a pixel.
+    const auto offsetX = original.toFloat().getCentreX() - runtime->bounds.toFloat().getCentreX();
+    const bool topOverlay = runtime->entry != SkinLayoutEntry::mini && notice.zIndex > 0
+        && offsetX >= -0.5f && original.getCentreY() < runtime->bounds.getCentreY()
+        && (! close.isVisible() || inside);
+    const bool centred = topOverlay && offsetX <= 0.5f;
+    const auto anchor = centred ? runtime->notificationAnchor (original) : original;
+    const auto shift = centred ? anchor.getY() - runtime->bounds.getY()
+                                     - runtime->root->getLocalArea (&layer, layer.getLocalBounds()).getY() : 0;
+    if (topOverlay)
     {
-        const auto expansion = juce::jlimit (1.f, 4.f, skin.metricTokenFor (
-            label, SkinRenderTarget::label, "metrics.notice.maxWidthRatio", 4.f / 3.f));
-        limit.x = std::max (base.x, std::min (static_cast<int> (static_cast<float> (base.x) * expansion), layer.getRight()));
-        limit.y = std::max (base.y, layer.getParentHeight() - layer.getY());
+        if (offsetX > 0.5f)
+        {
+            const auto expansion = juce::jlimit (1.f, 4.f, skin.metricTokenFor (
+                label, SkinRenderTarget::label, "metrics.notice.maxWidthRatio", 4.f / 3.f));
+            limit.x = std::max (base.x, std::min (static_cast<int> (static_cast<float> (base.x) * expansion), layer.getRight()));
+        }
+        limit.y = std::max (base.y, layer.getParentHeight() - layer.getY() - shift);
     }
+    // Keep the skin's minimum panel heights. Longer messages scroll within the remaining space.
+    if (centred)
+        for (const auto& area : runtime->contentAreas)
+        {
+            const auto available = area.slot.getY() + area.bounds.getHeight() - area.minimumHeight - anchor.getY();
+            if (available >= base.y && anchor.withHeight (limit.y).intersects (area.slot))
+                limit.y = std::min (limit.y, available);
+        }
     const auto size = label.fit (skin, base, limit);
-    const auto centreOffset = size.y / 2 - layer.getHeight() / 2;
-    layer.setBounds (layer.getRight() - size.x, layer.getY(), size.x, size.y);
+    runtime->reserveNotificationSpace (centred ? anchor.withHeight (size.y) : juce::Rectangle<int>());
+    const auto centreOffset = shift + size.y / 2 - layer.getHeight() / 2;
+    layer.setBounds (layer.getRight() - size.x, layer.getY() + shift, size.x, size.y);
     label.setBounds (layer.getLocalBounds());
     if (inside && centreOffset != 0)
     {

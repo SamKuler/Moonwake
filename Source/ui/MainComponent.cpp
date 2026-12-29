@@ -2876,8 +2876,18 @@ void MainComponent::updateStatusVisibility()
     skinLayoutHost.setTransientOpacity (statusActions, statusOpacity);
     statusLabel.setVisible (placed (statusLabel) && (statusShowing || statusFade.isRunning()));
     statusActions.setVisible (placed (statusActions) && statusLabel.isVisible());
-    if (statusShowing && statusLabel.isVisible())
-        skinLayoutHost.layoutNotification (statusLabel, statusActions, skinAdapter);
+    const auto rackBounds = effectRackViewport.getBounds();
+    skinLayoutHost.layoutNotification (statusLabel, statusActions, skinAdapter);
+    if (effectRackViewport.getBounds() != rackBounds) layoutEffects();
+
+    if (placed (consoleMixer))
+    {
+        const auto& slot = *consoleMixer.getParentComponent();
+        const auto notice = slot.getLocalArea (&statusLabel, statusLabel.getLocalBounds());
+        const bool coversContent = statusLabel.isVisible() && notice.getY() == ConsoleLayout::toolbarHeight
+            && notice.intersects (slot.getLocalBounds());
+        consoleMixer.setContentTop (coversContent ? notice.getBottom() : 0);
+    }
 }
 
 void MainComponent::updateStatus()

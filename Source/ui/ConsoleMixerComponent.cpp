@@ -2073,6 +2073,11 @@ void ConsoleMixerComponent::layoutNavigation (juce::Rectangle<int> area)
         for (auto& jump : jumps) jump->setBounds (area.removeFromLeft (jumpWidth));
 }
 
+void ConsoleMixerComponent::setContentTop (int top)
+{
+    if (std::exchange (contentTop, top) != top) resized();
+}
+
 void ConsoleMixerComponent::resized ()
 {
     const auto count = static_cast<int> (strips.size());
@@ -2120,6 +2125,7 @@ void ConsoleMixerComponent::resized ()
             if (tab->isVisible())
                 tab->setBounds (tabs.removeFromLeft (buttonWidth));
     }
+    area.removeFromTop (juce::jmax (0, contentTop - area.getY()));
     const bool wasOverview = ! rowLabels.isEmpty();
     const bool modeChanged = overview != wasOverview;
     rowLabels = overview ? area.removeFromLeft (metrics.pixels ("gutterWidth", 56, 54, 88)).withTrimmedBottom (viewport.getScrollBarThickness())

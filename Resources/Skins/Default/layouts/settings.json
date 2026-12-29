@@ -2507,11 +2507,11 @@
             "component": "app.status",
             "style": "label.listeningNotice",
             "anchors": {
-              "right": 16,
+              "centerX": 0,
               "top": 72
             },
             "zIndex": 50,
-            "width": 360,
+            "width": 320,
             "height": 48,
             "shrink": 0
           },
@@ -2521,7 +2521,7 @@
             "component": "app.statusActions",
             "style": "textButton.listeningActionClose",
             "anchors": {
-              "right": 24,
+              "centerX": 136,
               "top": 80
             },
             "zIndex": 50,
@@ -5402,11 +5402,11 @@
                 "component": "app.status",
                 "style": "label.listeningNotice",
                 "anchors": {
-                  "right": 16,
+                  "centerX": 0,
                   "top": 72
                 },
                 "zIndex": 50,
-                "width": 360,
+                "width": 320,
                 "height": 48,
                 "shrink": 0
               },
@@ -5416,7 +5416,7 @@
                 "component": "app.statusActions",
                 "style": "textButton.listeningActionClose",
                 "anchors": {
-                  "right": 24,
+                  "centerX": 136,
                   "top": 80
                 },
                 "zIndex": 50,
@@ -8305,11 +8305,11 @@
                 "component": "app.status",
                 "style": "label.listeningNotice",
                 "anchors": {
-                  "right": 16,
+                  "centerX": 0,
                   "top": 72
                 },
                 "zIndex": 50,
-                "width": 360,
+                "width": 320,
                 "height": 48,
                 "shrink": 0
               },
@@ -8319,7 +8319,7 @@
                 "component": "app.statusActions",
                 "style": "textButton.listeningActionClose",
                 "anchors": {
-                  "right": 24,
+                  "centerX": 136,
                   "top": 80
                 },
                 "zIndex": 50,
@@ -11063,11 +11063,11 @@
                 "component": "app.status",
                 "style": "label.listeningNotice",
                 "anchors": {
-                  "right": 16,
+                  "centerX": 0,
                   "top": 72
                 },
                 "zIndex": 50,
-                "width": 360,
+                "width": 320,
                 "height": 48,
                 "shrink": 0
               },
@@ -11077,7 +11077,7 @@
                 "component": "app.statusActions",
                 "style": "textButton.listeningActionClose",
                 "anchors": {
-                  "right": 24,
+                  "centerX": 136,
                   "top": 80
                 },
                 "zIndex": 50,
@@ -13952,11 +13952,11 @@
                 "component": "app.status",
                 "style": "label.studioNotice",
                 "anchors": {
-                  "right": 16,
+                  "centerX": 0,
                   "top": 72
                 },
                 "zIndex": 50,
-                "width": 360,
+                "width": 320,
                 "height": 48,
                 "shrink": 0
               },
@@ -13966,7 +13966,7 @@
                 "component": "app.statusActions",
                 "style": "textButton.studioActionClose",
                 "anchors": {
-                  "right": 24,
+                  "centerX": 136,
                   "top": 80
                 },
                 "zIndex": 50,
@@ -16855,11 +16855,11 @@
                 "component": "app.status",
                 "style": "label.studioNotice",
                 "anchors": {
-                  "right": 16,
+                  "centerX": 0,
                   "top": 72
                 },
                 "zIndex": 50,
-                "width": 360,
+                "width": 320,
                 "height": 48,
                 "shrink": 0
               },
@@ -16869,7 +16869,7 @@
                 "component": "app.statusActions",
                 "style": "textButton.studioActionClose",
                 "anchors": {
-                  "right": 24,
+                  "centerX": 136,
                   "top": 80
                 },
                 "zIndex": 50,
@@ -19613,11 +19613,11 @@
                 "component": "app.status",
                 "style": "label.studioNotice",
                 "anchors": {
-                  "right": 16,
+                  "centerX": 0,
                   "top": 72
                 },
                 "zIndex": 50,
-                "width": 360,
+                "width": 320,
                 "height": 48,
                 "shrink": 0
               },
@@ -19627,7 +19627,7 @@
                 "component": "app.statusActions",
                 "style": "textButton.studioActionClose",
                 "anchors": {
-                  "right": 24,
+                  "centerX": 136,
                   "top": 80
                 },
                 "zIndex": 50,
@@ -22501,11 +22501,11 @@
                 "component": "app.status",
                 "style": "label.studioNotice",
                 "anchors": {
-                  "right": 16,
+                  "centerX": 0,
                   "top": 72
                 },
                 "zIndex": 50,
-                "width": 360,
+                "width": 320,
                 "height": 48,
                 "shrink": 0
               },
@@ -22515,7 +22515,7 @@
                 "component": "app.statusActions",
                 "style": "textButton.studioActionClose",
                 "anchors": {
-                  "right": 24,
+                  "centerX": 136,
                   "top": 80
                 },
                 "zIndex": 50,
@@ -25403,11 +25403,11 @@
                 "component": "app.status",
                 "style": "label.studioNotice",
                 "anchors": {
-                  "right": 16,
+                  "centerX": 0,
                   "top": 72
                 },
                 "zIndex": 50,
-                "width": 360,
+                "width": 320,
                 "height": 48,
                 "shrink": 0
               },
@@ -25417,7 +25417,7 @@
                 "component": "app.statusActions",
                 "style": "textButton.studioActionClose",
                 "anchors": {
-                  "right": 24,
+                  "centerX": 136,
                   "top": 80
                 },
                 "zIndex": 50,
@@ -28160,11 +28160,11 @@
                 "component": "app.status",
                 "style": "label.studioNotice",
                 "anchors": {
-                  "right": 16,
+                  "centerX": 0,
                   "top": 72
                 },
                 "zIndex": 50,
-                "width": 360,
+                "width": 320,
                 "height": 48,
                 "shrink": 0
               },
@@ -28174,7 +28174,7 @@
                 "component": "app.statusActions",
                 "style": "textButton.studioActionClose",
                 "anchors": {
-                  "right": 24,
+                  "centerX": 136,
                   "top": 80
                 },
                 "zIndex": 50,
@@ -31048,11 +31048,11 @@
                 "component": "app.status",
                 "style": "label.listeningNotice",
                 "anchors": {
-                  "right": 16,
+                  "centerX": 0,
                   "top": 72
                 },
                 "zIndex": 50,
-                "width": 360,
+                "width": 320,
                 "height": 48,
                 "shrink": 0
               },
@@ -31062,7 +31062,7 @@
                 "component": "app.statusActions",
                 "style": "textButton.listeningActionClose",
                 "anchors": {
-                  "right": 24,
+                  "centerX": 136,
                   "top": 80
                 },
                 "zIndex": 50,
@@ -33943,11 +33943,11 @@
                 "component": "app.status",
                 "style": "label.listeningNotice",
                 "anchors": {
-                  "right": 16,
+                  "centerX": 0,
                   "top": 72
                 },
                 "zIndex": 50,
-                "width": 360,
+                "width": 320,
                 "height": 48,
                 "shrink": 0
               },
@@ -33957,7 +33957,7 @@
                 "component": "app.statusActions",
                 "style": "textButton.listeningActionClose",
                 "anchors": {
-                  "right": 24,
+                  "centerX": 136,
                   "top": 80
                 },
                 "zIndex": 50,

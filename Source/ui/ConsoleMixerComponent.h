@@ -44,6 +44,7 @@ class ConsoleMixerComponent final : public juce::Component, private juce::Scroll
     bool showingSource() const noexcept;
     bool showingMixer() const noexcept;
     void setViewBar (juce::Component&, std::initializer_list<juce::Component*> toolbar);
+    void setContentTop (int);
     [[nodiscard]] ObjectAudio::Scene objectScene() const { return controller.getObjectScene(); }
     [[nodiscard]] double playbackSeconds() const { return controller.spatialPositionSeconds(); }
     [[nodiscard]] bool isLiveInputSelected() const { return controller.isLiveInputSelected(); }
@@ -104,6 +105,7 @@ class ConsoleMixerComponent final : public juce::Component, private juce::Scroll
     void layoutGutter();
     void layoutNavigation (juce::Rectangle<int>);
     juce::Rectangle<int> rowLabels, pageArea;
+    int contentTop = 0;
     juce::String outputDestination;
     juce::TextButton previousPage, nextPage;
     juce::Label channelRange;

@@ -1,5 +1,6 @@
 #include "ui/MainComponent.h"
 #include "app/ProductPaths.h"
+#include "i18n/TranslationManager.h"
 #include "fixtures/LibraryAudioBackend.h"
 #include "fixtures/TestProfile.h"
 #include "fixtures/TestComponentPeer.h"
@@ -70,6 +71,22 @@ public:
             auto* hit = main.getComponentAt (point);
             return c.isShowing() && !c.getBounds().isEmpty() && (hit == &c || (hit && c.isParentOf (hit)));
         };
+        const auto checkNoticeClearance = [&] (juce::Component& target)
+        {
+            const auto bounds = [&main] (const auto& c) { return main.getLocalArea (&c, c.getLocalBounds()); };
+            const auto original = bounds (target);
+            for (const auto count : { 1, 20 })
+            {
+                main.setStatusError (StatusFeedback::ErrorSource::operation,
+                                     juce::String::repeatedString ("Recording unavailable ", count));
+                main.finishPresentationAnimations();
+                expect (reachable (target) && ! bounds (main.statusLabel).intersects (bounds (target)));
+                expect (reachable (main.statusActions));
+            }
+            main.setStatusError (StatusFeedback::ErrorSource::operation, {});
+            main.finishPresentationAnimations();
+            expect (bounds (target) == original && reachable (target));
+        };
         for (int width : { 1040, 1240 })
         {
             const juce::String prefix (width);
@@ -94,6 +111,19 @@ public:
             main.listeningHome.onOpenLibrary();
             main.finishPresentationAnimations();
             expect (!main.listeningHome.isShowing() && main.skinBindings.find ("library.grid")->isShowing());
+            main.setStatusError (StatusFeedback::ErrorSource::operation, juce::String::repeatedString ("Unavailable recording ", 12));
+            main.finishPresentationAnimations();
+            const auto banner = main.getLocalArea (&main.statusLabel, main.statusLabel.getLocalBounds());
+            expect (main.statusLabel.isShowing() && reachable (main.statusActions));
+            for (const auto* id : { "library.browsePlaylists", "library.browseAlbums", "library.browseArtists",
+                                    "library.browseFolders", "library.browseSongs", "library.gridSearch" })
+            {
+                auto* control = main.skinBindings.find (id);
+                expect (control && reachable (*control)
+                        && ! banner.intersects (main.getLocalArea (control, control->getLocalBounds())), id);
+            }
+            main.setStatusError (StatusFeedback::ErrorSource::operation, {});
+            main.finishPresentationAnimations();
             main.musicLibraryPanel.goBack();
             main.finishPresentationAnimations();
             expect (main.listeningHome.isShowing());
@@ -108,6 +138,7 @@ public:
             capture (prefix + "-search");
             auto* field = juce::Component::getCurrentlyFocusedComponent();
             expect (field && main.globalSearch.isParentOf (field));
+            if (field) checkNoticeClearance (*field);
             expect (host.getPeer()->handleKeyPress (juce::KeyPress (juce::KeyPress::escapeKey)));
             main.finishPresentationAnimations();
             expect (main.listeningHome.isShowing() && ! main.globalSearch.isShowing());
@@ -116,6 +147,11 @@ public:
             expect (main.globalSearch.isShowing());
             main.musicLibraryPanel.goBack();
             main.finishPresentationAnimations();
+            main.setStatusError (StatusFeedback::ErrorSource::queueSkip, {}, []
+            {
+                return I18n::format ("player.queueSkippedOne", {{ "title", juce::String::repeatedString ("Winter Light ", 24) }});
+            });
+            const auto beforeQueue = main.getLocalArea (&main.statusLabel, main.statusLabel.getLocalBounds());
             main.setQueueOpen (true);
             main.finishPresentationAnimations();
             expect (! main.radioButton.isShowing() && reachable (main.queueActionsButton));
@@ -125,6 +161,18 @@ public:
             const auto* drawer = main.skinLayoutHost.queueDrawer();
             expect (drawer && drawer->getWidth() == queueWidth && drawer->getRight() < main.getWidth());
             capture (prefix + "-queue");
+            const auto notice = main.getLocalArea (&main.statusLabel, main.statusLabel.getLocalBounds());
+            expect (notice == beforeQueue);
+            expect (drawer && ! notice.intersects (main.getLocalArea (drawer, drawer->getLocalBounds())));
+            expect (notice.contains (main.getLocalArea (&main.statusActions, main.statusActions.getLocalBounds()))
+                    && reachable (main.statusActions));
+            main.setSize (width + 1, main.getHeight());
+            main.finishPresentationAnimations();
+            const auto resized = main.getLocalArea (&main.statusLabel, main.statusLabel.getLocalBounds());
+            expectEquals (resized.getWidth(), notice.getWidth());
+            expect (std::abs (resized.toFloat().getCentreX() - main.getLocalBounds().toFloat().getCentreX()) <= 0.5f);
+            main.setStatusError (StatusFeedback::ErrorSource::queueSkip, {});
+            main.setSize (width, main.getHeight());
             expect (main.keyPressed (juce::KeyPress ('K', juce::ModifierKeys::commandModifier, 0)));
             main.finishPresentationAnimations();
             expect (reachable (main.quickSearch.panel) && main.queueOpen && ! main.canChangePresentation());
@@ -137,6 +185,56 @@ public:
             main.musicLibraryPanel.goBack();
             main.finishPresentationAnimations();
             expect (main.musicLibraryPanel.page() == MusicLibraryPanel::Page::player);
+
+            main.controller.setCompactCollection (true);
+            main.musicLibraryPanel.selectCollection ("all");
+            main.finishPresentationAnimations();
+            checkNoticeClearance (main.librarySearchEditor);
+            main.controller.setCompactCollection (false);
+            main.musicLibraryPanel.showPlayer();
+            main.showSettings (SettingsSection::audio);
+            main.finishPresentationAnimations();
+            checkNoticeClearance (main.listeningPresetControls.selector);
+            main.settingsCloseButton.onClick();
+            main.setListeningView (ListeningView::visualizer);
+            main.finishPresentationAnimations();
+            checkNoticeClearance (main.visualizerView);
+            main.setListeningView (ListeningView::deck);
+            main.setWorkspaceMode (WorkspaceMode::studio);
+            main.finishPresentationAnimations();
+            const auto checkNotice = [&] (const juce::String& label)
+            {
+                main.setStatusError (StatusFeedback::ErrorSource::operation, "Recording unavailable");
+                main.finishPresentationAnimations();
+                const auto bounds = [&main] (const auto& c) { return main.getLocalArea (&c, c.getLocalBounds()); };
+                const auto shortNotice = bounds (main.statusLabel);
+                expect (reachable (main.statusActions) && reachable (main.outputLayoutBox));
+                main.setStatusError (StatusFeedback::ErrorSource::operation,
+                                     juce::String::repeatedString ("Recording unavailable ", 16));
+                main.finishPresentationAnimations();
+                const auto expanded = bounds (main.statusLabel);
+                expect (expanded.getHeight() > shortNotice.getHeight() && reachable (main.statusActions));
+                for (const auto* id : { "effects.outputLayout", "console.monitoring", "effects.preset.select", "effects.preset.actions" })
+                {
+                    auto* control = main.skinBindings.find (id);
+                    expect (control && reachable (*control) && ! expanded.intersects (bounds (*control)), id);
+                }
+                if (main.effectsDrawerOpen) expect (! expanded.intersects (bounds (main.effectRackViewport)));
+                capture (prefix + "-" + label + "-notice");
+                main.setStatusError (StatusFeedback::ErrorSource::operation, {});
+                main.finishPresentationAnimations();
+            };
+            checkNotice ("studio");
+            main.effectsButton.setToggleState (true, juce::dontSendNotification);
+            main.effectsButton.onClick();
+            main.finishPresentationAnimations();
+            const auto rack = main.effectRackViewport.getBounds();
+            expect (main.effectsDrawerOpen && ! rack.isEmpty());
+            checkNotice ("effects");
+            expect (main.effectRackViewport.getBounds() == rack);
+            main.effectsCloseButton.onClick();
+            main.setWorkspaceMode (WorkspaceMode::listening);
+            main.finishPresentationAnimations();
         }
         expect (main.controller.getPlaybackQueueVersion() == version);
         expectEquals (device->setupChanges, setups);
