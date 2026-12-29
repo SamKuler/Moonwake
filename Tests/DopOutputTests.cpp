@@ -78,7 +78,8 @@ public:
         }
 
         beginTest ("Loss of format, data or device stops output before another frame is sent");
-        for (const auto issue : { State::underrun, State::readFailed, State::changed, State::stopped })
+        for (const auto issue : { State::underrun, State::readFailed, State::changed,
+                                  State::systemRouteChanged, State::exclusiveLost, State::stopped })
         {
             Transport stream (Packing::packed24, 0, 50000);
             if (issue == State::readFailed)

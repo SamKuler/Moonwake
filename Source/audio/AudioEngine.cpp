@@ -767,7 +767,7 @@ void AudioEngine::pollLiveInput()
 LiveInputStatus AudioEngine::getLiveInputStatus() const
 {
     auto status = liveInput.status();
-    if (liveInputOutputError.isNotEmpty()) status.error = liveInputOutputError;
+    if (! status.cleanupErrorPending && liveInputOutputError.isNotEmpty()) status.error = liveInputOutputError;
     return status;
 }
 
@@ -1148,7 +1148,7 @@ juce::String AudioEngine::validateCalibrationTestSignal (const CalibrationTestSi
     if (! initialised)
         return "No audio output device is active.";
     const auto device = deviceBackend->getCurrentDeviceState();
-    if (! device.open)
+    if (! device.open || ! std::isfinite (device.sampleRate) || device.sampleRate <= 0.0)
         return "No audio output device is active.";
     if (sourcePlayer.isOutputIsolated())
         return "Restore an audio output device before starting a calibration test.";
@@ -1933,6 +1933,7 @@ void AudioEngine::updateExclusiveOutput (bool playing)
 
 juce::String AudioEngine::takeOutputError()
 {
+    if (auto error = liveInput.takeCleanupError(); error.isNotEmpty()) return error;
     if (effectProcessingSource.monitorFailed.exchange (false))
         return "Headphone rendering failed. Monitoring is muted. Select a different monitor or output device.";
     if (dopStopError.isNotEmpty()) return std::exchange (dopStopError, {});

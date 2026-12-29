@@ -173,6 +173,9 @@ juce::String PlayerController::selectAudioInput (const juce::String& id)
     if (id.isEmpty())
     {
         returnToMusicLibrary (true);
+        if (isLiveInputSelected()) return lastStatusMessage;
+        if (const auto input = audioEngine.getLiveInputStatus(); input.cleanupErrorPending)
+            return lastStatusMessage = input.error;
         lastStatusMessage = I18n::tr ("status.musicLibrarySelected");
         return {};
     }
@@ -323,13 +326,19 @@ bool PlayerController::setPlaying (bool shouldPlay)
             liveInputCaptureAttempted = true;
             const auto error = audioEngine.startLiveInput();
             reportedLiveInputError = error;
-            pendingLiveInputError = error;
+            pendingLiveInputError = audioEngine.getLiveInputStatus().cleanupErrorPending ? juce::String {} : error;
             lastStatusMessage = error.isNotEmpty() ? error : (audioEngine.getLiveInputStatus().waitingForInput
                 ? I18n::tr ("status.starting") : I18n::tr ("status.listeningTo")) + inputDisplayName (selectedAudioInput);
             ++stateRevision;
             return error.isEmpty();
         }
         audioEngine.stopLiveInput();
+        if (const auto error = audioEngine.getLiveInputStatus().error; error.isNotEmpty())
+        {
+            lastStatusMessage = reportedLiveInputError = error;
+            ++stateRevision;
+            return false;
+        }
         lastStatusMessage = I18n::tr ("status.liveInputStopped");
         ++stateRevision;
         return true;
@@ -819,7 +828,8 @@ bool PlayerController::synchronizePlayback (bool finishQueue, bool* preparationF
             if (status.error.isNotEmpty())
             {
                 lastStatusMessage = status.error;
-                pendingLiveInputError = status.error;
+                // Cleanup errors already have a one-shot channel that survives input changes.
+                if (! status.cleanupErrorPending) pendingLiveInputError = status.error;
             }
             ++stateRevision;
             return true;
