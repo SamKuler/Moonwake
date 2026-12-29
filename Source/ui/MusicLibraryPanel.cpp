@@ -6,6 +6,7 @@
 #include "RecordingVersionDisplay.h"
 #include "library/RecordingVersions.h"
 #include "ui/SkinMenu.h"
+#include "PlaylistUpdateMenu.h"
 #include "LibraryMetadataEditor.h"
 #include "NativeWindowAppearance.h"
 #include "app/PlayerMusicSources.h"
@@ -1268,13 +1269,6 @@ void MusicLibraryPanel::performAction (int action, const std::vector<juce::Strin
         changed (edited);
         return;
     }
-    if (action == 45)
-    {
-        controller.musicSources().refreshPlaylist (origin.substring (9),
-            [safe = juce::Component::SafePointer<juce::ComboBox> (&collections), this] (const juce::String& message, bool error)
-            { if (safe && error && onStatus) onStatus (I18n::mediaError (message), true); });
-        return;
-    }
     if (action == 8) { if (! ids.empty() && onRelocateTrack) onRelocateTrack (ids.front()); return; }
     if (action == 9)
     {
@@ -1700,6 +1694,7 @@ void MusicLibraryPanel::showCollectionActions (const juce::String& id, const juc
 
     SkinMenu::show (std::move (menu), options,
         [safe = juce::Component::SafePointer<juce::ComboBox> (&collections), this, id,
+         anchor = juce::Component::SafePointer<juce::Component> (options.getTargetComponent()),
          capturedRows = std::move (rows), startIndex] (int result)
         {
             if (safe == nullptr || result <= 0) return;
@@ -1725,6 +1720,21 @@ void MusicLibraryPanel::showCollectionActions (const juce::String& id, const juc
             else if (result == 41)
             {
                 if (onExportPlaylist) onExportPlaylist (capturedRows);
+            }
+            else if (result == 45 && anchor)
+            {
+                const auto targetId = id.substring (9);
+                if (const auto* playlist = controller.getLibrary().getPlaylist (targetId))
+                    PlaylistUpdateMenu::show (*anchor, playlist->displayName(),
+                        [safe, this, targetId, entries = playlist->entries] (bool keepCopy)
+                        {
+                            if (! safe) return;
+                            const auto* target = controller.getLibrary().getPlaylist (targetId);
+                            if (! target || target->entries != entries) return;
+                            controller.musicSources().refreshPlaylist (targetId,
+                                [safe, this] (const juce::String& message, bool error)
+                                { if (safe && error && onStatus) onStatus (I18n::mediaError (message), true); }, keepCopy);
+                        });
             }
             else if (result == saveOfflineAction)
                 saveOffline (collectionTracks (id));

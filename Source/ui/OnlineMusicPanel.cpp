@@ -4,6 +4,7 @@
 #include "MusicThumbnail.h"
 #include "NativeWindowAppearance.h"
 #include "ui/SkinMenu.h"
+#include "PlaylistUpdateMenu.h"
 #include "SourcePanelActions.h"
 #include "app/PlayerController.h"
 #include "skin/PlayerComponentCatalog.h"
@@ -1195,10 +1196,20 @@ void OnlineMusicPanel::showCompactActions()
 void OnlineMusicPanel::savePlaylist (const juce::String& id)
 {
     if (! pageIsCurrent()) return;
-    sources.importPlaylist (id, [safe = juce::Component::SafePointer<OnlineMusicPanel> (this)] (const auto& message, bool failed)
+    const auto safe = juce::Component::SafePointer<OnlineMusicPanel> (this);
+    const auto completed = [safe] (const auto& message, bool failed)
     {
         if (safe && ! failed && safe->onNotice) safe->onNotice (message);
-    });
+    };
+    if (id.isEmpty()) { sources.importPlaylist ({}, completed); return; }
+    if (const auto* playlist = controller.getLibrary().getPlaylist (id))
+        PlaylistUpdateMenu::show (update.isShowing() ? update : more, playlist->displayName(),
+            [safe, id, completed, page = displayedPage, entries = playlist->entries] (bool keepCopy)
+            {
+                if (! safe || ! safe->pageIsCurrent() || page != safe->displayedPage) return;
+                const auto* target = safe->controller.getLibrary().getPlaylist (id);
+                if (target && target->entries == entries) safe->sources.importPlaylist (id, completed, keepCopy);
+            });
 }
 void OnlineMusicPanel::updatePlaylist (juce::Button& anchor)
 {

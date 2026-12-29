@@ -1628,7 +1628,8 @@ struct PlayerMusicSources::Impl
         for (const auto& track : player.playlist.getTracks()) context.occurrences.push_back (track.id);
         return context;
     }
-    void collectPlaylist (Collection, juce::String savedId, PlaylistCompletion = {}, std::optional<CollectionStart> = {});
+    void collectPlaylist (Collection, juce::String savedId, PlaylistCompletion = {}, std::optional<CollectionStart> = {},
+                          bool keepLocalCopy = false);
     PlayerController& player;
     MusicSourceStore store;
     SearchHistory searchHistory { store.searchHistoryFile() };
@@ -3211,7 +3212,7 @@ Status PlayerMusicSources::Impl::useLibraryTracks (const std::vector<juce::Strin
 }
 
 void PlayerMusicSources::Impl::collectPlaylist (Collection collection, juce::String savedId, PlaylistCompletion completed,
-                                                std::optional<CollectionStart> play)
+                                                std::optional<CollectionStart> play, bool keepLocalCopy)
 {
     const auto publish = [this, callback = std::move (completed)] (Status result, const juce::String& message = {})
     {
@@ -3226,6 +3227,8 @@ void PlayerMusicSources::Impl::collectPlaylist (Collection collection, juce::Str
     auto installed = byId (state.configuration.importedSources, collection.sourceId);
     if (installed == state.configuration.importedSources.end() || ! OnlineMusicCatalog::supports (*installed, provider, action))
     { publish (Status::fail ("library.originalSourceDisabled")); return; }
+    const auto* target = savedId.isNotEmpty() ? player.library.getPlaylist (savedId) : nullptr;
+    const auto original = target ? std::make_shared<const std::vector<PlaylistEntry>> (target->entries) : nullptr;
     if (savedId.isNotEmpty()) catalog.invalidate (collection.sourceId, provider);
     const auto input = displayed ? displayed->input : collection.entityId;
     const auto origin = play ? std::optional (CatalogueOrigin { installed->id, provider }) : std::nullopt;
@@ -3238,7 +3241,7 @@ void PlayerMusicSources::Impl::collectPlaylist (Collection collection, juce::Str
             if (start.firstRow <= play->row) selected = start;
     }
     begin ([this, service = reader(), source = *installed, provider, action, input, savedId, remoteId = collection.entityId,
-            accountBinding = collection.accountBinding, publish, play, displayed, selected, reuse,
+            accountBinding = collection.accountBinding, publish, play, displayed, selected, reuse, original, keepLocalCopy,
             prior = reuse ? cursorsThroughPage() : juce::StringArray {}] (const Flag& flag)
     {
         auto staged = std::make_shared<PublicInfoCache>();
@@ -3317,7 +3320,8 @@ void PlayerMusicSources::Impl::collectPlaylist (Collection collection, juce::Str
             }
         }
         post (flag, [this, status, sourceId = source.id, provider, remoteId, name = current ? current->name : juce::String {},
-                     savedId, staged, publish, accountBinding, imported = std::move (tracks), play, startIndex, displayed,
+                     savedId, staged, publish, accountBinding, original, keepLocalCopy,
+                     imported = std::move (tracks), play, startIndex, displayed,
                      extended, starts = std::move (added), bytes, reuse, visited = std::move (cursors)] () mutable
         {
             if (reuse && state.page == displayed && (! play || play->earlyId.isEmpty()))
@@ -3371,10 +3375,22 @@ void PlayerMusicSources::Impl::collectPlaylist (Collection collection, juce::Str
             auto* saved = player.library.getPlaylist (id);
             if (! saved || saved->smartRules || (savedId.isNotEmpty() && (saved->catalogSourceId != sourceId
                 || saved->catalogProvider != provider || saved->catalogPlaylistId != remoteId
-                || saved->catalogAccountBinding != accountBinding)))
+                || saved->catalogAccountBinding != accountBinding || ! original || saved->entries != *original)))
             { publish (Status::fail ("library.theDestinationPlaylistChangedMessage")); return; }
             std::map<juce::String, std::deque<juce::String>> existing;
             for (const auto& entry : saved->entries) existing[entry.trackId].push_back (entry.id);
+            // A backup must never become another target for a later catalogue refresh.
+            if (keepLocalCopy && savedId.isNotEmpty())
+            {
+                std::set<juce::String> names;
+                for (const auto& list : player.library.getPlaylists()) names.insert (list.displayName());
+                const auto base = saved->displayName() + I18n::tr ("library.copySuffix");
+                auto copyName = base;
+                for (int number = 2; names.contains (copyName); ++number) copyName = base + " " + juce::String (number);
+                const auto copy = player.library.duplicatePlaylist (id, copyName);
+                if (copy.isEmpty() || ! player.library.setCatalogOrigin (copy, {}, {}, {}))
+                { publish (Status::fail ("library.theDestinationPlaylistChangedMessage")); return; }
+            }
             std::vector<PlaylistEntry> entries;
             for (auto& track : imported)
             {
@@ -3454,7 +3470,7 @@ void PlayerMusicSources::playCollection (bool shuffled, int startRow)
                            {}, {}, start);
 }
 
-void PlayerMusicSources::importPlaylist (juce::String saved, PlaylistCompletion completed)
+void PlayerMusicSources::importPlaylist (juce::String saved, PlaylistCompletion completed, bool keepLocalCopy)
 {
     if (! impl->state.page || impl->state.page->action != "playlist")
     {
@@ -3464,9 +3480,9 @@ void PlayerMusicSources::importPlaylist (juce::String saved, PlaylistCompletion 
         return;
     }
     const auto& p = *impl->state.page;
-    impl->collectPlaylist ({ p.sourceId, p.provider, p.playlistId, p.accountBinding }, saved, std::move (completed));
+    impl->collectPlaylist ({ p.sourceId, p.provider, p.playlistId, p.accountBinding }, saved, std::move (completed), {}, keepLocalCopy);
 }
-void PlayerMusicSources::refreshPlaylist (juce::String saved, PlaylistCompletion completed)
+void PlayerMusicSources::refreshPlaylist (juce::String saved, PlaylistCompletion completed, bool keepLocalCopy)
 {
     auto* p = impl->player.library.getPlaylist (saved);
     if (! p || p->catalogPlaylistId.isEmpty())
@@ -3477,7 +3493,7 @@ void PlayerMusicSources::refreshPlaylist (juce::String saved, PlaylistCompletion
         return;
     }
     impl->collectPlaylist ({ p->catalogSourceId, p->catalogProvider, p->catalogPlaylistId, p->catalogAccountBinding },
-                           saved, std::move (completed));
+                           saved, std::move (completed), {}, keepLocalCopy);
 }
 
 juce::Result PlayerMusicSources::setAudioCacheBudget (juce::int64 bytes)

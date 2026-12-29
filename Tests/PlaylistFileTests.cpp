@@ -512,6 +512,20 @@ public:
             expectEquals (french.entries.size(), size_t { 1 });
             if (french.entries.size() == 1) expect (french.entries.front().file == existing);
 
+            for (const auto* header : { u8"曲名\tアーティスト\tアルバム\tファイルパス",
+                                        u8"곡명\t아티스트\t앨범\t파일 경로", u8"Título\tArtista\tÁlbum\tUbicación",
+                                        u8"Titre\tArtiste\tAlbum\tChemin" })
+            {
+                const auto table = juce::String::fromUTF8 (header)
+                    + "\nEvening Song\tLocal Artist\tLive Album\t\nLocal\t\t\t" + existing.getFileName() + "\n";
+                expect (text.replaceWithText (table));
+                const auto parsed = PlaylistFile::read (text, std::span (&track, 1));
+                expect (parsed.ok(), parsed.error);
+                expect (parsed.warnings.isEmpty());
+                expectEquals (parsed.entries.size(), size_t { 2 });
+                for (const auto& entry : parsed.entries) expect (entry.file == existing);
+            }
+
             const auto chineseContent = juce::String::fromUTF8 (u8"名称\t艺人\t专辑\t位置\n")
                 + "Evening Song\tLocal Artist\tLive Album\t\nLocation row\t\t\t" + existing.getFileName() + "\n";
             expect (text.replaceWithText (chineseContent, true, true, nullptr));

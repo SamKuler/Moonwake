@@ -104,7 +104,10 @@ public:
                 "<a href='https://other.example/sets/11'>Other</a><a href='/sets/33a'>Invalid</a>"
                 baseURL:[NSURL URLWithString:@"https://music.example/"]];
             if (! waitForPage ([&] { return browser.URL != nil && ! browser.loading; })) { expect (false); return; }
-            PlaylistWebsite::readPage (browser, account, complete);
+            PlaylistWebsite::inspect (browser, account, {}, [complete] (PlaylistWebsite::Page page)
+            {
+                complete (std::move (page.entries));
+            });
             if (! waitForPage ([&] { return received->has_value(); })) { expect (false); return; }
             expect (received->value() == Items { { "set-7", "One", {}, {}, "https://art.example/set.jpg" },
                                                 { "set-9", "Two" }, { "set-101", "Saved" }, { "set-42", "Dawn" }, { "set-88", "Second" } });
@@ -124,8 +127,9 @@ public:
             };
             const auto page = [&] (NSString* path, NSString* markup)
             {
-                [browser loadHTMLString:markup baseURL:[NSURL URLWithString:[@"https://music.example" stringByAppendingString:path]]];
-                expect (waitForPage ([&] { return [browser.URL.path isEqualToString:path] && ! browser.loading; }));
+                NSString* url = [@"https://music.example" stringByAppendingString:path];
+                [browser loadHTMLString:markup baseURL:[NSURL URLWithString:url]];
+                expect (waitForPage ([&] { return [browser.URL.absoluteString isEqualToString:url] && ! browser.loading; }));
             };
             beginTest ("The official login viewport follows the sign-in canvas and leaves unrelated canvases alone");
             options.website.page = "/login";
@@ -183,6 +187,29 @@ public:
             expect (publicHome.libraryLink.isEmpty() && publicHome.entries.empty());
             page (@"/login", @"<div class=profile><a href='/u/me'>我的歌单</a></div>");
             expect (inspect ("/login", show).libraryLink == "/u/me");
+            beginTest ("Localised account links, sign-in panels and scan instructions stay within the declared login page");
+            for (NSString* label in @[@"マイプレイリスト", @"내 재생목록", @"Mis listas de reproducción", @"Mes playlists"])
+            {
+                page (@"/login", [NSString stringWithFormat:@"<div class=profile><a href='https://elsewhere.example/me'>%@</a>"
+                      "<a href='/u/local'>%@</a></div>", label, label]);
+                expect (inspect ("/login", show).libraryLink == "/u/local");
+            }
+            for (NSString* label in @[@"ログイン", @"로그인", @"Iniciar sesión", @"Se connecter"])
+            {
+                page (@"/login", [NSString stringWithFormat:@"<button class=open onclick='this.hidden=true;"
+                      "document.querySelector(&quot;.box&quot;).hidden=false'>%@</button>"
+                      "<div hidden class=box style='width:240px;height:180px'>%@</div>", label, label]);
+                inspect ("/login", show);
+                expect (inspect ("/login", show).loginPanel);
+            }
+            page (@"/login", @"<div class=box style='width:240px;height:180px'>Déconnexion</div>");
+            expect (! inspect ("/login", show).loginPanel);
+            for (NSString* label in @[@"QRコードをスキャン", @"QR 코드를 스캔", @"Escanea el código QR", @"Scannez le code QR"])
+            {
+                page (@"/login", [NSString stringWithFormat:@"<div>%@<div><canvas width=128 height=128></canvas></div></div>", label]);
+                const auto qr = inspect ("/login", show);
+                expect (! qr.loginPanel && ! NSIsEmptyRect (qr.signInCode));
+            }
             options.website.libraryPage = "/me/created";
             beginTest ("Only a personal feed's next-page control advances, retaining repeated songs and disabling the last page");
             page (@"/me/tracks", @"<ul><li><a href='/song/A'>One</a></li></ul>"
@@ -195,6 +222,141 @@ public:
             const auto secondBatch = inspect ("/me/tracks");
             expect (! secondBatch.hasNext && secondBatch.pageNumber == "2" && secondBatch.entries.size() == 1
                     && secondBatch.entries.front().tracks == juce::StringArray { "A", "A" });
+            beginTest ("Standalone Next links page the same feed without selecting a playback control");
+            page (@"/me/tracks", @"<a href='/song/A'>One</a><a href='/me/tracks?page=2' class='next'>Next</a>");
+            const auto standalone = inspect ("/me/tracks");
+            expect (standalone.hasNext && ! standalone.incomplete && ! standalone.advanced);
+            page (@"/me/tracks", @"<a href='/song/A'>One</a><button class=next>Next track</button>"
+                  "<a href='/me/tracks?page=2' class=next onclick='this.hidden=true;return false'>Next</a>");
+            expect (inspect ("/me/tracks", PlaylistWebsite::Step::advance).advanced);
+            const auto end = inspect ("/me/tracks");
+            expect (! end.hasNext && ! end.incomplete);
+            beginTest ("Localised next buttons advance safely, while ambiguous or unsafe pagination stops automatic saving");
+            for (NSString* label in @[@"下一页", @"Next page", @"次のページ", @"다음 페이지", @"Página siguiente", @"Page suivante"])
+            {
+                page (@"/me/tracks", [NSString stringWithFormat:@"<a href='/song/A'>One</a><nav>"
+                      "<button aria-label='%@' onclick='this.disabled=true'>›</button></nav>", label]);
+                const auto first = inspect ("/me/tracks");
+                expect (first.hasNext && ! first.incomplete);
+                expect (inspect ("/me/tracks", PlaylistWebsite::Step::advance).advanced);
+                const auto last = inspect ("/me/tracks");
+                expect (! last.hasNext && ! last.incomplete);
+            }
+            for (NSString* markup in @[@"<nav class=pages><button>More results</button></nav>",
+                                      @"<button class=next onclick='this.remove()'>Next</button>",
+                                      @"<span role=button class=next aria-label='Next'>›</span>",
+                                      @"<a class=next href='/me/daily?page=2'>Next page</a>",
+                                      @"<nav class=pages><a href='/me/daily?page=2'>Next page</a></nav>",
+                                      @"<a rel=next href='/me/daily?page=2'>More</a>",
+                                      @"<a class=next href='https://elsewhere.example/me/tracks?page=2'>Next</a>",
+                                      @"<a class=next href='/me/daily?page=2'>Next</a>",
+                                      @"<form><a class=next href='/me/tracks?page=2'>Next</a></form>",
+                                      @"<nav><button>Suivant</button></nav>",
+                                      @"<nav><span aria-current=page>1</span><button>2</button></nav>",
+                                      @"<nav><a href='https://elsewhere.example/2'>Page suivante</a></nav>",
+                                      @"<nav><form><button>次のページ</button></form></nav>"])
+            {
+                page (@"/me/tracks", [@"<a href='/song/A'>One</a>" stringByAppendingString:markup]);
+                const auto uncertain = inspect ("/me/tracks", PlaylistWebsite::Step::advance);
+                expect (! uncertain.advanced && uncertain.incomplete);
+                expect (inspect ({}).incomplete);
+            }
+            beginTest ("A page without pagination cannot silently shorten an existing track snapshot");
+            expect (PlaylistWebsite::needsSaveConfirmation (secondBatch.entries, firstBatch.entries, false));
+            expect (! PlaylistWebsite::needsSaveConfirmation (firstBatch.entries, secondBatch.entries, false));
+            expect (! PlaylistWebsite::needsSaveConfirmation (secondBatch.entries, Items { { "web.liked", "Likes" } }, false));
+            expect (PlaylistWebsite::needsSaveConfirmation (secondBatch.entries, Items { { "web.liked", "Likes" } }, true));
+            expect (PlaylistWebsite::needsSaveConfirmation (secondBatch.entries, Items { { "other", "Another list" } }, true));
+            expect (! PlaylistWebsite::needsSaveConfirmation ({}, secondBatch.entries, true));
+            beginTest ("Collection follows page identity and preserves all track occurrences");
+            {
+                using Mode = PlaylistWebsite::Mode;
+                const Items saved { { "web.liked", "Likes", { "A", "B" } } };
+                page (@"/me/tracks", @"<a href='/song/C'>C</a><a href='/song/D'>D</a>"
+                      "<nav class=pages><span class=current>1</span><button aria-label='Next page'>›</button></nav>");
+                const auto first = inspect ({});
+                expect (first.hasNext && first.pageNumber == "1" && ! first.advanced);
+                PlaylistWebsite::Selection manual;
+                manual.merge (first, Mode::browse);
+                manual.merge (first, Mode::browse);
+                expect (manual.items.size() == 1 && manual.items.front().tracks == juce::StringArray { "C", "D" });
+                expect (manual.needsReview (saved) && manual.needsReview ({}));
+                page (@"/me/tracks", @"<a href='/song/D'>D</a><a href='/song/D'>D</a>"
+                      "<nav class=pages><button>Previous page</button><span class=current>2</span></nav>");
+                const auto last = inspect ({});
+                expect (last.pageNumber == "2" && last.hasPrevious && ! last.hasNext);
+                manual.merge (last, Mode::browse);
+                manual.merge (last, Mode::browse);
+                expect (manual.items.size() == 1 && manual.items.front().tracks == juce::StringArray { "C", "D", "D", "D" });
+                expect (! manual.needsReview (saved));
+                PlaylistWebsite::Selection backwards;
+                backwards.merge (last, Mode::browse);
+                expect (backwards.needsReview (saved));
+                backwards.merge (first, Mode::browse);
+                expect (backwards.items == manual.items && ! backwards.needsReview (saved));
+
+                auto repeated = first;
+                repeated.entries = last.entries;
+                PlaylistWebsite::Selection identical;
+                identical.merge (repeated, Mode::browse);
+                identical.merge (last, Mode::browse);
+                expect (identical.items.size() == 1 && identical.items.front().tracks == juce::StringArray { "D", "D", "D", "D" });
+                PlaylistWebsite::Selection automatic;
+                automatic.merge (first, Mode::refresh);
+                expect (automatic.needsReview (saved)); // switched to manual browsing before the next page
+                automatic.merge (last, Mode::refresh);
+                expect (automatic.items == manual.items && ! automatic.needsReview (saved));
+                automatic.merge (last, Mode::browse);
+                expect (automatic.items == manual.items);
+                auto missing = last;
+                missing.pageNumber = "3";
+                for (const auto mode : { Mode::browse, Mode::refresh })
+                {
+                    PlaylistWebsite::Selection gap;
+                    gap.merge (first, mode);
+                    gap.merge (missing, mode);
+                    expect (gap.needsReview (saved), "A missing middle page must block automatic replacement");
+                }
+
+                auto unnumbered = first, unnumberedLast = last;
+                unnumbered.pageNumber.clear();
+                unnumberedLast.pageNumber.clear();
+                PlaylistWebsite::Selection followed;
+                followed.merge (unnumbered, Mode::refresh);
+                followed.merge (unnumberedLast, Mode::refresh);
+                expect (! followed.needsReview (saved) && followed.items == manual.items);
+                PlaylistWebsite::Selection picked;
+                picked.merge (unnumbered, Mode::browse);
+                picked.merge (unnumberedLast, Mode::browse);
+                expect (picked.needsReview (saved));
+
+                for (NSString* path in @[@"/me/tracks?page=1", @"/me/tracks?pageIndex=1", @"/me/tracks?p=9&pageNo=1"])
+                {
+                    page (path, @"<a href='/song/C'>One</a><a href='/song/D'>Two</a>");
+                    const auto single = inspect ({});
+                    expect (single.pageNumber == "1" && ! single.hasNext && ! single.hasPrevious);
+                    PlaylistWebsite::Selection capture;
+                    capture.merge (single, Mode::browse);
+                    expect (capture.needsReview (saved) && ! capture.needsReview (capture.items));
+                    PlaylistWebsite::Selection refresh;
+                    refresh.merge (single, Mode::refresh);
+                    expect (! refresh.needsReview (saved));
+                }
+                beginTest ("The short page parameter distinguishes identical middle pages with matching controls");
+                PlaylistWebsite::Selection middle;
+                for (int index : { 2, 3 })
+                {
+                    page ([NSString stringWithFormat:@"/me/tracks?p=%d", index],
+                          @"<a href='/song/C'>One</a><a href='/song/D'>Two</a>"
+                          "<nav class=pages><button>Previous page</button><button>Next page</button></nav>");
+                    const auto batch = inspect ({});
+                    expect (batch.pageNumber == juce::String (index) && batch.hasPrevious && batch.hasNext);
+                    middle.merge (batch, Mode::browse);
+                    middle.merge (batch, Mode::browse);
+                }
+                expect (middle.items.size() == 1 && middle.items.front().tracks == juce::StringArray { "C", "D", "C", "D" });
+                expect (middle.needsReview (saved));
+            }
             beginTest ("Only the requested personal page supplies songs, preserving MID case, order and separate occurrences");
             page (@"/me/tracks", @"<div class='account'><img width=12 height=12></div>"
                    "<ul><li><a href='/song/Aa'>A</a><a href='/song/Aa'>A</a></li>"
