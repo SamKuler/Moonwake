@@ -24,6 +24,7 @@
 #include <functional>
 #include <memory>
 #include <map>
+#include <set>
 #include <tuple>
 #include <vector>
 #include <unordered_map>
@@ -45,6 +46,7 @@ struct PlaybackQueueEntry
     TrackItem track;
     juce::String key;
     bool current = false;
+    bool failed = false;
 };
 
 class PlayerController
@@ -151,6 +153,7 @@ public:
     juce::String addFiles (const juce::Array<juce::File>& files);
     juce::String addPreparedTracks (std::vector<TrackMetadataResult> tracks);
     [[nodiscard]] std::vector<PlaybackQueueEntry> getPlaybackQueue() const;
+    [[nodiscard]] std::function<juce::String()> takeQueueSkipNotice();
     struct DisplayPlayback
     {
         const TrackItem* outgoing = nullptr;
@@ -226,7 +229,7 @@ public:
     void setRemotePlaybackResolver (RemotePlaybackService::Resolver,
         const std::function<bool (const TrackSource&)>& affected = [] (const TrackSource& source)
         { return source.kind == TrackSource::Kind::catalog; });
-    bool selectTrack (int index);
+    bool selectTrack (int index, bool forcePlay = false);
     bool playOrPause();
     bool setPlaying (bool shouldPlay);
     DopOutput& singleTrackDop() noexcept { return audioEngine.singleTrackDop(); }
@@ -471,6 +474,7 @@ private:
         juce::String collectionId;
         std::vector<TrackItem> queue;
         std::vector<PlaylistPendingNextTrack> pendingNextTracks;
+        PlaylistModel::PlaybackStates removedStates;
         std::vector<PlaylistEntry> entries;
         std::vector<juce::String> favourites;
     };
@@ -481,7 +485,8 @@ private:
     juce::String storePreparedLibraryTrack (TrackMetadataResult&, juce::StringArray& warnings,
                                             juce::StringArray& artworkCandidates);
     void discardUnreferencedArtwork (const juce::StringArray& candidates);
-    void refreshQueueMetadata();
+    bool recoverQueueSources (const std::function<bool (const TrackItem&)>& affected);
+    void refreshQueueMetadata (const std::unordered_set<juce::String>& verified = {});
     void setLibraryTrackAvailable (const juce::String& occurrenceId, bool available);
     bool finishQueueEdit();
     bool insertLibraryTracks (const std::vector<juce::String>& ids, int beforeIndex, bool playNext = false,
@@ -544,9 +549,10 @@ private:
         std::optional<PlaylistPlaybackPlan> tail;
         std::vector<juce::String> remaining;
         std::optional<PlaylistNavigation> retryNavigation;
-        std::unordered_set<std::string> failed;
+        std::unordered_set<juce::String> unavailableSources;
         bool queueEdited = false;
         std::optional<juce::String> selectionOrigin;
+        bool restoringSession = false;
         PreparedAudioFormat expected;
         std::optional<PreparedAudioFormat> previousPresentation;
         RemotePlaybackService::ErrorText presentationError;
@@ -584,7 +590,9 @@ private:
     void refreshRemoteSources (const std::function<bool (const TrackSource&)>& affected, bool representationChanged);
     void prepareRemote (TrackItem, double, bool, const PlaylistPlaybackPlan* = nullptr,
                         std::optional<PreparedAudioFormat> initial = {});
-    AudioPlaybackItem playbackItem (const TrackItem&, uint64_t, std::function<std::optional<PreparedAudioFormat>()>* observed = nullptr);
+    AudioPlaybackItem playbackItem (const TrackItem&, uint64_t,
+                                    std::function<std::optional<PreparedAudioFormat>()>* observed = nullptr,
+                                    std::optional<PreparedAudioFormat> preparedFormat = {});
     PreparedAudioFormat observedPresentation (const TrackItem&, const AudioPlaybackProgress&) const;
     void recordRemotePresentation (const juce::String& occurrenceId, const PreparedAudioFormat&);
     PreparedAudioFormat heldPresentation;
@@ -662,7 +670,23 @@ private:
         std::function<std::optional<PreparedAudioFormat>()> observed;
     };
     std::unordered_map<uint64_t, PublishedTrack> playbackTracks;
-    std::unordered_map<uint64_t, uint64_t> failedPlaybackItems;
+    struct PlaybackFailure
+    {
+        uint64_t firstUnplayed;
+        std::optional<uint64_t> lastBufferedPass;
+        RemotePlaybackService::ErrorText describeError;
+    };
+    std::unordered_map<uint64_t, PlaybackFailure> failedPlaybackItems;
+    struct QueueSkip
+    {
+        RemotePlaybackService::ErrorText describeError;
+        bool afterPlayback = false;
+    };
+    std::map<juce::String, QueueSkip> pendingQueueSkips;
+    void recordQueueSkip (const juce::String&, RemotePlaybackService::ErrorText = {}, bool afterPlayback = false);
+    void clearQueueFailure (const juce::String&);
+    void reportPlaybackFailure (const juce::String& id, juce::String error,
+                                RemotePlaybackService::ErrorText describe = {});
     uint64_t playbackGeneration = 0;
     uint64_t playbackSequence = 0;
     uint64_t selectionRevision = 0;
@@ -684,7 +708,11 @@ private:
     bool loadTrackById (const juce::String& trackId, bool shouldPlay,
                         std::optional<PlaylistNavigation> navigation = {},
                         const PlaylistPlaybackPlan* publishedTail = nullptr, double startSeconds = 0.0);
+    [[nodiscard]] std::optional<PlaylistPlaybackPlan> selectionTail (const juce::String&) const;
+    bool startPlaybackAt (const juce::String&, bool shouldPlay, std::optional<PlaylistPlaybackPlan> tail = {});
     bool navigatePlayback (PlaylistNavigation, bool shouldPlay);
+    bool playCandidates (PlaylistNavigation, bool shouldPlay, PlaylistPlaybackPlan, bool published,
+                         std::unordered_set<juce::String> unavailableSources = {});
     struct PublishedQueue
     {
         PlaylistPlaybackPlan navigation;

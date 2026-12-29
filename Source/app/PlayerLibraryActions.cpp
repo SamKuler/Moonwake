@@ -5,6 +5,7 @@
 #include "sources/SourceHttp.h"
 
 #include <algorithm>
+#include <unordered_map>
 #include <unordered_set>
 
 namespace
@@ -233,7 +234,28 @@ void PlayerController::inspectArtworkCache (ArtworkStore::Action action,
     });
 }
 
-void PlayerController::refreshQueueMetadata()
+bool PlayerController::recoverQueueSources (const std::function<bool (const TrackItem&)>& affected)
+{
+    // Undo owns the state of removed occurrences until they rejoin the queue.
+    for (auto& edit : collectionUndo)
+        if (! edit.removedStates.empty())
+            for (const auto& track : edit.queue)
+                if (auto state = edit.removedStates.find (track.id);
+                    state != edit.removedStates.end() && state->second != PlaylistModel::PlaybackState::unavailable
+                    && affected (track))
+                    state->second = PlaylistModel::PlaybackState::ready;
+
+    bool changed = false;
+    for (const auto& track : playlist.getTracks())
+        if (track.available && ! playlist.canAdvanceTo (track) && affected (track))
+        {
+            clearQueueFailure (track.id);
+            changed = true;
+        }
+    return changed;
+}
+
+void PlayerController::refreshQueueMetadata (const std::unordered_set<juce::String>& verified)
 {
     radioExhausted = false;
     const auto refresh = [&] (TrackItem& occurrence)
@@ -245,6 +267,9 @@ void PlayerController::refreshQueueMetadata()
     for (auto& occurrence : tracks) refresh (occurrence);
     if (radioCandidate) refresh (*radioCandidate);
     playlist.replaceTracks (std::move (tracks));
+    if (! verified.empty())
+        recoverQueueSources ([&] (const TrackItem& track) { return verified.contains (track.libraryId); });
+    ++playbackQueueRevision;
     refreshNormalizationGains();
 }
 
@@ -257,21 +282,11 @@ void PlayerController::setLibraryTrackAvailable (const juce::String& occurrenceI
     const auto canonicalId = occurrence->libraryId;
     if (const auto* canonical = library.getTrack (canonicalId))
     {
-        if (canonical->available != available)
-        {
-            auto updated = *canonical;
-            updated.available = available;
-            library.replaceTrack (canonicalId, std::move (updated));
-        }
-        const auto& current = playlist.getTracks();
-        std::vector<TrackItem> updated;
-        for (size_t index = 0; index < current.size(); ++index)
-            if (current[index].libraryId == canonicalId && current[index].available != available)
-            {
-                if (updated.empty()) updated = current;
-                updated[index].available = available;
-            }
-        if (! updated.empty()) playlist.replaceTracks (std::move (updated));
+        if (canonical->available == available && occurrence->available == available) return;
+        auto updated = *canonical;
+        updated.available = available;
+        library.replaceTrack (canonicalId, std::move (updated));
+        playlist.setSourceAvailable (canonicalId, available);
     }
     else playlist.setTrackAvailable (occurrenceId, available);
 }
@@ -346,7 +361,7 @@ juce::String PlayerController::importPreparedTracks (std::vector<TrackMetadataRe
     juce::String destinationWarning;
     if (! ids.empty())
     {
-        refreshQueueMetadata();
+        refreshQueueMetadata ({ ids.begin(), ids.end() });
         ++stateRevision;
         if (target == "queue")
         {
@@ -386,7 +401,7 @@ bool PlayerController::playDroppedTracks (std::vector<TrackMetadataResult> track
             return true;
         }
         playbackWarnings += " " + lastStatusMessage;
-        if (warningMessage != nullptr)
+        if (warningMessage != nullptr && ! pendingQueueSkips.contains (id))
             *warningMessage = (*warningMessage + " " + lastStatusMessage).trim();
     }
     return false;
@@ -420,17 +435,21 @@ juce::String PlayerController::importPreparedPlaylists (std::vector<PreparedPlay
     juce::StringArray warnings;
     juce::String firstId;
     size_t entryCount = 0;
+    std::unordered_set<juce::String> verified;
     for (auto& item : playlists)
     {
         std::vector<juce::String> ids;
         ids.reserve (item.tracks.size());
         for (auto& metadata : item.tracks)
+        {
             ids.push_back (storePreparedLibraryTrack (metadata, warnings, artworkCandidates));
+            if (metadata.ok) verified.insert (ids.back());
+        }
         auto id = library.createPlaylist (std::move (item.name), ids);
         if (firstId.isEmpty()) firstId = std::move (id);
         entryCount += ids.size();
     }
-    refreshQueueMetadata();
+    refreshQueueMetadata (verified);
     ++stateRevision;
     discardUnreferencedArtwork (artworkCandidates);
     auto playbackWarning = refreshUpcomingPlayback() ? juce::String {} : " " + lastStatusMessage;
@@ -758,19 +777,17 @@ bool PlayerController::playQueueVersion (juce::String occurrenceId, juce::String
         lastStatusMessage = I18n::tr ("library.versionGone");
         return false;
     }
-    if (libraryId == entry->libraryId) return loadTrackById (occurrenceId, true);
+    auto tail = selectionTail (occurrenceId);
+    if (libraryId == entry->libraryId) return startPlaybackAt (occurrenceId, true, std::move (tail));
 
-    // Give the new media its own decoder identity. Neighbours and duplicate
-    // occurrences keep their queue IDs, history and pending Play Next entries.
-    auto tracks = playlist.getTracks();
-    auto& replacement = tracks[static_cast<size_t> (index)];
+    auto replacement = *entry;
     refreshOccurrence (replacement, **match);
-    const auto nextId = juce::Uuid().toString();
-    replacement.id = nextId;
-    if (! playlist.replaceTracks (std::move (tracks))) return false;
+    if (! playlist.replaceSource (index, std::move (replacement))) return false;
+    const auto nextId = playlist.getTrack (index)->id;
     invalidateCollectionUndo ("queue");
     ++stateRevision;
-    return loadTrackById (nextId, true);
+    if (tail) std::ranges::replace (tail->trackIds, occurrenceId, nextId);
+    return startPlaybackAt (nextId, true, std::move (tail));
 }
 
 bool PlayerController::playLibraryTracks (const std::vector<juce::String>& ids, int startIndex,
@@ -793,12 +810,11 @@ bool PlayerController::playLibraryTracks (const std::vector<juce::String>& ids, 
     synchronizePlayback();
     radioExclusions.clear();
     playlist.replaceTracks (std::move (occurrences));
-    // Seed the new shuffle cycle at the requested occurrence before further pages can be appended.
-    playlist.selectTrack (startIndex);
+    // The initial cursor determines shuffle order, but history begins only when a reader is ready.
+    playlist.previewTrack (startIndex);
     invalidateCollectionUndo ("queue");
     ++stateRevision;
-    if (loadTrackById (id, true)) return true;
-    return navigatePlayback (PlaylistNavigation::manualNext, true);
+    return startPlaybackAt (id, true);
 }
 
 bool PlayerController::enqueueLibraryTracks (const std::vector<juce::String>& ids, bool playNext,
@@ -947,6 +963,12 @@ bool PlayerController::removeCollectionEntries (const juce::String& collection,
     bool pausedForRemoval = false;
     if (collection == "queue")
     {
+        const auto remove = [&]
+        {
+            for (const auto& id : ids)
+                undo.removedStates.emplace (id, playlist.playbackState (id));
+            return playlist.removeTracks (ids);
+        };
         const auto loaded = playbackCoordinator.getLoadedTrackId();
         if (loaded.isNotEmpty() && std::find (ids.begin(), ids.end(), loaded) != ids.end())
         {
@@ -954,9 +976,9 @@ bool PlayerController::removeCollectionEntries (const juce::String& collection,
             audioEngine.pause();
             const AudioEngine::ScopedPlaybackEdit edit (audioEngine);
             synchronizePlayback (audioEngine.getPlaybackProgress(), true, nullptr);
-            changed = playlist.removeTracks (ids);
+            changed = remove();
         }
-        else changed = playlist.removeTracks (ids);
+        else changed = remove();
     }
     else if (collection == "favourites")
     {
@@ -1079,10 +1101,16 @@ bool PlayerController::undoCollectionEdit (const juce::String& collection)
     if (collection == "queue")
     {
         synchronizePlayback();
+        // Undo restores membership and order. Playback may have advanced since this snapshot.
         for (auto& track : edit.queue)
             if (const auto* canonical = library.getTrack (track.libraryId))
+            {
+                if (canonical->available && (! track.available || canonical->file != track.file
+                                             || canonical->fileStamp() != track.fileStamp()))
+                    edit.removedStates.erase (track.id);
                 refreshOccurrence (track, *canonical);
-        playlist.replaceTracks (std::move (edit.queue));
+            }
+        playlist.replaceTracks (std::move (edit.queue), edit.removedStates);
         playlist.restorePendingNextTracks (edit.pendingNextTracks);
     }
     else if (collection == "favourites")
@@ -1131,7 +1159,7 @@ bool PlayerController::relocateLibraryTrack (const juce::String& id, TrackMetada
     }
     synchronizePlayback();
     library.replaceTrack (id, std::move (replacement.track));
-    refreshQueueMetadata();
+    refreshQueueMetadata ({ id });
     discardUnreferencedArtwork (artworkCandidates);
     ++stateRevision;
     if (! refreshUpcomingPlayback()) return false;

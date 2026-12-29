@@ -162,6 +162,7 @@ void SystemPlaybackTransport::beginCurrent (double startSeconds)
 {
     const auto& item = plan.items[currentIndex];
     currentProgress.token = item.token;
+    currentProgress.errorSource = AudioPlaybackProgress::ErrorSource::transport;
     currentProgress.positionSeconds = startSeconds;
     currentProgress.lengthSeconds = std::isfinite (item.knownDurationSeconds)
         ? juce::jmax (0.0, item.knownDurationSeconds) : 0.0;
@@ -171,6 +172,7 @@ void SystemPlaybackTransport::beginCurrent (double startSeconds)
         return fail ("CUE tracks require Moonwake decoding. Switch off System Playback to play this track.");
     if (item.openSystemMedia)
     {
+        currentProgress.errorSource = AudioPlaybackProgress::ErrorSource::mediaPreparation;
         preparedMedia = item.openSystemMedia();
         if (! preparedMedia)
             fail ("Could not prepare the original audio for system playback.");
@@ -183,6 +185,9 @@ void SystemPlaybackTransport::beginCurrent (double startSeconds)
 
 void SystemPlaybackTransport::openCurrent (const SystemPlaybackMedia& media)
 {
+    // A failed native open can request another source. Exhausting that retry still reports
+    // the backend failure that triggered it, even when the lease returns the final error.
+    currentProgress.errorSource = AudioPlaybackProgress::ErrorSource::transport;
     if (! backend && createBackend)
         backend = createBackend();
     if (! backend)

@@ -54,6 +54,7 @@ struct AudioPlaybackPlan
 {
     std::vector<AudioPlaybackItem> items;
     int repeatFrom = -1;
+    [[nodiscard]] int indexForSequence (uint64_t sequence) const noexcept;
 };
 
 struct AudioPlaybackProgress
@@ -69,6 +70,8 @@ struct AudioPlaybackProgress
     bool targetSpecific = false;
     bool stereoSource = false;
     OutputLayout sourceLayout = OutputLayout::stereo;
+    enum class ErrorSource { transport, mediaPreparation };
+    ErrorSource errorSource = ErrorSource::transport;
 };
 
 // The transport owns the outgoing occurrence until the mix finishes. The deck
@@ -87,6 +90,11 @@ struct AudioPreparationFailure
     uint64_t token = 0;
     juce::String error;
     bool hadBufferedAudio = false;
+    std::function<juce::String()> describeError {};
+    [[nodiscard]] uint64_t firstUnplayedSequence() const noexcept
+    {
+        return sequence + (hadBufferedAudio ? 1u : 0u);
+    }
 };
 
 class GaplessAudioSource final : public juce::PositionableAudioSource,
@@ -194,9 +202,9 @@ private:
     void activateTransition (Decoder&, int count);
     bool resetAt (uint64_t sequence, double startSeconds, PlaybackBuffer* target = nullptr);
     void stopPreparing();
-    void recordFailure (uint64_t sequence, const juce::String&, bool hadBufferedAudio = false);
+    void recordFailure (uint64_t sequence, const juce::String&, bool hadBufferedAudio = false,
+                        std::function<juce::String()> describeError = {});
     [[nodiscard]] int indexForSequence (uint64_t sequence) const noexcept;
-    [[nodiscard]] bool repeatCycleUnavailable() const;
 
     juce::AudioFormatManager& formats;
     juce::TimeSliceThread& readAheadThread;

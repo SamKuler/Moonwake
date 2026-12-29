@@ -257,6 +257,154 @@ public:
                 }
             }
         }
+        beginTest ("Return on a still-missing file advances to the next playable row with one notice");
+        main.musicLibraryPanel.showPlayer();
+        const auto missing = root.getChildFile ("Removed.wav");
+        expect (file.copyFileTo (missing));
+        auto& player = main.controller;
+        player.importPreparedTracks ({ TrackMetadataReader().read (missing) }, "all");
+        const auto presentId = player.getLibrary().findTrackByFile (file)->id;
+        const auto missingId = player.getLibrary().findTrackByFile (missing)->id;
+        expect (missing.deleteFile());
+        expect (player.playLibraryTracks ({ presentId, missingId, presentId }));
+        main.setQueueOpen (true);
+        const auto failedId = player.getPlaylist().getTrack (1)->id;
+        const auto successor = player.getPlaylist().getTrack (2)->id;
+        const auto timeout = juce::Time::getMillisecondCounterHiRes() + 4000;
+        while (! player.getPlaylist().playbackFailed (failedId) && juce::Time::getMillisecondCounterHiRes() < timeout)
+        {
+            main.timerCallback (1);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
+        }
+        main.refreshPlaylist();
+        expect (player.isPlaying() && main.queueEntryAtRow (1) && main.queueEntryAtRow (1)->failed);
+        for (const bool paused : { false, true })
+        {
+            if (paused) expect (player.setPlaying (false));
+            main.returnKeyPressed (1);
+            main.timerCallback (1);
+            expect (player.isPlaying() && player.getLoadedTrackId() == successor);
+            expect (main.statusFeedback.dismissCurrent());
+            expect (main.statusFeedback.error() == nullptr);
+        }
+
+        beginTest ("Retry at the end of the queue reports only the load error");
+        expect (player.moveTrack (1, 2));
+        main.refreshPlaylist();
+        main.returnKeyPressed (2);
+        main.timerCallback (1);
+        expect (! player.isPlaying() && main.statusFeedback.message() == player.getLastStatusMessage());
+        expect (main.statusFeedback.dismissCurrent());
+        expect (main.statusFeedback.error() == nullptr);
+
+        beginTest ("A failed shuffle repeat retains the keyboard selection when its buffered pass ends");
+        {
+            player.clearPlaylist();
+            const auto playing = root.getChildFile ("Loop.wav");
+            const auto hidden = root.getChildFile ("Loop offline.wav");
+            expect (file.copyFileTo (playing));
+            player.importPreparedTracks ({ TrackMetadataReader().read (playing) }, "all");
+            player.setRepeatMode (RepeatMode::all);
+            player.setShuffleEnabled (true);
+            expect (player.playLibraryTracks ({ player.getLibrary().findTrackByFile (playing)->id, presentId }));
+            const auto first = player.getLoadedTrackId();
+            const auto second = player.getPlaylist().getTrack (1)->id;
+            main.refreshPlaylist();
+            main.finishPresentationAnimations();
+            main.playlistTable.grabKeyboardFocus();
+            main.playlistTable.selectRow (0);
+            expect (playing.moveFileTo (hidden));
+            juce::AudioBuffer<float> pcm (2, 256);
+            const auto untilHandoff = juce::Time::getMillisecondCounterHiRes() + 5000;
+            while (player.getLoadedTrackId() == first && juce::Time::getMillisecondCounterHiRes() < untilHandoff)
+            {
+                device->render (pcm);
+                main.timerCallback (1);
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (1);
+            }
+            const auto* selected = main.queueEntryAtRow (main.playlistTable.getSelectedRow());
+            expect (player.getLoadedTrackId() == second && selected && selected->track.id == first && selected->failed);
+            expect (hidden.moveFileTo (playing));
+            expect (host.getPeer()->handleKeyPress (juce::KeyPress (juce::KeyPress::returnKey)));
+            expect (player.getLoadedTrackId() == first && player.isPlaying());
+            player.setRepeatMode (RepeatMode::off);
+        }
+
+        beginTest ("A selected shuffle row follows a failed preload to the end and Return retries it");
+        player.clearPlaylist();
+        const auto release = std::make_shared<juce::WaitableEvent> (true);
+        player.setRemotePlaybackResolver ([release] (const TrackSource&, const std::atomic_bool& cancelled, ResolvedMusicResource&)
+        {
+            while (! cancelled && ! release->wait (10)) {}
+            return juce::Result::fail ("Playback source: The source request timed out.\nCatalogue details: Fixture {code}");
+        });
+        TrackMetadataResult remote;
+        remote.ok = true;
+        remote.track.source.kind = TrackSource::Kind::catalog;
+        remote.track.source.provider = "fixture";
+        remote.track.source.itemId = "offline";
+        player.importPreparedTracks ({ remote }, "all");
+        player.setShuffleEnabled (true);
+        expect (player.playLibraryTracks ({ presentId }));
+        std::vector<juce::String> added;
+        expect (player.enqueueLibraryTracks ({ remote.track.id, presentId }, true, {}, &added));
+        main.refreshPlaylist();
+        main.finishPresentationAnimations();
+        main.playlistTable.grabKeyboardFocus();
+        main.playlistTable.selectRow (1);
+        release->signal();
+        if (added.size() != 2) { expect (false, "Expected two upcoming rows"); return; }
+        expect (main.queueEntryAtRow (1) && main.queueEntryAtRow (1)->track.id == added.front());
+        const auto untilFailed = juce::Time::getMillisecondCounterHiRes() + 4000;
+        while (! player.getPlaylist().playbackFailed (added.front()) && juce::Time::getMillisecondCounterHiRes() < untilFailed)
+        {
+            main.timerCallback (1);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
+        }
+        main.timerCallback (1);
+        const auto* moved = main.queueEntryAtRow (2);
+        expect (moved && moved->failed && moved->track.id == added.front());
+        {
+            const auto original = I18n::currentLanguage();
+            juce::ScopeGuard restoreLanguage { [original] { I18n::setLanguage (original); } };
+            for (const auto language : { I18n::Language::english, I18n::Language::simplifiedChinese })
+            {
+                I18n::setLanguage (language);
+                main.updateStatus();
+                const auto details = I18n::format ("status.remote.playbackAndDetails",
+                    {{ "playback", I18n::tr ("status.source.timedOut") }, { "details", "Fixture {code}" }});
+                expect (main.statusLabel.isShowing() && main.statusLabel.getText().endsWith (details),
+                        main.statusLabel.getText());
+            }
+        }
+        expectEquals (main.playlistTable.getSelectedRow(), 2);
+        expect (host.getPeer()->handleKeyPress (juce::KeyPress (juce::KeyPress::returnKey)));
+        expectEquals (player.getLoadedTrackId(), added.front());
+        const auto retryDeadline = juce::Time::getMillisecondCounterHiRes() + 4000;
+        while (player.getViewState().loading && juce::Time::getMillisecondCounterHiRes() < retryDeadline)
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
+        main.timerCallback (1);
+        const auto* retry = main.queueEntryAtRow (main.playlistTable.getSelectedRow());
+        expect (retry && retry->failed && retry->track.id == added.front());
+        expect (host.getPeer()->handleKeyPress (juce::KeyPress (juce::KeyPress::returnKey)));
+        expectEquals (player.getLoadedTrackId(), added.front());
+
+        beginTest ("A remote failure followed by a missing local file leaves one visible error");
+        player.clearPlaylist();
+        player.setShuffleEnabled (false);
+        expect (file.deleteFile());
+        expect (player.enqueueLibraryTracks ({ remote.track.id, presentId }, false));
+        main.refreshPlaylist();
+        main.returnKeyPressed (0);
+        const auto limit = juce::Time::getMillisecondCounterHiRes() + 4000;
+        while (player.getViewState().loading && juce::Time::getMillisecondCounterHiRes() < limit)
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
+        main.timerCallback (1);
+        expect (! player.isPlaying() && player.getLoadedTrackId().isEmpty());
+        expect (std::ranges::count_if (player.getPlaybackQueue(), &PlaybackQueueEntry::failed) == 2);
+        expect (main.statusFeedback.error() && main.statusFeedback.message().contains (file.getFullPathName())
+                && main.statusFeedback.message().contains ("Fixture {code}"));
+        expect (main.statusFeedback.dismissCurrent() && main.statusFeedback.error() == nullptr);
         host.removeFromDesktop();
     }
 };

@@ -13,6 +13,7 @@
 #include <map>
 #include <optional>
 #include <stdexcept>
+#include <unordered_map>
 
 namespace
 {
@@ -204,7 +205,13 @@ struct GaplessAudioSource::Decoder
 struct GaplessAudioSource::RenderState
 {
     AudioPlaybackPlan plan;
-    std::vector<bool> unavailable;
+    // Seeking and output changes can rewind the producer past a failed read-ahead.
+    std::unordered_map<uint64_t, uint64_t> firstUnplayed;
+    bool unavailable (uint64_t token, uint64_t sequence) const
+    {
+        const auto failed = firstUnplayed.find (token);
+        return failed != firstUnplayed.end() && sequence >= failed->second;
+    }
     std::vector<std::shared_ptr<CachedTrack>> cachedTracks;
     int cachedFrames = 0;
     std::shared_ptr<PreparedAudioReader> opening;
@@ -465,33 +472,32 @@ void GaplessAudioSource::stopPreparing()
     rendering->futureCutoverFrame.reset();
 }
 
-int GaplessAudioSource::indexForSequence (uint64_t sequence) const noexcept
+int AudioPlaybackPlan::indexForSequence (uint64_t sequence) const noexcept
 {
-    if (sequence < rendering->plan.items.size())
+    if (sequence < items.size())
         return static_cast<int> (sequence);
-    if (rendering->plan.repeatFrom < 0)
-        return -1;
-    const auto cycleSize = rendering->plan.items.size() - static_cast<size_t> (rendering->plan.repeatFrom);
-    return rendering->plan.repeatFrom + static_cast<int> ((sequence - rendering->plan.items.size()) % cycleSize);
+    if (repeatFrom < 0) return -1;
+    const auto cycleSize = items.size() - static_cast<size_t> (repeatFrom);
+    return repeatFrom + static_cast<int> ((sequence - items.size()) % cycleSize);
 }
 
-bool GaplessAudioSource::repeatCycleUnavailable() const
+int GaplessAudioSource::indexForSequence (uint64_t sequence) const noexcept
 {
-    return rendering->plan.repeatFrom >= 0
-        && std::all_of (rendering->unavailable.begin() + rendering->plan.repeatFrom, rendering->unavailable.end(),
-                        [] (bool failed) { return failed; });
+    return rendering->plan.indexForSequence (sequence);
 }
 
 void GaplessAudioSource::recordFailure (uint64_t sequence, const juce::String& error,
-                                        bool hadBufferedAudio)
+                                        bool hadBufferedAudio, std::function<juce::String()> describeError)
 {
     const auto index = indexForSequence (sequence);
     if (index < 0) return;
-    rendering->unavailable[static_cast<size_t> (index)] = true;
+    const auto token = rendering->plan.items[static_cast<size_t> (index)].token;
+    AudioPreparationFailure failure { rendering->generation, sequence, token, error, hadBufferedAudio, std::move (describeError) };
+    const auto first = failure.firstUnplayedSequence();
+    const auto [entry, inserted] = rendering->firstUnplayed.try_emplace (token, first);
+    if (! inserted) entry->second = std::min (entry->second, first);
     const std::lock_guard lock (failureMutex);
-    failures.push_back ({ rendering->generation, sequence,
-                          rendering->plan.items[static_cast<size_t> (index)].token, error,
-                          hadBufferedAudio });
+    failures.push_back (std::move (failure));
 }
 
 bool AudioPlaybackItem::discardChangedVersion()
@@ -584,7 +590,7 @@ bool GaplessAudioSource::prepareDecoder (uint64_t sequence, double startSeconds,
         }
         if (const auto error = opening->error(); error.isNotEmpty())
         {
-            recordFailure (sequence, error);
+            recordFailure (sequence, error, false, opening->errorDescription());
             opening.reset();
             return false;
         }
@@ -705,6 +711,12 @@ void GaplessAudioSource::requestTransition (uint64_t sequence)
     if (current < 0 || next < 0) { rendering->decoder->transitionRejected = true; transitionPreparation->cancel(); return; }
     const auto& a = rendering->plan.items[static_cast<size_t> (current)];
     const auto& b = rendering->plan.items[static_cast<size_t> (next)];
+    if (rendering->unavailable (b.token, sequence + 1))
+    {
+        rendering->decoder->transitionRejected = true;
+        transitionPreparation->cancel();
+        return;
+    }
     const bool sameFile = a.file != juce::File{} && a.file == b.file;
     const bool repeated = current == next || (a.trackIdentity.isNotEmpty() && a.trackIdentity == b.trackIdentity)
                        || (sameFile && a.cueRange == b.cueRange);
@@ -772,15 +784,21 @@ bool GaplessAudioSource::NativeStream::fill (int minimumFrames, long double thro
     {
         if (! owner.rendering->decoder)
         {
-            auto index = owner.indexForSequence (owner.rendering->producerSequence);
-            while (index >= 0 && owner.rendering->unavailable[static_cast<size_t> (index)])
+            auto& state = *owner.rendering;
+            const auto& plan = state.plan;
+            auto index = plan.indexForSequence (state.producerSequence);
+            size_t skippedInCycle = 0;
+            while (index >= 0 && state.unavailable (plan.items[static_cast<size_t> (index)].token,
+                                                     state.producerSequence))
             {
-                if (index >= owner.rendering->plan.repeatFrom && owner.repeatCycleUnavailable())
+                // Once a whole cycle is blocked, later passes cannot become playable.
+                if (plan.repeatFrom >= 0 && index >= plan.repeatFrom
+                    && ++skippedInCycle == plan.items.size() - static_cast<size_t> (plan.repeatFrom))
                 {
                     index = -1;
                     break;
                 }
-                index = owner.indexForSequence (++owner.rendering->producerSequence);
+                index = plan.indexForSequence (++state.producerSequence);
             }
             if (index < 0)
             {
@@ -857,7 +875,7 @@ bool GaplessAudioSource::NativeStream::fill (int minimumFrames, long double thro
                 const auto isCurrent = owner.rendering->producerSequence == owner.rendering->queue->snapshot().progress.sequence;
                 if (canRead) owner.recordFailure (owner.rendering->producerSequence, track.source->error(),
                     isCurrent ? owner.rendering->producedFrames > track.boundary.streamOffset
-                              : track.emittedFrames > track.firstFrame);
+                              : track.emittedFrames > track.firstFrame, track.source->errorDescription());
                 spans.back().outputEnd = decodedOutputFrames;
                 if (track.emittedFrames == track.firstFrame)
                     spans.pop_back();
@@ -1009,7 +1027,7 @@ bool GaplessAudioSource::loadPlan (AudioPlaybackPlan nextPlan, double startSecon
     stopPreparing();
     rendering->decoder.reset();
     rendering->plan = std::move (nextPlan);
-    rendering->unavailable.assign (rendering->plan.items.size(), false);
+    rendering->firstUnplayed.clear();
     rendering->cachedTracks.clear();
     rendering->cachedTracks.resize (rendering->plan.items.size());
     rendering->cachedFrames = 0;
@@ -1112,7 +1130,6 @@ bool GaplessAudioSource::setUpcoming (std::vector<AudioPlaybackItem> upcoming,
     rendering->generation = next.generation;
     upcoming.insert (upcoming.begin(), prior->plan.items[static_cast<size_t> (index)]);
     rendering->plan = { std::move (upcoming), repeatFrom };
-    rendering->unavailable.assign (rendering->plan.items.size(), false);
     rendering->cachedTracks.resize (rendering->plan.items.size());
     rendering->cachedTracks[0] = prior->cachedTracks[static_cast<size_t> (index)];
     rendering->cachedFrames = rendering->cachedTracks[0] ? rendering->cachedTracks[0]->samples.getNumSamples() : 0;
@@ -1259,7 +1276,7 @@ void GaplessAudioSource::clear()
     rendering->decoder.reset();
     loaded.store (false);
     rendering->plan = {};
-    rendering->unavailable.clear();
+    rendering->firstUnplayed.clear();
     rendering->cachedTracks.clear();
     rendering->cachedFrames = 0;
     rendering->producedFrames = 0;
@@ -1333,7 +1350,7 @@ juce::Result GaplessAudioSource::reconfigureOutput (juce::AudioChannelSet layout
     rendering = std::make_unique<RenderState>();
     rendering->plan = previous->plan;
     rendering->generation = previous->generation;
-    rendering->unavailable = previous->unavailable;
+    rendering->firstUnplayed = previous->firstUnplayed;
     rendering->cachedTracks.resize (previous->cachedTracks.size());
     if (layout == previousLayout)
     {

@@ -8,7 +8,6 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
-#include <unordered_set>
 #include <vector>
 
 enum class RepeatMode
@@ -45,6 +44,11 @@ class PlaylistModel
 public:
     using FileIdentityResolver = std::function<juce::String (const juce::File&)>;
 
+    // Availability describes the source. Eligibility belongs to one queue occurrence.
+    // A skipped copy shared an open failure in this traversal and can recover with its source.
+    enum class PlaybackState { unavailable, ready, skipped, failed };
+    using PlaybackStates = std::unordered_map<juce::String, PlaybackState>;
+
     PlaylistModel();
     explicit PlaylistModel (FileIdentityResolver);
 
@@ -61,7 +65,9 @@ public:
     // Moved occurrences retain their source-list order, regardless of request order.
     bool moveTracks (const std::vector<juce::String>& occurrenceIds, int beforeIndex);
     // Restores list content while retaining current playback and surviving navigation history.
-    bool replaceTracks (std::vector<TrackItem> replacement);
+    bool replaceTracks (std::vector<TrackItem> replacement, const PlaybackStates& restored = {});
+    // A new decoder identity occupies the same queue position and pending priority.
+    bool replaceSource (int index, TrackItem replacement);
     bool removeTrack (int index);
     bool moveTrack (int fromIndex, int toIndex);
     void clear();
@@ -75,6 +81,7 @@ public:
     // Returns each available candidate at most once without consuming navigation state.
     [[nodiscard]] std::vector<juce::String> navigationCandidates (PlaylistNavigation kind) const;
     [[nodiscard]] bool hasNavigationCandidate (PlaylistNavigation kind) const;
+    [[nodiscard]] bool canAdvanceTo (const TrackItem&) const;
     // Includes the current item and preserves each forward-history occurrence.
     // Only the current item may be unavailable; repeatFrom identifies a playable cycle.
     [[nodiscard]] PlaylistPlaybackPlan continuousPlaybackPlan() const;
@@ -84,6 +91,10 @@ public:
     // Record a track that the audio layer has already started, without choosing a candidate.
     bool recordPlayback (const juce::String& trackId);
     bool setTrackAvailable (const juce::String& trackId, bool available);
+    void setSourceAvailable (const juce::String& libraryId, bool available);
+    bool setPlaybackState (const juce::String& id, PlaybackState);
+    [[nodiscard]] PlaybackState playbackState (const juce::String& id) const;
+    [[nodiscard]] bool playbackFailed (const juce::String& id) const;
     void setRepeatMode (RepeatMode modeToUse);
     void setShuffleEnabled (bool shouldShuffle);
     void setShuffleSeed (juce::int64 seed);
@@ -104,7 +115,12 @@ private:
     std::vector<TrackItem> tracks;
     std::vector<juce::String> trackFileIdentities;
     std::vector<juce::String> trackFilePaths;
-    std::unordered_set<std::string> occurrenceIdSet;
+    struct Occurrence
+    {
+        size_t index;
+        PlaybackState state;
+    };
+    std::unordered_map<juce::String, Occurrence> occurrences;
     std::unordered_map<std::string, size_t> fileIdentityCounts;
     std::unordered_map<std::string, size_t> filePathCounts;
     struct NavigationState
@@ -126,6 +142,7 @@ private:
     // An engaged value marks provisional focus. A nonnegative cursor identifies the exact history visit.
     std::optional<int> previewHistoryIndex;
     [[nodiscard]] int visibleHistoryIndex() const noexcept;
+    [[nodiscard]] NavigationState visibleNavigation() const;
     RepeatMode repeatMode = RepeatMode::off;
     bool shuffleEnabled = false;
 

@@ -473,7 +473,198 @@ public:
             expect (controller.nextTrack(), "Manual Next skips Repeat one.");
         }
 
-        beginTest ("preparation failures invalidate the published queue before a transport refresh");
+        for (const auto repeat : { RepeatMode::all, RepeatMode::one })
+        {
+            beginTest (repeat == RepeatMode::all ? "A failed repeat is reported after the current song hands off"
+                                                 : "A failed single-song repeat is reported when the current song ends");
+            auto backend = std::make_unique<LibraryAudioBackend>();
+            auto* device = backend.get();
+            PlayerController controller (std::move (backend));
+            const auto playing = write ("Removed during playback", 0.2f, 120000);
+            const auto next = write ("Between repeats", 0.4f, 8192);
+            controller.importPreparedTracks ({ reader.read (playing), reader.read (next) }, "all");
+            controller.setRepeatMode (repeat);
+            expect (controller.playLibraryTracks ({ idFor (controller, playing), idFor (controller, next) }));
+            const auto first = controller.getLoadedTrackId();
+            const auto before = controller.getPlaybackQueueVersion();
+            expect (playing.deleteFile());
+
+            juce::AudioBuffer<float> output (2, 256);
+            bool reported = false;
+            const auto render = [&]
+            {
+                device->render (output);
+                bool preparationFailed = false;
+                controller.synchronizePlayback (true, &preparationFailed);
+                reported = reported || preparationFailed;
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (1);
+            };
+            const auto deadline = juce::Time::getMillisecondCounterHiRes() + 5000;
+            while (controller.getPlaybackQueueVersion() == before && juce::Time::getMillisecondCounterHiRes() < deadline)
+                render();
+            const auto rows = controller.getPlaybackQueue();
+            expect (rows.size() == 2 && rows.front().current && ! rows.front().failed);
+            expect (! reported && ! controller.takeQueueSkipNotice());
+            const auto position = controller.getCurrentPositionSeconds();
+            expect (position > 0 && controller.selectTrack (0, true));
+            render();
+            expect (controller.getLoadedTrackId() == first && controller.getCurrentPositionSeconds() > position);
+            expect (output.getMagnitude (0, 0, output.getNumSamples()) > 0.0f);
+            while (controller.getLoadedTrackId() == first && juce::Time::getMillisecondCounterHiRes() < deadline)
+                render();
+            const auto after = controller.getPlaybackQueue();
+            expect (after.size() == 2 && after[0].failed && ! after[0].current);
+            if (repeat == RepeatMode::all) expect (after.size() == 2 && after[1].current);
+            else expect (! controller.isPlaying() && controller.getLoadedTrackId().isEmpty());
+            expect (controller.takeQueueSkipNotice() && ! controller.takeQueueSkipNotice());
+        }
+
+        beginTest ("A failure discovered by manual Next stays out of the next repeat cycle until retried");
+        {
+            auto backend = std::make_unique<LibraryAudioBackend>();
+            auto* device = backend.get();
+            PlayerController controller (std::move (backend));
+            const auto missing = root.getChildFile ("removed-before-next.wav");
+            expect (b.copyFileTo (missing));
+            controller.importPreparedTracks ({ reader.read (a), reader.read (missing), reader.read (c) }, "all");
+            controller.setRepeatMode (RepeatMode::all);
+            const auto missingId = idFor (controller, missing);
+            expect (controller.playLibraryTracks ({ idFor (controller, a), missingId, missingId, idFor (controller, c) }));
+            const auto rows = controller.getPlaybackQueue();
+            if (rows.size() != 4) { expect (false, "Expected four queued tracks"); return; }
+            expect (missing.deleteFile());
+            expect (controller.nextTrack());
+            expectEquals (controller.getLoadedTrackId(), rows[3].track.id);
+            expect (controller.getPlaylist().playbackFailed (rows[1].track.id));
+            expect (! controller.getPlaylist().playbackFailed (rows[2].track.id));
+            expect (b.copyFileTo (missing));
+
+            juce::AudioBuffer<float> output (2, 256);
+            for (auto index : { 0, 3 })
+            {
+                const auto previous = controller.getLoadedTrackId();
+                const auto deadline = juce::Time::getMillisecondCounterHiRes() + 4000;
+                while (controller.getLoadedTrackId() == previous && juce::Time::getMillisecondCounterHiRes() < deadline)
+                {
+                    device->render (output);
+                    controller.synchronizePlayback();
+                    juce::MessageManager::getInstance()->runDispatchLoopUntil (1);
+                }
+                expectEquals (controller.getLoadedTrackId(), rows[static_cast<size_t> (index)].track.id);
+            }
+            expect (controller.selectTrack (1, true));
+            const auto untilLoaded = juce::Time::getMillisecondCounterHiRes() + 5000;
+            while (controller.getViewState().loading && juce::Time::getMillisecondCounterHiRes() < untilLoaded)
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
+            expect (controller.isPlaying() && controller.getLoadedTrackId() == rows[1].track.id);
+            expect (controller.nextTrack());
+            expectEquals (controller.getLoadedTrackId(), rows[2].track.id);
+        }
+
+        beginTest ("Next skips an offline file only up to the next successful start");
+        {
+            PlayerController player (std::make_unique<LibraryAudioBackend>());
+            const auto file = write ("Shared recording", 0.3f);
+            const auto offline = root.getChildFile ("Disconnected.wav");
+            player.importPreparedTracks ({ reader.read (a), reader.read (file), reader.read (c) }, "all");
+            const auto first = idFor (player, a), copy = idFor (player, file), next = idFor (player, c);
+            expect (player.playLibraryTracks ({ first, copy, next, copy, first }));
+            const auto entries = player.getPlaylist().getTracks();
+            if (entries.size() != 5) { expect (false); return; }
+            expect (file.moveFileTo (offline) && player.nextTrack());
+            expectEquals (player.getLoadedTrackId(), entries[2].id);
+            expect (offline.moveFileTo (file) && player.nextTrack());
+            expectEquals (player.getLoadedTrackId(), entries[3].id);
+            expect (player.getPlaylist().playbackFailed (entries[1].id));
+        }
+
+        beginTest ("Undo restores a removed copy even when its sibling failed after removal");
+        {
+            PlayerController player (std::make_unique<LibraryAudioBackend>());
+            const auto file = write ("Removed duplicate", 0.2f);
+            player.importPreparedTracks ({ reader.read (a), reader.read (file), reader.read (c) }, "all");
+            const auto copy = idFor (player, file);
+            expect (player.playLibraryTracks ({ idFor (player, a), copy, copy, idFor (player, c) }));
+            const auto rows = player.getPlaybackQueue();
+            if (rows.size() != 4) { expect (false); return; }
+            expect (player.removeUpcomingQueueEntries ({ rows[2].track.id }));
+            expect (file.deleteFile() && player.nextTrack());
+            expect (player.undoCollectionEdit ("queue"));
+            const auto restored = player.getPlaybackQueue();
+            expect (restored.size() == 4 && restored[1].failed && restored[2].track.id == rows[2].track.id
+                    && restored[3].current);
+        }
+
+        beginTest ("Undoing an older queue edit keeps both copies of a file that failed later");
+        {
+            PlayerController controller (std::make_unique<LibraryAudioBackend>());
+            const auto missing = write ("File removed after edit", 0.3f);
+            controller.importPreparedTracks ({ reader.read (a), reader.read (missing), reader.read (c) }, "all");
+            const auto first = idFor (controller, a), duplicate = idFor (controller, missing), last = idFor (controller, c);
+            expect (controller.playLibraryTracks ({ first, duplicate, duplicate, last, first }));
+            const auto rows = controller.getPlaybackQueue();
+            if (rows.size() != 5) { expect (false); return; }
+            expect (controller.removeUpcomingQueueEntries ({ rows.back().track.id }));
+            expect (missing.deleteFile() && controller.nextTrack());
+            expect (controller.undoCollectionEdit ("queue"));
+            const auto restored = controller.getPlaybackQueue();
+            expect (restored.size() == 5 && restored[1].track.id == rows[1].track.id && restored[1].failed
+                    && restored[2].track.id == rows[2].track.id && restored[2].failed && restored[3].current);
+        }
+
+        for (const auto relocate : { false, true })
+        {
+            beginTest (relocate ? "Relocating a failed preload restores its place before handoff"
+                                : "Reimporting a failed preload restores its place before handoff");
+            PlayerController player (std::make_unique<LibraryAudioBackend>());
+            const auto first = write ("Before repair", 0.1f, 8192);
+            const auto missing = write ("Needs repair", 0.3f);
+            player.importPreparedTracks ({ reader.read (first), reader.read (missing), reader.read (c) }, "all");
+            const auto id = idFor (player, missing);
+            expect (missing.deleteFile());
+            expect (player.playLibraryTracks ({ idFor (player, first), id, idFor (player, c) }));
+            const auto expected = player.getPlaylist().getTrack (1)->id;
+            const auto deadline = juce::Time::getMillisecondCounterHiRes() + 4000;
+            while (! player.getPlaylist().playbackFailed (expected) && juce::Time::getMillisecondCounterHiRes() < deadline)
+            {
+                player.synchronizePlayback();
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
+            }
+            expect (player.getPlaylist().playbackFailed (expected));
+            const auto replacement = relocate ? root.getChildFile ("New location.wav") : missing;
+            expect (b.copyFileTo (replacement));
+            if (relocate) expect (player.relocateLibraryTrack (id, reader.read (replacement)));
+            else player.importPreparedTracks ({ reader.read (replacement) }, "all");
+            expect (! player.takeQueueSkipNotice());
+            expect (player.nextTrack() && player.getLoadedTrackId() == expected);
+        }
+
+        beginTest ("A rejected CUE range retains its recovery instruction in the skip notice");
+        {
+            PlayerController controller (std::make_unique<LibraryAudioBackend>());
+            const auto first = write ("Before cue", 0.1f, 8192);
+            const auto album = write ("Shortened album", 0.2f, 16384);
+            auto cue = reader.read (album);
+            cue.track.cueRange = AudioTrackRange { 6000, 14000, 48000 };
+            controller.importPreparedTracks ({ reader.read (first), cue, reader.read (c) }, "all");
+            const auto* source = controller.getLibrary().findTrackByFile (album, cue.track.cueRange);
+            if (! source) { expect (false); return; }
+            expect (album.deleteFile() && first.copyFileTo (album));
+            expect (controller.playLibraryTracks ({ idFor (controller, first), source->id, idFor (controller, c) }));
+            const auto deadline = juce::Time::getMillisecondCounterHiRes() + 4000;
+            while (! controller.getPlaylist().playbackFailed (controller.getPlaylist().getTrack (1)->id)
+                   && juce::Time::getMillisecondCounterHiRes() < deadline)
+            {
+                controller.synchronizePlayback();
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
+            }
+            const auto notice = controller.takeQueueSkipNotice();
+            const auto detail = controller.getLastStatusMessage().fromFirstOccurrenceOf (
+                I18n::tr ("status.skippedUnavailableAudio"), false, false).trim();
+            expect (controller.isPlaying() && notice && detail.isNotEmpty() && notice().endsWith (detail));
+        }
+
+        beginTest ("A pause before the UI tick preserves a failed row and its one-time retry notice");
         {
             PlayerController controller (std::make_unique<LibraryAudioBackend>());
             const auto shortCurrent = write ("Before-corrupt", 0.2f, 4800);
@@ -491,8 +682,39 @@ public:
             const auto after = controller.getPlaybackQueueVersion();
             expect (before != after);
             const auto queue = controller.getPlaybackQueue();
-            expect (std::none_of (queue.begin(), queue.end(), [&] (const auto& row) { return row.track.libraryId == bid; }));
+            expect (queue.size() == 3 && queue[1].track.libraryId == bid && queue[1].failed);
+            const auto notice = controller.takeQueueSkipNotice();
+            expect (notice && ! controller.takeQueueSkipNotice());
+            if (notice)
+            {
+                const auto language = I18n::currentLanguage();
+                juce::ScopeGuard restoreLanguage { [language] { I18n::setLanguage (language); } };
+                for (const auto choice : { I18n::Language::english, I18n::Language::simplifiedChinese })
+                {
+                    I18n::setLanguage (choice);
+                    const auto lines = juce::StringArray::fromLines (notice());
+                    expectEquals (lines[0], I18n::format ("player.queueSkippedOne", {{ "title", corrupt.track.title }}));
+                   #if MOONWAKE_OBJECT_AUDIO
+                    expectEquals (lines[1], I18n::tr ("status.remote.sourceDecodeFailed"));
+                   #endif
+                }
+            }
             expectEquals (controller.getPlaylist().getSelectedTrack()->libraryId, aid);
+            beginTest ("Undo restores a removed unavailable occurrence for manual retry");
+            const auto failedId = controller.getPlaylist().getTrack (1)->id;
+            expect (controller.removeUpcomingQueueEntries ({ failedId }));
+            expect (controller.undoCollectionEdit ("queue"));
+            const auto restored = controller.getPlaybackQueue();
+            expect (restored.size() == 3 && restored[1].track.id == failedId && restored[1].failed);
+            expect (! controller.takeQueueSkipNotice());
+            expect (b.copyFileTo (broken));
+            expect (controller.selectTrack (1) && controller.setPlaying (true));
+            const auto deadline = juce::Time::getMillisecondCounterHiRes() + 5000;
+            while (controller.getViewState().loading && juce::Time::getMillisecondCounterHiRes() < deadline)
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
+            const auto retried = controller.getPlaybackQueue();
+            expect (retried.size() == 3 && retried[1].current && ! retried[1].failed && retried[1].track.available,
+                    controller.getLastStatusMessage());
         }
 
         beginTest ("visible upcoming neighbours move across unavailable source entries");
@@ -515,6 +737,21 @@ public:
             }
         }
 
+        beginTest ("Terminal failures from Play, Next and a collection identify the missing file");
+        {
+            PlayerController player (std::make_unique<LibraryAudioBackend>());
+            const auto file = write ("Lost after indexing", 0.3f);
+            player.importPreparedTracks ({ reader.read (a), reader.read (file) }, "all");
+            const auto missing = idFor (player, file);
+            expect (player.playLibraryTracks ({ idFor (player, a), missing }));
+            expect (file.deleteFile() && ! player.nextTrack());
+            expect (player.getLastStatusMessage().contains (file.getFullPathName()));
+            expect (! player.playLibraryTracks ({ missing }));
+            expect (player.getLastStatusMessage().contains (file.getFullPathName()));
+            expect (! player.setPlaying (true));
+            expect (player.getLastStatusMessage().contains (file.getFullPathName()));
+        }
+
         beginTest ("collection playback continues past a first unreadable selection");
         {
             PlayerController controller (std::make_unique<LibraryAudioBackend>());
@@ -523,8 +760,11 @@ public:
             controller.importPreparedTracks ({ reader.read (removed), reader.read (b) }, "all");
             const auto first = idFor (controller, removed), second = idFor (controller, b);
             expect (removed.deleteFile());
-            expect (controller.playLibraryTracks ({ first, second }));
+            expect (controller.playLibraryTracks ({ first, second, first }));
             expectEquals (controller.getPlaylist().getSelectedTrack()->libraryId, second);
+            const auto queue = controller.getPlaybackQueue();
+            expect (queue.size() == 3 && queue[0].failed && queue[1].current
+                    && queue[2].track.libraryId == first && queue[2].track.id != queue[0].track.id);
         }
 
         beginTest ("display failures repair artwork within the playing session and preserve newer playlist covers");
@@ -1087,7 +1327,9 @@ public:
             expect (vanished.deleteFile());
             juce::String warning;
             expect (controller.playDroppedTracks ({ metadata, reader.read (b) }, &warning));
-            expect (warning.isNotEmpty(), "A later playable file retains the earlier load failure for notification.");
+            const auto notice = controller.takeQueueSkipNotice();
+            expect (warning.isEmpty() && notice && notice().contains (vanished.getFullPathName()));
+            expect (! controller.takeQueueSkipNotice());
             expectEquals (controller.getPlaylist().size(), 2);
             expect (controller.isPlaying());
             expectEquals (controller.getLoadedTrackId(), controller.getPlaylist().getTrack (1)->id);
@@ -1384,6 +1626,13 @@ public:
             expect (! controller.setPlaying (true));
             for (size_t index = 0; index < before.size(); ++index)
                 expectEquals (controller.getPlaylist().getTrack (static_cast<int> (index))->id, before[index].id);
+            expect (controller.getPlaybackQueue().size() == before.size());
+            expect (a.copyFileTo (temporary));
+            expect (controller.selectTrack (0, true));
+            const auto deadline = juce::Time::getMillisecondCounterHiRes() + 5000;
+            while (controller.getViewState().loading && juce::Time::getMillisecondCounterHiRes() < deadline)
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
+            expect (controller.getPlaylist().continuousPlaybackPlan().trackIds.size() == ids.size());
         }
 
         beginTest ("large saved-playlist edits validate the whole selection before changing membership");

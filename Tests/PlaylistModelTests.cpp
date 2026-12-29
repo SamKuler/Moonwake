@@ -46,6 +46,23 @@ public:
 
     void runTest() override
     {
+        beginTest ("A jump during the first pending shuffle start keeps the selected cursor through append");
+        {
+            auto playlist = navigationPlaylist();
+            playlist.setShuffleEnabled (true);
+            expect (playlist.previewTrack (0));
+            const auto pending = playlist.continuousPlaybackPlan();
+            const auto last = pending.trackIds.back();
+            expect (playlist.previewTrack (playlist.indexOfId (last), PlaylistNavigation::manualNext));
+            expect (! playlist.hasNavigationCandidate (PlaylistNavigation::manualNext));
+            expect (playlist.continuousPlaybackPlan().trackIds == std::vector<juce::String> { last });
+            playlist.addTrack (occurrence ("e"));
+            playlist.commitPreview();
+            expect (! playlist.hasNavigationCandidate (PlaylistNavigation::previous));
+            expect (playlist.continuousPlaybackPlan().trackIds == std::vector<juce::String> { last, "e" });
+            expect (playlist.advanceToNextTrack() && playlist.getSelectedTrack()->id == "e");
+        }
+
         beginTest ("A provisional history visit anchors Previous, Play Next and queue edits to the same occurrence");
         {
             auto playlist = navigationPlaylist();

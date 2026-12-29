@@ -1252,6 +1252,9 @@ public:
         testRenewalTransport (directory);
         testTransport (directory);
         testSkippedQueue (directory);
+        testRestoredPlayRequest (directory);
+        testRecoveredCopy (directory);
+        testBufferedRepeat (directory);
         testContinuous (directory);
         testPublication (directory);
         testPendingEdits (directory);
@@ -2442,6 +2445,50 @@ private:
 
     void testSkippedQueue (const juce::File& directory)
     {
+        for (const bool remote : { false, true })
+            for (const bool last : { false, true })
+            {
+                beginTest (juce::String ("Selecting an unavailable shuffle priority follows the displayed suffix / ")
+                           + (remote ? "remote" : "local") + (last ? " final row" : " middle row"));
+                WavServer clip (120000);
+                const auto first = directory.getChildFile ("playing.wav"), local = directory.getChildFile ("unreachable.wav");
+                expect (first.replaceWithData (clip.wav.getData(), clip.wav.getDataSize()) && first.copyFileTo (local));
+                OfflinePlayer playback (std::make_unique<LibraryAudioBackend>(), {}, directory.getChildFile ("covers"),
+                                        directory.getChildFile ("priority"), MusicSourceStore (directory.getChildFile ("priority.xml")));
+                expect (playback.musicSources().setAudioCachePolicy (false, 0).wasOk());
+                auto release = std::make_shared<juce::WaitableEvent> (true);
+                playback.setRemotePlaybackResolver ([release] (const TrackSource&, const std::atomic_bool& cancelled, ResolvedMusicResource&)
+                {
+                    while (! cancelled && ! release->wait (10)) {}
+                    return juce::Result::fail ("Source unavailable.");
+                });
+                const auto a = TrackMetadataReader().read (first);
+                const auto x = remote ? importedTrack() : TrackMetadataReader().read (local);
+                playback.importPreparedTracks ({ a, x }, "all");
+                playback.setShuffleEnabled (true);
+                expect (playback.playLibraryTracks ({ a.track.id }));
+                std::vector<juce::String> ids { a.track.id, x.track.id };
+                if (! last) ids.push_back (a.track.id);
+                expect (playback.enqueueLibraryTracks (ids, true));
+                const auto rows = playback.getPlaybackQueue();
+                if (rows.size() != ids.size() + 1) { expect (false); return; }
+                if (! remote) expect (local.deleteFile());
+                const auto selected = rows[2].track.id;
+                playback.selectTrack (playback.getPlaylist().indexOfId (selected), true);
+                if (remote)
+                {
+                    if (! last) expect (playback.enqueueLibraryTracks ({ a.track.id }, false));
+                    const auto loading = playback.getPlaybackQueue();
+                    expect (loading.size() == (last ? 1 : 3) && loading.front().track.id == selected);
+                    if (! last && loading.size() >= 2) expect (loading[1].track.id == rows[3].track.id);
+                    release->signal();
+                }
+                expect (pumpUntil ([&] { playback.synchronizePlayback(); return ! playback.getViewState().loading; }));
+                expect (playback.getPlaylist().playbackFailed (selected));
+                expectEquals (playback.getLoadedTrackId(), last ? juce::String {} : rows[3].track.id);
+                expect (playback.isPlaying() == ! last);
+            }
+
         beginTest ("Each failed queue entry is skipped, with one notice per distinct cause and no error on the playing track");
         WavServer successor (4096);
         const auto path = directory.getChildFile ("current.wav");
@@ -2469,14 +2516,311 @@ private:
         bool skipped = false;
         player.synchronizePlayback (true, &skipped);
         const auto queue = player.getPlaybackQueue();
-        expect (skipped && queue.size() == 2 && queue.front().track.libraryId == current
-                && queue.back().track.libraryId == next.track.id);
+        expect (skipped && queue.size() == 5 && queue.front().track.libraryId == current
+                && queue.back().track.libraryId == next.track.id && ! queue.back().failed);
+        expect (std::ranges::count_if (queue, [] (const auto& row) { return row.failed; }) == 3);
+        const auto skippedNotice = player.takeQueueSkipNotice();
+        expect (skippedNotice && ! player.takeQueueSkipNotice());
+        if (skippedNotice)
+        {
+            const auto lines = juce::StringArray::fromLines (skippedNotice());
+            expectEquals (lines[0], I18n::format ("player.queueSkippedMany", {{ "count", "3" }}));
+            expect (lines.size() == 3 && lines.contains (denied) && lines.contains (missing), skippedNotice());
+        }
         const auto notice = player.getLastStatusMessage();
         for (const auto& cause : { denied, missing })
             expect (notice.indexOf (cause) >= 0 && notice.indexOf (cause) == notice.lastIndexOf (cause), notice);
         expect (player.isPlaying() && player.getViewState().remotePlaybackError.isEmpty());
         player.synchronizePlayback (true, &skipped);
         expect (! skipped);
+
+        beginTest ("Changing one remote source recovers its active and removed copies without retrying unrelated failures");
+        if (queue.size() != 5) return;
+        expect (player.removeUpcomingQueueEntries ({ queue[2].track.id, queue[3].track.id }));
+        player.setRemotePlaybackResolver ([audio = successor.resource()] (const TrackSource&, const std::atomic_bool&,
+                                                                         ResolvedMusicResource& resource)
+        {
+            resource = audio;
+            return juce::Result::ok();
+        }, [] (const TrackSource& source) { return source.itemId == "denied"; });
+        expect (player.undoCollectionEdit ("queue"));
+        const auto recovered = player.getPlaybackQueue();
+        expect (recovered.size() == 5 && ! recovered[1].failed && ! recovered[2].failed && recovered[3].failed);
+        for (const auto row : { 1u, 2u, 4u })
+        {
+            expect (player.nextTrack());
+            expect (pumpUntil ([&] { player.synchronizePlayback(); return ! player.getViewState().loading; }));
+            expect (player.isPlaying() && player.getLoadedTrackId() == queue[row].track.id);
+        }
+
+        for (const bool shuffle : { false, true })
+        {
+            beginTest (shuffle ? "Shuffle retains a failed Play Next occurrence after handoff and edits"
+                               : "An appended failure stays in place through handoff and retry");
+            std::atomic_bool online { false };
+            auto backend = std::make_unique<LibraryAudioBackend>();
+            auto* device = backend.get();
+            OfflinePlayer playback (std::move (backend), {}, directory.getChildFile ("covers"),
+                                    directory.getChildFile ("retry"), MusicSourceStore (directory.getChildFile ("retry.xml")));
+            expect (playback.musicSources().setAudioCachePolicy (false, 0).wasOk());
+            playback.setRemotePlaybackResolver ([&online, audio = successor.resource()]
+                (const TrackSource&, const std::atomic_bool&, ResolvedMusicResource& resource)
+            {
+                if (! online) return juce::Result::fail ("Offline");
+                resource = audio;
+                return juce::Result::ok();
+            });
+            playback.importPreparedTracks ({ TrackMetadataReader().read (path), a }, "all");
+            const auto local = playback.getLibrary().findTrackByFile (path)->id;
+            playback.setShuffleEnabled (shuffle);
+            expect (playback.playLibraryTracks ({ local }));
+            std::vector<juce::String> added;
+            expect (playback.enqueueLibraryTracks ({ a.track.id, local }, shuffle, {}, &added));
+            if (added.size() != 2) return;
+            expect (pumpUntil ([&] { playback.synchronizePlayback(); return playback.getPlaylist().playbackFailed (added[0]); }));
+            expect (playback.getLibrary().getTrack (a.track.id)->available);
+            juce::AudioBuffer<float> output (2, 256);
+            expect (pumpUntil ([&]
+            {
+                device->render (output);
+                playback.synchronizePlayback();
+                return playback.getLoadedTrackId() == added[1];
+            }));
+            const auto retained = [&]
+            {
+                const auto rows = playback.getPlaybackQueue();
+                return std::ranges::count_if (rows, [&] (const auto& row)
+                    { return row.track.id == added[0] && row.failed && ! row.current; }) == 1;
+            };
+            expect (retained());
+            expect (playback.enqueueLibraryTracks ({ local }, false));
+            expect (retained());
+            expect (playback.removeUpcomingQueueEntries ({ added[0] }));
+            expect (playback.undoCollectionEdit ("queue"));
+            expect (retained());
+            const auto plan = playback.getPlaylist().continuousPlaybackPlan();
+            expect (std::ranges::find (plan.trackIds, added[0]) == plan.trackIds.end());
+            online = true;
+            expect (playback.selectTrack (playback.getPlaylist().indexOfId (added[0])) && playback.setPlaying (true));
+            expect (pumpUntil ([&] { return ! playback.getViewState().loading; }));
+            expect (playback.isPlaying() && playback.getLoadedTrackId() == added[0]);
+            const auto rows = playback.getPlaybackQueue();
+            expect (std::ranges::any_of (rows, [&] (const auto& row)
+                { return row.track.id == added[0] && row.current && ! row.failed; }));
+        }
+
+        beginTest ("Repeat all skips the failed occurrence across cycles and plays a separate copy of the same song");
+        std::atomic_int requests { 0 };
+        auto backend = std::make_unique<LibraryAudioBackend>();
+        auto* device = backend.get();
+        OfflinePlayer looping (std::move (backend), {}, directory.getChildFile ("covers"),
+                               directory.getChildFile ("loop"), MusicSourceStore (directory.getChildFile ("loop.xml")));
+        expect (looping.musicSources().setAudioCachePolicy (false, 0).wasOk());
+        looping.setRemotePlaybackResolver ([&requests, audio = successor.resource()]
+            (const TrackSource&, const std::atomic_bool&, ResolvedMusicResource& resource)
+        {
+            if (++requests == 1) return juce::Result::fail ("Offline");
+            resource = audio;
+            return juce::Result::ok();
+        });
+        looping.importPreparedTracks ({ TrackMetadataReader().read (path), a }, "all");
+        const auto local = looping.getLibrary().findTrackByFile (path)->id;
+        looping.setRepeatMode (RepeatMode::all);
+        expect (looping.playLibraryTracks ({ local, a.track.id, local, a.track.id }));
+        const auto rows = looping.getPlaybackQueue();
+        if (rows.size() != 4) { expect (false, "Expected four queue occurrences"); return; }
+        juce::AudioBuffer<float> output (2, 256);
+        auto previous = rows.front().track.id;
+        for (const auto index : { 2, 3, 0, 2 })
+        {
+            expect (pumpUntil ([&]
+            {
+                device->render (output);
+                looping.synchronizePlayback();
+                return looping.getLoadedTrackId() != previous;
+            }));
+            previous = looping.getLoadedTrackId();
+            expectEquals (previous, rows[static_cast<size_t> (index)].track.id);
+        }
+        expect (looping.getPlaylist().playbackFailed (rows[1].track.id));
+        expect (! looping.getPlaylist().playbackFailed (rows[3].track.id));
+    }
+
+    void testRestoredPlayRequest (const juce::File& directory)
+    {
+        WavServer audio (8192);
+        const auto file = directory.getChildFile ("after-restore.wav");
+        expect (file.replaceWithData (audio.wav.getData(), audio.wav.getDataSize()));
+        for (bool play : { false, true })
+        {
+            beginTest (play ? "Play during session restoration advances past a failed preload"
+                            : "Restoring a paused session never starts the next track on its own");
+            OfflinePlayer player (std::make_unique<LibraryAudioBackend>(), {}, directory.getChildFile ("covers"),
+                                  directory.getChildFile ("restore-cache"), MusicSourceStore (directory.getChildFile ("restore.xml")));
+            player.setRemotePlaybackResolver ([] (const TrackSource&, const std::atomic_bool&, ResolvedMusicResource&)
+                { return juce::Result::fail ("Offline"); });
+            const auto remote = importedTrack();
+            player.importPreparedTracks ({ remote, TrackMetadataReader().read (file) }, "all");
+            expect (player.enqueueLibraryTracks ({ remote.track.id, player.getLibrary().findTrackByFile (file)->id }, false));
+            StateRestoreResult restored;
+            juce::String error;
+            expect (player.captureStateSnapshot (restored.state.emplace(), error), error);
+            expect (player.applyPreparedState (std::move (restored)));
+            expect (player.getViewState().loading && ! player.isPlaying());
+            if (play) expect (player.setPlaying (true));
+            expect (pumpUntil ([&] { return ! player.getViewState().loading; }));
+            expect (player.isPlaying() == play);
+            expect (player.getPlaylist().playbackFailed (player.getPlaylist().getTrack (0)->id) == play);
+            if (play) expectEquals (player.getLoadedTrackId(), player.getPlaylist().getTrack (1)->id);
+        }
+    }
+
+    void testRecoveredCopy (const juce::File& directory)
+    {
+        for (bool manual : { false, true })
+        {
+            beginTest (manual ? "Next reaches a recovered copy at the end of the queue"
+                              : "A natural handoff to a recovered copy repairs file availability");
+            WavServer gate (8192);
+            gate.hold = true;
+            auto backend = std::make_unique<LibraryAudioBackend>();
+            auto* device = backend.get();
+            OfflinePlayer player (std::move (backend), {}, directory.getChildFile ("covers"),
+                                  directory.getChildFile ("recovery"), MusicSourceStore (directory.getChildFile ("recovery.xml")));
+            expect (player.musicSources().setAudioCachePolicy (false, 0).wasOk());
+            player.setRemotePlaybackResolver ([audio = gate.resource()]
+                (const TrackSource&, const std::atomic_bool&, ResolvedMusicResource& resource)
+            {
+                resource = audio;
+                return juce::Result::ok();
+            });
+            const auto first = directory.getChildFile ("first.wav"), copy = directory.getChildFile ("copy.wav");
+            expect (first.replaceWithData (gate.wav.getData(), gate.wav.getDataSize()) && first.copyFileTo (copy));
+            const auto middle = importedTrack();
+            TrackMetadataReader reader;
+            player.importPreparedTracks ({ reader.read (first), reader.read (copy), middle }, "all");
+            const auto a = player.getLibrary().findTrackByFile (first)->id;
+            const auto b = player.getLibrary().findTrackByFile (copy)->id;
+            expect (copy.deleteFile() && player.playLibraryTracks ({ a, b, middle.track.id, b }));
+            const auto rows = player.getPlaybackQueue();
+            expect (gate.arrived.wait (3000));
+            player.synchronizePlayback();
+            expect (first.copyFileTo (copy));
+            gate.hold = false;
+            if (rows.size() != 4) { expect (false); return; }
+            juce::AudioBuffer<float> output (2, 256);
+            const auto reached = [&] (size_t row)
+            {
+                device->render (output);
+                player.synchronizePlayback();
+                return player.getLoadedTrackId() == rows[row].track.id && output.getMagnitude (0, 256) > 0.01f;
+            };
+            expect (pumpUntil ([&] { return reached (2); }));
+            if (manual) expect (player.nextTrack());
+            expect (pumpUntil ([&] { return reached (3); }));
+            expect (player.getLibrary().getTrack (b)->available && player.getPlaylist().getSelectedTrack()->available);
+            expect (player.getPlaylist().playbackFailed (rows[1].track.id));
+            expect (! player.getPlaylist().playbackFailed (rows[3].track.id));
+        }
+    }
+
+    void testBufferedRepeat (const juce::File& directory)
+    {
+        enum class Action { natural, next, append, seek, layout, duplicate };
+        for (const auto& [action, label] : { std::pair { Action::natural, "natural handoff" },
+                                             std::pair { Action::next, "manual Next" },
+                                             std::pair { Action::append, "append" },
+                                             std::pair { Action::seek, "seek within A" },
+                                             std::pair { Action::layout, "switch to 5.1" },
+                                             std::pair { Action::duplicate, "a later local duplicate fails before an edit" } })
+        {
+            const bool duplicate = action == Action::duplicate;
+            const bool samePlan = action == Action::natural || action == Action::seek || action == Action::layout;
+            beginTest (juce::String ("A later failure leaves the buffered first pass playable / ") + label);
+            WavServer gate (8192);
+            gate.hold = true;
+            auto backend = std::make_unique<LibraryAudioBackend>();
+            auto* device = backend.get();
+            OfflinePlayer player (std::move (backend), {}, directory.getChildFile ("covers"),
+                                  directory.getChildFile ("buffered"), MusicSourceStore (directory.getChildFile ("buffered.xml")));
+            expect (player.musicSources().setAudioCachePolicy (false, 0).wasOk());
+            player.setRemotePlaybackResolver ([audio = gate.resource()]
+                (const TrackSource&, const std::atomic_bool&, ResolvedMusicResource& resource)
+            {
+                resource = audio;
+                return juce::Result::ok();
+            });
+            const auto first = directory.getChildFile ("first.wav"), second = directory.getChildFile ("second.wav");
+            expect (first.replaceWithData (gate.wav.getData(), gate.wav.getDataSize()));
+            expect (first.copyFileTo (second));
+            const auto third = importedTrack();
+            TrackMetadataReader reader;
+            player.importPreparedTracks ({ reader.read (first), reader.read (second), third }, "all");
+            const auto a = player.getLibrary().findTrackByFile (first)->id;
+            const auto b = player.getLibrary().findTrackByFile (second)->id;
+            std::vector<juce::String> ids { a, b, third.track.id };
+            if (duplicate) ids.push_back (b);
+            else player.setRepeatMode (RepeatMode::all);
+            expect (player.playLibraryTracks (ids));
+            const auto rows = player.getPlaybackQueue();
+            if (rows.size() != ids.size()) { gate.hold = false; expect (false, "Expected all queue entries"); return; }
+
+            // Reaching C guarantees that only the later B needs to reopen the file.
+            expect (gate.arrived.wait (3000));
+            const auto before = player.getPlaybackQueueVersion();
+            expect (second.deleteFile());
+            gate.hold = false;
+            bool reported = false;
+            expect (pumpUntil ([&]
+            {
+                bool failed = false;
+                player.synchronizePlayback (true, &failed);
+                reported |= failed;
+                return player.getPlaybackQueueVersion() != before;
+            }));
+            expect (reported == duplicate && static_cast<bool> (player.takeQueueSkipNotice()) == duplicate);
+            const auto pending = player.getPlaybackQueue();
+            expect (pending.size() == ids.size() && pending[1].track.id == rows[1].track.id && ! pending[1].failed);
+            if (duplicate) expect (pending.back().track.id == rows.back().track.id && pending.back().failed);
+            expect (first.copyFileTo (second));
+            if (action == Action::next) expect (player.nextTrack());
+            if (action == Action::append || duplicate) expect (player.enqueueLibraryTracks ({ a }, false));
+            if (action == Action::seek) expect (player.seekToSeconds (0.075, rows[0].track.id));
+            if (action == Action::layout) expect (player.setOutputLayout (OutputLayout::fiveOne).isEmpty());
+
+            juce::AudioBuffer<float> output (action == Action::layout ? 6 : 2, 256);
+            expect (pumpUntil ([&]
+            {
+                device->render (output);
+                player.synchronizePlayback();
+                return player.getLoadedTrackId() != rows[0].track.id && output.getMagnitude (0, 256) > 0.01f;
+            }));
+            expectEquals (player.getLoadedTrackId(), rows[1].track.id);
+            expect (! player.takeQueueSkipNotice());
+            const auto& history = player.getLibrary().getPlayHistory();
+            expect (history.size() == 2 && history.front().trackId == b && history.back().trackId == a);
+            auto previous = rows[1].track.id;
+            const auto advance = [&] (juce::String expected)
+            {
+                expect (pumpUntil ([&]
+                {
+                    device->render (output);
+                    player.synchronizePlayback();
+                    return player.getLoadedTrackId() != previous;
+                }));
+                const auto notice = player.takeQueueSkipNotice();
+                expect (static_cast<bool> (notice) == (samePlan && previous == rows[1].track.id));
+                previous = player.getLoadedTrackId();
+                expectEquals (previous, expected);
+            };
+            advance (rows[2].track.id);
+            if (action == Action::append || duplicate) advance (player.getPlaylist().getTracks().back().id);
+            if (duplicate) continue;
+            advance (rows[0].track.id);
+            // Manual Next and edits reopen the restored file in a new playback plan.
+            advance (rows[samePlan ? 2 : 1].track.id);
+            expect (player.getPlaylist().playbackFailed (rows[1].track.id) == samePlan);
+        }
     }
 
     void testContinuous (const juce::File& directory)

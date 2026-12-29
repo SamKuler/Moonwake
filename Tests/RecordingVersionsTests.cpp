@@ -235,6 +235,34 @@ public:
         player.clearPlaylist();
         player.importPreparedTracks ({ *web }, "all");
         expect (library.recordingVersions (id).size() == 2);
+        beginTest ("Replacing the current shuffle occurrence retains the next priority after edits");
+        player.setShuffleEnabled (true);
+        expect (player.playLibraryTracks ({ id }));
+        std::vector<juce::String> priority;
+        expect (player.enqueueLibraryTracks ({ id }, true, {}, &priority));
+        expect (player.playQueueVersion (player.getLoadedTrackId(), copy.track.id));
+        expect (player.getViewState().canGoNext && player.enqueueLibraryTracks ({ id }, false));
+        expect (priority.size() == 1 && player.nextTrack() && player.getLoadedTrackId() == priority.front());
+        player.clearPlaylist();
+        player.setShuffleEnabled (false);
+
+        beginTest ("An unavailable replacement version continues at the next occurrence");
+        expect (player.playLibraryTracks ({ id, id, id }));
+        const auto original = player.getPlaylist().getTracks();
+        if (original.size() != 3) { expect (false); return; }
+        const auto offline = root.getChildFile ("moved.wav");
+        expect (wav.moveFileTo (offline));
+        expect (player.playQueueVersion (original[1].id, copy.track.id));
+        const auto untilPlaying = juce::Time::getMillisecondCounterHiRes() + 5000;
+        while (player.getViewState().loading && juce::Time::getMillisecondCounterHiRes() < untilPlaying)
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
+        const auto replacement = player.getPlaybackQueue();
+        expect (replacement.size() == 3 && replacement[1].track.id != original[1].id && replacement[1].failed
+                && replacement[2].track.id == original[2].id && replacement[2].current && player.isPlaying());
+        player.clearPlaylist();
+        expect (offline.moveFileTo (wav));
+        player.importPreparedTracks ({ copy }, "all");
+        expect (library.recordingVersions (id).size() == 2);
         file.etag = "\"v2\"";
         if (const auto replaced = WebDavLibraryImport::prepareFile (connection, file))
             player.importPreparedTracks ({ *replaced }, "all");

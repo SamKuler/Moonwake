@@ -17,6 +17,12 @@
 
 namespace
 {
+const AudioPlaybackItem* playbackItemAt (const AudioPlaybackPlan& plan, uint64_t sequence)
+{
+    const auto index = plan.indexForSequence (sequence);
+    return index < 0 ? nullptr : &plan.items[static_cast<size_t> (index)];
+}
+
 juce::String inputDisplayName (const LiveInputDevice& input)
 {
     return input.isSystemAudio ? I18n::tr ("studio.systemAudio") : input.name;
@@ -292,20 +298,69 @@ void PlayerController::returnToMusicLibrary (bool restoreIntent)
     ++stateRevision;
 }
 
-bool PlayerController::selectTrack (int index)
+bool PlayerController::selectTrack (int index, bool forcePlay)
 {
     synchronizePlayback();
     const auto* track = playlist.getTrack (index);
     if (track == nullptr) return false;
     const auto id = track->id;
-    if (id == playbackCoordinator.getLoadedTrackId())
+    if (id == playbackCoordinator.getLoadedTrackId() && ! audioEngine.hasReadError())
     {
         returnToMusicLibrary (true);
-        return true;
+        return ! forcePlay || setPlaying (true);
     }
-    const auto shouldPlay = (isLiveInputSelected() ? heldFileIntent : playbackCoordinator.getIntent())
+    const auto shouldPlay = forcePlay || (isLiveInputSelected() ? heldFileIntent : playbackCoordinator.getIntent())
         == TransportIntent::playing;
-    return loadTrackById (id, shouldPlay);
+    return startPlaybackAt (id, shouldPlay, selectionTail (id));
+}
+
+std::optional<PlaylistPlaybackPlan> PlayerController::selectionTail (const juce::String& id) const
+{
+    if (! playlist.isShuffleEnabled() || playlist.getRepeatMode() == RepeatMode::one
+        || id == getSelectedTrackId()) return {};
+    // Capture the displayed order before opening a new reader retires the current plan.
+    if (playbackCoordinator.getLoadedTrackId().isNotEmpty() && ! playbackPlan.items.empty())
+    {
+        const auto queue = publishedQueueFrom (playbackSequence);
+        const auto found = std::ranges::find (queue.navigation.trackIds, id);
+        if (found == queue.navigation.trackIds.end()) return {};
+        const auto index = static_cast<size_t> (found - queue.navigation.trackIds.begin());
+        return publishedQueueFrom (queue.sequences[index]).navigation;
+    }
+    auto plan = playlist.continuousPlaybackPlan();
+    const auto found = std::ranges::find (plan.trackIds, id);
+    if (found == plan.trackIds.end()) return {};
+    const auto first = static_cast<int> (found - plan.trackIds.begin());
+    if (plan.repeatFrom >= 0 && first >= plan.repeatFrom)
+    {
+        std::rotate (plan.trackIds.begin() + plan.repeatFrom, found, plan.trackIds.end());
+        plan.trackIds.erase (plan.trackIds.begin(), plan.trackIds.begin() + plan.repeatFrom);
+        plan.repeatFrom = 0;
+    }
+    else
+    {
+        plan.trackIds.erase (plan.trackIds.begin(), found);
+        if (plan.repeatFrom >= 0) plan.repeatFrom -= first;
+    }
+    return plan;
+}
+
+bool PlayerController::startPlaybackAt (const juce::String& id, bool shouldPlay,
+                                        std::optional<PlaylistPlaybackPlan> tail)
+{
+    if (loadTrackById (id, shouldPlay, {}, tail ? &*tail : nullptr)) return true;
+    if (! shouldPlay || ! playlist.playbackFailed (id)) return false;
+
+    // A failed selection does not consume history. Only its successors may start.
+    const auto* track = playlist.getTrack (playlist.indexOfId (id));
+    std::unordered_set<juce::String> unavailable;
+    if (track && ! track->available && track->libraryId.isNotEmpty()) unavailable.insert (track->libraryId);
+    const auto next = PlaylistNavigation::manualNext;
+    if (tail) return playCandidates (next, true, std::move (*tail), true, std::move (unavailable));
+    playlist.previewTrack (playlist.indexOfId (id));
+    auto candidates = playlist.navigationCandidates (next);
+    playlist.cancelPreview();
+    return playCandidates (next, true, { std::move (candidates) }, false, std::move (unavailable));
 }
 
 bool PlayerController::playOrPause()
@@ -362,10 +417,7 @@ bool PlayerController::setPlaying (bool shouldPlay)
         return false;
     }
     if (shouldPlay && playbackCoordinator.getLoadedTrackId() != getSelectedTrackId())
-    {
-        if (loadTrackById (getSelectedTrackId(), true)) return true;
-        return navigatePlayback (PlaylistNavigation::manualNext, true);
-    }
+        return startPlaybackAt (getSelectedTrackId(), true);
     if ((playbackCoordinator.getIntent() == TransportIntent::playing) == shouldPlay)
         return true;
     if (! execute (playbackCoordinator.togglePlay (getSelectedTrackId()))) return false;
@@ -437,97 +489,110 @@ bool PlayerController::handlePlaybackReadError()
     const bool systemFailure = isSystemPlaybackActive();
     const auto playbackFailure = systemFailure ? audioEngine.getPlaybackReadError()
         : failedTrack && usesPreparedPlayback (*failedTrack) ? remoteError.text() : juce::String();
-    if (systemFailure && radioCandidate && radioEnabled && shouldPlay)
+    const auto failed = playbackTracks.find (progress.token);
+    const bool failedRadio = radioCandidate && failed != playbackTracks.end() && failed->second.id == radioCandidate->id;
+    if (systemFailure && failedRadio && radioEnabled && shouldPlay)
     {
-        const auto failed = playbackTracks.find (progress.token);
-        if (failed != playbackTracks.end() && failed->second.id == radioCandidate->id)
+        radioExclusions.insert (radioCandidate->libraryId.toStdString());
+        radioCandidate.reset();
+        if (prepareRadio (progress))
         {
-            radioExclusions.insert (radioCandidate->libraryId.toStdString());
-            radioCandidate.reset();
-            if (prepareRadio (progress))
-            {
-                lastStatusMessage = playbackFailure;
-                ++stateRevision;
-                return true;
-            }
+            lastStatusMessage = playbackFailure;
+            ++stateRevision;
+            return true;
         }
     }
     radioCandidate.reset();
-    if (systemFailure)
+    // Native output and format errors must leave the selection available for processed playback.
+    const bool skip = ! systemFailure || (! failedRadio && progress.errorSource == AudioPlaybackProgress::ErrorSource::mediaPreparation);
+    if (skip)
     {
-        playbackCheckpoint.reset (id, audioEngine.getCurrentPositionSeconds());
-        audioEngine.unload();
-        playbackCoordinator.loadFailed();
-        upcomingPlaybackDirty = false;
-        lastStatusMessage = playbackFailure;
-        setRemoteError (playbackFailure);
-        ++stateRevision;
-        return true;
+        auto detail = remoteError.describe;
+        if (systemFailure) detail = [playbackFailure] { return I18n::mediaError (playbackFailure); };
+        recordQueueSkip (id, std::move (detail));
+        setLibraryTrackAvailable (id, false);
     }
-    setLibraryTrackAvailable (id, false);
     playbackCheckpoint.reset (id, audioEngine.getCurrentPositionSeconds());
     audioEngine.unload();
     upcomingPlaybackDirty = false;
     playbackCoordinator.loadFailed();
     ++stateRevision;
-    if (shouldPlay && navigatePlayback (PlaylistNavigation::manualNext, true))
+    if (skip && shouldPlay)
     {
-        if (playbackFailure.isNotEmpty()) lastStatusMessage = playbackFailure + " " + lastStatusMessage;
-        return true;
+        playlist.cancelPreview();
+        const auto next = PlaylistNavigation::manualNext;
+        const auto published = ! playbackPlan.items.empty() && playlist.getRepeatMode() != RepeatMode::one;
+        auto candidates = published ? publishedQueueFrom (playbackSequence + 1).navigation
+                                    : PlaylistPlaybackPlan { playlist.navigationCandidates (next) };
+        if (playCandidates (next, true, std::move (candidates), published))
+        {
+            if (playbackFailure.isNotEmpty()) lastStatusMessage = playbackFailure + " " + lastStatusMessage;
+            return true;
+        }
     }
     lastStatusMessage = playbackFailure.isNotEmpty() ? playbackFailure : I18n::tr ("status.couldNotReadTheAudioFileNoPlayable");
+    if (systemFailure) reportPlaybackFailure (id, lastStatusMessage);
     return true;
 }
 
 bool PlayerController::navigatePlayback (PlaylistNavigation kind, bool shouldPlay)
 {
-    if (kind == PlaylistNavigation::manualNext && playlist.getRepeatMode() != RepeatMode::one
-        && playbackCoordinator.getLoadedTrackId().isNotEmpty() && ! playbackPlan.items.empty())
+    const auto usePublished = kind == PlaylistNavigation::manualNext && playlist.getRepeatMode() != RepeatMode::one
+        && playbackCoordinator.getLoadedTrackId().isNotEmpty() && ! playbackPlan.items.empty();
+    auto candidates = usePublished ? publishedQueueFrom (playbackSequence + 1).navigation
+                                   : PlaylistPlaybackPlan { playlist.navigationCandidates (kind) };
+    if (pendingRemote && kind == PlaylistNavigation::manualNext && playlist.getRepeatMode() != RepeatMode::one)
+        std::erase (candidates.trackIds, pendingRemote->id);
+    if (candidates.trackIds.empty())
     {
-        const auto upcoming = publishedQueueFrom (playbackSequence + 1);
-        for (size_t i = 0; i < upcoming.navigation.trackIds.size(); ++i)
-        {
-            const auto tail = publishedQueueFrom (upcoming.sequences[i]);
-            if (loadTrackById (upcoming.navigation.trackIds[i], shouldPlay, {}, &tail.navigation))
-            {
-                if (pendingRemote)
-                {
-                    pendingRemote->retryNavigation = kind;
-                    pendingRemote->remaining.assign (std::next (upcoming.navigation.trackIds.begin(), static_cast<ptrdiff_t> (i + 1)),
-                                                     upcoming.navigation.trackIds.end());
-                }
-                return true;
-            }
-        }
-        lastStatusMessage = I18n::tr ("status.noNextPlayableTrack");
+        lastStatusMessage = kind == PlaylistNavigation::previous ? I18n::tr ("status.noPreviousTrack")
+            : I18n::tr (usePublished ? "status.noNextPlayableTrack" : "status.noNextTrack");
         return false;
     }
-    auto candidates = playlist.navigationCandidates (kind);
-    if (pendingRemote && kind == PlaylistNavigation::manualNext && playlist.getRepeatMode() != RepeatMode::one)
-        std::erase (candidates, pendingRemote->id);
-    int skipped = 0;
-    const auto skippedMessage = [&]
+    return playCandidates (kind, shouldPlay, std::move (candidates), usePublished);
+}
+
+bool PlayerController::playCandidates (PlaylistNavigation kind, bool shouldPlay, PlaylistPlaybackPlan candidates,
+                                       bool published, std::unordered_set<juce::String> unavailableSources)
+{
+    for (auto it = candidates.trackIds.begin(); it != candidates.trackIds.end(); ++it)
     {
-        return I18n::format (skipped == 1 ? "status.skippedOne" : "status.skippedMany", {{ "count", juce::String (skipped) }});
-    };
-    for (auto it = candidates.begin(); it != candidates.end(); ++it)
-    {
-        if (loadTrackById (*it, shouldPlay, kind))
+        const auto* track = playlist.getTrack (playlist.indexOfId (*it));
+        if (! track || ! playlist.canAdvanceTo (*track)) continue;
+        // Limit duplicate suppression to the rows actually crossed before a successful start.
+        if (! track->available && unavailableSources.contains (track->libraryId))
         {
-            if (pendingRemote)
-            {
-                pendingRemote->retryNavigation = kind;
-                pendingRemote->remaining.assign (std::next (it), candidates.end());
-            }
-            if (skipped > 0)
-                lastStatusMessage += " " + skippedMessage();
-            return true;
+            playlist.setPlaybackState (*it, PlaylistModel::PlaybackState::skipped);
+            ++playbackQueueRevision;
+            continue;
         }
-        ++skipped;
+        PlaylistPlaybackPlan tail;
+        if (published)
+        {
+            tail.trackIds.reserve (static_cast<size_t> (candidates.trackIds.end() - it));
+            for (auto row = it; row != candidates.trackIds.end(); ++row)
+            {
+                if (playlist.playbackState (*row) != PlaylistModel::PlaybackState::ready) continue;
+                if (candidates.repeatFrom >= 0 && row - candidates.trackIds.begin() >= candidates.repeatFrom
+                    && tail.repeatFrom < 0)
+                    tail.repeatFrom = static_cast<int> (tail.trackIds.size());
+                tail.trackIds.push_back (*row);
+            }
+        }
+        if (! loadTrackById (*it, shouldPlay, kind, published ? &tail : nullptr))
+        {
+            if (! playlist.playbackFailed (*it)) return false;
+            if (! track->available && track->libraryId.isNotEmpty()) unavailableSources.insert (track->libraryId);
+            continue;
+        }
+        if (pendingRemote)
+        {
+            if (! published) pendingRemote->remaining.assign (std::next (it), candidates.trackIds.end());
+            pendingRemote->unavailableSources = std::move (unavailableSources);
+        }
+        return true;
     }
-    lastStatusMessage = skipped > 0
-        ? I18n::format ("status.noPlayableTracksLeft", {{ "skipped", skippedMessage() }})
-        : (kind == PlaylistNavigation::previous ? I18n::tr ("status.noPreviousTrack") : I18n::tr ("status.noNextTrack"));
+    // Keep the concrete error from the last open attempt for the terminal notification.
     return false;
 }
 
@@ -539,16 +604,20 @@ PlayerController::PublishedQueue PlayerController::publishedQueueFrom (uint64_t 
     const auto repeats = playbackPlan.repeatFrom >= 0;
     const auto loopStart = repeats ? static_cast<uint64_t> (playbackPlan.repeatFrom) : size;
     const auto end = repeats && sequence >= loopStart ? sequence + size - loopStart : size;
-    std::unordered_set<std::string> queuedIds;
-    for (const auto& track : playlist.getTracks()) queuedIds.insert (track.id.toStdString());
     for (auto cursor = sequence; cursor < end; ++cursor)
     {
-        const auto index = cursor < size ? cursor : loopStart + (cursor - size) % (size - loopStart);
-        const auto token = playbackPlan.items[static_cast<size_t> (index)].token;
+        const auto token = playbackItemAt (playbackPlan, cursor)->token;
         if (const auto failed = failedPlaybackItems.find (token);
-            failed != failedPlaybackItems.end() && cursor >= failed->second) continue;
+            failed != failedPlaybackItems.end() && cursor >= failed->second.firstUnplayed)
+        {
+            // A new tail that reopens a buffered pass must also let that recording repeat on success.
+            const auto buffered = failed->second.lastBufferedPass;
+            if (sequence <= playbackSequence || ! buffered || sequence > *buffered) continue;
+        }
         const auto found = playbackTracks.find (token);
-        if (found == playbackTracks.end() || ! queuedIds.contains (found->second.id.toStdString())) continue;
+        if (found == playbackTracks.end() || playlist.indexOfId (found->second.id) < 0) continue;
+        if (sequence > playbackSequence && playlist.playbackState (found->second.id) != PlaylistModel::PlaybackState::ready)
+            continue;
         if (repeats && cursor >= loopStart && result.navigation.repeatFrom < 0)
             result.navigation.repeatFrom = static_cast<int> (result.navigation.trackIds.size());
         result.navigation.trackIds.push_back (found->second.id);
@@ -607,49 +676,128 @@ bool PlayerController::seekDisplayedTrack (double seconds, const juce::String& i
                           &tail.navigation, juce::jlimit (0., display.duration, seconds));
 }
 
+void PlayerController::recordQueueSkip (const juce::String& id, RemotePlaybackService::ErrorText detail,
+                                        bool afterPlayback)
+{
+    if (playlist.setPlaybackState (id, PlaylistModel::PlaybackState::failed)) ++playbackQueueRevision;
+    auto& skip = pendingQueueSkips[id];
+    // A read error can reach both the preparation and transport paths in one tick.
+    if (detail) skip.describeError = std::move (detail);
+    skip.afterPlayback = afterPlayback;
+}
+
+void PlayerController::clearQueueFailure (const juce::String& id)
+{
+    if (playlist.setPlaybackState (id, PlaylistModel::PlaybackState::ready)) ++playbackQueueRevision;
+    pendingQueueSkips.erase (id);
+}
+
+void PlayerController::reportPlaybackFailure (const juce::String& id, juce::String error,
+                                               RemotePlaybackService::ErrorText describe)
+{
+    // Terminal failures have one notification, including files tried after an asynchronous error.
+    std::vector<RemotePlaybackService::ErrorText> additional;
+    for (const auto& [other, skip] : pendingQueueSkips)
+        if (other != id && ! skip.afterPlayback && skip.describeError && playlist.playbackFailed (other))
+            additional.push_back (skip.describeError);
+    if (! additional.empty())
+    {
+        describe = [error, first = std::move (describe), causes = std::move (additional)]
+        {
+            juce::StringArray lines { first ? first() : I18n::mediaError (error) };
+            for (const auto& cause : causes) lines.addIfNotAlreadyThere (cause());
+            return lines.joinIntoString ("\n");
+        };
+        error = describe();
+    }
+    lastStatusMessage = error;
+    setRemoteError (std::move (error), std::move (describe));
+}
+
+std::function<juce::String()> PlayerController::takeQueueSkipNotice()
+{
+    const auto& current = playbackCoordinator.getLoadedTrackId();
+    int count = 0;
+    juce::String first;
+    std::vector<RemotePlaybackService::ErrorText> details;
+    for (auto it = pendingQueueSkips.begin(); it != pendingQueueSkips.end();)
+    {
+        auto& [id, skip] = *it;
+        if (skip.afterPlayback && current == id)
+        {
+            ++it;
+            continue;
+        }
+        // Terminal load errors have their own notice. A failed repeat can end the queue.
+        if ((current.isNotEmpty() || skip.afterPlayback) && playlist.playbackFailed (id))
+        {
+            if (++count == 1) first = id;
+            if (skip.describeError) details.push_back (std::move (skip.describeError));
+        }
+        it = pendingQueueSkips.erase (it);
+    }
+    if (count == 0) return {};
+    const auto title = count == 1 ? playlist.getTrack (playlist.indexOfId (first))->title : juce::String {};
+    return [count, title, causes = std::move (details)]
+    {
+        juce::StringArray lines;
+        lines.add (count == 1
+            ? I18n::format ("player.queueSkippedOne", {{ "title", title.isEmpty() ? I18n::tr ("library.unknownTrack") : title }})
+            : I18n::format ("player.queueSkippedMany", {{ "count", juce::String (count) }}));
+        for (const auto& describe : causes)
+            lines.addIfNotAlreadyThere (describe());
+        return lines.joinIntoString ("\n");
+    };
+}
+
 std::vector<PlaybackQueueEntry> PlayerController::getPlaybackQueue() const
 {
+    const auto skipped = [this] (const TrackItem& track)
+    {
+        const auto state = playlist.playbackState (track.id);
+        return state == PlaylistModel::PlaybackState::skipped || state == PlaylistModel::PlaybackState::failed;
+    };
     // The decoder only needs the remaining tracks. In playlist order, earlier
     // occurrences still belong in the queue and can be selected again.
     if (! playlist.isShuffleEnabled())
     {
         const auto currentId = playbackCoordinator.getLoadedTrackId();
-        std::set<juce::String> skipped;
-        for (const auto& failure : failedPlaybackItems)
-            if (const auto it = playbackTracks.find (failure.first); it != playbackTracks.end())
-                skipped.insert (it->second.id);
-
         std::vector<PlaybackQueueEntry> rows;
         rows.reserve (playlist.getTracks().size());
         for (const auto& track : playlist.getTracks())
         {
             const bool current = track.id == currentId;
-            if (current || (track.available && ! skipped.contains (track.id)))
-                rows.push_back ({ track, track.id, current });
+            const bool failed = ! current && skipped (track);
+            if (current || playlist.canAdvanceTo (track) || failed)
+                rows.push_back ({ track, track.id, current, failed });
         }
         return rows;
     }
 
     const bool pending = playbackCoordinator.getLoadedTrackId().isEmpty() || playbackPlan.items.empty();
     const auto published = pending ? PublishedQueue {} : publishedQueueFrom (playbackSequence);
-    const auto navigation = pending ? playlist.continuousPlaybackPlan() : published.navigation;
-    std::unordered_map<std::string, const TrackItem*> tracks;
-    for (const auto& track : playlist.getTracks()) tracks.emplace (track.id.toStdString(), &track);
-    std::unordered_set<std::string> visibleOccurrences;
+    const auto navigation = pendingRemote && pendingRemote->tail ? *pendingRemote->tail
+        : pending ? playlist.continuousPlaybackPlan() : published.navigation;
+    std::unordered_set<juce::String> visibleOccurrences;
     std::vector<PlaybackQueueEntry> result;
     for (size_t i = 0; i < navigation.trackIds.size(); ++i)
     {
-        const auto id = navigation.trackIds[i].toStdString();
-        const auto track = tracks.find (id);
-        if (track == tracks.end()) continue;
+        const auto& id = navigation.trackIds[i];
+        const auto* track = playlist.getTrack (playlist.indexOfId (id));
+        if (! track) continue;
         const bool alreadyVisible = ! visibleOccurrences.insert (id).second;
         // The engine includes a full repeat cycle after the current tail; the queue shows each occurrence once.
         if (navigation.repeatFrom >= 0 && i >= static_cast<size_t> (navigation.repeatFrom) && alreadyVisible) continue;
-        result.push_back ({ *track->second,
-            pending ? "pending:" + juce::String (i) + ":" + track->second->id
+        const bool current = ! pending && published.sequences[i] == playbackSequence;
+        result.push_back ({ *track,
+            pending ? "pending:" + juce::String (i) + ":" + id
                     : juce::String (playbackGeneration) + ":" + juce::String (published.sequences[i]),
-            ! pending && published.sequences[i] == playbackSequence });
+            current, ! current && skipped (*track) });
     }
+    // Keep retries below the playable shuffle order even after a handoff or a queue edit.
+    for (const auto& track : playlist.getTracks())
+        if (skipped (track) && ! visibleOccurrences.contains (track.id))
+            result.push_back ({ track, track.id, false, true });
     return result;
 }
 
@@ -702,9 +850,12 @@ bool PlayerController::refreshUpcomingPlayback (const PlaylistPlaybackPlan* publ
             playbackCoordinator.loadFailed();
             return true;
         }
-        nextPlan.items.push_back (playbackItem (*current, currentToken));
-        ids.emplace (currentToken, PublishedTrack { currentId,
-            prior != playbackTracks.end() && prior->second.id == currentId ? prior->second.observed : nullptr });
+        // The engine keeps the current reader. Repeats of this occurrence must reopen its selected soundtrack.
+        const auto format = prior != playbackTracks.end() && prior->second.id == currentId && prior->second.observed
+            ? prior->second.observed() : std::nullopt;
+        PublishedTrack published { currentId, {} };
+        nextPlan.items.push_back (playbackItem (*current, currentToken, &published.observed, format));
+        ids.emplace (currentToken, std::move (published));
     }
     uint64_t token = 1;
     const auto append = [&] (const TrackItem& item)
@@ -721,11 +872,17 @@ bool PlayerController::refreshUpcomingPlayback (const PlaylistPlaybackPlan* publ
         nextPlan.repeatFrom = navigation.repeatFrom;
         if (navigation.trackIds.size() > 1)
         {
-            std::unordered_map<std::string, const TrackItem*> tracks;
-            for (const auto& track : playlist.getTracks()) tracks.emplace (track.id.toStdString(), &track);
+            // A repeated occurrence keeps its token. Separate queue entries for one recording stay independent.
+            std::unordered_map<juce::String, size_t> firstSlot { { currentId, 0 } };
             for (size_t index = 1; index < navigation.trackIds.size(); ++index)
-                if (const auto found = tracks.find (navigation.trackIds[index].toStdString()); found != tracks.end())
-                    append (*found->second);
+            {
+                const auto& id = navigation.trackIds[index];
+                const auto* track = playlist.getTrack (playlist.indexOfId (id));
+                if (! track) continue;
+                const auto [slot, inserted] = firstSlot.try_emplace (id, nextPlan.items.size());
+                if (inserted) append (*track);
+                else nextPlan.items.push_back (nextPlan.items[slot->second]);
+            }
         }
     }
     const auto publishedPlan = openNative ? audioEngine.loadPlaybackPlan (nextPlan)
@@ -884,20 +1041,44 @@ bool PlayerController::synchronizePlayback (const AudioPlaybackProgress& progres
         }
     }
     juce::StringArray failures;
+    const auto markFailedRepeat = [this] (const juce::String& id, PlaybackFailure& failure)
+    {
+        setLibraryTrackAvailable (id, false);
+        recordQueueSkip (id, std::move (failure.describeError), true);
+    };
     for (const auto& failure : audioEngine.drainPreparationFailures())
     {
         if (failure.generation != playbackGeneration) continue;
-        if (preparationFailed != nullptr) *preparationFailed = true;
-        const auto firstUnplayed = failure.sequence + (failure.hadBufferedAudio ? 1u : 0u);
-        const auto [position, inserted] = failedPlaybackItems.emplace (failure.token, firstUnplayed);
-        if (inserted || firstUnplayed < position->second)
-        {
-            position->second = firstUnplayed;
-            ++playbackQueueRevision;
-        }
+        changed = true;
+        const auto firstUnplayed = failure.firstUnplayedSequence();
+        const auto [position, inserted] = failedPlaybackItems.try_emplace (failure.token);
+        auto& failed = position->second;
+        if (! inserted && failed.firstUnplayed <= firstUnplayed) continue;
+        failed = { firstUnplayed, {}, failure.describeError };
+        if (! failed.describeError && failure.error.isNotEmpty())
+            failed.describeError = [reason = failure.error] { return I18n::mediaError (reason); };
+        ++playbackQueueRevision;
         if (const auto found = playbackTracks.find (failure.token); found != playbackTracks.end())
         {
+            // A token is shared across cycles. Keep the earlier passes selectable until the last
+            // buffered one starts, even if read-ahead has already failed in a later cycle.
+            if (failure.generation == progress.generation && failure.sequence > progress.sequence)
+            {
+                for (auto cursor = failure.sequence - 1; cursor > progress.sequence; --cursor)
+                    if (playbackItemAt (playbackPlan, cursor)->token == failure.token)
+                    {
+                        failed.lastBufferedPass = cursor;
+                        break;
+                    }
+                if (failed.lastBufferedPass) continue;
+                if (failure.token == progress.token)
+                {
+                    markFailedRepeat (found->second.id, failed);
+                    continue;
+                }
+            }
             setLibraryTrackAvailable (found->second.id, false);
+            recordQueueSkip (found->second.id, std::move (failed.describeError));
             if (radioCandidate && radioCandidate->id == found->second.id && ! failure.hadBufferedAudio)
             {
                 radioExclusions.insert (radioCandidate->libraryId.toStdString());
@@ -906,32 +1087,46 @@ bool PlayerController::synchronizePlayback (const AudioPlaybackProgress& progres
             // Only a failure of the active occurrence belongs to the transport's read error.
             if (failure.generation == progress.generation && failure.sequence == progress.sequence)
                 if (const auto* track = playlist.getTrack (playlist.indexOfId (found->second.id)); track && usesPreparedPlayback (*track))
-                    setRemoteError (failure.error);
+                    setRemoteError (failure.error, failure.describeError);
             failures.addIfNotAlreadyThere (failure.error);
         }
-        changed = true;
+        if (preparationFailed != nullptr) *preparationFailed = true;
     }
     if (progress.generation == playbackGeneration && ! playbackPlan.items.empty())
     {
         while (playbackSequence < progress.sequence)
         {
             const auto sequence = ++playbackSequence;
-            auto index = sequence;
-            if (index >= playbackPlan.items.size())
-            {
-                if (playbackPlan.repeatFrom < 0) break;
-                const auto loopStart = static_cast<uint64_t> (playbackPlan.repeatFrom);
-                index = loopStart + (index - playbackPlan.items.size())
-                    % (playbackPlan.items.size() - loopStart);
-            }
-            const auto token = playbackPlan.items[static_cast<size_t> (index)].token;
-            if (const auto failure = failedPlaybackItems.find (token);
-                failure != failedPlaybackItems.end() && sequence >= failure->second)
-                continue;
-            const auto found = playbackTracks.find (token);
+            const auto* item = playbackItemAt (playbackPlan, sequence);
+            if (! item) break;
+            const auto found = playbackTracks.find (item->token);
             if (found == playbackTracks.end()) continue;
-            if (! playlist.recordPlayback (found->second.id)) continue;
+            if (const auto failure = failedPlaybackItems.find (item->token); failure != failedPlaybackItems.end())
+            {
+                if (sequence >= failure->second.firstUnplayed) continue;
+                if (sequence == failure->second.lastBufferedPass)
+                    markFailedRepeat (found->second.id, failure->second);
+            }
+            const auto index = playlist.indexOfId (found->second.id);
+            const auto* queued = playlist.getTrack (index);
+            if (! queued) continue;
+            if (isSystemPlaybackActive() && queued->source.isRemote() && (progress.buffering || progress.readError))
+                playlist.previewTrack (index, PlaylistNavigation::manualNext);
+            else if (! playlist.isShuffleEnabled() || ! playlist.commitPlayback (found->second.id))
+                playlist.recordPlayback (found->second.id);
             playbackCoordinator.trackStarted (found->second.id, playbackCoordinator.getIntent());
+            // Only a copy opened after the failure proves the source is readable again.
+            const auto& started = *playlist.getSelectedTrack();
+            if (! started.available && playlist.canAdvanceTo (started)
+                && std::ranges::none_of (failedPlaybackItems, [&] (const auto& entry)
+                {
+                    if (entry.second.firstUnplayed < sequence) return false;
+                    const auto failed = playbackTracks.find (entry.first);
+                    if (failed == playbackTracks.end()) return false;
+                    const auto* other = playlist.getTrack (playlist.indexOfId (failed->second.id));
+                    return other && other->libraryId == started.libraryId;
+                }))
+                setLibraryTrackAvailable (started.id, true);
             lastPlayedOccurrence.clear();
             if (! isSystemPlaybackActive()) recordStartedOccurrence();
             if (found->second.observed)
@@ -940,8 +1135,11 @@ bool PlayerController::synchronizePlayback (const AudioPlaybackProgress& progres
             ++stateRevision;
             changed = true;
         }
-        if (isSystemPlaybackActive() && audioEngine.isPlaying() && ! progress.buffering && ! progress.readError)
-            recordStartedOccurrence();
+        if (isSystemPlaybackActive() && ! progress.buffering && ! progress.readError)
+        {
+            playlist.commitPreview();
+            if (audioEngine.isPlaying()) recordStartedOccurrence();
+        }
         if (changed)
         {
             playbackCheckpoint.reset (playbackCoordinator.getLoadedTrackId(), progress.positionSeconds);
@@ -3018,7 +3216,7 @@ PlayerViewState PlayerController::getViewState() const
         state.selectedTrackArtworkPath = artworkStore.resolve (
             track->artworkCacheKey).getFullPathName();
         state.selectedTrackPath = track->file.getFullPathName();
-        state.selectedTrackAvailable = track->available;
+        state.selectedTrackAvailable = track->available || (track->id == getLoadedTrackId() && ! audioEngine.hasReadError());
     }
 
     const bool buffering = ! isLiveInputSelected() && audioEngine.getPlaybackProgress().buffering;
@@ -3137,7 +3335,7 @@ bool PlayerController::loadTrackById (const juce::String& trackId, bool shouldPl
 {
     const auto index = playlist.indexOfId (trackId);
     const auto* track = playlist.getTrack (index);
-    if (track == nullptr) return false;
+    if (track == nullptr || (navigation && ! playlist.canAdvanceTo (*track))) return false;
     if (trackId != playbackCoordinator.getLoadedTrackId()) lastPlayedOccurrence.clear();
     const auto title = track->title;
     const auto path = track->file.getFullPathName();
@@ -3167,8 +3365,10 @@ bool PlayerController::loadTrackById (const juce::String& trackId, bool shouldPl
     PublishedTrack published { trackId, {} };
     if (missing || ! audioEngine.loadPlaybackPlan ({ { playbackItem (*track, 1, &published.observed) }, -1 }, startSeconds))
     {
+        const auto describe = [path] { return I18n::tr ("status.couldNotLoadAudioFile") + path; };
+        recordQueueSkip (trackId, describe);
         setLibraryTrackAvailable (trackId, false);
-        lastStatusMessage = I18n::tr ("status.couldNotLoadAudioFile") + path;
+        lastStatusMessage = describe();
         audioEngine.unload();
         playbackCoordinator.loadFailed();
         ++stateRevision;
@@ -3176,11 +3376,14 @@ bool PlayerController::loadTrackById (const juce::String& trackId, bool shouldPl
     }
     if (! isSystemPlaybackActive() && audioEngine.getPlaybackProgress().buffering) return prepareSelection();
     playbackTracks.insert_or_assign (1, std::move (published));
+    clearQueueFailure (trackId);
     setLibraryTrackAvailable (trackId, true);
-    if (publishedTail != nullptr) playlist.recordPlayback (trackId);
-    else if (navigation.has_value())
+    if (isSystemPlaybackActive() && track->source.isRemote())
+        playlist.previewTrack (index, publishedTail ? std::optional (PlaylistNavigation::manualNext) : navigation);
+    else if (publishedTail || navigation)
     {
-        if (! playlist.commitPlayback (trackId, *navigation)) playlist.recordPlayback (trackId);
+        const auto direction = navigation.value_or (PlaylistNavigation::manualNext);
+        if (! playlist.commitPlayback (trackId, direction)) playlist.recordPlayback (trackId);
     }
     else playlist.selectTrack (index);
     startSelection();
@@ -3435,6 +3638,7 @@ bool PlayerController::restoreStateSnapshot (PlayerAppState state, juce::File re
     setMasterMonoCheck (false);
     retainArtworkForStateSave (state);
     playlist = std::move (state.playlist);
+    pendingQueueSkips.clear();
     radioEnabled = state.radioEnabled;
     radioExclusions.clear();
     radioExhausted = false;
@@ -3523,6 +3727,7 @@ bool PlayerController::restoreStateSnapshot (PlayerAppState state, juce::File re
         {
             playbackCoordinator.trackStarted (selectedTrack->id, TransportIntent::paused);
             prepareRemote (*selectedTrack, state.playbackPositionSeconds, false);
+            pendingRemote->restoringSession = true;
         }
         else if (execute (action))
         {
@@ -3860,7 +4065,9 @@ void PlayerController::recordRemotePresentation (const juce::String& occurrenceI
     }
 }
 
-AudioPlaybackItem PlayerController::playbackItem (const TrackItem& track, uint64_t token, std::function<std::optional<PreparedAudioFormat>()>* observed)
+AudioPlaybackItem PlayerController::playbackItem (const TrackItem& track, uint64_t token,
+                                                  std::function<std::optional<PreparedAudioFormat>()>* observed,
+                                                  std::optional<PreparedAudioFormat> preparedFormat)
 {
     AudioPlaybackItem item { track.file, token };
     item.knownDurationSeconds = track.durationSeconds;
@@ -3891,10 +4098,11 @@ AudioPlaybackItem PlayerController::playbackItem (const TrackItem& track, uint64
     const bool prepared = track.source.isRemote()
         || ObjectAudio::needsPreparation (track.file, track.formatName, track.inspectedPresentation);
 #if MOONWAKE_OBJECT_AUDIO
-    if (! prepared && track.inspectedPresentation) item.ordinaryVersion = track.fileStamp();
+    if (! prepared && ! preparedFormat && track.inspectedPresentation) item.ordinaryVersion = track.fileStamp();
 #endif
-    if (! item.cueRange && (prepared || item.ordinaryVersion))
-        item.openRemote = remotePlayback.reference (playbackSourceFor (track), expectedPresentation (track), observed);
+    if (! item.cueRange && (preparedFormat || prepared || item.ordinaryVersion))
+        item.openRemote = remotePlayback.reference (playbackSourceFor (track),
+            preparedFormat ? std::move (*preparedFormat) : expectedPresentation (track), observed);
     return item;
 }
 
@@ -3927,11 +4135,15 @@ void PlayerController::refreshRemoteSources (const std::function<bool (const Tra
     radioExhausted = false;
     preloadPlanKey.clear();
     remotePlayback.clearPreloads (affected);
+    const auto changedSource = [&] (const TrackItem& track)
+    {
+        return track.source.isRemote() && affected (track.source);
+    };
     if (representationChanged)
     {
         std::set<juce::String> changedSources;
         for (const auto& track : playlist.getTracks())
-            if (track.source.isRemote() && affected(track.source)) changedSources.insert(track.source.identity());
+            if (changedSource (track)) changedSources.insert (track.source.identity());
         for (const auto& identity : changedSources) ++transitionSourceRevisions[identity];
         // A provider/quality selection changes the requested representation even for dormant rows.
         // An authored format declaration remains until the provider supplies a new declaration.
@@ -3944,7 +4156,7 @@ void PlayerController::refreshRemoteSources (const std::function<bool (const Tra
             record.channelCount = 0;
         };
         const auto observed = [&] (const TrackItem& record)
-        { return record.inspectedPresentation && record.source.isRemote() && affected (record.source); };
+        { return record.inspectedPresentation && changedSource (record); };
         std::vector<TrackItem> changed;
         for (const auto& record : library.getTracks())
             if (observed (record)) { changed.push_back (record); reset (changed.back()); }
@@ -3972,6 +4184,7 @@ void PlayerController::refreshRemoteSources (const std::function<bool (const Tra
             updateHeld (heldFileTrackId, heldPresentation);
             if (heldRemote) updateHeld (heldRemote->id, heldRemote->expected);
         }
+        if (recoverQueueSources (changedSource)) refreshUpcomingPlayback();
         return;
     }
 
@@ -3979,6 +4192,8 @@ void PlayerController::refreshRemoteSources (const std::function<bool (const Tra
     edit.emplace (audioEngine);
     const auto progress = audioEngine.getPlaybackProgress();
     synchronizePlayback (progress, false, nullptr);
+    const bool recovered = recoverQueueSources (changedSource);
+    if (recovered && pendingRemote) refreshUpcomingPlayback();
     if (radioCandidate && isSystemPlaybackActive())
     {
         const auto opening = playbackTracks.find (progress.token);
@@ -4020,7 +4235,7 @@ void PlayerController::refreshRemoteSources (const std::function<bool (const Tra
     }
     if (pendingRemote) return;
     // Discard each affected factory’s captured representation when the selection changes.
-    if (radioCandidate && affected (radioCandidate->source))
+    if (recovered || (radioCandidate && affected (radioCandidate->source)))
     {
         refreshUpcomingPlayback();
         return;
@@ -4105,10 +4320,9 @@ void PlayerController::prepareRemote (TrackItem track, double target, bool ratio
                 pending.objectMix = {};
             recordRemotePresentation (id, observed);
             current = playlist.getTrack (playlist.indexOfId (id));
-            auto item = playbackItem (*current, 1);
-            item.ordinaryVersion.reset();
+            auto item = playbackItem (*current, 1, nullptr, observed);
             item.openRemote = [initialReader = std::make_shared<std::shared_ptr<PreparedAudioReader>> (pending.lease),
-                replay = remotePlayback.reference (playbackSourceFor (*current), pending.lease->format())]
+                replay = std::move (item.openRemote)]
                 (juce::AudioChannelSet layout)
             {
                 if (*initialReader && (! (*initialReader)->format().targetSpecific || (*initialReader)->format().layout == layout))
@@ -4119,17 +4333,17 @@ void PlayerController::prepareRemote (TrackItem track, double target, bool ratio
                 update.describeError = [] { return I18n::tr ("status.couldNotPrepareTheRemoteAudioOutput"); };
             else
             {
+                clearQueueFailure (id);
                 if (local) setLibraryTrackAvailable (id, true);
                 playbackGeneration = audioEngine.getPlaybackProgress().generation;
                 playbackTracks.emplace (1, PublishedTrack { id, [observed] { return observed; } });
                 if (pending.selectionOrigin)
                 {
-                    if (pending.queueEdited) playlist.commitPreview();
+                    if (pending.queueEdited || pending.tail) playlist.commitPreview();
                     else
                     {
                         playlist.previewTrack (playlist.indexOfId (*pending.selectionOrigin));
-                        if (pending.tail) playlist.recordPlayback (id);
-                        else if (pending.retryNavigation)
+                        if (pending.retryNavigation)
                         {
                             if (! playlist.commitPlayback (id, *pending.retryNavigation)) playlist.recordPlayback (id);
                         }
@@ -4163,28 +4377,30 @@ void PlayerController::prepareRemote (TrackItem track, double target, bool ratio
             }
             audioEngine.unload();
             playbackCoordinator.loadFailed();
-            lastStatusMessage = update.error;
-            setRemoteError (update.error, std::move (update.describeError));
-            if (pending.retryNavigation)
+            if (pending.selectionOrigin || (pending.restoringSession && shouldPlay))
             {
-                const auto candidates = pending.queueEdited ? playlist.navigationCandidates (*pending.retryNavigation)
-                                                            : std::move (pending.remaining);
-                playlist.cancelPreview();
-                pending.failed.insert (id.toStdString());
-                for (auto it = candidates.begin(); it != candidates.end(); ++it)
+                recordQueueSkip (id, update.describeError);
+                if (shouldPlay && ! pending.retryNavigation)
                 {
-                    if (! pending.failed.insert (it->toStdString()).second) continue;
-                    if (! loadTrackById (*it, shouldPlay, pending.retryNavigation)) continue;
-                    if (pendingRemote)
-                    {
-                        pendingRemote->retryNavigation = pending.retryNavigation;
-                        pendingRemote->remaining.assign (std::next (it), candidates.end());
-                        pendingRemote->failed = std::move (pending.failed);
-                    }
-                    break;
+                    pending.retryNavigation = PlaylistNavigation::manualNext;
+                    if (! pending.tail && ! pending.queueEdited)
+                        pending.remaining = playlist.navigationCandidates (*pending.retryNavigation);
                 }
             }
+            if (pending.retryNavigation)
+            {
+                const auto kind = *pending.retryNavigation;
+                auto candidates = pending.tail ? std::move (*pending.tail)
+                    : PlaylistPlaybackPlan { pending.queueEdited ? playlist.navigationCandidates (kind)
+                                                                 : std::move (pending.remaining) };
+                playlist.cancelPreview();
+                playCandidates (kind, shouldPlay, std::move (candidates), pending.tail.has_value(),
+                                std::move (pending.unavailableSources));
+            }
             else playlist.cancelPreview();
+            // A fallback load clears the previous transport error, even when it fails synchronously.
+            if (getLoadedTrackId().isEmpty())
+                reportPlaybackFailure (id, update.error, std::move (update.describeError));
         }
         else
         {

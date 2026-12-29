@@ -202,6 +202,69 @@ public:
         }
 
 #if JUCE_MAC
+        beginTest ("Native media resolution skips the failed occurrence while output errors retain the selection");
+        {
+            NativeState session;
+            TestPlayer playback (std::make_unique<LibraryAudioBackend>(), {}, root.getChildFile ("media-art"),
+                                 root.getChildFile ("media-cache"), MusicSourceStore {}, {}, {},
+                                 [&] { return std::make_unique<NativePlayer> (session); });
+            expect (playback.setSystemPlaybackEnabled (true));
+            playback.setRemotePlaybackResolver ([] (const TrackSource&, const std::atomic_bool&, ResolvedMusicResource&)
+            {
+                return juce::Result::fail ("Media address unavailable.");
+            });
+            TrackMetadataResult remote;
+            remote.ok = true;
+            remote.track.source.kind = TrackSource::Kind::catalog;
+            remote.track.source.provider = "fixture";
+            remote.track.source.itemId = "offline";
+            const auto local = TrackMetadataReader().read (file);
+            playback.importPreparedTracks ({ local, remote }, "all");
+            playback.setShuffleEnabled (true);
+            expect (playback.playLibraryTracks ({ local.track.id }));
+            expect (playback.enqueueLibraryTracks ({ remote.track.id, local.track.id, local.track.id }, true));
+            const auto rows = playback.getPlaybackQueue();
+            if (rows.size() != 4) { expect (false); return; }
+            playback.synchronizePlayback();
+            session.status.ended = true;
+            const auto pollUntil = [&] (const auto& complete)
+            {
+                const auto deadline = juce::Time::getMillisecondCounterHiRes() + 5000;
+                while (juce::Time::getMillisecondCounterHiRes() < deadline)
+                {
+                    playback.synchronizePlayback();
+                    if (complete()) return true;
+                    juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
+                }
+                return false;
+            };
+            expect (pollUntil ([&] { return playback.handlePlaybackReadError(); }));
+            playback.synchronizePlayback();
+            expect (session.playing && playback.getLoadedTrackId() == rows[2].track.id);
+            expect (playback.getPlaylist().playbackFailed (rows[1].track.id));
+            expect (playback.takeQueueSkipNotice() && ! playback.takeQueueSkipNotice());
+            expect (playback.getViewState().remotePlaybackError.isEmpty());
+            expect (playback.getLibrary().getPlayHistory().size() == 2);
+
+            WavServer source;
+            playback.setRemotePlaybackResolver ([media = source.resource()] (const TrackSource&, const std::atomic_bool&,
+                                                                              ResolvedMusicResource& result)
+            {
+                result = media;
+                return juce::Result::ok();
+            });
+            expect (! playback.getPlaylist().playbackFailed (rows[1].track.id));
+            expect (playback.previousTrack() && playback.getLoadedTrackId() == rows[0].track.id,
+                    "A failed native opener must not become a previous song");
+            expect (playback.selectTrack (playback.getPlaylist().indexOfId (rows[1].track.id), true));
+            expect (pollUntil ([&] { return session.open && ! playback.getViewState().loading; }));
+            session.status.error = "Audio output unavailable.";
+            expect (pollUntil ([&] { return playback.handlePlaybackReadError(); }));
+            expect (playback.getLoadedTrackId().isEmpty() && ! playback.isPlaying());
+            expect (playback.getPlaylist().getSelectedTrack()->id == rows[1].track.id
+                    && ! playback.getPlaylist().playbackFailed (rows[1].track.id) && ! playback.takeQueueSkipNotice());
+        }
+
         beginTest ("Unknown duration keeps its pending seek and source refresh stays on the native path");
         {
             WavServer server (1000);

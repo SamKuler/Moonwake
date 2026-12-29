@@ -898,7 +898,7 @@ MainComponent::MainComponent (std::unique_ptr<IAudioDeviceBackend> device, std::
         if (const auto* entry = queueEntryAtRow (rowNumber))
         {
             juce::StringArray parts { entry->track.title, entry->track.artist };
-            if (! entry->track.available) parts.add (I18n::tr ("player.missing"));
+            if (entry->failed) parts.add (I18n::tr ("player.queueSkippedKeyboard"));
             parts.removeEmptyStrings();
             return parts.joinIntoString (", ");
         }
@@ -3041,7 +3041,9 @@ void MainComponent::timerCallback (int timerID)
     const auto readFailed = controller.handlePlaybackReadError();
     if (playbackChanged || readFailed)
         refreshPlaylist();
-    if (preparationFailed || readFailed)
+    if (auto skipped = controller.takeQueueSkipNotice())
+        setStatusError (StatusFeedback::ErrorSource::queueSkip, {}, std::move (skipped));
+    else if ((preparationFailed || readFailed) && controller.remotePlaybackErrorText().isEmpty())
     {
         if (readFailed && ! controller.isSystemPlaybackActive())
             showFormattedStatus ([detail = controller.getLastStatusMessage()]
@@ -3170,15 +3172,20 @@ void MainComponent::paintRowBackground (juce::Graphics& graphics,
         duration = juce::String (totalSeconds / 60) + ":"
                  + juce::String (totalSeconds % 60).paddedLeft ('0', 2);
     }
+    const auto dimmed = entry->failed && ! rowIsSelected && rowNumber != hoveredQueueRow;
+    if (dimmed)
+        graphics.beginTransparencyLayer (skinAdapter.metricTokenFor (playlistTable, SkinRenderTarget::table,
+                                                                    "metrics.disabledTextOpacity", 0.55f));
     skinAdapter.drawListBoxRow (
         graphics, playlistTable, rowNumber, width, height,
         rowIsSelected,
         track->title,
         controller.musicSources().locationDescription (*track),
         duration, playlistTable.rowGeometry (height),
-        rowNumber == hoveredQueueRow, false, track->available, track->artist, track->album,
+        rowNumber == hoveredQueueRow, false, ! entry->failed || track->available, track->artist, track->album,
         entry->current && ! controller.isLiveInputSelected(), controller.getLibrary().isFavourite (track->libraryId), 0,
         controller.isPlaying(), controller.getCurrentPositionSeconds());
+    if (dimmed) graphics.endTransparencyLayer();
 }
 
 void MainComponent::paintCell (juce::Graphics&, int, int, int, int, bool)
@@ -3194,7 +3201,7 @@ juce::String MainComponent::getCellTooltip (int rowNumber, int)
     if (track == nullptr)
         return {};
     juce::StringArray lines { track->title, track->artist, track->album, controller.musicSources().locationDescription (*track) };
-    if (! track->available) lines.add (I18n::tr ("player.missing"));
+    if (entry->failed) lines.add (I18n::tr ("player.queueSkippedRetry"));
     lines.removeEmptyStrings();
     lines.removeDuplicates (false);
     return lines.joinIntoString ("\n");
@@ -3291,8 +3298,10 @@ bool MainComponent::canMoveQueueSelection (int direction) const
 
 void MainComponent::playQueueRow (int row)
 {
+    if (const auto* entry = queueEntryAtRow (row); entry && entry->failed)
+        setStatusError (StatusFeedback::ErrorSource::queueSkip, {});
     const auto index = queueSourceIndex (row);
-    if (! controller.selectTrack (index) || ! controller.setPlaying (true))
+    if (! controller.selectTrack (index, true))
         showStatus (controller.getLastStatusMessage(), true);
     refreshPlaylist();
     updateTransportState();
@@ -3894,9 +3903,8 @@ void MainComponent::refreshPlaylist()
         libraryFilter.setQuery ({});
     const auto nextVersion = controller.getPlaybackQueueVersion();
     const bool currentChanged = std::get<3> (queueViewVersion) != std::get<3> (nextVersion);
-    const bool remapEditedOccurrences = (std::get<0> (queueViewVersion) != std::get<0> (nextVersion)
-         || std::get<3> (nextVersion).isEmpty())
-        && ! currentChanged;
+    // The key can change on a handoff within the same generation, including a failed repeat.
+    const bool remapEditedOccurrences = ! selectedQueueKeys.isEmpty();
     std::unordered_map<std::string, juce::String> previousIdentities;
     std::unordered_map<std::string, int> previousCounts;
     if (remapEditedOccurrences)
@@ -3907,6 +3915,8 @@ void MainComponent::refreshPlaylist()
         }
     queueViewVersion = nextVersion;
     visibleQueue = controller.getPlaybackQueue();
+    if (std::ranges::none_of (visibleQueue, &PlaybackQueueEntry::failed))
+        setStatusError (StatusFeedback::ErrorSource::queueSkip, {});
     auto current = visibleQueue.size();
     std::vector<TrackItem> rows;
     std::unordered_map<std::string, int> indexByKey, uniqueIndexByIdentity;
@@ -4982,7 +4992,7 @@ bool MainComponent::performPlayCommand (bool toggle)
         const auto selected = queueSourceIndex (playlistTable.getSelectedRow());
         if (! musicLibraryPanel.isActive() && selected >= 0
             && (activeSkinLayoutEntry != SkinLayoutEntry::online || playlistTable.isShowing()))
-            return controller.selectTrack (selected) && controller.setPlaying (true);
+            return controller.selectTrack (selected, true);
     }
     return toggle ? controller.playOrPause() : controller.setPlaying (true);
 }

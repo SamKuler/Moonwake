@@ -27,6 +27,8 @@ public:
     virtual PreparedAudioFormat format() const = 0;
     virtual std::shared_ptr<const ObjectAudio::SceneTimeline> objectTimeline() const { return {}; }
     virtual juce::String error() const = 0;
+    // A notice may outlive the reader and be displayed in another language.
+    virtual std::function<juce::String()> errorDescription() const { return {}; }
     virtual PreparedRead read (juce::AudioBuffer<float>&, juce::int64 frame, int count) = 0;
 };
 using PreparedAudioFactory = std::function<std::shared_ptr<PreparedAudioReader>(juce::AudioChannelSet)>;
@@ -49,6 +51,10 @@ public:
     PreparedRead readBlock (const juce::AudioSourceChannelInfo&, bool retainInput = false);
     int inputPlaneCount() const noexcept { return std::min (sourceLayout.size(), maximumOutputChannels); }
     juce::String error() const;
+    std::function<juce::String()> errorDescription() const
+    {
+        return prepared ? prepared->errorDescription() : nullptr;
+    }
 
     void prepareToPlay (int samplesPerBlockExpected, double sampleRate) override;
     void releaseResources() override;

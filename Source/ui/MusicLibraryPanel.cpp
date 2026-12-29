@@ -748,7 +748,7 @@ void MusicLibraryPanel::playFromRow (int row)
     if (requested == nullptr) return;
     if (collectionId == "queue")
     {
-        changed (controller.selectTrack (controller.getPlaylist().indexOfId (requested->id)) && controller.setPlaying (true));
+        changed (controller.selectTrack (controller.getPlaylist().indexOfId (requested->id), true));
         return;
     }
     std::vector<juce::String> ids, origins;
@@ -1240,8 +1240,7 @@ void MusicLibraryPanel::performAction (int action, const std::vector<juce::Strin
     if (action == 1)
     {
         if (origin == "queue")
-            changed (! entries.empty() && controller.selectTrack (controller.getPlaylist().indexOfId (entries.front()))
-                     && controller.setPlaying (true));
+            changed (! entries.empty() && controller.selectTrack (controller.getPlaylist().indexOfId (entries.front()), true));
         else
         {
             const auto started = controller.playLibraryTracks (ids, 0, origin);

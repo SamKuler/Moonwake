@@ -49,6 +49,7 @@ public:
         testWideAndHeightOutput (root);
 #endif
         testLocalFileReplacement (root);
+        testRepeatedSoundtrack (root);
         testOutputPreparationOrder (root, frame);
 
         WavServer server (4800);
@@ -528,6 +529,32 @@ private:
         const bool ok = await ([&] { return inserted->has_value(); }) && inserted->value_or (false);
         expect (ok, player.getLastStatusMessage());
         return ok;
+    }
+
+    void testRepeatedSoundtrack (const juce::File& root)
+    {
+        beginTest ("Repeat all reopens the selected stereo soundtrack and reports what is being decoded");
+        auto backend = std::make_unique<LibraryAudioBackend>();
+        auto* device = backend.get();
+        ObjectAudioPlayer player (std::move (backend), {}, root.getChildFile ("covers"), root.getChildFile ("repeat"));
+        expect (player.setOutputLayout (OutputLayout::fiveOne).isEmpty());
+        player.addFiles ({ juce::File (MOONWAKE_SOURCE_DIR).getChildFile ("Tests/fixtures/ContainerTiming/multitrack.mkv") });
+        player.setRepeatMode (RepeatMode::all);
+        expect (player.setPlaying (true));
+        const auto ready = [&] { return ! player.getViewState().loading && player.isPlaying(); };
+        expect (await (ready) && player.hasObjectPresentation());
+        expect (player.setAudioPresentation ({ 1, ObjectAudio::DecodeMode::automatic }).wasOk());
+        expect (await (ready));
+        juce::AudioBuffer<float> pcm (6, 256);
+        expect (await ([&]
+        {
+            device->render (pcm);
+            player.synchronizePlayback();
+            return std::get<1> (player.getPlaybackQueueVersion()) > 0 && player.getCurrentPositionSeconds() > 0.1;
+        }));
+        expectEquals (player.getAudioPresentation().selectedStream, 1);
+        expect (! player.hasObjectPresentation() && player.getViewState().selectedTrackChannelCount == 2);
+        expect (pcm.getMagnitude (0, 0, 256) > 0.05f && pcm.getMagnitude (1, 0, 256) < 0.001f);
     }
 
     void testProgrammeReopen (const juce::File& root, WavServer& server)

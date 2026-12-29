@@ -321,6 +321,11 @@ public:
         if (*operation->cancelled) return I18n::tr ("status.remote.playbackCancelled");
         return operation->finalError ? operation->finalError() : juce::String {};
     }
+    ErrorText errorDescription() const override
+    {
+        const std::lock_guard lock (operation->mutex);
+        return operation->finalError;
+    }
     PreparedRead read (juce::AudioBuffer<float>& dest, juce::int64 frame, int count) override
     { return operation->read (dest, frame, count); }
 private:

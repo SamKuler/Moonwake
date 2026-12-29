@@ -11,6 +11,7 @@ public:
     enum class ErrorSource
     {
         operation,
+        queueSkip,
         autoSave,
         remotePlayback,
         nowPlaying,
@@ -44,8 +45,9 @@ public:
     bool setError (ErrorSource source, const juce::String& message, double now = currentTime(), Formatter format = nullptr)
     {
         auto& slot = errors[static_cast<size_t> (source)];
+        const bool event = source == ErrorSource::operation || source == ErrorSource::queueSkip;
         if (slot.details == message && bool (slot.format) == bool (format)
-            && (source != ErrorSource::operation || (slot.sequence != 0 && ! format)))
+            && (! event || (! format && (slot.sequence != 0 || message.isEmpty()))))
         {
             if (format) slot.format = std::move (format);
             return false;
